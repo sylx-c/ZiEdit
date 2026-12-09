@@ -1,0 +1,723 @@
+// docx-rich —— Word 富预览：docx-preview 渲染，失败回退文本投影。
+// 模块经动态 import 挂载（app.ts 照 csv 模块模式），docx-preview 本身再动态 import
+// ——仅预览模式加载，不进主 bundle。字节走 zasset 协议（照 pdf-view/engine.ts）。
+// 守护：>100MiB 直接回退（与 Rust 包上限对齐）；渲染超时（20s）回退并如实提示。
+import { errorText, t, tf } from '../common/i18n';
+import { docxOpen, docxRevisionReport, fileStat, zassetUrl, type DocxRevisionRecord } from '../common/ipc';
+import type { PageRailAdapter, PageRailItem, PageRailParticipant } from '../common/rail-surface';
+import { DocxNavigation, type DocxOutlineEntry } from './navigation';
+import { paginateDocxSections, type DocxPageRecord } from './paginator';
+
+export const DOCX_RICH_MAX_BYTES = 100 * 1024 * 1024;
+export const DOCX_RICH_RENDER_TIMEOUT_MS = 20_000;
+/** 字体落定的等待上限：超时照常分页，不把渲染失败。 */
+const DOCX_RICH_FONT_WAIT_MS = 2_000;
+
+/** 字体落定后再分页：字形尺寸未定时量到的块高会按回退字体算，分页随之错位。 */
+async function waitForDocumentFonts(ownerDocument: Document): Promise<void> {
+  const fonts = ownerDocument.fonts as FontFaceSet | undefined;
+  if (!fonts?.ready) return;
+  await Promise.race([
+    fonts.ready,
+    new Promise<void>(resolve => setTimeout(resolve, DOCX_RICH_FONT_WAIT_MS)),
+  ]);
+}
+
+interface RenderOptions {
+  inWrapper: boolean;
+  ignoreWidth: boolean;
+  ignoreHeight: boolean;
+  breakPages?: boolean;
+  ignoreLastRenderedPageBreak?: boolean;
+  useBase64URL?: boolean;
+  renderAltChunks?: boolean;
+  [key: string]: unknown;
+}
+
+/**
+ * renderAsync 固定参数：内嵌图片/字体一律 data: URL（匹配 CSP 的 img-src/font-src data:，
+ * 不建 blob: ObjectURL，关标签零残留）；禁用 altChunk 的 iframe srcdoc（可能拉远程内容）。
+ * 同时开启 docx-preview 原生分页：带分页缓存的文档直接出多张纸，无缓存的连续正文
+ * 再由 paginator 按块高度补齐。
+ */
+const RENDER_OPTIONS: RenderOptions = {
+  inWrapper: true,
+  ignoreWidth: false,
+  ignoreHeight: false,
+  breakPages: true,
+  ignoreLastRenderedPageBreak: false,
+  useBase64URL: true,
+  renderAltChunks: false,
+};
+
+const XLINK_NS = 'http://www.w3.org/1999/xlink';
+/** 允许交给系统浏览器的外链协议。其余（javascript: / file: / data: …）一律只拦截。 */
+const EXTERNAL_PROTOCOL = /^(?:https?|mailto):/i;
+/** 带协议头的 URL（scheme 判定；无 scheme 视为相对地址）。 */
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+
+type RenderModule = {
+  renderAsync: (
+    data: ArrayBuffer | Blob,
+    bodyContainer: HTMLElement,
+    styleContainer?: HTMLElement,
+    options?: RenderOptions,
+  ) => Promise<unknown>;
+};
+
+type ZoomMode = 'fit' | '100' | 'zoom';
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 3;
+
+/** docx-preview 富文档视图，布局 DOM 只渲染一次；缩放只更新包装层几何。 */
+export class RichDocxView implements PageRailParticipant {
+  private controller?: AbortController;
+  private generation = 0;
+  private destroyed = false;
+  private scroll?: HTMLElement;
+  private pageHost?: HTMLElement;
+  private zoomHost?: HTMLElement;
+  private navigation?: DocxNavigation;
+  private resizeObserver?: ResizeObserver;
+  private zoomMode: ZoomMode = 'fit';
+  private scale = 1;
+  private paper: 'theme' | 'white' = 'theme';
+  private pages: DocxPageRecord[] = [];
+  private currentPageIndex = 1;
+  private syncScheduled = false;
+  private info?: HTMLElement;
+  private pageInput?: HTMLInputElement;
+  private pageTotal?: HTMLElement;
+  private revisions = false;
+  private revOpen = false;
+  private revRecords: DocxRevisionRecord[] | null = null;
+  private revLoading = false;
+  private revError = '';
+  private revToken = 0;
+  private revBar?: HTMLElement;
+  private revDrawer?: HTMLElement;
+
+  /** ReaderNavigation.onCurrent；旧 generation 销毁后不会再回调。 */
+  onCurrent?: (key: string) => void;
+  /** 分页完成（页数确定）后通知右轨宿主对账；每次挂载只触发一次。 */
+  onRailChange?: () => void;
+  /** 当前页随滚动 / 跳页变化后通知右轨同步高亮。 */
+  onRailSync?: () => void;
+
+  constructor(
+    private host: HTMLElement,
+    private path: string,
+    private onFallbackToText: (path: string, reason: string) => void,
+    private onNotice?: (msg: string) => void,
+    /** 文档内 http(s)/mailto 外链交系统浏览器打开；缺省时外链只拦截不打开。 */
+    private onOpenExternal?: (url: string) => void,
+  ) {}
+
+  /** 同类型改名后只换路径，已渲染的文档不重载。 */
+  adoptPath(path: string): void { this.path = path; }
+
+  async mount(): Promise<void> {
+    if (this.destroyed) return;
+    this.release();
+    const generation = ++this.generation;
+    const controller = (this.controller = new AbortController());
+    const wrap = document.createElement('div');
+    wrap.className = 'docx-rich';
+    const status = document.createElement('div');
+    status.className = 'docx-rich-loading';
+    status.setAttribute('role', 'status');
+    status.textContent = t('docxRich.loading');
+    wrap.append(status);
+    this.host.replaceChildren(wrap);
+    try {
+      const stat = await fileStat(this.path);
+      if (!this.current(generation)) return;
+      if (stat.len > DOCX_RICH_MAX_BYTES) { this.fallback(tf('docxRich.tooLarge', (stat.len / 1048576).toFixed(0))); return; }
+      const response = await fetch(zassetUrl(this.path), { signal: controller.signal });
+      if (!response.ok) throw new Error('DOCX HTTP ' + response.status);
+      const bytes = await response.arrayBuffer();
+      if (!this.current(generation)) return;
+      const mod = (await import('docx-preview')) as unknown as RenderModule;
+      if (!this.current(generation)) return;
+      const scroll = document.createElement('div');
+      scroll.className = 'docx-rich-scroll';
+      const zoomHost = document.createElement('div');
+      zoomHost.className = 'docx-rich-zoom';
+      const pageHost = document.createElement('div');
+      pageHost.className = 'docx-rich-pages';
+      zoomHost.append(pageHost);
+      scroll.append(zoomHost);
+      wrap.replaceChildren(scroll);
+      this.scroll = scroll; this.zoomHost = zoomHost; this.pageHost = pageHost;
+      this.applyPaper();
+      pageHost.addEventListener('click', this.onPageClick, { signal: this.events.signal });
+      const timeout = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('DOCX_RICH_TIMEOUT')), DOCX_RICH_RENDER_TIMEOUT_MS);
+      });
+      const rendered = await Promise.race([
+        mod.renderAsync(bytes, pageHost, undefined, RENDER_OPTIONS),
+        timeout,
+      ]);
+      if (!this.current(generation)) return;
+      this.clearImageFilters();
+      sanitizeRenderedDom(pageHost);
+      await waitForDocumentFonts(this.host.ownerDocument);
+      if (!this.current(generation)) return;
+      this.pages = paginateDocxSections(pageHost, rendered);
+      this.currentPageIndex = 1;
+      this.buildPageBar(wrap);
+      scroll.addEventListener('scroll', this.onPageScroll, { passive: true, signal: this.events.signal });
+      this.onRailChange?.();
+      await this.probeRevisions(generation);
+      if (!this.current(generation)) return;
+      this.installNavigation(generation);
+      this.zoomMode = 'fit';
+      this.applyZoom('fit');
+      this.resizeObserver = typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => { if (this.zoomMode === 'fit') this.applyZoom('fit'); else this.navigation?.refreshGeometry(); })
+        : undefined;
+      this.resizeObserver?.observe(scroll);
+      scroll.addEventListener('wheel', this.onWheel, { passive: false, signal: this.events.signal });
+      this.onNotice?.(t('docxRich.scope'));
+    } catch (error) {
+      if (!this.current(generation)) return;
+      const msg = String(error instanceof Error ? error.message : error);
+      if (msg === 'DOCX_RICH_TIMEOUT') this.fallback(t('docxRich.timeout')); else this.fallback(msg);
+    }
+  }
+
+  /** Current zoom state, useful to shell toolbars and tests. */
+  get zoom(): { mode: ZoomMode; scale: number } { return { mode: this.zoomMode, scale: this.scale }; }
+  get readerNavigation(): DocxNavigation | undefined { return this.navigation; }
+  openFindBar(seed = ''): void { this.navigation?.openFindBar(seed); }
+  findStep(dir: 1 | -1): void { this.navigation?.findStep(dir); }
+  outline(): DocxOutlineEntry[] { return this.navigation?.outline() ?? []; }
+  revealOutline(key: string | number): void { this.navigation?.revealOutline(key); }
+  setZoom(scale: number, mode: ZoomMode = 'zoom'): void {
+    this.zoomMode = mode;
+    this.applyZoom(mode === 'fit' ? 'fit' : mode, scale);
+  }
+  zoom100(): void { this.setZoom(1, '100'); }
+  zoomBy(factor: number): void { this.setZoom(this.scale * factor, 'zoom'); }
+  get ready(): boolean { return !!this.pageHost && !this.destroyed; }
+
+  pageCount(): number { return this.pages.length; }
+
+  currentPage(): number {
+    if (!this.pages.length) return 1;
+    return Math.min(this.pages.length, Math.max(1, this.currentPageIndex));
+  }
+
+  /** 跳页：钳制到 [1, N]，按几何（含 transform: scale）精准滚到页首。 */
+  jumpToPage(page: number): void {
+    if (!this.scroll || !this.pages.length) return;
+    const target = Math.min(this.pages.length, Math.max(1, Math.trunc(Number(page) || 1)));
+    const record = this.pages[target - 1];
+    const scrollRect = this.scroll.getBoundingClientRect();
+    const rect = record.section.getBoundingClientRect();
+    const top = Math.max(0, this.scroll.scrollTop + rect.top - scrollRect.top);
+    if (typeof this.scroll.scrollTo === 'function') {
+      try { this.scroll.scrollTo({ top, behavior: 'smooth' }); }
+      catch { this.scroll.scrollTop = top; }
+    } else this.scroll.scrollTop = top;
+    this.setCurrentPage(target, true);
+  }
+
+  /** 分页完成前返回 null，宿主视为未占有右轨。 */
+  pageRailAdapter(): PageRailAdapter | null {
+    if (!this.pages.length) return null;
+    return {
+      kind: 'pages',
+      pageCount: () => this.pageCount(),
+      currentPage: () => this.currentPage(),
+      pageInfo: (page: number): PageRailItem | undefined => {
+        const record = this.pages[Math.trunc(page) - 1];
+        if (!record) return undefined;
+        return {
+          page: record.page,
+          label: record.label,
+          aspectRatio: record.aspectRatio,
+          previewLines: record.previewLines,
+        };
+      },
+      jumpToPage: (page: number) => this.jumpToPage(page),
+    };
+  }
+
+  fitToWindow(): void { this.setZoom(0, 'fit'); }
+  toggleFitMode(): void { if (this.zoomMode === 'fit') this.zoom100(); else this.fitToWindow(); }
+
+  /** 纸张：`theme` 跟主题，`white` 固定白纸。类加在 `.docx-rich-pages` 上。 */
+  setPaper(paper: 'theme' | 'white'): void {
+    this.paper = paper === 'white' ? 'white' : 'theme';
+    this.applyPaper();
+  }
+
+  /** 修订抽屉。无报告时只说明原因，不回退阅读。 */
+  toggleRevisions(open?: boolean): void {
+    this.revOpen = open ?? !this.revOpen;
+    this.ensureRevisionChrome();
+    this.applyDrawer();
+    if (this.revOpen) void this.loadRevisions();
+    this.onRevisionsChanged?.();
+  }
+
+  /** 修订抽屉开合读数（壳层工具栏「修订明细」的选中态读它）。 */
+  isRevisionsOpen(): boolean { return this.revOpen; }
+  /** 抽屉开合变化时通知宿主刷新工具栏按下态（视图内的「查看修订明细」按钮也会切换抽屉）。 */
+  onRevisionsChanged?: () => void;
+
+  private readonly events = new AbortController();
+  private readonly onWheel = (event: WheelEvent): void => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    event.preventDefault();
+    this.zoomBy(event.deltaY < 0 ? 1.1 : 0.9);
+  };
+
+  /** 底栏页码条：与 .pdf-info 同口径（上一页 / 页码输入 / `/ N` / 下一页）。 */
+  private buildPageBar(wrap: HTMLElement): void {
+    this.info?.remove();
+    const total = this.pages.length;
+    const info = document.createElement('div');
+    info.className = 'docx-info';
+    const prev = document.createElement('button');
+    prev.type = 'button';
+    prev.dataset.action = 'page-prev';
+    prev.textContent = t('pptx.prev');
+    prev.title = t('pptx.prev');
+    prev.setAttribute('aria-label', t('pptx.prev'));
+    prev.addEventListener('click', () => this.jumpToPage(this.currentPage() - 1), { signal: this.events.signal });
+    const input = document.createElement('input');
+    input.type = 'number';
+    input.min = '1';
+    input.max = String(total);
+    input.value = '1';
+    input.title = t('pdf.pageJump');
+    input.setAttribute('aria-label', t('pdf.pageJump'));
+    input.addEventListener('keydown', event => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      this.commitPageInput();
+    }, { signal: this.events.signal });
+    input.addEventListener('blur', () => this.commitPageInput(), { signal: this.events.signal });
+    const span = document.createElement('span');
+    span.className = 'docx-page-total';
+    span.textContent = `/ ${total}`;
+    const next = document.createElement('button');
+    next.type = 'button';
+    next.dataset.action = 'page-next';
+    next.textContent = t('pptx.next');
+    next.title = t('pptx.next');
+    next.setAttribute('aria-label', t('pptx.next'));
+    next.addEventListener('click', () => this.jumpToPage(this.currentPage() + 1), { signal: this.events.signal });
+    info.append(prev, input, span, next);
+    wrap.append(info);
+    this.info = info;
+    this.pageInput = input;
+    this.pageTotal = span;
+  }
+
+  /** 回车 / 失焦提交：越界钳制到 [1, N]，输入框回显钳制后的页码。 */
+  private commitPageInput(): void {
+    const input = this.pageInput;
+    if (!input) return;
+    const value = Number(input.value);
+    this.jumpToPage(Number.isFinite(value) ? value : 1);
+    input.value = String(this.currentPage());
+  }
+
+  private readonly onPageScroll = (): void => {
+    if (this.syncScheduled) return;
+    this.syncScheduled = true;
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        this.syncScheduled = false;
+        this.syncCurrentPage();
+      });
+    } else {
+      this.syncScheduled = false;
+      this.syncCurrentPage();
+    }
+  };
+
+  /** 二分查找视口中线所在页；getBoundingClientRect 已含 transform: scale，缩放后仍准确。 */
+  private syncCurrentPage(): void {
+    const scroll = this.scroll;
+    if (!scroll || !this.pages.length) return;
+    const scrollRect = scroll.getBoundingClientRect();
+    const probe = scrollRect.top + (scroll.clientHeight || 0) / 2;
+    let low = 0;
+    let high = this.pages.length - 1;
+    let found = 0;
+    while (low <= high) {
+      const middle = (low + high) >> 1;
+      const rect = this.pages[middle].section.getBoundingClientRect();
+      if (rect.top <= probe) {
+        found = middle;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
+      }
+    }
+    this.setCurrentPage(found + 1, false);
+  }
+
+  private setCurrentPage(page: number, forceSync: boolean): void {
+    const count = this.pages.length;
+    if (!count) return;
+    const next = Math.min(count, Math.max(1, Math.trunc(page)));
+    const changed = next !== this.currentPageIndex;
+    this.currentPageIndex = next;
+    if (this.pageInput && document.activeElement !== this.pageInput) this.pageInput.value = String(next);
+    if (this.pageTotal) this.pageTotal.textContent = `/ ${count}`;
+    if (changed || forceSync) this.onRailSync?.();
+  }
+
+  /**
+   * 文档内 <a href> 点击委托（挂在 pageHost，随 events.signal 销毁）：
+   * - `#anchor`：在文档内按 id / [name] 找书签，平滑滚入 this.scroll；不改主窗口 location.hash。
+   * - http(s) / mailto：交系统浏览器；其余协议（javascript: / file: …）只拦截。
+   */
+  private readonly onPageClick = (event: MouseEvent): void => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const target = event.target as Element | null;
+    const link = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+    if (!link || !this.pageHost?.contains(link)) return;
+    const href = (link.getAttribute('href') ?? '').trim();
+    event.preventDefault();
+    if (!href) return;
+    if (href.startsWith('#')) {
+      let name = href.slice(1);
+      try { name = decodeURIComponent(name); } catch { /* 畸形的百分号序列：按原样找书签 */ }
+      this.scrollToAnchor(name);
+      return;
+    }
+    if (EXTERNAL_PROTOCOL.test(href)) this.onOpenExternal?.(href);
+  };
+
+  /** 书签按 docx-preview 实际产出查找：<span id="name">（renderBookmarkStart），兼容 [name]。 */
+  private scrollToAnchor(name: string): void {
+    if (!name || !this.scroll || !this.pageHost) return;
+    let anchor: Element | null = null;
+    try {
+      anchor = this.pageHost.querySelector(`[id="${cssEscape(name)}"], [name="${cssEscape(name)}"]`);
+    } catch {
+      anchor = null;
+    }
+    if (!anchor) anchor = Array.from(this.pageHost.querySelectorAll('[id], [name]')).find(el => el.id === name || el.getAttribute('name') === name) ?? null;
+    if (!anchor) return;
+    const scrollRect = this.scroll.getBoundingClientRect();
+    const rect = anchor.getBoundingClientRect();
+    // getBoundingClientRect 已含 CSS transform（缩放后的实际几何），与大纲定位同口径。
+    const top = Math.max(0, this.scroll.scrollTop + rect.top - scrollRect.top - 16);
+    if (typeof this.scroll.scrollTo === 'function') {
+      try { this.scroll.scrollTo({ top, behavior: 'smooth' }); }
+      catch { this.scroll.scrollTop = top; }
+    } else this.scroll.scrollTop = top;
+  }
+
+  private installNavigation(generation: number): void {
+    if (!this.scroll || !this.pageHost || !this.zoomHost) return;
+    this.navigation = new DocxNavigation(this.scroll, this.pageHost, this.zoomHost, generation);
+    this.navigation.onCurrent = key => { if (!this.destroyed && generation === this.generation) this.onCurrent?.(key); };
+  }
+
+  private applyZoom(mode: ZoomMode, requested?: number): void {
+    const scroll = this.scroll, pageHost = this.pageHost, zoomHost = this.zoomHost;
+    if (!scroll || !pageHost || !zoomHost || this.destroyed) return;
+    const anchor = this.captureAnchor(scroll, zoomHost);
+    const naturalWidth = Math.max(1, pageHost.scrollWidth || pageHost.offsetWidth || scroll.clientWidth);
+    const naturalHeight = Math.max(1, pageHost.scrollHeight || pageHost.offsetHeight);
+    const next = mode === 'fit'
+      ? Math.min(1, Math.max(MIN_ZOOM, (scroll.clientWidth - 32) / naturalWidth))
+      : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, requested ?? 1));
+    this.zoomMode = mode; this.scale = Number.isFinite(next) ? next : 1;
+    pageHost.style.transformOrigin = 'top center';
+    pageHost.style.transform = `scale(${this.scale})`;
+    zoomHost.style.width = `${Math.max(1, naturalWidth * this.scale)}px`;
+    zoomHost.style.height = `${Math.max(1, naturalHeight * this.scale)}px`;
+    this.restoreAnchor(scroll, zoomHost, anchor);
+    this.navigation?.refreshGeometry();
+  }
+
+  private captureAnchor(scroll: HTMLElement, zoomHost: HTMLElement): { x: number; y: number } {
+    return {
+      x: (scroll.scrollLeft + scroll.clientWidth / 2) / Math.max(1, zoomHost.scrollWidth || zoomHost.offsetWidth),
+      y: (scroll.scrollTop + scroll.clientHeight / 2) / Math.max(1, zoomHost.scrollHeight || zoomHost.offsetHeight),
+    };
+  }
+  private restoreAnchor(scroll: HTMLElement, zoomHost: HTMLElement, anchor: { x: number; y: number }): void {
+    const width = Math.max(1, zoomHost.scrollWidth || zoomHost.offsetWidth);
+    const height = Math.max(1, zoomHost.scrollHeight || zoomHost.offsetHeight);
+    scroll.scrollLeft = Math.max(0, anchor.x * width - scroll.clientWidth / 2);
+    scroll.scrollTop = Math.max(0, anchor.y * height - scroll.clientHeight / 2);
+  }
+
+  private applyPaper(): void {
+    const host = this.pageHost;
+    if (!host) return;
+    host.classList.toggle('paper-theme', this.paper !== 'white');
+    host.classList.toggle('paper-white', this.paper === 'white');
+  }
+
+  /** 阅读滤镜不得落到图片上。库若写了内联 filter，这里清掉。 */
+  private clearImageFilters(): void {
+    this.pageHost?.querySelectorAll('img').forEach(img => {
+      img.style.removeProperty('filter');
+      img.style.removeProperty('mix-blend-mode');
+    });
+  }
+
+  private async probeRevisions(generation: number): Promise<void> {
+    try {
+      const info = await docxOpen(this.path) as { revisions?: boolean };
+      if (!this.current(generation)) return;
+      this.revisions = info.revisions === true;
+    } catch (error) {
+      if (!this.current(generation)) return;
+      // 探测失败不等于「没有修订」：如实提示，文档里有修订时用户不至于毫不知情
+      this.revisions = false;
+      this.onNotice?.(copyf('docx.revProbeFail', '修订信息不可用：{0}', errorText(error)));
+    }
+    this.renderRevisionChrome();
+  }
+
+  private renderRevisionChrome(): void {
+    this.revBar?.remove();
+    this.revBar = undefined;
+    if (!this.revisions) {
+      this.revDrawer?.remove();
+      this.revDrawer = undefined;
+      this.revOpen = false;
+      return;
+    }
+    const wrap = this.host.querySelector('.docx-rich');
+    if (!wrap) return;
+    const bar = document.createElement('div');
+    bar.className = 'docx-rev-bar';
+    const badge = document.createElement('span');
+    badge.className = 'docx-rev-badge';
+    badge.textContent = copy('docx.revBadge', '含修订记录');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'docx-rev-open';
+    button.textContent = this.openLabel();
+    button.addEventListener('click', () => this.toggleRevisions(), { signal: this.events.signal });
+    bar.append(badge, button);
+    wrap.prepend(bar);
+    this.revBar = bar;
+    this.ensureRevisionChrome();
+    this.applyDrawer();
+    void this.loadRevisions();
+  }
+
+  private ensureRevisionChrome(): void {
+    if (this.revDrawer || !this.revisions) return;
+    const wrap = this.host.querySelector('.docx-rich');
+    if (!wrap) return;
+    const drawer = document.createElement('aside');
+    drawer.className = 'docx-rev-drawer closed';
+    drawer.setAttribute('aria-label', copy('docx.revTitle', '修订明细'));
+    wrap.append(drawer);
+    this.revDrawer = drawer;
+    this.paintDrawer();
+  }
+
+  private applyDrawer(): void {
+    const drawer = this.revDrawer;
+    if (!drawer) return;
+    drawer.classList.toggle('closed', !this.revOpen);
+    drawer.style.display = this.revOpen ? 'block' : 'none';
+    if (this.revOpen) this.paintDrawer();
+  }
+
+  private async loadRevisions(): Promise<void> {
+    if (!this.revisions || this.revRecords || this.revLoading) return;
+    const token = ++this.revToken;
+    this.revLoading = true;
+    this.revError = '';
+    this.paintDrawer();
+    try {
+      const report = await docxRevisionReport(this.path);
+      if (this.destroyed || token !== this.revToken) return;
+      this.revRecords = report.records;
+      this.updateOpenLabel(report.total);
+    } catch (error) {
+      if (this.destroyed || token !== this.revToken) return;
+      this.revError = error instanceof Error ? error.message : String(error);
+      this.revRecords = null;
+    } finally {
+      if (token === this.revToken) this.revLoading = false;
+      this.paintDrawer();
+    }
+  }
+
+  private openLabel(count?: number): string {
+    if (count == null) return copy('docx.revOpenPending', '查看修订明细');
+    return copyf('docx.revOpen', '查看修订明细 ({0})', count);
+  }
+
+  private updateOpenLabel(count: number): void {
+    const button = this.revBar?.querySelector('.docx-rev-open');
+    if (button) button.textContent = this.openLabel(count);
+  }
+
+  private paintDrawer(): void {
+    const drawer = this.revDrawer;
+    if (!drawer) return;
+    drawer.replaceChildren();
+    const header = document.createElement('header');
+    const title = document.createElement('span');
+    title.textContent = copy('docx.revTitle', '修订明细');
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.className = 'docx-rev-close';
+    close.textContent = copy('docx.revClose', '关闭');
+    close.addEventListener('click', () => this.toggleRevisions(false), { signal: this.events.signal });
+    header.append(title, close);
+    const body = document.createElement('div');
+    body.className = 'docx-rev-body';
+    if (this.revLoading) {
+      const loading = document.createElement('p');
+      loading.className = 'docx-rev-loading';
+      loading.textContent = copy('docx.revLoading', '正在读取修订…');
+      body.append(loading);
+    } else if (this.revError) {
+      const error = document.createElement('p');
+      error.className = 'docx-rev-error';
+      error.textContent = copyf('docx.revFail', '修订报告不可用：{0}', this.revError);
+      body.append(error);
+    } else if (this.revRecords && this.revRecords.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'docx-rev-empty';
+      empty.textContent = copy('docx.revEmpty', '无修订记录。');
+      body.append(empty);
+    } else {
+      for (const record of this.revRecords ?? []) {
+        const row = document.createElement('article');
+        row.className = 'docx-rev-row';
+        const kind = document.createElement('span');
+        kind.className = 'docx-rev-kind';
+        kind.textContent = record.kind === 'del'
+          ? copy('docx.revDel', '删除')
+          : copy('docx.revIns', '插入');
+        const author = document.createElement('span');
+        author.className = 'docx-rev-author';
+        author.textContent = record.author;
+        const date = document.createElement('time');
+        date.className = 'docx-rev-date';
+        date.dateTime = record.date;
+        date.textContent = record.date;
+        const text = document.createElement('p');
+        text.className = 'docx-rev-text';
+        text.textContent = record.text;
+        row.append(kind, author, date, text);
+        body.append(row);
+      }
+    }
+    drawer.append(header, body);
+  }
+
+  private fallback(reason: string): void { if (!this.destroyed) this.onFallbackToText(this.path, reason); }
+  private current(generation: number): boolean { return !this.destroyed && generation === this.generation; }
+  private release(): void {
+    this.controller?.abort(); this.controller = undefined;
+    this.resizeObserver?.disconnect(); this.resizeObserver = undefined;
+    this.navigation?.destroy(); this.navigation = undefined;
+    this.scroll = undefined; this.pageHost = undefined; this.zoomHost = undefined;
+    this.revBar = undefined; this.revDrawer = undefined;
+    this.info = undefined; this.pageInput = undefined; this.pageTotal = undefined;
+    this.pages = []; this.currentPageIndex = 1; this.syncScheduled = false;
+    this.revisions = false; this.revOpen = false; this.revRecords = null;
+    this.revLoading = false; this.revError = '';
+    ++this.revToken;
+  }
+  destroy(): void {
+    if (this.destroyed) return;
+    this.release(); this.destroyed = true; ++this.generation;
+    this.events.abort(); this.host.innerHTML = '';
+  }
+}
+
+/** 整条删除 @import（url(...) 与字符串两种形式，含结尾分号）。 */
+const CSS_IMPORT_RULE = /@import\s+(?:url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)]*)\s*\)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')[^;]*;?/gi;
+/** url(...) 逐个判定：只放行 data:，其余（协议相对 //、http(s):、相对路径）替换为 none。 */
+const CSS_URL_FUNCTION = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)/gi;
+
+function cleanCssUrls(css: string): string {
+  return css
+    .replace(CSS_IMPORT_RULE, '')
+    .replace(CSS_URL_FUNCTION, (match, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
+      const value = (doubleQuoted ?? singleQuoted ?? bare ?? '').trim();
+      return /^data:/i.test(value) ? match : 'none';
+    });
+}
+
+/**
+ * 离线隔离：打开任意 .docx 零外部请求。
+ * 移除可执行 / 可拉取节点，图片只留 data:，并清掉 <style> 与内联 style 中的
+ * @import 与非 data: url(...)。
+ */
+export function sanitizeRenderedDom(root: HTMLElement): void {
+  for (const node of Array.from(root.querySelectorAll('link, script, iframe, object, embed'))) node.remove();
+  for (const el of Array.from(root.querySelectorAll('img, image'))) {
+    for (const attr of ['src', 'href', 'xlink:href']) {
+      const value = el.getAttribute(attr);
+      if (value != null && value !== '' && !/^data:/i.test(value)) el.removeAttribute(attr);
+    }
+    if (el instanceof SVGElement) {
+      const xlink = el.getAttributeNS(XLINK_NS, 'href');
+      if (xlink && !/^data:/i.test(xlink)) el.removeAttributeNS(XLINK_NS, 'href');
+    }
+  }
+  // 事件属性与危险链接：渲染结果来自文档内容，任何 on* 处理器与 javascript: 等危险协议一律去除。
+  // img/image 的 href/xlink:href 已在上面按 data: 白名单处理过，这里跳过以免重复判定。
+  for (const el of [root, ...Array.from(root.querySelectorAll<HTMLElement & SVGElement>('*'))]) {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on')) { el.removeAttribute(attr.name); continue; }
+      if (el.localName === 'img' || el.localName === 'image') continue;
+      if (name === 'href' && !isSafeHref(attr.value)) { el.removeAttribute(attr.name); continue; }
+      if (name === 'xlink:href') {
+        if (attr.namespaceURI === XLINK_NS) {
+          if (!isSafeHref(attr.value)) el.removeAttributeNS(XLINK_NS, 'href');
+        } else if (!isSafeHref(attr.value)) el.removeAttribute(attr.name);
+      }
+    }
+  }
+  for (const style of Array.from(root.querySelectorAll('style'))) {
+    const css = style.textContent ?? '';
+    const clean = cleanCssUrls(css);
+    if (clean !== css) style.textContent = clean;
+  }
+  for (const el of [root, ...Array.from(root.querySelectorAll<HTMLElement>('[style]'))]) {
+    const style = el.getAttribute('style');
+    if (style == null) continue;
+    const clean = cleanCssUrls(style);
+    if (clean !== style) el.setAttribute('style', clean);
+  }
+}
+
+/** 链接只放行 http(s) / mailto 与不带 scheme 的相对地址；javascript: / file: / data: 等一律拒绝。 */
+function isSafeHref(value: string): boolean {
+  const trimmed = value.trim();
+  if (!HAS_SCHEME.test(trimmed)) return true;
+  return EXTERNAL_PROTOCOL.test(trimmed);
+}
+
+function copy(key: string, fallback: string): string {
+  const value = t(key);
+  return value && value !== key ? value : fallback;
+}
+
+/** 书签名进 CSS 属性选择器前转义；无 CSS.escape 时退回普通引号包裹（外层 querySelector 失败还有线性兜底）。 */
+function cssEscape(value: string): string {
+  const escaper = (globalThis as unknown as { CSS?: { escape?: (v: string) => string } }).CSS?.escape;
+  if (typeof escaper === 'function') return escaper(value);
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+}
+
+function copyf(key: string, fallback: string, ...args: Array<string | number>): string {
+  return copy(key, fallback).replace(/\{(\d+)\}/g, (_match, index: string) => String(args[Number(index)] ?? ''));
+}
+

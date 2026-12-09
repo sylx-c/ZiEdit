@@ -1,0 +1,176 @@
+# CI（H-4 正式感外壳）：三平台前端 + Rust 全量门禁。
+# main push 与全部 PR 均执行检查及三平台安装包构建。
+name: ci
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  frontend:
+    name: 前端（tsc + vitest）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # pdfjs-dist 6.4 的 engines 要求 Node >=22.13 或 >=24。
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/verify-installer-licenses.test.mjs
+
+  rust:
+    name: Rust（test + clippy -D warnings + fmt）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: 安装 Linux 系统依赖（tauri 构建）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+
+  licenses:
+    name: 版权来源与许可（固定证据及严格门禁）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: cargo fetch --locked --manifest-path src-tauri/Cargo.toml
+      - run: node scripts/sync-pdfjs-assets.mjs
+      - run: npm run license:check
+
+  # 依赖安全审计（npm + cargo）：独立 job 并行，不阻塞 build。
+  # 真实漏洞不压（无 continue-on-error / ignore）。
+  audit:
+    name: 安全审计（npm audit + cargo audit）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # npm audit 只读 package-lock.json，无需 npm ci；runner 默认官方 registry，audit 端点可用。
+      # 口径分两层：
+      #  1) 生产依赖（--omit=dev）：high 及以上无条件失败，无豁免；
+      #  2) 全量（生产+开发）：经 scripts/audit-dev-exemptions.mjs，仅放行清单内
+      #     「构建期工具链、不随应用分发、上游暂无补丁」的公告（当前：picomatch
+      #     GHSA-fc5q-39xc-vjpf，上游全部版本受影响且未发补丁，vite 最新版仍依赖），
+      #     清单外 high 及以上照旧失败。上游出补丁后升级依赖并删除条目。
+      # 低级别漏报名义上放行，避免离线桌面应用长期被 low/moderate 打红。
+      - name: npm audit（生产依赖，high 及以上失败，无豁免）
+        run: npm audit --omit=dev --audit-level=high
+      - name: npm audit（全量，豁免清单外 high 及以上失败）
+        run: node scripts/audit-dev-exemptions.mjs
+      - uses: dtolnay/rust-toolchain@stable
+      # cargo audit 选 cargo install --locked 而非 rustsec/audit-check@v2.0.0：后者镜像内 cargo-audit
+      # 版本固定偏旧，对本仓库 Cargo.lock version 4 的解析兼容存疑，且 fork PR 上 Checks API 会失败；
+      # cargo install 每次取最新发布版，代价是单个 ubuntu job 多编译几分钟。
+      - name: 安装 cargo-audit
+        run: cargo install cargo-audit --locked
+      # 存在漏洞（vulnerability advisory）即失败；unmaintained 等告警不失败（Tauri 生态里
+      # unmaintained crate 的噪声很大）。
+      - name: cargo audit（src-tauri/Cargo.lock）
+        run: cargo audit --file src-tauri/Cargo.lock
+
+  build:
+    name: tauri build（三平台安装包）
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    needs: [frontend, rust, licenses]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: 安装 Linux 系统依赖（tauri 构建）
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: npm ci
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      # 渠道：CI 产物是正式包，必须显式置 release，否则关于对话框显示「开发版」
+      - run: node scripts/gen-rust-notices.mjs --check
+      - run: node scripts/build-verified.mjs --ci-validated
+        env:
+          ZIEDIT_CHANNEL: release
+          # 7-Zip 解析 NSIS 的缺陷尚无上游修复：Windows 候选包的解包核验走（维护者批准的）静默安装回退。
+          # 见 scripts/verify-installer-licenses.mjs 文件头；上游修复后移除。
+          ZIEDIT_INSTALLER_VERIFY_FALLBACK: ${{ runner.os == 'Windows' && '1' || '0' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ziedit-${{ matrix.os }}
+          path: |
+            src-tauri/target/release/bundle/**
+            .ziedit-work/phase1/build-manifest.json
+          # 构建清单在本地工作目录（点开头的目录）里：默认不收隐藏文件，这里必须收
+          include-hidden-files: true
+          if-no-files-found: error
+  candidate:
+    name: 草稿 Release（候选包）
+    runs-on: ubuntu-latest
+    needs: [build, audit]
+    # v* 标签：只创建一个草稿 Release 并集中上传三平台产物。
+    # 发布步骤不再放进构建矩阵——修前三平台各自 create，竞态产生过同 tag 的多个空草稿。
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: 创建/复用草稿 Release 并上传候选包
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          state=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null || echo missing)
+          if [ "$state" = "false" ]; then
+            echo "Release $tag 已公开发布，禁止覆盖资产" >&2
+            exit 1
+          fi
+          if [ "$state" = "missing" ]; then
+            gh release create "$tag" --draft --generate-notes
+          fi
+          find artifacts -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \) -print0 \
+            | xargs -0 gh release upload "$tag" --clobber
+          manifest=$(find artifacts -path '*ziedit-windows-latest*' -name 'build-manifest.json' | head -1)
+          if [ -n "$manifest" ]; then
+            cp "$manifest" build-manifest.json
+            gh release upload "$tag" build-manifest.json --clobber
+          fi

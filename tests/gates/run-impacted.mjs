@@ -1,0 +1,304 @@
+// run-impacted.mjs —— 按改动文件精准运行受影响的测试与原生门禁（严禁无关陪跑、严禁动辄跑 20 分钟写作或 28 项全矩阵）
+// 用法：
+//   node tests/gates/run-impacted.mjs --dry-run          # 仅打印当前改动对应的最小测试计划，不执行
+//   node tests/gates/run-impacted.mjs                    # 自动检测未提交改动（若干净则取 HEAD~1..HEAD），按需增量构建并只跑受影响项
+//   node tests/gates/run-impacted.mjs --base main        # 对比指定分支/提交计算受影响门禁并执行
+//   node tests/gates/run-impacted.mjs --files a.ts,b.ts  # 手动指定改动文件列表
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { workDir } from '../../scripts/work-dir.mjs';
+
+const THIS_FILE = fileURLToPath(import.meta.url);
+const GATES_DIR = path.dirname(THIS_FILE);
+const REPO_ROOT = path.resolve(GATES_DIR, '..', '..');
+
+/** 所有门禁都经由的三个共享量具：改了它们，静态契约测试之外再跑一个最便宜的原生冒烟（导航门禁 + 标题语料，十余秒）。 */
+export const SHARED_GATE_LIBS = new Set(['gate-lib.mjs', 'gate-criteria.mjs', 'gate-state.mjs']);
+/** 需要 `<corpus.md> <out.json>` 两个位置参数、没有默认语料的历史探针：「只试跑被改的那一个」对它们不成立，交回 run-all / 手动。 */
+export const SELF_RUN_UNSUPPORTED = new Set(['gate-batch1-arrow.mjs', 'gate-batch1-scroll.mjs', 'gate-batch1-physical-ab.mjs', 'gate-walk-f.mjs', 'native-gate-ac36.mjs']);
+
+/**
+ * 进隔离壳二进制或随包资源的原生输入：Rust 源码与 tauri.conf.json 列出的随包资源。
+ * 它们变了，只热更前端不够——而「工作区相对 HEAD 的改动」看不到切分支、拉取带来的 Rust 变化。
+ */
+export const isNativeBuildInput = file => /^src-tauri\/(?!target\/)/.test(file)
+  || ['LICENSE', 'THIRD-PARTY-NOTICES.md', 'src/markdown-view/unicode-emojis.NOTICE.md'].includes(file)
+  || /^public\/(third-party-licenses|font-licenses)\//.test(file);
+
+/**
+ * 根据改动文件列表计算最小验证计划（纯函数，无副作用，便于单测审计）。
+ * 铁律：任何日常改动均不自动加入 writing-20min 或 28 项全量矩阵（仅正式发版封板手动运行）。
+ */
+export function computeImpactPlan(rawFiles) {
+  const files = [...new Set(rawFiles.map(f => String(f).replaceAll('\\', '/').replace(/^\.\//, '')).filter(Boolean))];
+  const plan = {
+    files,
+    runTypecheck: false,
+    runVitest: false,
+    runCargoTest: false,
+    runLicenseCheck: false,
+    runProvenanceTests: false,
+    buildMode: 'none', // 'none' | 'frontend-only' | 'fast-dev-rust'
+    nativeGates: [],   // [{ id, label, cmd, env? }]
+    notes: [],         // 给执行器打印的提示（例如某个被改的门禁脚本不支持单独试跑）
+  };
+  if (files.length === 0) return plan;
+
+  const gatesMap = new Map();
+  // 同一脚本同一语料只跑一次：改了源码又改了它的门禁脚本时，源码映射到的门禁与脚本自检是同一次运行（输出路径不算差异）
+  const gateRuns = new Set();
+  const addGate = (id, label, script, args = [], env = {}) => {
+    const run = `${script}|${args.join(',')}|${Object.entries(env).map(([key, value]) => `${key}=${value}`).join(',')}`;
+    if (gatesMap.has(id) || gateRuns.has(run)) return;
+    gateRuns.add(run);
+    gatesMap.set(id, { id, label, script, args, env });
+  };
+
+  let touchedFrontendProd = false;
+  let touchedRustProd = false;
+
+  for (const f of files) {
+    // 文档与规格不进产物：不触发任何门禁（本地私密资料本就被忽略，不会出现在改动清单里）
+    if (f.startsWith('docs/') || f.startsWith('specs/') || f === 'README.md') {
+      continue;
+    }
+    if (f.startsWith('scripts/')) {
+      // 静态契约测试直接读取并断言验收脚本与其单测（tests/ac-018-native-gates）：脚本改动也要过 vitest
+      plan.runVitest = true;
+      plan.runProvenanceTests = true;
+      if (f.includes('license') || f.includes('font') || f.includes('renderers')) plan.runLicenseCheck = true;
+      continue;
+    }
+    if (f === 'THIRD-PARTY-NOTICES.md' || f === 'LICENSE' || f.startsWith('compliance/') || f.startsWith('public/renderers/') || f === 'package.json' || f === 'package-lock.json') {
+      plan.runLicenseCheck = true;
+    }
+    // 依赖变了：类型与单测都要过（与 §2b.1「每次改代码必跑 L0」同一口径）
+    if (f === 'package.json' || f === 'package-lock.json') { plan.runTypecheck = true; plan.runVitest = true; }
+    if (f.startsWith('tests/gates/')) {
+      const base = path.basename(f);
+      if (base.endsWith('.test.ts')) {
+        plan.runVitest = true;
+      } else if (/^gate-.*\.mjs$/.test(base) && !SHARED_GATE_LIBS.has(base)) {
+        if (SELF_RUN_UNSUPPORTED.has(base)) {
+          // fail-closed 之外还得说清楚：直接试跑只会打印用法退出，报错误导
+          plan.notes.push(`${base} 需要 <corpus.md> <out.json> 两个位置参数，不能单独试跑：请经 run-all.mjs 或手动指定语料验证`);
+          continue;
+        }
+        // 只改了某一个门禁脚本本身：0 秒重编产品，只试跑该门禁验证脚本自身
+        const defaultCorpus = base === 'gate-md-navigation.mjs' ? ['corpus/navigation-headings.md']
+          : base === 'gate-md-surfaces.mjs' || base === 'gate-md-early-input.mjs' || base === 'gate-ir-scroll.mjs' ? ['corpus/dense-500k.md']
+          : [];
+        addGate(`self:${base}`, `验证修改的门禁脚本 ${base}`, base, defaultCorpus);
+      } else {
+        // 共享量具与矩阵 / 构建脚本：静态契约测试盯着它们（gate-criteria.test.ts、ac-018-native-gates 等）；
+        // 三个共享量具再追加一个最便宜的原生冒烟——改坏它们要到下次有人跑门禁才暴露
+        plan.runVitest = true;
+        if (SHARED_GATE_LIBS.has(base)) addGate('smoke:navigation', '共享量具冒烟：Markdown 导航门禁', 'gate-md-navigation.mjs', ['corpus/navigation-headings.md']);
+      }
+      continue;
+    }
+    if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(f) || f.startsWith('tests/')) {
+      plan.runVitest = true;
+      continue;
+    }
+    if (f.startsWith('src-tauri/')) {
+      touchedRustProd = true;
+      plan.runCargoTest = true;
+      if (f.includes('recovery') || f.includes('file_engine') || f.includes('store.rs')) {
+        addGate('recovery', '崩溃恢复与保存门禁', 'run-all.mjs', ['recovery']);
+      }
+      if (f.includes('ooxml') || f.includes('kind_detect')) {
+        addGate('release-formats', '多格式阅读门禁', 'run-all.mjs', ['release-formats']);
+      }
+      continue;
+    }
+    if (f.startsWith('src/') || f.startsWith('public/') || f === 'index.html' || f === 'vite.config.ts' || f === 'tsconfig.json') {
+      touchedFrontendProd = true;
+      plan.runTypecheck = true;
+      plan.runVitest = true;
+
+      // 010 US2：右轨（取样协议、缩略图组件、各适配器）与视口窗口（换窗、阅读锚点）的改动都牵动「地图取样与远跳」。
+      // 最小的原生用例是导航门的取证段：两态 × 两目标各 3 次 + 每个目标一次替身自检（完整 20 次留给故事收口与发版矩阵）。
+      if (/^src\/(common\/rail-(surface|samples)\.ts|common\/scroll-surface\.ts|text-view\/minimap\.ts|shell\/rail-host\.ts|markdown-view\/pm\/rail-adapter\.ts|prose-view\/)/.test(f)
+        || f.startsWith('src/markdown-view/pm/window/')) {
+        addGate('nav:rail', '右轨地图跳转取证门禁（最小：每态每目标 3 次）', 'gate-md-navigation.mjs', ['corpus/navigation-headings.md'],
+          { ZIEDIT_NAV_ONLY: 'rail', ZIEDIT_NAV_REPEAT: '3', ZIEDIT_NAV_SELFCHECK: '2' });
+      }
+
+      // 010 US4：列标尺整行与右轨行的几何（标尺模块、骨架与两份样式）——任何一处改动都可能让标尺与
+      // 轨道的交界错位、多出第二道线或色块。最小的原生用例是标尺定向门禁：六主题 × 100/125/150% × 地图开关。
+      if (f === 'src/shell/ruler.ts' || f === 'index.html' || f === 'src/styles.css' || f === 'src/shell/workbench-refinement.css') {
+        addGate('ruler-rail', '标尺整行与右轨交界门禁（六主题 × 100/125/150% × 地图开关）', 'gate-ruler-rail.mjs');
+      }
+
+      // 随包的 MathJax 组件与数学字体：线程与主线程共用同一份，变了要核对两侧仍然逐像素一致
+      // 阅读面外壳与内核：视口窗口在这里接入阅读面（开关、预热、位置呈现），改了要把窗口相关的快速门禁带上
+      if (f.startsWith('src/markdown-view/pm/view.ts') || f.startsWith('src/markdown-view/pm/kernel.ts')) {
+        addGate('window-editing', '即时渲染按需可编辑窗口门禁', 'gate-md-window-editing.mjs');
+        addGate('surfaces:dense-500k', '密集文档阅读面响应门禁', 'gate-md-surfaces.mjs', ['corpus/dense-500k.md']);
+      }
+      if (f.startsWith('public/renderers/mathjax/') || f.startsWith('public/renderers/font/')) {
+        addGate('math-worker', '公式后台线程门禁', 'gate-md-math-worker.mjs');
+      } else if (f.startsWith('src/markdown-view/math-worker/')) {
+        addGate('math-worker', '公式后台线程门禁', 'gate-md-math-worker.mjs');
+      } else if (f.startsWith('src/markdown-view/pm/nodeviews/code.ts')) {
+        addGate('surfaces:single-js-400k', '大代码块阅读面门禁', 'gate-md-surfaces.mjs', ['corpus/single-js-400k.md']);
+      } else if (f.startsWith('src/markdown-view/pm/window/')) {
+        addGate('window-fast', '视口窗口核心门禁（子集）', 'gate-md-window.mjs', [], { ZIEDIT_WINDOW_ONLY: 'headings,table,dense-500k' });
+        addGate('window-editing', '即时渲染按需可编辑窗口门禁', 'gate-md-window-editing.mjs');
+        addGate('surfaces:dense-500k', '密集文档阅读面响应门禁', 'gate-md-surfaces.mjs', ['corpus/dense-500k.md']);
+      } else if (f.startsWith('src/markdown-view/')) {
+        addGate('md-editing', 'Markdown 编辑门禁', 'gate-md-editing.mjs');
+        addGate('md-navigation', 'Markdown 导航门禁', 'gate-md-navigation.mjs', ['corpus/navigation-headings.md']);
+      } else if (/^src\/(pdf-view|csv-view|docx-rich|pptx-view|prose-view|image-view)\//.test(f)) {
+        addGate('release-formats', '多格式查看与交互门禁', 'run-all.mjs', ['release-formats']);
+      } else if (f.startsWith('src/compare-view/')) {
+        // 对比视图没有原生门禁（恢复门禁只测文本文件的强杀恢复，跑了也是无关陪跑）：只过 L0
+      } else if (f.startsWith('src/shell/')) {
+        addGate('scroll-position', '标签与形态切换位置保持门禁', 'gate-scroll-position.mjs');
+      }
+    }
+  }
+
+  plan.nativeGates = [...gatesMap.values()];
+  if (plan.nativeGates.length > 0) {
+    if (touchedRustProd) plan.buildMode = 'fast-dev-rust';
+    else if (touchedFrontendProd) plan.buildMode = 'frontend-only';
+    else plan.buildMode = 'none'; // 仅修改了门禁脚本自身，直接复用现有隔离构建 EXE
+  }
+  return plan;
+}
+
+/** 上次构建记下的原生输入与现在的原生输入是否一致（任一侧缺文件、散列不同都不一致；没有记录按不一致算）。 */
+export function nativeInputsChanged(built, current) {
+  if (!built || !current) return true;
+  for (const [file, sha] of current) if (built.get(file) !== sha) return true;
+  for (const file of built.keys()) if (!current.has(file)) return true;
+  return false;
+}
+
+/**
+ * 隔离壳该怎么处理：'none'（原样复用）| 'frontend-only'（秒级热更前端）| 'rebuild'（重编 fast-dev 壳）。
+ * 能热更的前提：清单是 fast-dev、上次构建没失败（失败的构建会把旧 exe 留在清单里，热更一次就把 failed 洗成 dev-only）、exe 在、
+ * 原生输入没变。
+ */
+export function chooseBuildAction(plan, manifest, { nativeChanged, exeExists }) {
+  if (plan.nativeGates.length === 0) return 'none';
+  if (plan.buildMode === 'fast-dev-rust') return 'rebuild';
+  if (nativeChanged || !exeExists) return 'rebuild';
+  if (plan.buildMode === 'none') return 'none';
+  const usable = manifest?.mode === 'fast-dev' && manifest.status !== 'failed';
+  return usable ? 'frontend-only' : 'rebuild';
+}
+
+function detectChangedFiles(baseRef) {
+  const git = args => execFileSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true }).trim();
+  if (baseRef) {
+    return git(['diff', '--name-only', `${baseRef}...HEAD`]).split(/\r?\n/).filter(Boolean);
+  }
+  const unstaged = git(['diff', '--name-only', 'HEAD']).split(/\r?\n/).filter(Boolean);
+  const untracked = git(['ls-files', '--others', '--exclude-standard']).split(/\r?\n/).filter(Boolean);
+  const working = [...new Set([...unstaged, ...untracked])];
+  if (working.length > 0) return working;
+  return git(['diff', '--name-only', 'HEAD~1..HEAD']).split(/\r?\n/).filter(Boolean);
+}
+
+/** 此刻工作区的原生输入：路径 → sha256（读不到的记 null）。只哈希进二进制与随包资源的那几百个文件。 */
+function nativeInputsNow() {
+  const names = execFileSync('git', ['-c', 'core.quotePath=false', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+    { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true, maxBuffer: 32 * 1024 * 1024 }).split('\0').filter(isNativeBuildInput);
+  const current = new Map();
+  for (const file of new Set(names)) {
+    try { current.set(file, crypto.createHash('sha256').update(fs.readFileSync(path.join(REPO_ROOT, file))).digest('hex')); }
+    catch { current.set(file, null); }
+  }
+  return current;
+}
+
+/** 上次隔离构建记下的原生输入；清单里没有逐文件记录（旧版清单）时返回 null。 */
+function nativeInputsOf(manifest) {
+  const files = manifest?.sourceAfter?.files;
+  if (!Array.isArray(files)) return null;
+  return new Map(files.filter(item => isNativeBuildInput(String(item.path).replaceAll('\\', '/'))).map(item => [String(item.path).replaceAll('\\', '/'), item.sha256 ?? null]));
+}
+
+function readManifest(manifestPath) {
+  try { return JSON.parse(fs.readFileSync(manifestPath, 'utf8')); } catch { return null; }
+}
+
+function execStep(label, command, args, extraEnv = {}) {
+  console.log(`\n▶ ${label}\n  $ ${command} ${args.join(' ')}`);
+  const started = Date.now();
+  const res = spawnSync(command, args, {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+    windowsHide: true,
+    env: { ...process.env, ...extraEnv },
+  });
+  const sec = ((Date.now() - started) / 1000).toFixed(1);
+  if (res.status !== 0) {
+    console.error(`✖ 失败: ${label} (${sec}s, exit=${res.status})`);
+    process.exit(res.status ?? 1);
+  }
+  console.log(`✔ 通过: ${label} (${sec}s)`);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
+  const argv = process.argv.slice(2);
+  const dryRun = argv.includes('--dry-run');
+  let baseRef = null;
+  let manualFiles = null;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--base') baseRef = argv[++i];
+    else if (argv[i] === '--files') manualFiles = (argv[++i] ?? '').split(',');
+  }
+
+  const changed = manualFiles ?? detectChangedFiles(baseRef);
+  const plan = computeImpactPlan(changed);
+  const runDir = process.env.ZIEDIT_GATE_RUN_DIR ? path.resolve(process.env.ZIEDIT_GATE_RUN_DIR) : workDir('gates-run');
+  const manifestPath = path.join(runDir, 'native-gate-build/gate-build.json');
+  const manifest = readManifest(manifestPath);
+  const nativeChanged = nativeInputsChanged(nativeInputsOf(manifest), nativeInputsNow());
+  const action = chooseBuildAction(plan, manifest, { nativeChanged, exeExists: Boolean(manifest?.exe && fs.existsSync(manifest.exe)) });
+
+  console.log('=== 增量测试与门禁计划（改哪测哪，拒绝全量陪跑） ===');
+  console.log(`改动文件 (${plan.files.length}): ${plan.files.slice(0, 12).join(', ')}${plan.files.length > 12 ? ' ...' : ''}`);
+  console.log(`L0 快检: tsc=${plan.runTypecheck} | vitest=${plan.runVitest} | cargo=${plan.runCargoTest} | license=${plan.runLicenseCheck} | provenance=${plan.runProvenanceTests}`);
+  console.log(`隔离构建动作: ${action}（原生输入${nativeChanged ? '已' : '未'}变化）`);
+  console.log(`定向原生门禁 (${plan.nativeGates.length}): ${plan.nativeGates.length ? plan.nativeGates.map(g => g.id).join(', ') : '无需运行原生门禁'}`);
+  for (const note of plan.notes) console.log(`提示: ${note}`);
+
+  if (dryRun) process.exit(0);
+
+  if (plan.runTypecheck) execStep('TypeScript 类型检查', process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit']);
+  if (plan.runVitest) execStep('前端单元测试 (Vitest)', process.execPath, ['node_modules/vitest/vitest.mjs', 'run', '--maxWorkers=4']);
+  if (plan.runCargoTest) execStep('Rust 单元测试', 'cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml']);
+  if (plan.runLicenseCheck) execStep('开源许可证核验', process.execPath, ['scripts/verify-license-compliance.mjs']);
+  if (plan.runProvenanceTests) execStep('构建溯源与验收契约单测', process.execPath, ['--test', 'scripts/build-provenance.test.mjs', 'scripts/release-acceptance.test.mjs', 'scripts/gate-state.test.mjs', 'scripts/publish-release.test.mjs', 'scripts/capture-website-assets.test.mjs', 'scripts/verify-installer-licenses.test.mjs']);
+
+  if (plan.nativeGates.length > 0 && process.platform === 'win32') {
+    // 跑原生门禁前先清掉自建的陈旧隔离 profile：每次门禁新建一份、不清理会堆到上千个目录并耗尽磁盘
+    try {
+      const { sweepGateProfiles } = await import('./gate-lib.mjs');
+      const swept = sweepGateProfiles();
+      if (swept.removed) console.log(`已清理 ${swept.removed} 个陈旧的门禁隔离 profile`);
+    } catch {}
+    if (action === 'rebuild') {
+      execStep('首次构建/更新 fast-dev 隔离壳', process.execPath, ['tests/gates/prepare-gate-build.mjs', '--build', '--fast-dev', '--refresh']);
+    } else if (action === 'frontend-only') {
+      execStep('前端 6.5s 秒级热更（0 秒 Rust 编译）', process.execPath, ['tests/gates/prepare-gate-build.mjs', '--frontend-only']);
+    }
+
+    for (const gate of plan.nativeGates) {
+      const resolvedArgs = gate.args.map(a => a.startsWith('corpus/') ? path.join(runDir, a) : a);
+      if (gate.script !== 'run-all.mjs' && gate.script !== 'gate-scroll-position.mjs') {
+        resolvedArgs.push(path.join(runDir, 'results', `impacted-${gate.id.replaceAll(':', '-')}.json`));
+      }
+      execStep(`定向门禁 [${gate.id}] ${gate.label}`, process.execPath, [path.join(GATES_DIR, gate.script), ...resolvedArgs], gate.env);
+    }
+  }
+  console.log('\n✔ 增量验证全部完成。');
+}

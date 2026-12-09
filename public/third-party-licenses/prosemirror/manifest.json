@@ -1,0 +1,331 @@
+{
+  "schemaVersion": 1,
+  "status": "REVIEW_COMPLETE_INTEGRATED",
+  "reviewDate": "2026-11-23",
+  "meaning": "Original license texts and Atlassian Apache-2.0 supplements for the exact ProseMirror packages locked in package.json / package-lock.json and distributed with ZiEdit.",
+  "packages": [
+    {
+      "name": "prosemirror-model",
+      "version": "1.25.13",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-model/-/prosemirror-model-1.25.13.tgz",
+      "integrity": "sha512-MlDMWGjYXaYOeCiO17jcybntCOzPnN+97U0809ke2QsgPtxW3n5/sD6ZKyJONUgMw1iP93ohZTjeKjnRJ7L6kQ==",
+      "archiveSHA256": "d7cb62718cc012c2eeda679512d3f409220ab15a782fe8a61bd08c010e015a0f",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-model-1.25.13/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-state",
+      "version": "1.4.4",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-state/-/prosemirror-state-1.4.4.tgz",
+      "integrity": "sha512-6jiYHH2CIGbCfnxdHbXZ12gySFY/fz/ulZE333G6bPqIZ4F+TXo9ifiR86nAHpWnfoNjOb3o5ESi7J8Uz1jXHw==",
+      "archiveSHA256": "ad3eb60bd6db8e74b2576dc0b7c2800d6def362e0e990c9fb108fc4b724ee651",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-state-1.4.4/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-view",
+      "version": "1.43.0",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-view/-/prosemirror-view-1.43.0.tgz",
+      "integrity": "sha512-MZOUuhD+Gv7Cp7UlgvyhptUfb920NkLBgymhyhaM8xp+JXQyLhkssS2EXZvMI3ZU3vRoz5z7mRC32udVgNYHqg==",
+      "archiveSHA256": "5547787a848b0c7c672f59e320cf969d032f0513f90bc1bf6a958c32365a4d07",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-view-1.43.0/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-transform",
+      "version": "1.12.7",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-transform/-/prosemirror-transform-1.12.7.tgz",
+      "integrity": "sha512-/e87cbxcM5WJOJrL1IrM9gJqO3EK8LdQoPvs+r4ss1lRO5t5QeqkU0SlmDvcitCSDUbm8s/MxbBB6ds4pY6Xlg==",
+      "archiveSHA256": "f8ee05332904aed3f30d34b1f828617d95bcc45a98ff7471b3896ecd3c531aff",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-transform-1.12.7/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-commands",
+      "version": "1.7.2",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-commands/-/prosemirror-commands-1.7.2.tgz",
+      "integrity": "sha512-q6Q6szxqdu9Xd6EcdKsqXghu5nQdZTpB4Q9yd04WRc7/jt763e/rT60Owh0L1GYY+T46o5rD+9lEN36dZS43tw==",
+      "archiveSHA256": "7cca5b9379ff9f83d6bb54d69373e79715cad1f33d8b73d5cb604bc5e73e90d0",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-commands-1.7.2/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-keymap",
+      "version": "1.2.3",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-keymap/-/prosemirror-keymap-1.2.3.tgz",
+      "integrity": "sha512-4HucRlpiLd1IPQQXNqeo81BGtkY8Ai5smHhKW9jjPKRc2wQIxksg7Hl1tTI2IfT2B/LgX6bfYvXxEpJl7aKYKw==",
+      "archiveSHA256": "3131823ce73eaf3487cada22c85b76349da02c114dee3de696f4c1c3c645ca8c",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-keymap-1.2.3/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-history",
+      "version": "1.5.2",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-history/-/prosemirror-history-1.5.2.tgz",
+      "integrity": "sha512-/VCI9OUPT69PzzoKmLJ6xLTkMCXmpt/M6/tOlctR5DjSAinniYgjkw6Ao/Obmq/f5mG5csTQi6a9AWhwFVLSNA==",
+      "archiveSHA256": "2b1e6a5d0c052ffd4a61d1186c51b4a38737baa0dac266ee589724986a129baa",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-history-1.5.2/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-inputrules",
+      "version": "1.7.0",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-inputrules/-/prosemirror-inputrules-1.7.0.tgz",
+      "integrity": "sha512-8osbijqTD9BtFWbtWbrJ47zvwwiC4/+Y993VzCKRYjPw3jK+CixvRlFu7UgT6mExqPnu12WOh+IF9l6921vqhA==",
+      "archiveSHA256": "3692458981593ea1aa24fdd4b859c46a5fffddcb5eb6a6e62465726cbbd0d2f5",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-inputrules-1.7.0/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-tables",
+      "version": "1.8.5",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-tables/-/prosemirror-tables-1.8.5.tgz",
+      "integrity": "sha512-V/0cDCsHKHe/tfWkeCmthNUcEp1IVO3p6vwN8XtwE9PZQLAZJigbw3QoraAdfJPir4NKJtNvOB8oYGKRl+t0Dw==",
+      "archiveSHA256": "589a633cd06d12c0ab2a210846ea208d3be9dd37f5b068be19f437733f22089b",
+      "copyright": "Copyright (C) 2015-2016 by Marijn Haverbeke <marijnh@gmail.com> and others",
+      "licenseConclusion": "MIT package LICENSE plus Apache-2.0 for the two explicitly identified Atlassian-derived selection-range implementations",
+      "documents": [
+        {
+          "path": "packages/prosemirror-tables-1.8.5/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1099,
+          "sha256": "d1d2046ebbe6362f9ad8fd4d62e9074f2553f289c0e1de895a650f10ba5f4239"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/ATLASSIAN-ROOT-LICENSE",
+          "originalPath": "atlassian-fixed/LICENSE",
+          "role": "original-atlassian-copyright-and-license-notice",
+          "bytes": 558,
+          "sha256": "cdbe644bb0fadc839ca30054b1cd4868167674e411852651df94f741302992ba"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/ATLASSIAN-EDITOR-TABLES-LICENSE",
+          "originalPath": "atlassian-fixed/editor__editor-tables__LICENSE",
+          "role": "original-atlassian-copyright-and-license-notice",
+          "bytes": 558,
+          "sha256": "e31dc3cac2138334fcd8ba33eaac1dc10e20bf0df03ae9396efe5aa6fd06aa8d"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/ATLASSIAN-APACHE-2.0.txt",
+          "originalPath": "atlassian-fixed/Apache-2.0.txt",
+          "role": "official-standard-license-supplement",
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-gapcursor",
+      "version": "1.4.1",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-gapcursor/-/prosemirror-gapcursor-1.4.1.tgz",
+      "integrity": "sha512-pMdYaEnjNMSwl11yjEGtgTmLkR08m/Vl+Jj443167p9eB3HVQKhYCc4gmHVDsLPODfZfjr/MmirsdyZziXbQKw==",
+      "archiveSHA256": "961e88b82ce7f434cc781ba644a82810461cf9ba3993834f654384c493998eba",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-gapcursor-1.4.1/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-dropcursor",
+      "version": "1.8.4",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-dropcursor/-/prosemirror-dropcursor-1.8.4.tgz",
+      "integrity": "sha512-VmKxhcA6a+h5oPSYmfF1ZNeQqPbyYaIxqZsKqeYCyTlPtrjUgNaHL3P8vVaO19oqAV0zuaM/axkowZHrB1P3Tg==",
+      "archiveSHA256": "9edb239ccca1818663e6049c728bf37c2e0e39a847f452c7b700e3e83bdee4ea",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-dropcursor-1.8.4/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-schema-list",
+      "version": "1.6.1",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-schema-list/-/prosemirror-schema-list-1.6.1.tgz",
+      "integrity": "sha512-QiL/QjgCWr+3Mhukm48E5d3XCC8lVEIanixGkXbWKUyxCUGy4ntVffFapmMwQ4vxhZw+8i7117W2N6FSyqyWfA==",
+      "archiveSHA256": "a375c927b071640c53dbe6a568c4c8b89bf8eba4d29dd5777aa1221e17b4f055",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/prosemirror-schema-list-1.6.1/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "orderedmap",
+      "version": "2.1.1",
+      "dependencyClass": "transitive-candidate",
+      "resolved": "https://registry.npmjs.org/orderedmap/-/orderedmap-2.1.1.tgz",
+      "integrity": "sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==",
+      "archiveSHA256": "9ad98abe6ac4156daef2232d7c1d2c8b3681545604c54f7f3754e791f12c168d",
+      "copyright": "Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/orderedmap-2.1.1/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1100,
+          "sha256": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "rope-sequence",
+      "version": "1.3.4",
+      "dependencyClass": "transitive-candidate",
+      "resolved": "https://registry.npmjs.org/rope-sequence/-/rope-sequence-1.3.4.tgz",
+      "integrity": "sha512-UT5EDe2cu2E/6O4igUr5PSFs23nvvukicWHx6GnOPlHAiiYbzNuCRQCuiUdHJQcqKalLKlrYJnjY0ySGsXNQXQ==",
+      "archiveSHA256": "2a483ee02e5a21b59b63a29bca162e6aa2cd8fafb474261040c3d8538a1f067c",
+      "copyright": "Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin>",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/rope-sequence-1.3.4/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1089,
+          "sha256": "530424aebdd0e73f53238d1f89df250057bc8d8ce090cf5954197fadce5bf226"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "w3c-keyname",
+      "version": "2.2.8",
+      "dependencyClass": "transitive-candidate",
+      "resolved": "https://registry.npmjs.org/w3c-keyname/-/w3c-keyname-2.2.8.tgz",
+      "integrity": "sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ==",
+      "archiveSHA256": "05d21484026d1f2dd842c843181e391e66d60f1d5dff292d562c3f40302dab36",
+      "copyright": "Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "documents": [
+        {
+          "path": "packages/w3c-keyname-2.2.8/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1100,
+          "sha256": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884"
+        }
+      ],
+      "review": []
+    }
+  ],
+  "complianceEvidence": "compliance/third-party-sources/prosemirror/manifest.json",
+  "review": []
+}

@@ -1,0 +1,30 @@
+Liberation Sans 2.1.5 — SIL Open Font License 1.1 — shipped PDF standard font
+
+ZiEdit ships the four unmodified LiberationSans TrueType files from the official liberation-fonts 2.1.5
+binary release (liberation-fonts-ttf-2.1.5.tar.gz, tag published 2021-09-30). They replace the Liberation Sans
+1.07.4 files bundled inside pdfjs-dist 6.4.299, which are GPL v2 with the Liberation font exception; that GPL
+build is no longer distributed. pdf.js loads these fonts by file name for PDFs without embedded Helvetica/Arial
+fonts, so the file names are kept and only the bytes change (scripts/sync-pdfjs-assets.mjs overlays them into
+public/pdfjs-assets/standard_fonts/ and writes LICENSE_LIBERATION from the OFL text).
+The files are the unmodified upstream release; "Liberation" is a Reserved Font Name under the OFL and is kept
+only because nothing was modified.
+
+License: SIL Open Font License, Version 1.1 — liberation-2.1.5/LICENSE (this directory), shipped as
+public/font-licenses/OFL-Liberation.txt and public/pdfjs-assets/standard_fonts/LICENSE_LIBERATION.
+The OFL has no corresponding-source obligation; the release archive is kept here as provenance evidence only.
+
+Source archive: liberation-fonts-ttf-2.1.5.tar.gz (this directory)
+Download URL: https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fonts-ttf-2.1.5.tar.gz
+Release page: https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5
+Archive SHA-256: 7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0
+Archive SHA-512: b9f178fae43c9214ba6de36c6da613fcf59bd98084058afaaa9151d00f2406942bc360430be0a8f35ea6b5529146eef371c7cf75bdd7910403d449254f943fed
+Archive size: 2385008 bytes
+Upstream source repository: https://github.com/liberationfonts/liberation-fonts/tree/2.1.5
+Embedded name table (all four files): Version 2.1.5; "Licensed under the SIL Open Font License, Version 1.1";
+http://scripts.sil.org/OFL; "Digitized data copyright (c) 2010 Google Corporation. Copyright (c) 2012 Red Hat, Inc."
+
+Shipped TTF SHA-256 (identical in liberation-2.1.5/ and in public/pdfjs-assets/standard_fonts/ after sync):
+LiberationSans-Regular.ttf 76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8
+LiberationSans-Bold.ttf 788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173
+LiberationSans-Italic.ttf e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0
+LiberationSans-BoldItalic.ttf 698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee

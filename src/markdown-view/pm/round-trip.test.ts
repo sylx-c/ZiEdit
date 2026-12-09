@@ -1,0 +1,255 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DOMParser, DOMSerializer } from 'prosemirror-model';
+
+import { TextSelection } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
+import { MarkdownKernel } from './kernel';
+import { parseMarkdown, parseMarkdownSafely } from './markdown-parser';
+import { serializeMarkdown } from './markdown-writer';
+import { markdownSchema } from './schema';
+import { InlineRevealController, inlineRevealKey, inlineRevealPlugin, syntaxEdges } from './inline-reveal';
+
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect() as DOMRect;
+
+const revealed: MarkdownKernel[] = [];
+afterEach(() => { revealed.splice(0).forEach(kernel => kernel.destroy()); document.body.replaceChildren(); });
+
+const mixed = [
+  '---\nname: 示例  \n...',
+  'Underlined title\n================',
+  '## ATX',
+  'First  \nsecond and **strong *em***, ~~strike~~, ==mark==, x^2^, H~2~O, <u>字</u>, :smile: and `` `code` ``.',
+  'Link [direct](https://example.invalid/doc "title"), [ref][key], <https://example.invalid/>, and ![alt *text*](./pic.png).',
+  '> [!TIP]\n> on a line\n>\n> > nested quote',
+  '3) order\n   - [x] checked\n   - [ ] pending\n4) next',
+  '- loose\n\n  second paragraph\n\n- another',
+  '~~~~ ts example\n```\nx\n~~~~',
+  '    indented code',
+  '* * *',
+  '| A\\|B | C |\n| :--- | ---: |\n| 1 | <br> |',
+  'Inline $x$ and \\(y\\) and \\[z\\].',
+  '$$\n  a+b\n$$',
+  '\\[ a + b \\]',
+  '\\begin{aligned}\na &= b\n\\end{aligned}',
+  '```mermaid\ngraph LR\n  A --> B\n```',
+  '[TOC]',
+  'Footnote[^one].',
+  '[^one]: a footnote\n\n    second paragraph',
+  '<details open>\n<summary>**Summary**</summary>\nBody\n</details>',
+  'before <custom data-x="1">**literal** &amp;</custom> after',
+  '  <!-- raw comment  -->',
+  '[key]: https://example.invalid/ref "raw  title"',
+  '```unclosed\n  literal\n',
+].join('\n\n');
+
+function rawParts(doc: ReturnType<typeof parseMarkdown>): string[] {
+  const raw: string[] = [];
+  doc.descendants(node => {
+    if (node.type.name === 'front_matter') raw.push(node.attrs.raw);
+    else if (node.type.name === 'raw_block' || node.type.name === 'raw_inline') raw.push(node.textContent);
+  });
+  return raw;
+}
+
+describe('Markdown conversion', () => {
+  it('round trips the mixed grammar with source style and opaque regions', () => {
+    const doc = parseMarkdown(mixed);
+    const written = serializeMarkdown(doc);
+    expect(parseMarkdown(written).toJSON()).toEqual(doc.toJSON());
+    expect(rawParts(doc)).toEqual([
+      '---\nname: 示例  \n...',
+      '<custom data-x="1">**literal** &amp;</custom>',
+      '  <!-- raw comment  -->',
+      '[key]: https://example.invalid/ref "raw  title"',
+      '```unclosed\n  literal\n',
+    ]);
+    expect(written).toContain('Underlined title\n===');
+    expect(written).toContain('~~~~ ts example\n```\nx\n~~~~');
+  });
+
+  it.each(['', '\n\n', 'Title\n===\n\n', mixed])('reuses the original bytes on no-op and writes LF only', source => {
+    const write = vi.fn(serializeMarkdown);
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc: parseMarkdown(source), write });
+    expect(new TextEncoder().encode(kernel.captureSave().text)).toEqual(new TextEncoder().encode(source));
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('normalizes CRLF, CR, LF and mixed endings identically before tokenization', () => {
+    const tree = parseMarkdown(mixed).toJSON();
+    for (const eol of ['\r\n', '\r', '\n']) expect(parseMarkdown(mixed.replace(/\n/g, eol)).toJSON()).toEqual(tree);
+    let i = 0;
+    expect(parseMarkdown(mixed.replace(/\n/g, () => ['\n', '\r', '\r\n'][i++ % 3]!)).toJSON()).toEqual(tree);
+  });
+
+  it('preserves raw regions after an edit and caches the resulting serialization', () => {
+    const doc = parseMarkdown(mixed);
+    const write = vi.fn(serializeMarkdown);
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source: mixed, doc, write });
+    let heading = 0;
+    doc.descendants((node, pos) => { if (!heading && node.type.name === 'heading') heading = pos; });
+    kernel.dispatch(kernel.state.tr.insertText('Edited ', heading + 1));
+    const save = kernel.captureSave();
+    expect(save.text).toContain('Edited Underlined title');
+    for (const source of rawParts(doc)) expect(save.text).toContain(source);
+    expect(rawParts(parseMarkdown(save.text))).toEqual(rawParts(doc));
+    expect(kernel.captureSave().text).toBe(save.text);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a failed writer dirty and stops before the persistence callback', () => {
+    const write = vi.fn(serializeMarkdown);
+    const persist = vi.fn();
+    const source = '| a |\n| --- |';
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc: parseMarkdown(source), write });
+    const cell = kernel.state.doc.firstChild!.firstChild!.firstChild!;
+    kernel.dispatch(kernel.state.tr.setNodeMarkup(2, null, { ...cell.attrs, colspan: 2 }));
+    expect(() => persist(kernel.captureSave().text)).toThrow(/without spans/);
+    expect(persist).not.toHaveBeenCalled();
+    expect(kernel.dirty).toBe(true);
+    expect(kernel.state.doc.firstChild!.firstChild!.firstChild!.attrs.colspan).toBe(2);
+  });
+
+  it('keeps unclosed blocks and unknown inline HTML opaque', () => {
+    for (const source of ['$$\n  open', '~~~lua\n  open', 'before <u>open **raw**']) {
+      const parsed = parseMarkdownSafely(source);
+      expect(parsed.ok).toBe(true);
+      if (parsed.ok) {
+        expect(serializeMarkdown(parsed.doc)).toContain(rawParts(parsed.doc)[0]);
+        expect(rawParts(parsed.doc)[0]).toBe(source.replace(/^before /, ''));
+      }
+    }
+  });
+
+  it.each(['# Heading \\#', '\\---', '[empty]() and ![alt]()', '<br>', '| a | b |\n| --- | --- |\n| `x\\|y` | one&#10;two |'])('preserves inline and table boundaries for %s', source => {
+    const doc = parseMarkdown(source);
+    expect(parseMarkdown(serializeMarkdown(doc)).toJSON()).toEqual(doc.toJSON());
+  });
+
+  it('uses standard Markdown for ordinary formatting, links, and images', () => {
+    const source = 'A **bold**, *slanted*, ~~removed~~, [link](https://example.invalid/) and ![image](a.png).';
+    expect(serializeMarkdown(parseMarkdown(source))).toBe(source);
+  });
+
+  it('keeps Markdown delimiters for intraword formatting (CJK text has no spaces) instead of falling back to HTML tags', () => {
+    const source = '这是**重点**内容和*强调*文字，另有~~删除~~与 a**b**c';
+    expect(serializeMarkdown(parseMarkdown(source))).toBe(source);
+    expect(serializeMarkdown(parseMarkdown(source))).not.toMatch(/<\/?(?:strong|em|del)>/);
+  });
+
+  it('<kbd> 是独立的 keyboard 标记（不是行内代码）：未编辑保存字节不变，编辑后写回仍是 <kbd>…</kbd>，与其它标记的嵌套往返稳定', () => {
+    const source = 'Press <kbd>Ctrl</kbd>+<kbd>C</kbd>, then <strong><kbd>Enter</kbd></strong>, <kbd>Shift</kbd> + <code>x</code>.';
+    const doc = parseMarkdown(source);
+    const markNames: string[] = [];
+    doc.descendants(node => { if (node.isText && node.text === 'Ctrl') markNames.push(...node.marks.map(mark => mark.type.name)); });
+    expect(markNames).toEqual(['keyboard']); // 修前：['code']
+    const written = serializeMarkdown(doc);
+    // 写回仍是 <kbd>；行内代码照旧用反引号、加粗照旧用 **、字面加号照旧转义（这些是 writer 既有的确定性规范化，不受新标记影响）
+    const expected = 'Press <kbd>Ctrl</kbd>\\+<kbd>C</kbd>, then **<kbd>Enter</kbd>**, <kbd>Shift</kbd> \\+ `x`.';
+    expect(written).toBe(expected);
+    expect(written).not.toContain('`Ctrl`');
+    expect(parseMarkdown(written).toJSON()).toEqual(doc.toJSON());
+    // 嵌套顺序互换（<kbd><em>…</em></kbd>）与首尾空白：写出按标记秩排序，重解析后同一份文档
+    const swapped = parseMarkdown('<kbd><em>Shift</em></kbd> and <kbd> Ctrl + C </kbd>');
+    const swappedWritten = serializeMarkdown(swapped);
+    expect(swappedWritten).toBe('*<kbd>Shift</kbd>* and <kbd> Ctrl + C </kbd>'); // em 照旧写 `*`；kbd 内首尾空白原样
+    expect(parseMarkdown(swappedWritten).toJSON()).toEqual(swapped.toJSON());
+    const write = vi.fn(serializeMarkdown);
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc, write });
+    expect(kernel.captureSave().text).toBe(source); // 未编辑：原始字节
+    expect(write).not.toHaveBeenCalled();
+    kernel.dispatch(kernel.state.tr.insertText('Please ', 1));
+    expect(kernel.getMarkdown()).toBe(`Please ${expected}`);
+  });
+
+  it('uses inert default DOM descriptions for links and images', () => {
+    const schema = markdownSchema;
+    const serializers = DOMSerializer.fromSchema(schema);
+    const link = schema.marks.link.create({ href: 'https://example.invalid/' });
+    const image = schema.nodes.image.create({ src: 'https://example.invalid/pic.png', alt: '<alt>' });
+    expect(serializers.marks.link!(link, true)).toEqual(['a', { 'data-md-link': '', title: null }, 0]);
+    expect(serializers.nodes.image!(image)).toEqual(['span', { 'data-image-placeholder': '', role: 'img', 'aria-label': '<alt>' }, '<alt>']);
+    const unknown = 'Inline <a href="javascript:noop" onclick="noop">**opaque**</a> end.';
+    expect(rawParts(parseMarkdown(unknown))).toEqual(['<a href="javascript:noop" onclick="noop">**opaque**</a>']);
+  });
+
+  it('DOM 边界校验：拖入的 HTML 里颜色声明与列表起始号不得原样进入文档', () => {
+    const host = document.createElement('div');
+    host.innerHTML = '<p><span data-md-color="red;position:fixed;inset:0">x</span> <span data-md-color="#FF0000">y</span></p>'
+      + '<ol start="abc"><li>a</li></ol><ol start="4"><li>b</li></ol>';
+    const doc = DOMParser.fromSchema(markdownSchema).parse(host);
+    const paragraph = doc.firstChild!;
+    expect(paragraph.child(0).marks.map(m => m.type.name)).toEqual([]);
+    expect(paragraph.child(1).marks.find(m => m.type.name === 'text_color')?.attrs.color).toBe('#ff0000');
+    expect(doc.child(1).attrs.order).toBe(1);
+    expect(doc.child(2).attrs.order).toBe(4);
+  });
+});
+
+describe('就地展开编辑后的往返保真（行内语法按光标展开）', () => {
+  /** 展开第一处行内标记，把它正文的第一个字换成「新」，光标移出收起；返回写出的 Markdown、重解析的文档与视图。 */
+  function editRevealed(source: string): { text: string; reparsed: ReturnType<typeof parseMarkdown>; view: EditorView; firstMarked: (state: EditorView['state']) => number } {
+    const doc = parseMarkdown(source);
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc, write: serializeMarkdown, plugins: [inlineRevealPlugin()] });
+    kernel.attachTransientController(new InlineRevealController());
+    revealed.push(kernel);
+    const view = kernel.mount(document.body.appendChild(document.createElement('div')));
+    const firstMarked = (state: EditorView['state']) => {
+      let inside = -1;
+      state.doc.descendants((node, pos) => { if (inside < 0 && node.isText && node.marks.length) inside = pos + 1; return inside < 0; });
+      return inside;
+    };
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, firstMarked(view.state))));
+    const active = inlineRevealKey.getState(view.state)!.active!;
+    const open = syntaxEdges(active.originalMarkdown).open;
+    view.dispatch(view.state.tr.insertText('新', active.from + open, active.from + open + 1));
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.doc.firstChild!.content.size)));
+    const text = kernel.getMarkdown(); // 保存路径：收起 + 序列化（含末尾换行）
+    return { text, reparsed: parseMarkdown(text), view, firstMarked };
+  }
+
+  /** 文档里带标记的文字：标记名列表 + 文字。 */
+  function marked(doc: ReturnType<typeof parseMarkdown>): Array<[string[], string]> {
+    const out: Array<[string[], string]> = [];
+    doc.descendants(node => {
+      if (node.isText && node.marks.length) out.push([node.marks.map(mark => mark.type.name), node.text!]);
+      return true;
+    });
+    return out;
+  }
+
+  it.each([
+    ['**重点**', ['strong'], '**新点**', '新点'],
+    ['*斜体*', ['em'], '*新体*', '新体'],
+    ['~~删除~~', ['strikethrough'], '~~新除~~', '新除'],
+    ['`代码`', ['code'], '`新码`', '新码'],
+    ['==高亮==', ['highlight'], '<mark>新亮</mark>', '新亮'],
+    ['^上标^', ['superscript'], '<sup>新标</sup>', '新标'],
+    ['~下标~', ['subscript'], '<sub>新标</sub>', '新标'],
+    ['<u>下划</u>', ['underline'], '<u>新划</u>', '新划'],
+    ['[官网](https://example.com "标题")', ['link'], '[新网](https://example.com "标题")', '新网'],
+  ])('%s：改字后移出 → 写出 %s、重解析标记不变、再保存再打开一致', (markdown, marks, written, inner) => {
+    const { text, reparsed } = editRevealed(`前 ${markdown} 后\n`);
+    expect(text).toBe(`前 ${written} 后\n`);
+    expect(marked(reparsed)).toEqual([[marks, inner]]);
+    const link = reparsed.firstChild!.firstChild!.marks.find(mark => mark.type.name === 'link');
+    if (link) expect(link.attrs).toEqual({ href: 'https://example.com', title: '标题' });
+    expect(`${serializeMarkdown(reparsed)}\n`).toBe(text); // 再保存一次（写入器不输出末尾换行，保存层按原文件特征补）
+  });
+
+  it('就地改成未闭合：退回普通文本，写出时定界符按字面转义，重解析仍是同一段纯文本', () => {
+    const { text, reparsed, view, firstMarked } = editRevealed('前 **重点** 后\n');
+    expect(text).toBe('前 **新点** 后\n');
+    expect(marked(reparsed)).toEqual([[['strong'], '新点']]);
+    // 重新展开并把结尾定界符删掉
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, firstMarked(view.state))));
+    const active = inlineRevealKey.getState(view.state)!.active!;
+    view.dispatch(view.state.tr.delete(active.to - 1, active.to));
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.doc.firstChild!.content.size)));
+    const unclosed = revealed[revealed.length - 1]!.getMarkdown();
+    expect(unclosed).toBe('前 \\*\\*新点\\* 后\n');
+    expect(marked(parseMarkdown(unclosed))).toEqual([]);
+    expect(parseMarkdown(unclosed).textContent).toBe('前 **新点* 后');
+  });
+});

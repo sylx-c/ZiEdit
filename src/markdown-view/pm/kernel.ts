@@ -1,0 +1,253 @@
+import type { Node as MarkdownDocument } from 'prosemirror-model';
+import { history, redo, undo } from 'prosemirror-history';
+import { baseKeymap } from 'prosemirror-commands';
+import { keymap } from 'prosemirror-keymap';
+import { EditorState, Plugin, type Transaction } from 'prosemirror-state';
+import { EditorView, type DirectEditorProps, type NodeViewConstructor } from 'prosemirror-view';
+import { toLf } from '../../common/text';
+
+export type MarkdownRenderMode = 'md' | 'wysiwyg';
+
+/** 阅读面的视口窗口控制器（pm/window）向内核自报的窄接口：形态切换时内核叫它接管或让位（D02）。 */
+export interface WindowRenderHost {
+  setRenderMode(mode: MarkdownRenderMode): void;
+}
+
+/**
+ * 序列化 / 保存 / 切换模式边界上的瞬态视图态控制器（如行内语法就地展开）。
+ * 展开把一小段行内内容临时换成源码文本：文档对象变了，但用户没有编辑——判脏要按展开前的文档算，
+ * 写盘与切换模式前先收起，磁盘上永远不会出现瞬态的展开符号。
+ */
+export interface TransientDocController {
+  /** 收起活跃展开态的事务（没有活跃态时为 null），由内核派发。 */
+  collapseTransaction(state: EditorState): Transaction | null;
+  /** 判脏基准：存在未编辑的展开态时返回展开前的文档；否则 null（按当前文档判）。 */
+  cleanBaseDoc(state: EditorState): MarkdownDocument | null;
+}
+
+export interface MarkdownKernelOptions {
+  mode: MarkdownRenderMode;
+  source: string;
+  doc: MarkdownDocument;
+  write(doc: MarkdownDocument): string;
+  inheritedDirty?: boolean;
+  readOnly?: boolean;
+  plugins?: readonly Plugin[];
+  viewProps?: Omit<DirectEditorProps, 'state' | 'editable' | 'dispatch_transaction'>;
+  /**
+   * 视口窗口：文档达到窗口化门槛时带上。nodeViews 是两态视图外壳，作为视图的直接 props 传入；
+   * mountedAtStart 与窗口状态插件的初始状态同源——为真时挂载即按临时区间呈现，否则挂载是整篇呈现、切换形态时再接管。
+   */
+  window?: { nodeViews: Record<string, NodeViewConstructor>; mountedAtStart: boolean };
+  onDocumentChange?(kernel: MarkdownKernel): void;
+  onUpdate?(kernel: MarkdownKernel): void;
+  onEditableChange?(editable: boolean): void;
+}
+
+export interface MarkdownSaveSnapshot {
+  readonly revision: number;
+  readonly doc: MarkdownDocument;
+  readonly text: string;
+}
+
+/** Owns the rich document and history independently of its mounted DOM. */
+export class MarkdownKernel {
+  readonly initialText: string;
+  readonly initialDoc: MarkdownDocument;
+  private content: EditorState;
+  private mountedView?: EditorView;
+  private renderMode: MarkdownRenderMode;
+  private locked: boolean;
+  private disposed = false;
+  private documentRevision = 0;
+  private viewGeneration = 0;
+  private acceptedSave?: MarkdownSaveSnapshot;
+  private writerCache?: MarkdownSaveSnapshot;
+  private readonly issuedSnapshots = new WeakSet<MarkdownSaveSnapshot>();
+  private windowHost?: WindowRenderHost;
+  /** 加载文本（toLf 后）是否以换行结尾；全新草稿（空源文本）视为带换行。决定保存序列化是否补末尾 \n。 */
+  private trailingNewline: boolean;
+  private transient?: TransientDocController;
+
+  constructor(private readonly options: MarkdownKernelOptions) {
+    this.initialText = options.source;
+    this.initialDoc = options.doc;
+    this.renderMode = options.mode;
+    this.locked = options.readOnly === true;
+    this.trailingNewline = options.source === '' || toLf(options.source).endsWith('\n');
+    const guard = new Plugin({ filterTransaction: tr => !tr.docChanged || this.editable });
+    this.content = EditorState.create({
+      doc: options.doc,
+      plugins: [guard, history(), ...(options.plugins ?? []), keymap({ 'Mod-z': undo, 'Shift-Mod-z': redo, 'Mod-y': redo }), keymap(baseKeymap)],
+    });
+    if (!options.inheritedDirty) this.acceptedSave = { revision: 0, doc: this.initialDoc, text: this.initialText };
+  }
+
+  get state(): EditorState { return this.content; }
+  get view(): EditorView | undefined { return this.mountedView; }
+  get mode(): MarkdownRenderMode { return this.renderMode; }
+  /** 文档修订号：每次改文档的事务加一。保存快照记着它——与快照同号即文档一次都没变过，判脏不必整篇比对。 */
+  get revision(): number { return this.documentRevision; }
+  get generation(): number { return this.viewGeneration; }
+  get savedRevision(): number | undefined { return this.acceptedSave?.revision; }
+  get savedDoc(): MarkdownDocument | undefined { return this.acceptedSave?.doc; }
+  get editable(): boolean { return !this.disposed && this.renderMode === 'wysiwyg' && !this.locked; }
+  /** O(1) 快路径：保存之后文档没变过（修订号相同）必不脏；变过才按内容比对，基准是瞬态展开前的文档。 */
+  get dirty(): boolean {
+    const save = this.acceptedSave;
+    if (!save) return true;
+    if (save.revision === this.documentRevision) return false;
+    return !save.doc.eq(this.transient?.cleanBaseDoc(this.content) ?? this.content.doc);
+  }
+  /** 原文件末尾换行特征（见 trailingNewline）。保存层据此决定写盘字节，无需另行探测。 */
+  get hasTrailingNewline(): boolean { return this.trailingNewline; }
+  /** 两态视图外壳（文档达到窗口化门槛时才有）。 */
+  get windowNodeViews(): Record<string, NodeViewConstructor> | undefined { return this.options.window?.nodeViews; }
+  /** 挂载时视口窗口是否就接管（与窗口状态插件的初始状态同源）。 */
+  get windowMountedAtStart(): boolean { return this.options.window?.mountedAtStart === true; }
+  /** 阅读面挂好滚动容器后把窗口控制器交给内核；传 undefined 解除。 */
+  attachWindowHost(host: WindowRenderHost | undefined): void { this.windowHost = host; }
+
+  /** 挂上瞬态视图态控制器（行内语法展开等）；传 undefined 解除。 */
+  attachTransientController(controller: TransientDocController | undefined): void { this.transient = controller; }
+
+  /** 序列化、保存、切换模式或锁定之前：把活跃的瞬态展开态收起（经内核事务落地，走正常的更新链路）。 */
+  private collapseTransient(): void {
+    const transaction = this.transient?.collapseTransaction(this.content);
+    if (transaction) this.dispatch(transaction);
+  }
+
+  setMode(mode: MarkdownRenderMode): void {
+    if (this.renderMode === mode) return;
+    // 展开态是可编辑形态下的瞬态视图：切走之前在还能改文档时收起
+    this.collapseTransient();
+    const wasEditable = this.editable;
+    this.renderMode = mode;
+    // 先让视口窗口接管或让位（换视图外壳会整篇重建一次），再切可编辑状态
+    this.windowHost?.setRenderMode(mode);
+    this.refreshEditable(wasEditable);
+  }
+
+  setReadOnly(readOnly: boolean): void {
+    if (this.locked === readOnly) return;
+    // 即将锁定：收起事务也受可编辑守卫约束，得在锁定前派发
+    if (readOnly) this.collapseTransient();
+    const wasEditable = this.editable;
+    this.locked = readOnly;
+    this.refreshEditable(wasEditable);
+  }
+
+  mount(host: HTMLElement): EditorView {
+    if (this.disposed) throw new Error('Markdown document has been disposed');
+    if (this.mountedView) throw new Error('Markdown document already has a mounted editor');
+    this.viewGeneration++;
+    this.mountedView = new EditorView(host, {
+      ...this.options.viewProps,
+      state: this.content,
+      editable: () => this.editable,
+      dispatchTransaction: transaction => this.dispatch(transaction),
+      // 外壳放在 viewProps 之后：直接 props 里的 nodeViews 优先于各插件提供的同名构造器
+      ...(this.windowMountedAtStart && this.options.window ? { nodeViews: this.options.window.nodeViews } : {}),
+    });
+    return this.mountedView;
+  }
+
+  private refreshEditable(wasEditable: boolean): void {
+    if (this.editable === wasEditable) return;
+    this.mountedView?.setProps({ editable: () => this.editable });
+    this.options.onEditableChange?.(this.editable);
+  }
+
+  dispatch(transaction: Transaction): void {
+    if (this.disposed) return;
+    const applied = this.content.applyTransaction(transaction);
+    if (!applied.transactions.length) return;
+    const changes = applied.transactions.filter(tr => tr.docChanged).length;
+    this.content = applied.state;
+    if (changes) {
+      this.documentRevision += changes;
+      this.writerCache = undefined;
+    }
+    this.mountedView?.updateState(this.content);
+    if (applied.transactions.some(transaction => transaction.scrolledIntoView)) this.scrollSelectionIntoView();
+    if (changes) this.options.onDocumentChange?.(this);
+    this.options.onUpdate?.(this);
+  }
+
+  /** 事务里的滚动请求在编辑器没有焦点时不会被执行：PM 只在编辑器持有 DOM 选区时才滚到选区，焦点在查找条等外部控件上时直接跳过
+   *  （表现为查找命中后页面不动）。这里补一次：把选区头部滚进编辑器所在的滚动容器。编辑器有焦点时 PM 自己已经滚过，不重复。 */
+  private scrollSelectionIntoView(): void {
+    const view = this.mountedView;
+    if (!view || view.hasFocus()) return;
+    let scroller: HTMLElement | null = view.dom.parentElement;
+    while (scroller && !(/auto|scroll|overlay/i.test(getComputedStyle(scroller).overflowY) || scroller.scrollHeight > scroller.clientHeight))
+      scroller = scroller.parentElement;
+    if (!scroller) return;
+    let rect: { top: number; bottom: number };
+    try { rect = view.coordsAtPos(view.state.selection.head); }
+    catch { return; } // 选区无法对应到排版位置（例如尚未完成首帧排版）：不做猜测性的滚动
+    const frame = scroller.getBoundingClientRect();
+    const margin = 24;
+    if (rect.top < frame.top + margin) scroller.scrollTop -= frame.top + margin - rect.top;
+    else if (rect.bottom > frame.bottom - margin) scroller.scrollTop += rect.bottom - (frame.bottom - margin);
+  }
+
+  undo(): boolean { return this.editable && undo(this.content, tr => this.dispatch(tr)); }
+  redo(): boolean { return this.editable && redo(this.content, tr => this.dispatch(tr)); }
+
+  /** Current text is serialized only at an explicit boundary. */
+  getMarkdown(): string {
+    this.collapseTransient();
+    const { doc } = this.content;
+    const save = this.acceptedSave;
+    // 与保存快照同号（文档没变过）直接用快照文本；变过的按内容比对，再退到写入器
+    if (save && (save.revision === this.documentRevision || save.doc.eq(doc))) return save.text;
+    if (this.initialDoc.eq(doc)) return this.initialText;
+    if (this.writerCache?.revision === this.revision) return this.writerCache.text;
+    const text = this.keepTrailingNewline(this.options.write(doc));
+    this.writerCache = { revision: this.revision, doc, text };
+    return text;
+  }
+
+  /**
+   * 末尾换行保持：原文件以换行结尾时，writer 产出的非空文本若没有末尾 \n 就补恰好一个
+   * （writer 从不输出末尾换行，原文件的多个末尾空行也因此规范为一个）；原文件没有则不加；
+   * 空文本（整篇删空）不强加。保存层随后按原文件行尾 LF/CRLF/CR 转换写盘。
+   */
+  private keepTrailingNewline(text: string): string {
+    if (this.trailingNewline && text && !text.endsWith('\n')) return text + '\n';
+    return text;
+  }
+
+  captureSave(): MarkdownSaveSnapshot {
+    this.collapseTransient();
+    const snapshot = Object.freeze({ revision: this.revision, doc: this.content.doc, text: this.getMarkdown() });
+    this.issuedSnapshots.add(snapshot);
+    return snapshot;
+  }
+
+  /** Called after a confirmed write. A newer in-memory edit stays dirty. */
+  markSaved(snapshot: MarkdownSaveSnapshot): boolean {
+    if (this.disposed || !this.issuedSnapshots.delete(snapshot) || (this.savedRevision ?? -1) >= snapshot.revision) return false;
+    this.acceptedSave = snapshot;
+    this.options.onUpdate?.(this);
+    return this.revision === snapshot.revision && !this.dirty;
+  }
+
+  unmount(): void {
+    const view = this.mountedView;
+    if (!view) return;
+    this.mountedView = undefined;
+    this.viewGeneration++;
+    this.windowHost = undefined; // 视图销毁时窗口状态插件会叫控制器自行释放
+    view.destroy();
+  }
+
+  destroy(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.unmount();
+    this.writerCache = undefined;
+    this.transient = undefined;
+  }
+}

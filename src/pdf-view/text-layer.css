@@ -1,0 +1,40 @@
+/* ZiEdit styles for the PDF.js 6.4.299 TextLayer DOM/CSS variable interface.
+ * Reference checked: https://github.com/mozilla/pdf.js/tree/v6.4.299
+ * Installed web/pdf_viewer.css (Mozilla Foundation, Apache-2.0), SHA-256
+ * 1f3c7c3c692d4da2334d0386d2286ec040a37db8654e02b8704b11262bc9bf49.
+ * Locally authored rules; no upstream stylesheet or snippets are bundled here.
+ */
+.pdf-page > .pdf-text-layer {
+  position: absolute;
+  inset: 0 auto auto 0;
+  z-index: 1;
+  overflow: hidden;
+  transform-origin: 0 0;
+  line-height: 1;
+  text-align: start;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  user-select: text;
+  forced-color-adjust: none;
+}
+
+.pdf-text-layer[data-main-rotation='90'] { transform: rotate(90deg) translateY(-100%); }
+.pdf-text-layer[data-main-rotation='180'] { transform: rotate(180deg) translate(-100%, -100%); }
+.pdf-text-layer[data-main-rotation='270'] { transform: rotate(270deg) translateX(-100%); }
+
+.pdf-text-layer > :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+}
+
+.pdf-text-layer > span {
+  --font-floor: var(--min-font-size, 1);
+  font-size: calc(var(--font-height) * var(--total-scale-factor) * var(--font-floor));
+  transform-origin: 0 0;
+  transform: rotate(var(--rotate, 0deg)) scale(calc(var(--scale-x, 1) / var(--font-floor)), calc(1 / var(--font-floor)));
+}
+
+.pdf-text-layer > span::selection { color: transparent; background: rgb(46 126 235 / 42%); }
+.pdf-text-layer > br::selection { background: transparent; }

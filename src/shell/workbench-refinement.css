@@ -1,0 +1,54 @@
+/* Only keyboard focus and the button reset remain. Workbench layout, dimensions,
+ * grouping, overflow and visual states are owned by the original styles.css.
+ * 例外：窗口头部的经典布局只在 data-header-layout="classic" 下改排布；
+ * 紧凑布局（出厂）不加规则，沿用 styles.css 与 index.html 的既有结构。
+ * 例外二：标尺整行之下的右轨行（见下方「标尺整行与右轨行」）。 */
+
+/* ── 经典独立菜单栏：标题栏变两行网格 ──
+ * 首行 品牌 | 标题 | 窗口控制，次行菜单栏通栏，再接工具栏 = 三行分列。
+ * 节点与紧凑布局同一套（只换排布，不重建）；标题列 minmax(0, 1fr) 保证窄窗先省略标题，
+ * 菜单栏与窗口控件都不收缩。拖动区只在本规则之外的标题栏空白（品牌 / 标题）。
+ * 标题在首行左对齐「ZiEdit — 文档名」：品牌名紧随图标，超长文档名只在尾部省略。 */
+html[data-header-layout='classic'] .titlebar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: 32px 32px;
+  grid-template-areas: 'icon title controls' 'menus menus menus';
+  height: auto;
+  padding: 0;
+  gap: 0;
+}
+html[data-header-layout='classic'] .titlebar-icon { grid-area: icon; margin-left: 12px; }
+html[data-header-layout='classic'] .titlebar-text { grid-area: title; padding-left: 9px; text-align: left; }
+html[data-header-layout='classic'] .win-controls { grid-area: controls; }
+html[data-header-layout='classic'] .titlebar-menus {
+  grid-area: menus;
+  /* 左轴对齐：菜单项自带 8px 内边距，这里补 3px，使「文件」文字与品牌图标（12px）、下一行工具栏首图标（约 11px）落在同一条左轴上 */
+  padding-left: 3px;
+  border-top: 1px solid var(--border);
+}
+.tabs .tab:focus-visible,
+.tabs .tab-close:focus-visible,
+.tabs .tab-overflow:focus-visible,
+.statusbar .st-cell.clickable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* ── 标尺整行与右轨行 ──
+ * 标尺占正文与右轨上方的整行：共享主题底色和单一下边线；轨道和分隔条从下一行起算，
+ * 地图关闭时同理；无目标时该行高度为零（styles.css 的 .ruler / .editor-rail）。
+ * 右轨不再上穿标尺行，所以右轨盒子的顶边就是标尺的底边线：任何主题、缩放与地图开关下都只有
+ * 这一条线，没有第二道续线，也不再有轨面色块盖在标尺上。
+ * 右轨功能件自标尺线下方 10px 起算（minimap.ts 的 topInset 与 .minimap 的顶部内边距都是 10）：
+ * 轨道盒子的顶边就是标尺底线，轨内不再整体上提、也不靠裁切——上提会让缩略图的白底压到线正下方，
+ * 在线与轨道面之间夹出一条异色带（150% 缩放下约 13 CSS px 宽，原生像素实测）。 */
+
+/* Match the original span close control after changing its semantic tag to button. */
+:where(.tabs) .tab-close {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}

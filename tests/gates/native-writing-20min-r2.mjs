@@ -1,0 +1,169 @@
+// 20 分钟原生连续写作实测：CDP 合成按键持续输入，周期性保存，
+// 结束校验：内容完整有序（序号单调）、保存字节一致、撤销可用、进程资源无失控增长。
+// 由本地审计脚本 native-writing-20min-r2.mjs 固化而来（只读源）。整备：① exe/port/清理改用 ./gate-lib.mjs
+// 约定（ZIEDIT_GATE_EXE/RUN_DIR），被测文件落 RUN_DIR/files/，结果 JSON 落 <out.json>（可省，默认
+// RUN_DIR/results/native-writing-20min.json）；② 原两处 taskkill /F /PID（无 /T，漏杀 WebView2 子进程）
+// 统一改 killChild；③ 结束时汇总 out.verdict（序号完整有序 + 保存字节一致 + redo 恢复），退出码随之。
+// 用法: node tests/gates/native-writing-20min-r2.mjs [out.json]
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+const run = promisify(execFile);
+import { RUN_DIR, EXE, killChild, connectCDP, waitTargets, waitFor, dismissOverlay, switchMdMode, setNativeWindowSize } from './gate-lib.mjs';
+const dir = path.join(RUN_DIR, 'files');
+fs.mkdirSync(dir, { recursive: true });
+const file = path.join(dir, 'writing-20min.md');
+const DURATION_MS = 20 * 60 * 1000;
+const outFile = path.resolve(process.argv[2] || path.join(RUN_DIR, 'results', 'native-writing-20min.json'));
+fs.mkdirSync(path.dirname(outFile), { recursive: true });
+const out = { started: new Date().toISOString(), build: { exe: EXE, file, durationMs: DURATION_MS, machine: { platform: process.platform, node: process.version } }, samples: [], checks: {} };
+const save = () => fs.writeFileSync(outFile, JSON.stringify(out, null, 2));
+
+fs.writeFileSync(file, '# 连续写作测试\n\n');
+const child = spawn(EXE, [file], {
+  detached: true, stdio: 'ignore', // 可见窗：隐藏窗 getBoundingClientRect 归零破坏 CM6 视口测量
+  env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: path.join(RUN_DIR, 'profiles/write'),ZIEDIT_GATE_CONFIG_ROOT:(path.join(RUN_DIR, 'profiles/write')) + '-config' },
+});
+child.unref();
+
+let cdp;
+try {
+cdp = await connectCDP((await waitTargets(120000)).webSocketDebuggerUrl);
+const { send, evaluate } = cdp;
+await waitFor(cdp, "!!document.querySelector('.tab.active')", 60000);
+await dismissOverlay(cdp);
+await switchMdMode(cdp, '源码视图');
+await setNativeWindowSize(child.pid, 1296, 841);
+
+// 冷 profile 首启「欢迎」模态驱散：统一 gate-lib dismissOverlay（原本地副本的角落 (6,6) 点击
+// 会命中菜单栏劫持键盘——上方 switchMdMode 前已调用过共享版，挂载后此处复验幂等）。
+
+await (async () => { const t0 = Date.now(); for (;;) { if (await evaluate("!!document.querySelector('.cm-content')").catch(() => false)) return; if (Date.now() - t0 > 45000) {
+      out.checks.bootDiag = await evaluate(`JSON.stringify({title:document.title, ready:document.readyState, viewarea:!!document.getElementById('viewarea'), tabs:document.getElementById('tabbar')?.children.length??-1, cm:!!document.querySelector('.cm-content'), body:(document.body?.innerText||'').slice(0,150), scripts:document.querySelectorAll('script').length, ls:localStorage.length})`).catch(e => 'diagfail '+e);
+      save();
+      throw new Error('editor timeout');
+    } await new Promise(r => setTimeout(r, 200)); } })();
+await new Promise(r => setTimeout(r, 1000));
+out.checks.welcomeDismissed = await dismissOverlay(cdp);
+if (!out.checks.welcomeDismissed) { out.finished = new Date().toISOString(); save(); throw new Error('welcome modal not dismissible — keyboard cannot land (fail-closed)'); }
+// 焦点定案插桩：记录窗口/DOM 焦点事件与活动元素漂移。
+// 活动元素落在 .ov-box（模态框）时一并记录对话框标题（aria-label）——
+// 实测：写作中途有模态框抢焦点，焦点离开编辑器后经 CDP 插入的正文丢失
+// （连续 6 句），顺序检查据此判败；记录标题才能定位是哪个对话框。
+await evaluate(`(() => {
+  window.__foc = [];
+  const log = m => window.__foc.push({ t: Math.round(performance.now()), m });
+  window.addEventListener('focus', () => log('win-focus'));
+  window.addEventListener('blur', () => log('win-blur'));
+  document.addEventListener('visibilitychange', () => log('vis-' + document.visibilityState));
+  let lastEl = null;
+  window.__focScan = setInterval(() => {
+    const el = document.activeElement;
+    const id = el ? (el.className || el.tagName) : 'null';
+    if (id !== lastEl) {
+      lastEl = id;
+      const box = el && el.closest ? el.closest('.ov-box') : null;
+      const title = box ? (box.getAttribute('aria-label') || '') : '';
+      log('active=' + String(id).slice(0, 40) + (title ? ' [dialog:' + title.slice(0, 40) + ']' : ''));
+    }
+  }, 250);
+  return 1;
+})()`);
+// 真实鼠标点击 + DOM 聚焦（两者都做：WebView 拿焦点，CM6 拿 DOM 焦点）
+const rect = await evaluate(`(() => { const r = document.querySelector('.cm-content').getBoundingClientRect(); return { x: r.left + 40, y: r.top + 40 }; })()`);
+await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.x, y: rect.y, button: 'left', clickCount: 1 });
+await evaluate(`(() => { const v = document.querySelector('.cm-content').cmTile.view; v.dispatch({ selection: { anchor: v.state.doc.length } }); v.focus(); window.__w = { lt: 0, ltMax: 0 }; new PerformanceObserver(l => { for (const e of l.getEntries()) { window.__w.lt++; window.__w.ltMax = Math.max(window.__w.ltMax, Math.round(e.duration)); } }).observe({ type: 'longtask', buffered: false }); return { active: document.activeElement?.className, len: v.state.doc.length }; })()`);
+
+const key = async (ch) => {
+  const code = ch.length === 1 && /[a-z]/i.test(ch) ? 'Key' + ch.toUpperCase() : 'Unidentified';
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, code, text: ch });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: ch, code });
+};
+const insert = async (text) => { for (const ch of text) await key(ch); };
+
+const t0 = Date.now();
+let sentence = 0;
+let lastMem = 0;
+let baseLen = await evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.length');
+while (Date.now() - t0 < DURATION_MS) {
+  sentence++;
+  if (sentence % 10 === 1) await evaluate(`(() => { const v = document.querySelector('.cm-content').cmTile.view; v.focus(); return 1; })()`).catch(() => {});
+  const line = `第${sentence}句 ZiEdit writing test ${sentence}。`;
+  await insert(line);
+  await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  if (sentence === 3) {
+    const len = await evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.length');
+    out.checks.earlyLen = { base: baseLen, after3: len };
+    if (len <= baseLen) { out.checks.earlyAbort = 'input not landing'; out.finished = new Date().toISOString(); out.verdict = false; save(); await killChild(child); process.exit(2); }
+  }
+  if (sentence % 30 === 0) { // 周期性保存
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'S', code: 'KeyS', modifiers: 2, windowsVirtualKeyCode: 83 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'S', code: 'KeyS', modifiers: 2 });
+  }
+  if (sentence % 20 === 0) {
+    try {
+      const mem = await run('powershell', ['-NoProfile', '-Command', `(Get-Process -Id ${child.pid} -ErrorAction Stop).WorkingSet64/1MB`], { timeout: 10000 });
+      lastMem = Math.round(parseFloat(mem.stdout.trim()));
+    } catch { lastMem = -1; }
+    const w = await evaluate('window.__w').catch(() => null);
+    const heap = await evaluate('(performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1048576) : null)').catch(() => null);
+    out.samples.push({ t: Math.round((Date.now() - t0) / 1000), sentence, memMB: lastMem, heapMB: heap, lt: w?.lt, ltMax: w?.ltMax });
+    save();
+  }
+  await new Promise(r => setTimeout(r, 1200));
+}
+
+// 最终校验
+out.checks.sentencesTyped = sentence;
+out.checks.docTail = await evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.sliceString(-120)');
+out.checks.docLen = await evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.length');
+// 顺序检查：提取全部 第N句 序号，必须严格递增且无缺失
+out.checks.order = await evaluate(`(() => { const doc = document.querySelector('.cm-content').cmTile.view.state.doc.toString(); const ns = [...doc.matchAll(/第(\\d+)句/g)].map(m => +m[1]); let ok = ns.length > 0; for (let i = 1; i < ns.length; i++) if (ns[i] !== ns[i-1] + 1) ok = false; return { count: ns.length, first: ns[0], last: ns[ns.length-1], ordered: ok, expected: ${sentence} }; })()`);
+// 保存并字节比对
+await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'S', code: 'KeyS', modifiers: 2, windowsVirtualKeyCode: 83 });
+await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'S', code: 'KeyS', modifiers: 2 });
+await new Promise(r => setTimeout(r, 1500));
+const disk = fs.readFileSync(file, 'utf8');
+const inEditor = await evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.toString()');
+out.checks.saveMatchesDisk = disk.replaceAll('\r\n', '\n') === inEditor;
+out.checks.dirtyAfterSave = await evaluate('!!document.querySelector(".tab-dot")');
+// 撤销一步
+await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Z', code: 'KeyZ', modifiers: 2, windowsVirtualKeyCode: 90 });
+await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Z', code: 'KeyZ', modifiers: 2 });
+await new Promise(r => setTimeout(r, 500));
+out.checks.undoTail = await evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.sliceString(-60)');
+// 撤销栈健康：redo 恢复 + 再连续 undo 三步不异常
+const preUndoLen = out.checks.docLen;
+out.checks.redoLen = await (async () => {
+  await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Y', code: 'KeyY', modifiers: 2, windowsVirtualKeyCode: 89 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Y', code: 'KeyY', modifiers: 2 });
+  await new Promise(r => setTimeout(r, 500));
+  return evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.length');
+})();
+out.checks.redoRestored = out.checks.redoLen === preUndoLen;
+out.checks.undo3 = await (async () => {
+  for (let i = 0; i < 3; i++) {
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Z', code: 'KeyZ', modifiers: 2, windowsVirtualKeyCode: 90 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Z', code: 'KeyZ', modifiers: 2 });
+    await new Promise(r => setTimeout(r, 300));
+  }
+  return evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.sliceString(-60)');
+})();
+out.checks.finalLongtasks = await evaluate('window.__w');
+out.checks.focusLog = await evaluate('window.__foc');
+out.finished = new Date().toISOString();
+// 汇总 verdict（供 run-all.mjs 汇总）：序号完整有序 + 保存字节一致 + redo 恢复
+out.verdict = out.checks.sentencesTyped > 0
+  && out.checks.order?.ordered === true && out.checks.order?.count === out.checks.order?.expected
+  && out.checks.saveMatchesDisk === true
+  && out.checks.redoRestored === true;
+save();
+console.log(JSON.stringify({ verdict: out.verdict, checks: out.checks }, null, 2));
+process.exitCode = out.verdict ? 0 : 1;
+} catch (error) {
+  out.verdict = false; out.error = String(error); out.finished = new Date().toISOString(); save();
+  throw error;
+} finally { cdp?.close(); await killChild(child); }

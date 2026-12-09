@@ -1,0 +1,147 @@
+import { describe, expect, it, vi } from 'vitest';
+import { MarkdownKernel } from '../markdown-view/pm/kernel';
+import { parseMarkdown } from '../markdown-view/pm/markdown-parser';
+import { writeMarkdown } from '../markdown-view/pm/markdown-writer';
+import { MarkdownSaveQueue } from './markdown-save';
+
+function fixture() {
+  const kernel = new MarkdownKernel({ mode: 'wysiwyg', source: 'one\r\n\r\ntwo', doc: parseMarkdown('one\n\ntwo'), write: writeMarkdown });
+  const queue = new MarkdownSaveQueue();
+  const onSaved = vi.fn();
+  return { kernel, queue, onSaved };
+}
+
+describe('MarkdownSaveQueue', () => {
+  it('skips a clean document and preserves its original text', async () => {
+    const { kernel, queue, onSaved } = fixture();
+    const write = vi.fn(async () => ({ len: 3, modifiedMs: 1 }));
+    expect(await queue.save({ kernel, write, onSaved, isCurrent: () => true })).toBe(true);
+    expect(write).not.toHaveBeenCalled();
+    expect(kernel.getMarkdown()).toBe('one\r\n\r\ntwo');
+  });
+
+  it('serializes writes and preserves edits made during an earlier save', async () => {
+    const { kernel, queue, onSaved } = fixture();
+    let finish!: (stat: { len: number; modifiedMs: number }) => void;
+    const write = vi.fn<(body: string) => Promise<{ len: number; modifiedMs: number }>>()
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ len: 1, modifiedMs: 2 });
+    const request = { kernel, write, onSaved, isCurrent: () => true, newline: 'crlf' };
+    kernel.dispatch(kernel.state.tr.insertText('A', 1));
+    const first = queue.save(request);
+    await Promise.resolve();
+    kernel.dispatch(kernel.state.tr.insertText('B', 2));
+    const second = queue.save(request);
+    finish({ len: 1, modifiedMs: 1 });
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(write.mock.calls).toEqual([['Aone\r\n\r\ntwo'], ['ABone\r\n\r\ntwo']]);
+    expect(onSaved.mock.calls.map(([, clean]) => clean)).toEqual([false, true]);
+    expect(kernel.dirty).toBe(false);
+  });
+
+  it('leaves failed edits dirty and allows retry after the rejected write', async () => {
+    const { kernel, queue, onSaved } = fixture();
+    const write = vi.fn().mockRejectedValueOnce(new Error('write failed')).mockResolvedValueOnce({ len: 4, modifiedMs: 2 });
+    const request = { kernel, write, onSaved, isCurrent: () => true };
+    kernel.dispatch(kernel.state.tr.insertText('A', 1));
+    await expect(queue.save(request)).rejects.toThrow('write failed');
+    expect(kernel.dirty).toBe(true);
+    expect(onSaved).not.toHaveBeenCalled();
+    await expect(queue.save(request)).resolves.toBe(true);
+    await queue.drain(kernel);
+  });
+});
+
+/** 带参数类型的写盘替身：mock.calls[i][0] 即写出的字节。 */
+const writeMock = () => vi.fn<(body: string) => Promise<{ len: number; modifiedMs: number }>>(async () => ({ len: 1, modifiedMs: 1 }));
+
+/** 即时渲染编辑一段后经保存队列写出的字节（LF 文件：newline 缺省）。 */
+async function savedBytesAfterEdit(source: string, newline?: 'crlf' | 'cr'): Promise<{ written: string; kernel: MarkdownKernel }> {
+  const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc: parseMarkdown(source), write: writeMarkdown });
+  const queue = new MarkdownSaveQueue();
+  const write = writeMock();
+  kernel.dispatch(kernel.state.tr.insertText('A', 1));
+  expect(kernel.dirty).toBe(true);
+  await queue.save({ kernel, write, onSaved: vi.fn(), isCurrent: () => true, newline });
+  return { written: write.mock.calls[0]![0], kernel };
+}
+
+describe('Markdown 末尾换行保持', () => {
+  it('原文件以 LF 结尾：编辑保存后仍恰好以一个换行结尾（LF 文件）', async () => {
+    const { written, kernel } = await savedBytesAfterEdit('one\n\ntwo\n');
+    expect(written).toBe('Aone\n\ntwo\n');
+    expect(written.endsWith('\n')).toBe(true);
+    expect(written.endsWith('\n\n')).toBe(false);
+    expect(kernel.hasTrailingNewline).toBe(true);
+    expect(kernel.getMarkdown()).toBe('Aone\n\ntwo\n');
+  });
+
+  it('原文件以 CRLF 结尾：内核按 toLf 后判定，保存层转回 CRLF 后恰好一个行尾', async () => {
+    // 即使未经 toLf 的 CRLF 源文本直达内核（既有 fixture 同形），末尾换行判定同样成立
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source: 'one\r\n\r\ntwo\r\n', doc: parseMarkdown('one\n\ntwo\n'), write: writeMarkdown });
+    const write = writeMock();
+    kernel.dispatch(kernel.state.tr.insertText('A', 1));
+    await new MarkdownSaveQueue().save({ kernel, write, onSaved: vi.fn(), isCurrent: () => true, newline: 'crlf' });
+    expect(kernel.hasTrailingNewline).toBe(true);
+    expect(write.mock.calls[0]![0]).toBe('Aone\r\n\r\ntwo\r\n');
+  });
+
+  it('原文件以 CR 结尾同理', async () => {
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source: 'one\r\rtwo\r', doc: parseMarkdown('one\n\ntwo\n'), write: writeMarkdown });
+    const write = writeMock();
+    kernel.dispatch(kernel.state.tr.insertText('A', 1));
+    await new MarkdownSaveQueue().save({ kernel, write, onSaved: vi.fn(), isCurrent: () => true, newline: 'cr' });
+    expect(kernel.hasTrailingNewline).toBe(true);
+    expect(write.mock.calls[0]![0]).toBe('Aone\r\rtwo\r');
+  });
+
+  it('原文件无末尾换行：保存后不添加', async () => {
+    const { written, kernel } = await savedBytesAfterEdit('one\n\ntwo');
+    expect(kernel.hasTrailingNewline).toBe(false);
+    expect(written).toBe('Aone\n\ntwo');
+    expect(written.endsWith('\n')).toBe(false);
+  });
+
+  it('原文件有多个末尾换行：保存后保持恰好一个（与 writer 规范化一致），不堆叠', async () => {
+    const { written } = await savedBytesAfterEdit('one\n\ntwo\n\n\n');
+    expect(written).toBe('Aone\n\ntwo\n');
+  });
+
+  it('文档被清空：序列化为空串时不强加换行', async () => {
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source: 'a\n', doc: parseMarkdown('a\n'), write: writeMarkdown });
+    expect(kernel.hasTrailingNewline).toBe(true);
+    kernel.dispatch(kernel.state.tr.delete(1, 2));
+    expect(kernel.dirty).toBe(true);
+    expect(kernel.getMarkdown()).toBe('');
+    const write = vi.fn<(body: string) => Promise<{ len: number; modifiedMs: number }>>(async () => ({ len: 0, modifiedMs: 1 }));
+    await new MarkdownSaveQueue().save({ kernel, write, onSaved: vi.fn(), isCurrent: () => true });
+    expect(write.mock.calls[0]![0]).toBe('');
+  });
+
+  it('未编辑的干净文档：getMarkdown 原样返回初始文本，保存队列不写盘', async () => {
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source: 'one\r\n\r\ntwo\r\n', doc: parseMarkdown('one\n\ntwo'), write: writeMarkdown });
+    expect(kernel.getMarkdown()).toBe('one\r\n\r\ntwo\r\n');
+    const write = vi.fn(async () => ({ len: 1, modifiedMs: 1 }));
+    await new MarkdownSaveQueue().save({ kernel, write, onSaved: vi.fn(), isCurrent: () => true });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('外部重载后以重载文本为准：新内核按新文本判定末尾换行', async () => {
+    const first = new MarkdownKernel({ mode: 'wysiwyg', source: 'a\n', doc: parseMarkdown('a\n'), write: writeMarkdown });
+    expect(first.hasTrailingNewline).toBe(true);
+    first.destroy();
+    // 外部把文件改成无末尾换行的版本并重载：壳层销毁旧内核、用重载文本新建内核
+    const reloaded = new MarkdownKernel({ mode: 'wysiwyg', source: 'b', doc: parseMarkdown('b'), write: writeMarkdown });
+    expect(reloaded.hasTrailingNewline).toBe(false);
+    reloaded.dispatch(reloaded.state.tr.insertText('A', 1));
+    expect(reloaded.getMarkdown()).toBe('Ab');
+  });
+
+  it('全新草稿（空源文本）：按通用文本惯例带末尾换行', () => {
+    const draft = new MarkdownKernel({ mode: 'wysiwyg', source: '', doc: parseMarkdown(''), write: writeMarkdown });
+    expect(draft.hasTrailingNewline).toBe(true);
+    draft.dispatch(draft.state.tr.insertText('hi', 1));
+    expect(draft.getMarkdown()).toBe('hi\n');
+  });
+});

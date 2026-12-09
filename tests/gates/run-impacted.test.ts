@@ -1,0 +1,202 @@
+import { describe, expect, it } from 'vitest';
+import { chooseBuildAction, computeImpactPlan, isNativeBuildInput, nativeInputsChanged } from './run-impacted.mjs';
+
+describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）', () => {
+  it('仅修改文档或规格时不触发任何原生构建或原生门禁（带 .test.ts 后缀的文档路径也不例外）', () => {
+    const plan = computeImpactPlan(['AGENTS.md', 'specs/009-markdown-heavy-doc-responsiveness/tasks.md', 'docs/CHANGELOG.md', 'docs/x.test.ts']);
+    expect(plan.buildMode).toBe('none');
+    expect(plan.nativeGates).toEqual([]);
+    expect(plan.runVitest).toBe(false);
+    expect(plan.runTypecheck).toBe(false);
+    expect(plan.runProvenanceTests).toBe(false);
+    // 空列表：什么都不跑
+    expect(computeImpactPlan([])).toMatchObject({ files: [], runVitest: false, runTypecheck: false, runLicenseCheck: false, runProvenanceTests: false, nativeGates: [], buildMode: 'none' });
+  });
+
+  it('路径归一与去重：反斜杠、./ 前缀、重复项按同一文件计', () => {
+    const plan = computeImpactPlan(['.\\src\\markdown-view\\math-worker\\math-worker.ts', './src/markdown-view/math-worker/math-worker.ts', 'src/markdown-view/math-worker/math-worker.ts']);
+    expect(plan.files).toEqual(['src/markdown-view/math-worker/math-worker.ts']);
+    expect(plan.nativeGates.map(g => g.id)).toEqual(['math-worker']);
+    expect(plan.buildMode).toBe('frontend-only');
+  });
+
+  it('Rust、随包渲染器、tests/ 与 tests/gates 单测的路由：Rust 改动跑 cargo 并映射到对应门禁；随包渲染器改动跑许可核验；tests/ 下的单测只走 vitest', () => {
+    const rust = computeImpactPlan(['src-tauri/src/commands/recovery.rs']);
+    expect(rust).toMatchObject({ runCargoTest: true, buildMode: 'fast-dev-rust', runVitest: false });
+    expect(rust.nativeGates.map(g => g.id)).toContain('recovery');
+    const kinds = computeImpactPlan(['src-tauri/src/commands/kind_detect.rs']);
+    expect(kinds.nativeGates.map(g => g.id)).toContain('release-formats');
+    const renderers = computeImpactPlan(['public/renderers/mathjax/startup.js']);
+    expect(renderers).toMatchObject({ runLicenseCheck: true, runTypecheck: true, runVitest: true, buildMode: 'frontend-only' });
+    expect(renderers.nativeGates.map(g => g.id)).toEqual(['math-worker']); // 线程与主线程共用这份组件：核对两侧仍逐像素一致
+    expect(computeImpactPlan(['public/renderers/font/STIXTwoMath-Regular.woff2']).nativeGates.map(g => g.id)).toEqual(['math-worker']);
+    // 阅读面外壳与内核：视口窗口在这里接入阅读面，改了要带上窗口相关的快速门禁
+    for (const file of ['src/markdown-view/pm/view.ts', 'src/markdown-view/pm/kernel.ts']) {
+      expect(computeImpactPlan([file]).nativeGates.map(g => g.id), file).toEqual(expect.arrayContaining(['window-editing', 'surfaces:dense-500k']));
+    }
+    for (const file of ['tests/gates/gate-criteria.test.ts', 'tests/gates/run-impacted.test.ts', 'tests/ac-018-code-nodeview.test.ts']) {
+      expect(computeImpactPlan([file]), file).toMatchObject({ runVitest: true, buildMode: 'none', nativeGates: [] });
+    }
+    const license = computeImpactPlan(['THIRD-PARTY-NOTICES.md']);
+    expect(license).toMatchObject({ runLicenseCheck: true, buildMode: 'none', nativeGates: [] });
+  });
+
+  it('仅修改门禁脚本本身时 0 秒重编产品，只试跑被修改的那一个门禁', () => {
+    const plan = computeImpactPlan(['tests/gates/gate-md-window-editing.mjs']);
+    expect(plan.buildMode).toBe('none');
+    expect(plan.nativeGates.map(g => g.id)).toEqual(['self:gate-md-window-editing.mjs']);
+  });
+
+  it('修改公式后台线程时走 frontend-only 快更，且只跑 math-worker 门禁（不跑 20 分钟写作与全矩阵）', () => {
+    const plan = computeImpactPlan(['src/markdown-view/math-worker/math-worker.ts']);
+    expect(plan.buildMode).toBe('frontend-only');
+    expect(plan.runTypecheck).toBe(true);
+    expect(plan.runVitest).toBe(true);
+    expect(plan.nativeGates.map(g => g.id)).toEqual(['math-worker']);
+  });
+
+  it('修改视口窗口代码时走 frontend-only 快更，只跑窗口相关快速门禁与地图跳转取证（最小次数）', () => {
+    const plan = computeImpactPlan(['src/markdown-view/pm/window/block-window.ts']);
+    expect(plan.buildMode).toBe('frontend-only');
+    // 010：窗口改动牵动地图远跳，带上导航门取证段（每态每目标 3 次 + 一次替身自检），不拉完整 20 次
+    expect(plan.nativeGates.map(g => g.id)).toEqual(['nav:rail', 'window-fast', 'window-editing', 'surfaces:dense-500k']);
+    const nav = plan.nativeGates.find(g => g.id === 'nav:rail')!;
+    expect(nav.env).toEqual({ ZIEDIT_NAV_ONLY: 'rail', ZIEDIT_NAV_REPEAT: '3', ZIEDIT_NAV_SELFCHECK: '2' });
+  });
+
+  it('010：修改右轨取样协议、缩略图组件、右轨宿主或各适配器时，命中导航门取证段；不拉写作与全矩阵', () => {
+    for (const file of ['src/common/rail-surface.ts', 'src/common/rail-samples.ts', 'src/text-view/minimap.ts', 'src/shell/rail-host.ts', 'src/markdown-view/pm/rail-adapter.ts']) {
+      const plan = computeImpactPlan([file]);
+      expect(plan.buildMode, file).toBe('frontend-only');
+      expect(plan.nativeGates.map(g => g.id), file).toContain('nav:rail');
+      expect(plan.nativeGates.map(g => g.id), file).not.toContain('writing-20min');
+    }
+    // 旧文档阅读面：多格式门禁照旧，另加取证段
+    const prose = computeImpactPlan(['src/prose-view/view.ts']);
+    expect(prose.nativeGates.map(g => g.id).sort()).toEqual(['nav:rail', 'release-formats']);
+    // 与右轨无关的源码改动不带取证段
+    expect(computeImpactPlan(['src/shell/statusbar.ts']).nativeGates.map(g => g.id)).toEqual(['scroll-position']);
+  });
+
+  it('010 US4：改标尺模块、骨架或两份样式时命中标尺定向门禁（不拉写作与全矩阵）；只改门禁脚本时零构建自检', () => {
+    for (const file of ['src/shell/ruler.ts', 'index.html', 'src/styles.css', 'src/shell/workbench-refinement.css']) {
+      const plan = computeImpactPlan([file]);
+      expect(plan.buildMode, file).toBe('frontend-only');
+      expect(plan.nativeGates.map(g => g.id), file).toContain('ruler-rail');
+      expect(plan.nativeGates.map(g => g.id), file).not.toContain('writing-20min');
+    }
+    // 骨架与总样式只牵动标尺整行；壳层目录下的文件照旧带上位置保持门禁
+    expect(computeImpactPlan(['index.html']).nativeGates.map(g => g.id)).toEqual(['ruler-rail']);
+    expect(computeImpactPlan(['src/styles.css']).nativeGates.map(g => g.id)).toEqual(['ruler-rail']);
+    expect(computeImpactPlan(['src/shell/ruler.ts']).nativeGates.map(g => g.id)).toEqual(['ruler-rail', 'scroll-position']);
+    expect(computeImpactPlan(['src/shell/workbench-refinement.css']).nativeGates.map(g => g.id)).toEqual(['ruler-rail', 'scroll-position']);
+    const gate = computeImpactPlan(['tests/gates/gate-ruler-rail.mjs']);
+    expect(gate).toMatchObject({ buildMode: 'none', runVitest: false });
+    expect(gate.nativeGates.map(g => g.id)).toEqual(['self:gate-ruler-rail.mjs']);
+    expect(gate.nativeGates[0]!.args).toEqual([]);
+    // 与标尺无关的壳层改动不带该门禁
+    expect(computeImpactPlan(['src/shell/statusbar.ts']).nativeGates.map(g => g.id)).toEqual(['scroll-position']);
+  });
+
+  it('修改单一大代码块视图时精准命中 single-js-400k 阅读面门禁', () => {
+    const plan = computeImpactPlan(['src/markdown-view/pm/nodeviews/code.ts']);
+    expect(plan.buildMode).toBe('frontend-only');
+    expect(plan.nativeGates.map(g => g.id)).toEqual(['surfaces:single-js-400k']);
+  });
+
+  it('修改 PDF / Office 视图时只跑 release-formats，不跑任何 Markdown 大矩阵', () => {
+    const plan = computeImpactPlan(['src/pdf-view/view.ts']);
+    expect(plan.buildMode).toBe('frontend-only');
+    expect(plan.nativeGates.map(g => g.id)).toEqual(['release-formats']);
+  });
+
+  it('改共享量具 / 矩阵脚本 / 验收脚本 / 依赖清单都不会零验证：静态契约测试必跑，共享量具再加一个最便宜的原生冒烟', () => {
+    const lib = computeImpactPlan(['tests/gates/gate-lib.mjs']);
+    expect(lib.runVitest).toBe(true);
+    expect(lib.buildMode).toBe('none');
+    expect(lib.nativeGates.map(g => g.id)).toEqual(['smoke:navigation']);
+    expect(lib.nativeGates[0]!.script).toBe('gate-md-navigation.mjs');
+    // 改坏共享量具要到下次有人跑门禁才暴露——单测盯着这些文件的静态契约必须跟着跑
+    for (const file of ['tests/gates/run-md-matrix.mjs', 'tests/gates/run-impacted.mjs', 'tests/gates/prepare-gate-build.mjs', 'tests/gates/run-release-native.mjs']) {
+      const plan = computeImpactPlan([file]);
+      expect(plan.runVitest, file).toBe(true);
+      expect(plan.nativeGates, file).toEqual([]);
+    }
+    expect(computeImpactPlan(['tests/gates/gate-criteria.mjs']).nativeGates.map(g => g.id)).toEqual(['smoke:navigation']);
+    expect(computeImpactPlan(['tests/gates/gate-state.mjs']).nativeGates.map(g => g.id)).toEqual(['smoke:navigation']);
+    const script = computeImpactPlan(['scripts/release-acceptance.mjs']);
+    expect(script).toMatchObject({ runVitest: true, runProvenanceTests: true, nativeGates: [] });
+    expect(computeImpactPlan(['package.json'])).toMatchObject({ runTypecheck: true, runVitest: true, runLicenseCheck: true });
+    expect(computeImpactPlan(['package-lock.json'])).toMatchObject({ runTypecheck: true, runVitest: true, runLicenseCheck: true });
+  });
+
+  it('文档类路径即使带 .test.ts 后缀也不触发任何测试；对比视图没有原生门禁、只过 L0；需要语料的历史探针不单独试跑并给出提示', () => {
+    expect(computeImpactPlan(['docs/x.test.ts']).runVitest).toBe(false);
+    const compare = computeImpactPlan(['src/compare-view/diff.ts']);
+    expect(compare).toMatchObject({ runTypecheck: true, runVitest: true, buildMode: 'none' });
+    expect(compare.nativeGates).toEqual([]); // 恢复门禁只测文本文件的强杀恢复，对对比视图是无关陪跑
+    const probe = computeImpactPlan(['tests/gates/gate-walk-f.mjs']);
+    expect(probe.nativeGates).toEqual([]);
+    expect(probe.notes.some(note => note.includes('gate-walk-f.mjs') && note.includes('corpus'))).toBe(true);
+    expect(computeImpactPlan(['tests/gates/run-impacted.test.ts']).runVitest).toBe(true);
+  });
+
+  it('任何改动都不会把 20 分钟写作、28 项矩阵或候选包拉进日常增量验证', () => {
+    const heavy = /writing|run-md-matrix|run-release-native|build-verified/;
+    const inputs = ['src/markdown-view/pm/window/block-window.ts', 'tests/gates/gate-lib.mjs', 'src-tauri/src/lib.rs', 'src/shell/app.ts', 'package.json', 'scripts/release-acceptance.mjs'];
+    for (const input of inputs) for (const gate of computeImpactPlan([input]).nativeGates) expect(gate.script, `${input} → ${gate.script}`).not.toMatch(heavy);
+  });
+
+  it('同一脚本同一语料只跑一次：源码映射到的门禁与该门禁脚本的自检、共享量具冒烟与导航门禁不重复陪跑', () => {
+    const plan = computeImpactPlan([
+      'src/markdown-view/math-worker/math-worker.ts', 'tests/gates/gate-md-math-worker.mjs',
+      'src/markdown-view/pm/nodeviews/code.ts', 'tests/gates/gate-md-surfaces.mjs',
+      'tests/gates/gate-lib.mjs', 'src/markdown-view/pm/view.ts',
+    ]);
+    const ids = plan.nativeGates.map(g => g.id);
+    expect(ids).toContain('math-worker');
+    expect(ids).not.toContain('self:gate-md-math-worker.mjs');
+    expect(ids).toContain('surfaces:single-js-400k');
+    // gate-md-surfaces 的自检默认语料是 dense-500k：没有别的改动把它拉进来时，它自己仍然要跑
+    expect(ids).toContain('self:gate-md-surfaces.mjs');
+    // 共享量具的冒烟与导航门禁是同一次运行：先登记的那个留下（这里是冒烟），只跑一次
+    expect(ids.filter(id => id === 'md-navigation' || id === 'smoke:navigation')).toHaveLength(1);
+    expect(ids).toContain('md-editing');
+    const runs = plan.nativeGates.map(g => `${g.script}|${g.args.join(',')}`);
+    expect(new Set(runs).size).toBe(runs.length);
+  });
+
+  it('隔离壳的构建决策：只热更前端的前提是 fast-dev 壳、上次构建没失败、exe 在、Rust 与随包资源自上次构建后没变', () => {
+    expect(isNativeBuildInput('src-tauri/src/lib.rs')).toBe(true);
+    expect(isNativeBuildInput('src-tauri/tauri.conf.json')).toBe(true);
+    expect(isNativeBuildInput('src-tauri/target/release/ziedit.exe')).toBe(false);
+    expect(isNativeBuildInput('public/third-party-licenses/mathjax.txt')).toBe(true);
+    expect(isNativeBuildInput('src/markdown-view/unicode-emojis.NOTICE.md')).toBe(true);
+    expect(isNativeBuildInput('src/markdown-view/pm/view.ts')).toBe(false);
+    expect(isNativeBuildInput('public/renderers/mathjax/LICENSE')).toBe(false);
+    expect(nativeInputsChanged(new Map([['a', '1']]), new Map([['a', '1']]))).toBe(false);
+    expect(nativeInputsChanged(new Map([['a', '1']]), new Map([['a', '2']]))).toBe(true);
+    expect(nativeInputsChanged(new Map([['a', '1']]), new Map([['a', '1'], ['b', '1']]))).toBe(true); // 构建后新增的原生输入
+    expect(nativeInputsChanged(new Map([['a', '1'], ['b', '1']]), new Map([['a', '1']]))).toBe(true); // 构建后被删掉
+    expect(nativeInputsChanged(null, new Map())).toBe(true); // 旧清单没有逐文件记录：按不一致算
+    const frontend = computeImpactPlan(['src/markdown-view/pm/nodeviews/code.ts']);
+    const fresh = { mode: 'fast-dev', status: 'dev-only', exe: 'x' };
+    expect(chooseBuildAction(frontend, fresh, { nativeChanged: false, exeExists: true })).toBe('frontend-only');
+    expect(chooseBuildAction(frontend, { ...fresh, status: 'failed' }, { nativeChanged: false, exeExists: true })).toBe('rebuild');
+    expect(chooseBuildAction(frontend, fresh, { nativeChanged: true, exeExists: true })).toBe('rebuild');
+    expect(chooseBuildAction(frontend, fresh, { nativeChanged: false, exeExists: false })).toBe('rebuild');
+    expect(chooseBuildAction(frontend, { mode: 'embedded', status: 'passed', exe: 'x' }, { nativeChanged: false, exeExists: true })).toBe('rebuild');
+    expect(chooseBuildAction(frontend, null, { nativeChanged: true, exeExists: false })).toBe('rebuild');
+    // 改了映射到原生门禁的 Rust 源码（恢复）：必须重编壳
+    const rust = computeImpactPlan(['src-tauri/src/commands/recovery.rs']);
+    expect(rust.buildMode).toBe('fast-dev-rust');
+    expect(chooseBuildAction(rust, fresh, { nativeChanged: false, exeExists: true })).toBe('rebuild');
+    // 没有映射到任何原生门禁的 Rust 改动只跑 cargo 单测，不碰壳
+    expect(chooseBuildAction(computeImpactPlan(['src-tauri/src/lib.rs']), fresh, { nativeChanged: false, exeExists: true })).toBe('none');
+    const scriptOnly = computeImpactPlan(['tests/gates/gate-md-window-editing.mjs']);
+    expect(chooseBuildAction(scriptOnly, { mode: 'embedded', status: 'passed', exe: 'x' }, { nativeChanged: false, exeExists: true })).toBe('none');
+    expect(chooseBuildAction(scriptOnly, { mode: 'embedded', status: 'passed', exe: 'x' }, { nativeChanged: true, exeExists: true })).toBe('rebuild');
+    expect(chooseBuildAction(scriptOnly, null, { nativeChanged: false, exeExists: false })).toBe('rebuild');
+    expect(chooseBuildAction({ ...scriptOnly, nativeGates: [] }, null, { nativeChanged: true, exeExists: false })).toBe('none');
+  });
+});

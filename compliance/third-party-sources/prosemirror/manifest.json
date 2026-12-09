@@ -1,0 +1,2028 @@
+{
+  "schemaVersion": 1,
+  "status": "REVIEW_COMPLETE_INTEGRATED",
+  "reviewDate": "2026-11-23",
+  "scope": "The 12 direct ProseMirror candidates in research.md R02 and the three external runtime transitive packages selected from their declared ranges. Package devDependencies are not installed or part of this runtime closure.",
+  "method": "Exact registry version metadata retained; npm pack --ignore-scripts used for each name@exact-version; actual archive SHA-512 checked against dist.integrity and archive package identity checked. License, CSS and archive file bytes were read from the resulting tarballs. Original documents are byte-for-byte copies; no registry license field is used as license-text evidence.",
+  "inputSHA256": {
+    "capturedAt": "2026-11-23T12:29:19.9414195+08:00",
+    "packageJsonSHA256": "bb98571cb1dc89eab8e1ad25c25025002b43530278736c38736313a84bffe78d",
+    "packageLockSHA256": "b6e50129a03f2f6e8e258ee5ea5507341a39125e8fc701ded4ae088779b5603c"
+  },
+  "packageJsonAndPackageLockModified": false,
+  "dependencyInstallationPerformed": false,
+  "_reviewTimeFieldsNote": "The two fields above and inputSHA256 describe the review run itself (prelock, 2026-11-23) and are kept as the record of that run; the integration outcome is recorded in integrationStatus.",
+  "packages": [
+    {
+      "name": "prosemirror-model",
+      "version": "1.25.13",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-model/-/prosemirror-model-1.25.13.tgz",
+      "integrity": "sha512-MlDMWGjYXaYOeCiO17jcybntCOzPnN+97U0809ke2QsgPtxW3n5/sD6ZKyJONUgMw1iP93ohZTjeKjnRJ7L6kQ==",
+      "archiveSHA256": "d7cb62718cc012c2eeda679512d3f409220ab15a782fe8a61bd08c010e015a0f",
+      "archiveBytes": 130573,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "orderedmap": "^2.0.0"
+      },
+      "archiveFileCount": 24,
+      "archiveFiles": [
+        {
+          "path": ".tern-project",
+          "bytes": 111,
+          "sha256": "717a25d37a02df989ff410bbb28c757d0f2640959d9f3df963aa23630c9ff857"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 29717,
+          "sha256": "f93ed17bdb74bc9ff56c36ec7d0bba4255e6e126cf1bec3225c29edbbff096c3"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3800,
+          "sha256": "17cc5834d55b3cfaf413802463d055e96eafadb7deeace42bf7be88327114d5c"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 105276,
+          "sha256": "056c8d3788b828c697e5653df7df05157090e7d9907561b7f218a6ed53c7ab1b"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 60424,
+          "sha256": "5324ed46ab08ec20d90aedb410a09ad615c58bc1db6dee100fae4278283e45fc"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 60424,
+          "sha256": "5324ed46ab08ec20d90aedb410a09ad615c58bc1db6dee100fae4278283e45fc"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 125435,
+          "sha256": "ccf4899df18ecf346b1281d39fa8ed295470fa67bec9d87b909755d724094722"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 900,
+          "sha256": "fc5c4573d1532790a556abaf6732c770ea3b702d29751833764751f47eb050b8"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1512,
+          "sha256": "760640e35d88e7df1263a56fa4235175378ec4a6e76b358f93c5a194931501a4"
+        },
+        {
+          "path": "src/comparedeep.ts",
+          "bytes": 534,
+          "sha256": "2ea58a7903bd66ce21a7d313f1af3f0674f240e7a207622d6fc1d64b16a7e174"
+        },
+        {
+          "path": "src/content.ts",
+          "bytes": 14107,
+          "sha256": "a07fd75d13dd2765526589fd31fdd0307037e6e27dfece91301ca371d3b5fe0c"
+        },
+        {
+          "path": "src/diff.ts",
+          "bytes": 2154,
+          "sha256": "d1f2c1bc168e0fb891a519ab0daa7e136bd43b7f8a25d50d1cdbed45fe3d6cd5"
+        },
+        {
+          "path": "src/dom.ts",
+          "bytes": 55,
+          "sha256": "fcfd138f7ec4302300938dba285898da2b321a45607b06407b2763c34a4283ba"
+        },
+        {
+          "path": "src/fragment.ts",
+          "bytes": 10449,
+          "sha256": "bb9d6b507b084093de4efbe3066dd47b14afe32a41e4390af4aacbe8d98058af"
+        },
+        {
+          "path": "src/from_dom.ts",
+          "bytes": 33633,
+          "sha256": "b4f5e77c9dd4f430002b83fae8e1d114d9653e16ef4b28fba5ea01eb52980abb"
+        },
+        {
+          "path": "src/index.ts",
+          "bytes": 502,
+          "sha256": "d6bd6dfd331f27a8b7ca6554ed4833c4983a6cb1cd6332d1c576c0529df386ea"
+        },
+        {
+          "path": "src/mark.ts",
+          "bytes": 3678,
+          "sha256": "7ba7a7ba2f1861ae15cd894afa80e5211b59e2117bf4568af0b5cc9cd8e18057"
+        },
+        {
+          "path": "src/node.ts",
+          "bytes": 16926,
+          "sha256": "b8cdaaa48a0fefde1a89beb64eaa90aada4429bdf5703e7ccfca50e7c9c497ea"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 1358,
+          "sha256": "3596582cb95e99ca85c143cc37757c4fb81f50ef410f1a6c88cc163dc308f4ba"
+        },
+        {
+          "path": "src/replace.ts",
+          "bytes": 9137,
+          "sha256": "4f2fbf315fba1e70b7802f7c7f5e3478848c5f57f025c2b2169b680153f18b2c"
+        },
+        {
+          "path": "src/resolvedpos.ts",
+          "bytes": 11616,
+          "sha256": "dcef2f457569f8c9daf9c33012470a3446d7b42b1c7aecc9b79d025679fcf596"
+        },
+        {
+          "path": "src/schema.ts",
+          "bytes": 27227,
+          "sha256": "bae192937afaff1ca8cccb82a23fe5a3d0f6b52fb063a26a03b28e4fa1ed61ca"
+        },
+        {
+          "path": "src/to_dom.ts",
+          "bytes": 10068,
+          "sha256": "b7b3ee52fd9218c3fcaf45a873aa769a3ec28e539715ec1162a545fbd4c8981f"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/prosemirror-model-1.25.13/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-model-1.25.13/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 900,
+          "sha256": "fc5c4573d1532790a556abaf6732c770ea3b702d29751833764751f47eb050b8"
+        },
+        {
+          "path": "packages/prosemirror-model-1.25.13/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-model/1.25.13",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1719,
+          "sha256": "a754f5dae777731550487ebda0190cba53878eac5c398245d6fcda928ff5eb17"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-model-1.25.13/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-state",
+      "version": "1.4.4",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-state/-/prosemirror-state-1.4.4.tgz",
+      "integrity": "sha512-6jiYHH2CIGbCfnxdHbXZ12gySFY/fz/ulZE333G6bPqIZ4F+TXo9ifiR86nAHpWnfoNjOb3o5ESi7J8Uz1jXHw==",
+      "archiveSHA256": "ad3eb60bd6db8e74b2576dc0b7c2800d6def362e0e990c9fb108fc4b724ee651",
+      "archiveBytes": 43710,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "prosemirror-model": "^1.0.0",
+        "prosemirror-transform": "^1.0.0",
+        "prosemirror-view": "^1.27.0"
+      },
+      "archiveFileCount": 16,
+      "archiveFiles": [
+        {
+          "path": ".tern-project",
+          "bytes": 111,
+          "sha256": "717a25d37a02df989ff410bbb28c757d0f2640959d9f3df963aa23630c9ff857"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 14931,
+          "sha256": "bd69cf26cb045608241ef089ee25272aba5b50ed1ed9e2c0092c8f15d1059644"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3918,
+          "sha256": "d3a7bdd5af8cdbce2ccba189179782bfc49d19866c7cc69fdc9fa5703d4e0cd9"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 33150,
+          "sha256": "acfa68178e9acb2ab199711eb9abbc86fdeb16204450c62c8d0e6c5f6ad95beb"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 24644,
+          "sha256": "02ab5dbcaa58da1d58c46c7cdfa7f94792c5ccf0fc7c0622ef33755fe415366c"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 24644,
+          "sha256": "02ab5dbcaa58da1d58c46c7cdfa7f94792c5ccf0fc7c0622ef33755fe415366c"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 36285,
+          "sha256": "d4bd4e98520abd0bb0150436d84a3832d856aa59636ea23a59409d35929730a3"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 934,
+          "sha256": "b40080e3d2ebfaab5a6ee44b3b2cb20761d79cbe514411df8641a8434d2b65ef"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1383,
+          "sha256": "a1f2037aaafc4837066034800d948eeb6d28079ab09d877c0020570b18995a1d"
+        },
+        {
+          "path": "src/index.ts",
+          "bytes": 305,
+          "sha256": "eb9e85c66caac02f0140ca3686efd10cd117d64eda4d9054bc8c3e4622055d6a"
+        },
+        {
+          "path": "src/plugin.ts",
+          "bytes": 5790,
+          "sha256": "a0bac3d5db226ed673774b0b6b58d43e36d13f34b9ecee874d081dc3145e2202"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 1095,
+          "sha256": "0b6663a61966c09a0caeb417077786007ad84076b0f8837ed12f7c0d80b9e8a5"
+        },
+        {
+          "path": "src/selection.ts",
+          "bytes": 17277,
+          "sha256": "cea98fb72c5ced3604556909df9acddf924b3e62f80cab4bdbe430a78afc529a"
+        },
+        {
+          "path": "src/state.ts",
+          "bytes": 10514,
+          "sha256": "081d675bbeaa6598c17f45be84a84011c5e083b66f9c6282be0304a5f38f7f44"
+        },
+        {
+          "path": "src/transaction.ts",
+          "bytes": 7932,
+          "sha256": "fbab5b3d17fc510152167b387e15dcf360c086ed78dcb2751cecae7938d01a83"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/prosemirror-state-1.4.4/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-state-1.4.4/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 934,
+          "sha256": "b40080e3d2ebfaab5a6ee44b3b2cb20761d79cbe514411df8641a8434d2b65ef"
+        },
+        {
+          "path": "packages/prosemirror-state-1.4.4/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-state/1.4.4",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1713,
+          "sha256": "1d022d5de991dd681f9ac9276b846951110bf1513666a58a4f7039591c7fba24"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-state-1.4.4/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-view",
+      "version": "1.43.0",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-view/-/prosemirror-view-1.43.0.tgz",
+      "integrity": "sha512-MZOUuhD+Gv7Cp7UlgvyhptUfb920NkLBgymhyhaM8xp+JXQyLhkssS2EXZvMI3ZU3vRoz5z7mRC32udVgNYHqg==",
+      "archiveSHA256": "5547787a848b0c7c672f59e320cf969d032f0513f90bc1bf6a958c32365a4d07",
+      "archiveBytes": 230153,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "prosemirror-model": "^1.25.12",
+        "prosemirror-state": "^1.0.0",
+        "prosemirror-transform": "^1.1.0"
+      },
+      "archiveFileCount": 24,
+      "archiveFiles": [
+        {
+          "path": ".tern-project",
+          "bytes": 111,
+          "sha256": "717a25d37a02df989ff410bbb28c757d0f2640959d9f3df963aa23630c9ff857"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 92486,
+          "sha256": "fee6a9ee83660e5c5a50b8197a5d9ad51f2a0bd659d7bb3343902a1cccc094e0"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3800,
+          "sha256": "17cc5834d55b3cfaf413802463d055e96eafadb7deeace42bf7be88327114d5c"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 214612,
+          "sha256": "a785ce8d8dca8d1ebed00ea9246438c2b4663a5d7855ec48cf48464451003800"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 38601,
+          "sha256": "9c5c0f6eb46221ef3e8be3c754f031cd5a77cc29a7c0dc373b1b0943d6eeec64"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 38601,
+          "sha256": "9c5c0f6eb46221ef3e8be3c754f031cd5a77cc29a7c0dc373b1b0943d6eeec64"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 248193,
+          "sha256": "d6b0e9533726b4765f75b5984ddea6e87ef40f8140e54117b94e15712d11f09f"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 1093,
+          "sha256": "98e6ea4f4ffda3c25d01d023ca41d1fff862e96edf39d2d6f5ce777d946d3064"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1426,
+          "sha256": "af07de91e73011a92dd14e4e44097817fad1d066edb47831ac1d2786043e77c2"
+        },
+        {
+          "path": "src/browser.ts",
+          "bytes": 1035,
+          "sha256": "66ded31352eaf8995a813a1eb38cc6d3669d8bcc52ebdfca9c790d272762d846"
+        },
+        {
+          "path": "src/capturekeys.ts",
+          "bytes": 13439,
+          "sha256": "6b5ad598e532c9f7e3687c42c6ab54af2966da3ca3ef2bbf08b7b4f42441825c"
+        },
+        {
+          "path": "src/clipboard.ts",
+          "bytes": 12300,
+          "sha256": "15b7f65fa4c6cfe24ef8fefbcde6a46cc34f22da59a8618626a00b5664b16e29"
+        },
+        {
+          "path": "src/decoration.ts",
+          "bytes": 31864,
+          "sha256": "f43bed3121c79996392f4fb7ab9aa5b84414d5e53777a406f27f6119a1c8d7aa"
+        },
+        {
+          "path": "src/dom.ts",
+          "bytes": 6353,
+          "sha256": "73c4771e5884f46e1f4377601a5695340fd997b3081814d4d6222b4669d63fda"
+        },
+        {
+          "path": "src/domchange.ts",
+          "bytes": 15867,
+          "sha256": "b71bb27c45dc85353f48bbaeb54e5685683329d1286076a4b28057b514529aac"
+        },
+        {
+          "path": "src/domcoords.ts",
+          "bytes": 23073,
+          "sha256": "953dae2bbcf0e5d566ed084911aa842feb70308f1c8ca171ffab0098b6abd57d"
+        },
+        {
+          "path": "src/domobserver.ts",
+          "bytes": 10626,
+          "sha256": "50ea4b35b0ddeabb89a78bbb6607a5385d69edc172b20e9ba4275eb052ad6b29"
+        },
+        {
+          "path": "src/index.ts",
+          "bytes": 35560,
+          "sha256": "f840fc8d057cd5ca9e52406eede2897b28a85cf85f5b88b9995ed6651378679c"
+        },
+        {
+          "path": "src/input.ts",
+          "bytes": 38519,
+          "sha256": "7241bd952ffe718a5002ae3cf8cace163d8e5ba8115b1081f70da95d941668a2"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 555,
+          "sha256": "9809b86d25fe04572969ba4b9e948f760d1c348a6e671d8bf51a1d7bab5eda25"
+        },
+        {
+          "path": "src/selection.ts",
+          "bytes": 17393,
+          "sha256": "e850d104784bc4df73728c37abb655b148fdf3d8b1ce9375818914da45ab2c1a"
+        },
+        {
+          "path": "src/viewdesc.ts",
+          "bytes": 60221,
+          "sha256": "c65a8354acabf70f60def83218d217a27ec2ceacac702b3138f2e3dfde7f1a31"
+        },
+        {
+          "path": "style/prosemirror.css",
+          "bytes": 1243,
+          "sha256": "1234171efd99cd16d1a6754c0f6586d0d8b69573432aff2e671cb6a26c9eaa57"
+        }
+      ],
+      "css": [
+        {
+          "path": "style/prosemirror.css",
+          "bytes": 1243,
+          "sha256": "1234171efd99cd16d1a6754c0f6586d0d8b69573432aff2e671cb6a26c9eaa57",
+          "externalAssets": false,
+          "conclusion": "Covered by prosemirror-view-1.43.0 archive LICENSE; no separate copyright header or external assets"
+        }
+      ],
+      "documents": [
+        {
+          "path": "packages/prosemirror-view-1.43.0/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-view-1.43.0/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 1093,
+          "sha256": "98e6ea4f4ffda3c25d01d023ca41d1fff862e96edf39d2d6f5ce777d946d3064"
+        },
+        {
+          "path": "packages/prosemirror-view-1.43.0/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-view/1.43.0",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1874,
+          "sha256": "4441427d16b5e9cebd04ae2e0f0cae94230ce7ccf91a32b5b2eb814186710598"
+        },
+        {
+          "path": "packages/prosemirror-view-1.43.0/archive/style/prosemirror.css",
+          "originalPath": "style/prosemirror.css",
+          "role": "reviewed-css",
+          "bytes": 1243,
+          "sha256": "1234171efd99cd16d1a6754c0f6586d0d8b69573432aff2e671cb6a26c9eaa57"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-view-1.43.0/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-transform",
+      "version": "1.12.7",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-transform/-/prosemirror-transform-1.12.7.tgz",
+      "integrity": "sha512-/e87cbxcM5WJOJrL1IrM9gJqO3EK8LdQoPvs+r4ss1lRO5t5QeqkU0SlmDvcitCSDUbm8s/MxbBB6ds4pY6Xlg==",
+      "archiveSHA256": "f8ee05332904aed3f30d34b1f828617d95bcc45a98ff7471b3896ecd3c531aff",
+      "archiveBytes": 78119,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "prosemirror-model": "^1.21.0"
+      },
+      "archiveFileCount": 21,
+      "archiveFiles": [
+        {
+          "path": ".tern-project",
+          "bytes": 111,
+          "sha256": "717a25d37a02df989ff410bbb28c757d0f2640959d9f3df963aa23630c9ff857"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 18789,
+          "sha256": "6fc87dedbb8908b6d360cd588fab23a14d6ff40895193a8e9d5a03199f989784"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3800,
+          "sha256": "17cc5834d55b3cfaf413802463d055e96eafadb7deeace42bf7be88327114d5c"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 80381,
+          "sha256": "cc759fe8a68f47606486598546005aaf97aa7d31465e23c58aa971250df90930"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 26676,
+          "sha256": "4a8856c20fea8d80de4363468b7bea4c231efe5c0a62e7e6497504613ad56256"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 26676,
+          "sha256": "4a8856c20fea8d80de4363468b7bea4c231efe5c0a62e7e6497504613ad56256"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 86857,
+          "sha256": "e25069f82a07382da33d01619f88ec07b37ccdca1bb3df4920a8c04309d136e7"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 899,
+          "sha256": "6970907ec046b45aa1ae4d8564939166dfd7feba663b02b92e3df4ce0a2c1ce3"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1543,
+          "sha256": "2a1894b061440a60f29e429afdecfddadcad4c894ebe847e572b9f9419629d37"
+        },
+        {
+          "path": "src/attr_step.ts",
+          "bytes": 2675,
+          "sha256": "02a7084a3a5cf784504f3e954c248e655ffa16c41bbbb40f35c1139333833f6d"
+        },
+        {
+          "path": "src/index.ts",
+          "bytes": 561,
+          "sha256": "340e51489f5ea1e160dc80c9fe0bad0933d276abf33964a05060005c1f314bed"
+        },
+        {
+          "path": "src/map.ts",
+          "bytes": 11138,
+          "sha256": "d3e3b1bce816af49419c9783978f8c51e8ec41627d102850e862ea66a9439e57"
+        },
+        {
+          "path": "src/mark_step.ts",
+          "bytes": 9765,
+          "sha256": "107dce8fd979bbc343729e535df7b35d1a39228e3b8bd6b0a2929ccdd141d0b5"
+        },
+        {
+          "path": "src/mark.ts",
+          "bytes": 3403,
+          "sha256": "f1065b7790fe5396219163cb548ce6fa9d35cfe2d0e8c679a83d2edb85695ab8"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 1595,
+          "sha256": "9e27f41e59457fb2549eed1d9be7899bde7302d8e4a804b2b40bbf9b3bcffe60"
+        },
+        {
+          "path": "src/replace_step.ts",
+          "bytes": 7684,
+          "sha256": "d1ba47c884fb52d5e8a6d8353004771247fb1cea42bf8e5ce1e4b4d74d9c6ce7"
+        },
+        {
+          "path": "src/replace.ts",
+          "bytes": 21176,
+          "sha256": "caff8fad045c64bca76614e511d23925f83cb34cf426eb891a05873d1b6b73c3"
+        },
+        {
+          "path": "src/step.ts",
+          "bytes": 4015,
+          "sha256": "1080eb080282f47c9ac6edf91b1ea788069a2644da4d7257b139ca610ab9e1ac"
+        },
+        {
+          "path": "src/structure.ts",
+          "bytes": 15613,
+          "sha256": "b474d04a74f70626607b124c17bf02ab03d58366023a8eb89b9618e94a256487"
+        },
+        {
+          "path": "src/transform.ts",
+          "bytes": 10429,
+          "sha256": "ce12d2c55f42342f077a1b08a5ccca1c2847433bacdf2548e00c7e53704342f3"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/prosemirror-transform-1.12.7/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-transform-1.12.7/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 899,
+          "sha256": "6970907ec046b45aa1ae4d8564939166dfd7feba663b02b92e3df4ce0a2c1ce3"
+        },
+        {
+          "path": "packages/prosemirror-transform-1.12.7/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-transform/1.12.7",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1736,
+          "sha256": "e49565fffd39e040db83e11f1ed91577f863b24395a5b83ed487d3285ca7c2bd"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-transform-1.12.7/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-commands",
+      "version": "1.7.2",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-commands/-/prosemirror-commands-1.7.2.tgz",
+      "integrity": "sha512-q6Q6szxqdu9Xd6EcdKsqXghu5nQdZTpB4Q9yd04WRc7/jt763e/rT60Owh0L1GYY+T46o5rD+9lEN36dZS43tw==",
+      "archiveSHA256": "7cca5b9379ff9f83d6bb54d69373e79715cad1f33d8b73d5cb604bc5e73e90d0",
+      "archiveBytes": 30216,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "prosemirror-model": "^1.0.0",
+        "prosemirror-transform": "^1.10.2",
+        "prosemirror-state": "^1.0.0"
+      },
+      "archiveFileCount": 12,
+      "archiveFiles": [
+        {
+          "path": ".tern-project",
+          "bytes": 111,
+          "sha256": "717a25d37a02df989ff410bbb28c757d0f2640959d9f3df963aa23630c9ff857"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 11044,
+          "sha256": "f6263383f33b7b785d3f6edeb8fee5ac174053761502f027baed806699f0a379"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3800,
+          "sha256": "17cc5834d55b3cfaf413802463d055e96eafadb7deeace42bf7be88327114d5c"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 28653,
+          "sha256": "3c8d27645c9615dfaea57aa73b7ba0c0f66faf0ba60bc4b2bd3cc24661798218"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 8664,
+          "sha256": "c60e1b30f06db4bb8955ee847c28592af992e45f2b8db300c1b0edfc3329b9cb"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 8664,
+          "sha256": "c60e1b30f06db4bb8955ee847c28592af992e45f2b8db300c1b0edfc3329b9cb"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 34656,
+          "sha256": "ca2ed0b9cf4a9223696f8164c75097170bfc6b4ea5d976a9118e23bf42ca9442"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 969,
+          "sha256": "4cef535a05c932ce887caa9fd6a6af08c1b4eb0ec0b30f7f7d81cb7ef3d32e79"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1460,
+          "sha256": "0208f66c5c02b7e899237d8338d7394841b42a0f1b8a924a0198d17c765e6d16"
+        },
+        {
+          "path": "src/commands.ts",
+          "bytes": 32982,
+          "sha256": "41ea89670248c1b68a7120c1304d1491b37e7ed7c02ee36002fed08f3a411dfc"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 994,
+          "sha256": "cd27fee43e633a23ee0641ee42c9ef16879c141f4b09f808cdb8a476220925ff"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/prosemirror-commands-1.7.2/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-commands-1.7.2/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 969,
+          "sha256": "4cef535a05c932ce887caa9fd6a6af08c1b4eb0ec0b30f7f7d81cb7ef3d32e79"
+        },
+        {
+          "path": "packages/prosemirror-commands-1.7.2/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-commands/1.7.2",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1787,
+          "sha256": "a93fe0835a18e7ef680b94156d17722fb563798ac37a707cf0cf275328827f4f"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-commands-1.7.2/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-keymap",
+      "version": "1.2.3",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-keymap/-/prosemirror-keymap-1.2.3.tgz",
+      "integrity": "sha512-4HucRlpiLd1IPQQXNqeo81BGtkY8Ai5smHhKW9jjPKRc2wQIxksg7Hl1tTI2IfT2B/LgX6bfYvXxEpJl7aKYKw==",
+      "archiveSHA256": "3131823ce73eaf3487cada22c85b76349da02c114dee3de696f4c1c3c645ca8c",
+      "archiveBytes": 7470,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "w3c-keyname": "^2.2.0",
+        "prosemirror-state": "^1.0.0"
+      },
+      "archiveFileCount": 12,
+      "archiveFiles": [
+        {
+          "path": ".tern-project",
+          "bytes": 111,
+          "sha256": "717a25d37a02df989ff410bbb28c757d0f2640959d9f3df963aa23630c9ff857"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 2713,
+          "sha256": "f4c88ec869ee4304770e4b5077b203ba672c3e15c5add0002a1a65b54fa0d36e"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3918,
+          "sha256": "d3a7bdd5af8cdbce2ccba189179782bfc49d19866c7cc69fdc9fa5703d4e0cd9"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 2560,
+          "sha256": "3cb2d5b3b2ab5e718158b776b6a7fb5789685ed462a648c0c6e892df2a21a580"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 1947,
+          "sha256": "c18f616b098332f45b312f3c1385de32e7b3dba6a3da8a778547dcd7ed264649"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 1947,
+          "sha256": "c18f616b098332f45b312f3c1385de32e7b3dba6a3da8a778547dcd7ed264649"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 4909,
+          "sha256": "1ee13745be8bedc70790226aaf0b97cb24db71770f42d9dca9bf3583fde9d031"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 897,
+          "sha256": "15652f722a20aa5a7db8a8ae5a1326e56435f6651c67cf8a594c2c826eada761"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1348,
+          "sha256": "4d134e7d8fd021544889d63e0e3ab6481986cb49956a44792e693cb562555f92"
+        },
+        {
+          "path": "src/keymap.ts",
+          "bytes": 4634,
+          "sha256": "9d27d674fd56226ce0deb5ba367873872375296d6088783191c039206ea92b60"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 75,
+          "sha256": "881b0cb5f69b340019b47fb0ef50b0b241d521251f50e510d9fba321193befc3"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/prosemirror-keymap-1.2.3/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-keymap-1.2.3/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 897,
+          "sha256": "15652f722a20aa5a7db8a8ae5a1326e56435f6651c67cf8a594c2c826eada761"
+        },
+        {
+          "path": "packages/prosemirror-keymap-1.2.3/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-keymap/1.2.3",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1688,
+          "sha256": "3098ebacc847f9ebb3aeef1fe854492df5b03aae1e93217259bd25f009a0e5f8"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-keymap-1.2.3/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-history",
+      "version": "1.5.2",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-history/-/prosemirror-history-1.5.2.tgz",
+      "integrity": "sha512-/VCI9OUPT69PzzoKmLJ6xLTkMCXmpt/M6/tOlctR5DjSAinniYgjkw6Ao/Obmq/f5mG5csTQi6a9AWhwFVLSNA==",
+      "archiveSHA256": "2b1e6a5d0c052ffd4a61d1186c51b4a38737baa0dac266ee589724986a129baa",
+      "archiveBytes": 18213,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "prosemirror-state": "^1.2.2",
+        "prosemirror-transform": "^1.0.0",
+        "prosemirror-view": "^1.31.0",
+        "rope-sequence": "^1.3.0"
+      },
+      "archiveFileCount": 12,
+      "archiveFiles": [
+        {
+          "path": ".tern-project",
+          "bytes": 111,
+          "sha256": "717a25d37a02df989ff410bbb28c757d0f2640959d9f3df963aa23630c9ff857"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 4838,
+          "sha256": "a8105db59769eb1bc91025d0d8e774e7a344e26dbc24b72947b9a9c1fecafe88"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3800,
+          "sha256": "17cc5834d55b3cfaf413802463d055e96eafadb7deeace42bf7be88327114d5c"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 16301,
+          "sha256": "239a9001f88174bde603dc7878c2c9e898facde5cbe51046beb9f255c2125006"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 2207,
+          "sha256": "6bc145cfcbe48644fb57e116fb2d41affe804a4e3fb14e1199a44f744a7130fb"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 2207,
+          "sha256": "6bc145cfcbe48644fb57e116fb2d41affe804a4e3fb14e1199a44f744a7130fb"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 19191,
+          "sha256": "cdb2b09e2e02dac40b893759eeaaf9d89f7205100ddb1a9895cacffc9fd680d1"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 992,
+          "sha256": "45dcd5263cf77cd8c1f1b1dc92be4dc6989eecbf19190add44216d6423f68a36"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1393,
+          "sha256": "a33043fb80a08fde3ea035dd62732b481f33f0a5585b9cbe4efd2b48abd4c13f"
+        },
+        {
+          "path": "src/history.ts",
+          "bytes": 18516,
+          "sha256": "4f0fafc8c7454eea7eedacd3f8be719438e03e3d877c34642a197c16534dbb01"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 417,
+          "sha256": "6429a5578470bc8c3961a3d659e85f6abfea88bc09e66d0d9fea3079a8621491"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/prosemirror-history-1.5.2/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-history-1.5.2/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 992,
+          "sha256": "45dcd5263cf77cd8c1f1b1dc92be4dc6989eecbf19190add44216d6423f68a36"
+        },
+        {
+          "path": "packages/prosemirror-history-1.5.2/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-history/1.5.2",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1801,
+          "sha256": "bd40457616af3123d92a3fd236e8850ab2723e0637539bce387cdb01ee80826a"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-history-1.5.2/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-inputrules",
+      "version": "1.7.0",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-inputrules/-/prosemirror-inputrules-1.7.0.tgz",
+      "integrity": "sha512-8osbijqTD9BtFWbtWbrJ47zvwwiC4/+Y993VzCKRYjPw3jK+CixvRlFu7UgT6mExqPnu12WOh+IF9l6921vqhA==",
+      "archiveSHA256": "3692458981593ea1aa24fdd4b859c46a5fffddcb5eb6a6e62465726cbbd0d2f5",
+      "archiveBytes": 12077,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "prosemirror-state": "^1.0.0",
+        "prosemirror-transform": "^1.0.0"
+      },
+      "archiveFileCount": 15,
+      "archiveFiles": [
+        {
+          "path": ".tern-project",
+          "bytes": 111,
+          "sha256": "717a25d37a02df989ff410bbb28c757d0f2640959d9f3df963aa23630c9ff857"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 3716,
+          "sha256": "02e6d488296058b5a94eb451b4c63bd636e8c5b4e879a1cc53a5f581859e2b38"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3800,
+          "sha256": "17cc5834d55b3cfaf413802463d055e96eafadb7deeace42bf7be88327114d5c"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 8487,
+          "sha256": "4a41944210650298a166846e281fcee9a66380bc29bc074bda107f174b2dfecb"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 5609,
+          "sha256": "2af73ce839f278540e7f2c65280c2ff79bd6014f87359b070e78207f60936055"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 5609,
+          "sha256": "2af73ce839f278540e7f2c65280c2ff79bd6014f87359b070e78207f60936055"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 8766,
+          "sha256": "5905a079ad0bd1693290059f6f71b4ec0ef59cb858b4e907ff519665fed34a9d"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 883,
+          "sha256": "b0db7c9a919f93774a3f830417fb330bdbfa00980e54b3f527bb7716705e9a65"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1521,
+          "sha256": "7de63c15f49114c279764c910887b4e8b29cdde4cc41de100b34d3da01039d98"
+        },
+        {
+          "path": "src/index.ts",
+          "bytes": 289,
+          "sha256": "267ec46f87642ee1f1b172eae2eac9a97c36d9085050d53570881ac8fc64f61b"
+        },
+        {
+          "path": "src/inputrules.ts",
+          "bytes": 6523,
+          "sha256": "d93e283bd970ee21365ebe9b526d727e6425ecae66561a6317b04c6cdeafdc74"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 568,
+          "sha256": "201deff8f8fd803e99e24e1075476bfc3aa71a9567e28bcbaa01796988131acb"
+        },
+        {
+          "path": "src/rulebuilders.ts",
+          "bytes": 4417,
+          "sha256": "ae1ce0feb3efa9b805eb8821ef3b3ce25200fd1f8df079266e1d825a9768f61d"
+        },
+        {
+          "path": "src/rules.ts",
+          "bytes": 979,
+          "sha256": "444a4f1ea383a140708f2a22730568fed590ae4a749581dc2a20937471bb75dd"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/prosemirror-inputrules-1.7.0/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-inputrules-1.7.0/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 883,
+          "sha256": "b0db7c9a919f93774a3f830417fb330bdbfa00980e54b3f527bb7716705e9a65"
+        },
+        {
+          "path": "packages/prosemirror-inputrules-1.7.0/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-inputrules/1.7.0",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1727,
+          "sha256": "9289ed0f94e2af0b3c22bd4e1f29ccddcc8c9f5e2faaf8389c4fa8fa684f641c"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-inputrules-1.7.0/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-tables",
+      "version": "1.8.5",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-tables/-/prosemirror-tables-1.8.5.tgz",
+      "integrity": "sha512-V/0cDCsHKHe/tfWkeCmthNUcEp1IVO3p6vwN8XtwE9PZQLAZJigbw3QoraAdfJPir4NKJtNvOB8oYGKRl+t0Dw==",
+      "archiveSHA256": "589a633cd06d12c0ab2a210846ea208d3be9dd37f5b068be19f437733f22089b",
+      "archiveBytes": 106155,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2016 by Marijn Haverbeke <marijnh@gmail.com> and others",
+      "licenseConclusion": "MIT package LICENSE plus Apache-2.0 for the two explicitly identified Atlassian-derived selection-range implementations",
+      "dependencies": {
+        "prosemirror-keymap": "^1.2.3",
+        "prosemirror-model": "^1.25.4",
+        "prosemirror-state": "^1.4.4",
+        "prosemirror-transform": "^1.10.5",
+        "prosemirror-view": "^1.41.4"
+      },
+      "archiveFileCount": 11,
+      "archiveFiles": [
+        {
+          "path": "dist/index.cjs",
+          "bytes": 94346,
+          "sha256": "5585e5bbdc0ac587242249e624194f3ebbfcc71fc93d102197341124c8b9f8cd"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 19984,
+          "sha256": "783b10ad2f1776c33cbffd71d99fbeb17105e55def9d3ddf985add0336040ee3"
+        },
+        {
+          "path": "dist/index.d.cts.map",
+          "bytes": 10403,
+          "sha256": "fc49b27114230e213d5c829910a4401a404bbbd0da4034e31eec0431ffd8b9c7"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 19998,
+          "sha256": "0dfa90eb5e179ecd7415986820d3ddf0ee177f35a7bde51d1e2cc583008288d0"
+        },
+        {
+          "path": "dist/index.d.ts.map",
+          "bytes": 10402,
+          "sha256": "f10184cb4680919dec60e0d847ed1892e28841d2c6141b354ba4a01701982d15"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 92246,
+          "sha256": "86226413762b2b8d88356f83e691a770d7b1d1c3b8de7e2de6bf25d785593cdf"
+        },
+        {
+          "path": "dist/index.js.map",
+          "bytes": 195436,
+          "sha256": "768131c8f4e670b50c6d921af84526db5db03002b4115775f3b0cdcc4791ce14"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1099,
+          "sha256": "d1d2046ebbe6362f9ad8fd4d62e9074f2553f289c0e1de895a650f10ba5f4239"
+        },
+        {
+          "path": "package.json",
+          "bytes": 2144,
+          "sha256": "ee222f25469969417f95072d6ad5313bd9cfd2431b505e12c6c6eb7688f2e97c"
+        },
+        {
+          "path": "README.md",
+          "bytes": 10218,
+          "sha256": "10f4d43d1533a545271aa43579be49555bce35638c79e7f2ff4ce957e0479c7a"
+        },
+        {
+          "path": "style/tables.css",
+          "bytes": 1041,
+          "sha256": "3fec20590b901e5ecf7d17691df2b053e836ed052894632a199d07081d3019a9"
+        }
+      ],
+      "css": [
+        {
+          "path": "style/tables.css",
+          "bytes": 1041,
+          "sha256": "3fec20590b901e5ecf7d17691df2b053e836ed052894632a199d07081d3019a9",
+          "externalAssets": false,
+          "conclusion": "Covered by prosemirror-tables-1.8.5 archive LICENSE; no separate copyright header or external assets"
+        }
+      ],
+      "documents": [
+        {
+          "path": "packages/prosemirror-tables-1.8.5/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1099,
+          "sha256": "d1d2046ebbe6362f9ad8fd4d62e9074f2553f289c0e1de895a650f10ba5f4239"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 2144,
+          "sha256": "ee222f25469969417f95072d6ad5313bd9cfd2431b505e12c6c6eb7688f2e97c"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-tables/1.8.5",
+          "role": "exact-version-registry-metadata",
+          "bytes": 3293,
+          "sha256": "02d6cddaa06e37aed6207672994645112f16af2a13de069bf9e6ed90a578f1ae"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/archive/style/tables.css",
+          "originalPath": "style/tables.css",
+          "role": "reviewed-css",
+          "bytes": 1041,
+          "sha256": "3fec20590b901e5ecf7d17691df2b053e836ed052894632a199d07081d3019a9"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/archive/dist/index.js",
+          "originalPath": "dist/index.js",
+          "role": "embedded-license-notice-evidence",
+          "bytes": 92246,
+          "sha256": "86226413762b2b8d88356f83e691a770d7b1d1c3b8de7e2de6bf25d785593cdf"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/archive/dist/index.js.map",
+          "originalPath": "dist/index.js.map",
+          "role": "embedded-license-notice-evidence",
+          "bytes": 195436,
+          "sha256": "768131c8f4e670b50c6d921af84526db5db03002b4115775f3b0cdcc4791ce14"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/embedded-notices/selection-range.ts",
+          "originalPath": "dist/index.js.map sourcesContent[../src/utils/selection-range.ts]",
+          "role": "embedded-license-notice-evidence",
+          "bytes": 5757,
+          "sha256": "537857d6fb37440dfdae3976bd3e0965ef3be0fd759c0e71baf61e3ad01e0014"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-tables-1.8.5/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1099,
+          "sha256": "d1d2046ebbe6362f9ad8fd4d62e9074f2553f289c0e1de895a650f10ba5f4239"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/ATLASSIAN-ROOT-LICENSE",
+          "originalPath": "atlassian-fixed/LICENSE",
+          "role": "original-atlassian-copyright-and-license-notice",
+          "bytes": 558,
+          "sha256": "cdbe644bb0fadc839ca30054b1cd4868167674e411852651df94f741302992ba"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/ATLASSIAN-EDITOR-TABLES-LICENSE",
+          "originalPath": "atlassian-fixed/editor__editor-tables__LICENSE",
+          "role": "original-atlassian-copyright-and-license-notice",
+          "bytes": 558,
+          "sha256": "e31dc3cac2138334fcd8ba33eaac1dc10e20bf0df03ae9396efe5aa6fd06aa8d"
+        },
+        {
+          "path": "packages/prosemirror-tables-1.8.5/ATLASSIAN-APACHE-2.0.txt",
+          "originalPath": "atlassian-fixed/Apache-2.0.txt",
+          "role": "official-standard-license-supplement",
+          "bytes": 11358,
+          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-gapcursor",
+      "version": "1.4.1",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-gapcursor/-/prosemirror-gapcursor-1.4.1.tgz",
+      "integrity": "sha512-pMdYaEnjNMSwl11yjEGtgTmLkR08m/Vl+Jj443167p9eB3HVQKhYCc4gmHVDsLPODfZfjr/MmirsdyZziXbQKw==",
+      "archiveSHA256": "961e88b82ce7f434cc781ba644a82810461cf9ba3993834f654384c493998eba",
+      "archiveBytes": 11035,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "prosemirror-keymap": "^1.0.0",
+        "prosemirror-model": "^1.0.0",
+        "prosemirror-state": "^1.0.0",
+        "prosemirror-view": "^1.0.0"
+      },
+      "archiveFileCount": 13,
+      "archiveFiles": [
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 2611,
+          "sha256": "184503dc093b28807e6b17fc6963e2937827306166b9bc0eb4447b5f84b7af2e"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3918,
+          "sha256": "d3a7bdd5af8cdbce2ccba189179782bfc49d19866c7cc69fdc9fa5703d4e0cd9"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 11581,
+          "sha256": "ef27ecea16dc9ad248610be1e9af2dcecbd5e35e9a9f0a859729a6e66e270caf"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 1022,
+          "sha256": "b081fb50ede6d895e0aa56df631560582fd0ee9699150c6234673c479a844e7d"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 1022,
+          "sha256": "b081fb50ede6d895e0aa56df631560582fd0ee9699150c6234673c479a844e7d"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 8620,
+          "sha256": "83b7d6b40d61ba222126a6500bd9e388218d00ea6138624987394437ca738096"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 1108,
+          "sha256": "b064f521f3e40b5382f51617ff79ed81d83365eb2de975221bd5ab26e9088f48"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1597,
+          "sha256": "97ceb321c63afb67ec045d903abfb603cf063dd8e93e6f5c3dc87c968b2c7eaa"
+        },
+        {
+          "path": "src/gapcursor.ts",
+          "bytes": 4395,
+          "sha256": "23af2d78aaba33165700cd10a7b566cd331676531c7a96a7477bd2b4d8136bd3"
+        },
+        {
+          "path": "src/index.ts",
+          "bytes": 3692,
+          "sha256": "f070a4bab923e9cd72d1e56f0fa915581ab96458c9af42595eaf6982ae865d2d"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 919,
+          "sha256": "0b159b32f370866e739a38f6807cfd416d0b4ebfab6b186b7eb21c7c3a679a4c"
+        },
+        {
+          "path": "style/gapcursor.css",
+          "bytes": 450,
+          "sha256": "aeed7c130759271e3412900d613269273c4ba2956bdcb7bdb5f0bf09e4fefdaf"
+        }
+      ],
+      "css": [
+        {
+          "path": "style/gapcursor.css",
+          "bytes": 450,
+          "sha256": "aeed7c130759271e3412900d613269273c4ba2956bdcb7bdb5f0bf09e4fefdaf",
+          "externalAssets": false,
+          "conclusion": "Covered by prosemirror-gapcursor-1.4.1 archive LICENSE; no separate copyright header or external assets"
+        }
+      ],
+      "documents": [
+        {
+          "path": "packages/prosemirror-gapcursor-1.4.1/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-gapcursor-1.4.1/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 1108,
+          "sha256": "b064f521f3e40b5382f51617ff79ed81d83365eb2de975221bd5ab26e9088f48"
+        },
+        {
+          "path": "packages/prosemirror-gapcursor-1.4.1/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-gapcursor/1.4.1",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1887,
+          "sha256": "24cdc980b77de796aba297944545d1c9f4e4688dcc0b0ca9d893f7392884b718"
+        },
+        {
+          "path": "packages/prosemirror-gapcursor-1.4.1/archive/style/gapcursor.css",
+          "originalPath": "style/gapcursor.css",
+          "role": "reviewed-css",
+          "bytes": 450,
+          "sha256": "aeed7c130759271e3412900d613269273c4ba2956bdcb7bdb5f0bf09e4fefdaf"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-gapcursor-1.4.1/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-dropcursor",
+      "version": "1.8.4",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-dropcursor/-/prosemirror-dropcursor-1.8.4.tgz",
+      "integrity": "sha512-VmKxhcA6a+h5oPSYmfF1ZNeQqPbyYaIxqZsKqeYCyTlPtrjUgNaHL3P8vVaO19oqAV0zuaM/axkowZHrB1P3Tg==",
+      "archiveSHA256": "9edb239ccca1818663e6049c728bf37c2e0e39a847f452c7b700e3e83bdee4ea",
+      "archiveBytes": 9452,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "prosemirror-state": "^1.0.0",
+        "prosemirror-view": "^1.1.0",
+        "prosemirror-transform": "^1.1.0"
+      },
+      "archiveFileCount": 10,
+      "archiveFiles": [
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 3369,
+          "sha256": "3d4837a860af0fa2c6b2eb4a349df235c089a1821c13c997463acb55f30e33d9"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3800,
+          "sha256": "17cc5834d55b3cfaf413802463d055e96eafadb7deeace42bf7be88327114d5c"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 8514,
+          "sha256": "50485e3976eb1d97b77cdf70d2798a08be8d3dac834e8ddee4c86d78ec61304a"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 1164,
+          "sha256": "ee3c72e3ed28b2209edd6377abddd114fa3559c0f73e10b354157bc7afb18c26"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 1164,
+          "sha256": "ee3c72e3ed28b2209edd6377abddd114fa3559c0f73e10b354157bc7afb18c26"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 6798,
+          "sha256": "6bbc2954b80422fbee32d70b5aa05ba3fdf53cdaff5ab568dd3a96963d7607d5"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 933,
+          "sha256": "5ac6213c4493c5ad6e348707cc72963583f91e3f6a7ca710236391fe4b765b68"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2140,
+          "sha256": "f78b6d7b2c5d6d5a22dc61d58211c6d54d6097bb0d7baec1c270b3a55966b756"
+        },
+        {
+          "path": "src/dropcursor.ts",
+          "bytes": 6893,
+          "sha256": "0bf1a77d3e675328930dd73ca6e12660a8d3c6f42a2d72b6125103c6af20d7ba"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/prosemirror-dropcursor-1.8.4/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-dropcursor-1.8.4/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 933,
+          "sha256": "5ac6213c4493c5ad6e348707cc72963583f91e3f6a7ca710236391fe4b765b68"
+        },
+        {
+          "path": "packages/prosemirror-dropcursor-1.8.4/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-dropcursor/1.8.4",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1765,
+          "sha256": "742ddaf50109e7a313f0051f3ac4b6db8005d35cee1dfd24ad2cc3facf95d749"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-dropcursor-1.8.4/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "prosemirror-schema-list",
+      "version": "1.6.1",
+      "dependencyClass": "direct-candidate",
+      "resolved": "https://registry.npmjs.org/prosemirror-schema-list/-/prosemirror-schema-list-1.6.1.tgz",
+      "integrity": "sha512-QiL/QjgCWr+3Mhukm48E5d3XCC8lVEIanixGkXbWKUyxCUGy4ntVffFapmMwQ4vxhZw+8i7117W2N6FSyqyWfA==",
+      "archiveSHA256": "a375c927b071640c53dbe6a568c4c8b89bf8eba4d29dd5777aa1221e17b4f055",
+      "archiveBytes": 13937,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {
+        "prosemirror-model": "^1.0.0",
+        "prosemirror-transform": "^1.7.3",
+        "prosemirror-state": "^1.0.0"
+      },
+      "archiveFileCount": 12,
+      "archiveFiles": [
+        {
+          "path": ".tern-project",
+          "bytes": 111,
+          "sha256": "717a25d37a02df989ff410bbb28c757d0f2640959d9f3df963aa23630c9ff857"
+        },
+        {
+          "path": "CHANGELOG.md",
+          "bytes": 4112,
+          "sha256": "c77f684190532269fb71ea686c88e092c7979ff16eebf0121a6d06375383bad4"
+        },
+        {
+          "path": "CONTRIBUTING.md",
+          "bytes": 3800,
+          "sha256": "17cc5834d55b3cfaf413802463d055e96eafadb7deeace42bf7be88327114d5c"
+        },
+        {
+          "path": "dist/index.cjs",
+          "bytes": 11079,
+          "sha256": "6582f1ccff55b95c7232980d12aa6184eaed098b7dfb1ce564e11e3f160c208c"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 3410,
+          "sha256": "5a05fa8cd2e945458aae40d302246c2467e9f5d8b1a32fb3f85d7ac21ef97e8e"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 3410,
+          "sha256": "5a05fa8cd2e945458aae40d302246c2467e9f5d8b1a32fb3f85d7ac21ef97e8e"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 13668,
+          "sha256": "ccf6fe93efd6367b5a6ae31d87f738e29b9a956489ee67947efd4b60811a83fe"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "package.json",
+          "bytes": 1037,
+          "sha256": "a4281b265a92cff9a8ed77f0bc214d7dc499f1b5cb6d4d0a7358e5336abbabbd"
+        },
+        {
+          "path": "README.md",
+          "bytes": 1438,
+          "sha256": "2fe244fe49f5124d9a3624c959971d1b75289706449c68df4c7b2530ab3328a5"
+        },
+        {
+          "path": "src/README.md",
+          "bytes": 639,
+          "sha256": "c3c111c6da832037c72ae44bba815118b858a5276835f04536f0994b67dd6769"
+        },
+        {
+          "path": "src/schema-list.ts",
+          "bytes": 13602,
+          "sha256": "0a5ecd8c4846315ef32a880f6bf089c2e87159410648459b988d5e9e18d3b449"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/prosemirror-schema-list-1.6.1/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        },
+        {
+          "path": "packages/prosemirror-schema-list-1.6.1/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 1037,
+          "sha256": "a4281b265a92cff9a8ed77f0bc214d7dc499f1b5cb6d4d0a7358e5336abbabbd"
+        },
+        {
+          "path": "packages/prosemirror-schema-list-1.6.1/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/prosemirror-schema-list/1.6.1",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1863,
+          "sha256": "65b6f49b6e6cc8a7d4a8591eab0d729b93f1d65684eec46e3dc16688325a6a78"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/prosemirror-schema-list-1.6.1/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1105,
+          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "orderedmap",
+      "version": "2.1.1",
+      "dependencyClass": "transitive-candidate",
+      "resolved": "https://registry.npmjs.org/orderedmap/-/orderedmap-2.1.1.tgz",
+      "integrity": "sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==",
+      "archiveSHA256": "9ad98abe6ac4156daef2232d7c1d2c8b3681545604c54f7f3754e791f12c168d",
+      "archiveBytes": 3308,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {},
+      "archiveFileCount": 7,
+      "archiveFiles": [
+        {
+          "path": "dist/index.cjs",
+          "bytes": 4450,
+          "sha256": "20dd8b5b53dbf713cedeef60171f80f08ea3725888a8176073a22af0c00cbe91"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 778,
+          "sha256": "264f935450101e4b000eb351cf75c9d799ca20a278b260a9e5770303b5f2b6a3"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 778,
+          "sha256": "264f935450101e4b000eb351cf75c9d799ca20a278b260a9e5770303b5f2b6a3"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 4433,
+          "sha256": "c7cbbd34481992a8cf81dfa8951567ad5a586ab3f69511c92bedbe2241fb8969"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1100,
+          "sha256": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884"
+        },
+        {
+          "path": "package.json",
+          "bytes": 881,
+          "sha256": "282ea598284094608736ed5a75f4e0b48da53b851b62bba22362feac507d5c6c"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2415,
+          "sha256": "a8af8f1e223d2e40216928deeba947dec5796cc8f5db32b0d7c97458e2a72288"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/orderedmap-2.1.1/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1100,
+          "sha256": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884"
+        },
+        {
+          "path": "packages/orderedmap-2.1.1/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 881,
+          "sha256": "282ea598284094608736ed5a75f4e0b48da53b851b62bba22362feac507d5c6c"
+        },
+        {
+          "path": "packages/orderedmap-2.1.1/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/orderedmap/2.1.1",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1599,
+          "sha256": "d035cdfd5650a05fd32a839d91f2fa73f867e4c4d35416bfea76c68da41a85bb"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/orderedmap-2.1.1/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1100,
+          "sha256": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "rope-sequence",
+      "version": "1.3.4",
+      "dependencyClass": "transitive-candidate",
+      "resolved": "https://registry.npmjs.org/rope-sequence/-/rope-sequence-1.3.4.tgz",
+      "integrity": "sha512-UT5EDe2cu2E/6O4igUr5PSFs23nvvukicWHx6GnOPlHAiiYbzNuCRQCuiUdHJQcqKalLKlrYJnjY0ySGsXNQXQ==",
+      "archiveSHA256": "2a483ee02e5a21b59b63a29bca162e6aa2cd8fafb474261040c3d8538a1f067c",
+      "archiveBytes": 5305,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin>",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {},
+      "archiveFileCount": 9,
+      "archiveFiles": [
+        {
+          "path": "dist/index.cjs",
+          "bytes": 7327,
+          "sha256": "05be586b697d7efe18552ccb647550d8f200b7d078fade26dfe2d6c7b956d5cc"
+        },
+        {
+          "path": "dist/index.d.cts",
+          "bytes": 533,
+          "sha256": "963045609faf10eb0d8ac8a0070c967a0deb466e3fb334b11325dc29047d3a7e"
+        },
+        {
+          "path": "dist/index.d.ts",
+          "bytes": 533,
+          "sha256": "963045609faf10eb0d8ac8a0070c967a0deb466e3fb334b11325dc29047d3a7e"
+        },
+        {
+          "path": "dist/index.js",
+          "bytes": 7310,
+          "sha256": "ffe69b2d14402b9048f5df072d1bc95515d4c7f0fdfc9b99749cf6734f2360a2"
+        },
+        {
+          "path": "index.js",
+          "bytes": 5682,
+          "sha256": "efb85fca2ecef4b1dfd63103cfb8c755ff209ffe6e72ae0928e833c3ac666624"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1089,
+          "sha256": "530424aebdd0e73f53238d1f89df250057bc8d8ce090cf5954197fadce5bf226"
+        },
+        {
+          "path": "package.json",
+          "bytes": 745,
+          "sha256": "0e378a9dcc447c04e712238d60a1f2ffb878bfc161cbb95ef0a3c34d2a541548"
+        },
+        {
+          "path": "README.md",
+          "bytes": 2024,
+          "sha256": "750915bfcf725d8ff2257b4361bab42e524109421fbbae7a2b6c266a2f567384"
+        },
+        {
+          "path": "test.js",
+          "bytes": 2674,
+          "sha256": "3d30383eb2944fc9c5c9b42308295bab3e74eea9f70a09158d8d5e5c649a00c6"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/rope-sequence-1.3.4/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1089,
+          "sha256": "530424aebdd0e73f53238d1f89df250057bc8d8ce090cf5954197fadce5bf226"
+        },
+        {
+          "path": "packages/rope-sequence-1.3.4/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 745,
+          "sha256": "0e378a9dcc447c04e712238d60a1f2ffb878bfc161cbb95ef0a3c34d2a541548"
+        },
+        {
+          "path": "packages/rope-sequence-1.3.4/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/rope-sequence/1.3.4",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1663,
+          "sha256": "7bd38c6182b7f7ccea0eb8bcc7fd851ba4a537525520ea3b5687815b03fff1e5"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/rope-sequence-1.3.4/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1089,
+          "sha256": "530424aebdd0e73f53238d1f89df250057bc8d8ce090cf5954197fadce5bf226"
+        }
+      ],
+      "review": []
+    },
+    {
+      "name": "w3c-keyname",
+      "version": "2.2.8",
+      "dependencyClass": "transitive-candidate",
+      "resolved": "https://registry.npmjs.org/w3c-keyname/-/w3c-keyname-2.2.8.tgz",
+      "integrity": "sha512-dpojBhNsCNN7T82Tm7k26A6G9ML3NkhDsnw9n/eoxSRlVBB4CEtIQ/KTCLI2Fwf3ataSXRhYFkQi3SlnFwPvPQ==",
+      "archiveSHA256": "05d21484026d1f2dd842c843181e391e66d60f1d5dff292d562c3f40302dab36",
+      "archiveBytes": 2970,
+      "archiveIdentityVerified": true,
+      "archiveIntegrityVerified": true,
+      "declaredLicense": "MIT",
+      "copyright": "Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others",
+      "licenseConclusion": "MIT according to the complete archive LICENSE, not metadata alone",
+      "dependencies": {},
+      "archiveFileCount": 8,
+      "archiveFiles": [
+        {
+          "path": ".tern-port",
+          "bytes": 5,
+          "sha256": "c478758ab8bcf7a1f68172f538cf43300f7bafd9dcc6ec08bbefecad694db091"
+        },
+        {
+          "path": "index.cjs",
+          "bytes": 2777,
+          "sha256": "4da1f0a238777b0066e5a76b7940b3034107e2834cf2c73d29676530d1b936ae"
+        },
+        {
+          "path": "index.d.cts",
+          "bytes": 146,
+          "sha256": "1579edb3e801f25d47773f18ca78a25a5996747d7fb888e7b70190cc38e4ea85"
+        },
+        {
+          "path": "index.d.ts",
+          "bytes": 146,
+          "sha256": "1579edb3e801f25d47773f18ca78a25a5996747d7fb888e7b70190cc38e4ea85"
+        },
+        {
+          "path": "index.js",
+          "bytes": 2630,
+          "sha256": "b649dec4f01c7c5eb05be4641b5b698c6938231ee50b38e17a2f0f822ca3df2e"
+        },
+        {
+          "path": "LICENSE",
+          "bytes": 1100,
+          "sha256": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884"
+        },
+        {
+          "path": "package.json",
+          "bytes": 842,
+          "sha256": "0396c646f74d52c1b0851074ecdb5cabf540af595ceb5e5a5136df2bf3c2f83b"
+        },
+        {
+          "path": "README.md",
+          "bytes": 735,
+          "sha256": "59c6a9d986798d0b7e96a6fe8fc5381aa48f0512950d7edcb59c8a96baf338c3"
+        }
+      ],
+      "css": [],
+      "documents": [
+        {
+          "path": "packages/w3c-keyname-2.2.8/archive/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1100,
+          "sha256": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884"
+        },
+        {
+          "path": "packages/w3c-keyname-2.2.8/archive/package.json",
+          "originalPath": "package.json",
+          "role": "archive-manifest",
+          "bytes": 842,
+          "sha256": "0396c646f74d52c1b0851074ecdb5cabf540af595ceb5e5a5136df2bf3c2f83b"
+        },
+        {
+          "path": "packages/w3c-keyname-2.2.8/registry-metadata.json",
+          "originalPath": "https://registry.npmjs.org/w3c-keyname/2.2.8",
+          "role": "exact-version-registry-metadata",
+          "bytes": 1589,
+          "sha256": "2c8d6031fa5e9f43007738386d04596d629cb7668896905a1633be00f12ebcdb"
+        }
+      ],
+      "publicDocuments": [
+        {
+          "path": "packages/w3c-keyname-2.2.8/LICENSE",
+          "originalPath": "LICENSE",
+          "role": "full-license-text",
+          "bytes": 1100,
+          "sha256": "869c30f368eb08735e779027b9f4bc9fea2f39624351856aebe42741f0bc0884"
+        }
+      ],
+      "review": []
+    }
+  ],
+  "embeddedAtlassian": {
+    "parentPackage": "prosemirror-tables@1.8.5",
+    "fixedSourceRevision": "5f91cb871e8248bc3bae5ddc30bb9fd9200fadbb",
+    "affectedArchiveFiles": [
+      "dist/index.js",
+      "dist/index.cjs",
+      "dist/index.js.map"
+    ],
+    "affectedImplementations": [
+      "getSelectionRangeInColumn",
+      "getSelectionRangeInRow"
+    ],
+    "conclusion": "Retain both the ProseMirror MIT LICENSE and Atlassian Apache-2.0 notices. The fixed source has repository Copyright 2022 Atlassian Pty Ltd and editor-tables Copyright 2020 Atlassian Pty Ltd notices. No NOTICE file was found in the exact ProseMirror archive; no local modifications are made by this review.",
+    "documents": [
+      {
+        "path": "embedded-atlassian/LICENSE",
+        "originalPath": "LICENSE",
+        "sourceURL": "https://bitbucket.org/atlassian/atlassian-frontend-mirror/raw/5f91cb871e8248bc3bae5ddc30bb9fd9200fadbb/LICENSE",
+        "role": "original-copyright-and-license-notice",
+        "bytes": 558,
+        "sha256": "cdbe644bb0fadc839ca30054b1cd4868167674e411852651df94f741302992ba"
+      },
+      {
+        "path": "embedded-atlassian/editor/editor-tables/LICENSE",
+        "originalPath": "editor/editor-tables/LICENSE",
+        "sourceURL": "https://bitbucket.org/atlassian/atlassian-frontend-mirror/raw/5f91cb871e8248bc3bae5ddc30bb9fd9200fadbb/editor/editor-tables/LICENSE",
+        "role": "original-copyright-and-license-notice",
+        "bytes": 558,
+        "sha256": "e31dc3cac2138334fcd8ba33eaac1dc10e20bf0df03ae9396efe5aa6fd06aa8d"
+      },
+      {
+        "path": "embedded-atlassian/editor/editor-tables/package.json",
+        "originalPath": "editor/editor-tables/package.json",
+        "sourceURL": "https://bitbucket.org/atlassian/atlassian-frontend-mirror/raw/5f91cb871e8248bc3bae5ddc30bb9fd9200fadbb/editor/editor-tables/package.json",
+        "role": "fixed-source-package-provenance",
+        "bytes": 1697,
+        "sha256": "c0c2b165564d94a303b52020461463cd675fd077215923abace24ab5b393f8c0"
+      },
+      {
+        "path": "embedded-atlassian/editor/editor-tables/src/utils/get-selection-range-in-column.ts",
+        "originalPath": "editor/editor-tables/src/utils/get-selection-range-in-column.ts",
+        "sourceURL": "https://bitbucket.org/atlassian/atlassian-frontend-mirror/raw/5f91cb871e8248bc3bae5ddc30bb9fd9200fadbb/editor/editor-tables/src/utils/get-selection-range-in-column.ts",
+        "role": "fixed-source-correspondence",
+        "bytes": 2552,
+        "sha256": "df51d7b3c7c332fac916de9ca12e035657f7e5a8473f31d6082d57f93f231c92"
+      },
+      {
+        "path": "embedded-atlassian/editor/editor-tables/src/utils/get-selection-range-in-row.ts",
+        "originalPath": "editor/editor-tables/src/utils/get-selection-range-in-row.ts",
+        "sourceURL": "https://bitbucket.org/atlassian/atlassian-frontend-mirror/raw/5f91cb871e8248bc3bae5ddc30bb9fd9200fadbb/editor/editor-tables/src/utils/get-selection-range-in-row.ts",
+        "role": "fixed-source-correspondence",
+        "bytes": 2499,
+        "sha256": "9988a5ff179ebc874f5ee103c7c92be586e579e0d75dab717d931118446c6a37"
+      },
+      {
+        "path": "official/Apache-2.0.txt",
+        "originalPath": "Apache License 2.0",
+        "sourceURL": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+        "role": "full-license-text",
+        "note": "Official standard license text expressly referenced by the retained Atlassian notices; not represented as a file from the ProseMirror or Atlassian package archive.",
+        "bytes": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    ]
+  },
+  "publicEvidenceRoot": "public/third-party-licenses/prosemirror/",
+  "integrationStatus": "INTEGRATED: the 12 direct packages are pinned in package.json and all 15 recorded name@version pairs are in package-lock.json with the same version and dist integrity as recorded here (re-verified 2026-11-24); the per-package distribution licences are generated into public/third-party-licenses/prosemirror/ and covered by its root manifest. This directory remains the upstream-evidence record and is not itself the current locked dependency list.",
+  "review": []
+}

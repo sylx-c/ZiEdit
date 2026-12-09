@@ -1,0 +1,77 @@
+# 依赖与构建产物（/dist/ 锚定仓库根，避免忽略 public/ 内的随包资产）
+node_modules/
+/dist/
+# 由 Vite buildStart 从锁定的 pdfjs-dist 复制
+/public/pdfjs-assets/
+/src-tauri/target/
+
+# 临时与日志
+/tmp/
+docs/tmp/
+*.log
+
+# 本地工作目录：验证报告、候选包与原生门禁的隔离构建、运行目录（位置由 scripts/work-dir.mjs 约定）
+/.ziedit-work/
+# 审计记录落点约定：规格与任务书里的 `audit/` 是 `.ziedit-work/release-readiness/` 的简写，仓库根不得出现同名目录
+/audit/
+
+# 环境与密钥
+.env
+.env.*
+.npmrc
+*.key
+*.pem
+*.p12
+*.pfx
+*.kdbx
+id_rsa*
+id_ed25519*
+.zcode/
+.workbuddy/
+
+# 抓包、崩溃转储与安装包产物
+*.har
+*.pcap
+*.pcapng
+*.dmp
+*.asar
+/webview-dev/
+
+# 本地工具的私有目录（只在各自的机器上存在，不入库；新增时同步更新推送防线）
+.claude/
+.mimosa/
+.omo/
+.dsh/
+.agents/
+# 本地搜索工具的忽略配置：会点名本地工具目录
+.ignore
+
+# 浏览器自动化工具残留（审计 / 走查时生成）
+.playwright-mcp/
+
+tests/gates/__pycache__/
+
+.opencode/
+
+.dsh-vision-router/
+.superpowers/
+.kilo/
+.kilocode/
+.slim/
+
+# 仅供本地使用的说明与工作资料
+AGENTS.md
+CLAUDE.md
+docs/changes/
+docs/pivotal/
+PIVOTAL.md
+docs/PRD.md
+docs/design/
+.specify/
+openspec/
+specs/
+
+# docs/ 公开白名单：仅下列两份可入库，其余一律本地
+docs/*
+!docs/CHANGELOG.md
+!docs/USER-GUIDE.md

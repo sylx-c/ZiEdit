@@ -1,0 +1,1753 @@
+//! misc —— 杂项命令：保存（含滚动备份）/全量读取/JSON 格式化/校验和/回收站删除/跨文件搜索/Hex 查找
+
+use crate::commands::recovery::storage_stats::{self, ClearDirResult, StorageDirStats};
+use crate::encoding;
+use crate::error::ZiEditError;
+use serde::Serialize;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::io::Read;
+#[cfg(test)]
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// 编辑缓冲上限（10MB）
+pub const READ_ALL_LIMIT: u64 = 10 * 1024 * 1024;
+/// 保存正文的编码后上限。编辑打开仍是 10MB；这里拦住 IPC 传入的无界字符串。
+/// 上限与会话落盘（`write_sealed_json` 256MiB）对齐：会话能持有的超限草稿
+/// （唯一副本）必须能经「另存」导出，否则 >32MB 的恢复草稿不可导出（数据
+/// 只能留在会话里）。这不是编辑缓冲上限——10MB 之上仍不可编辑（只读）。
+pub const SAVE_MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+#[derive(Debug, PartialEq, Eq)]
+struct FileSignature {
+    len: u64,
+    modified: Option<SystemTime>,
+}
+
+fn system_time_millis(time: SystemTime) -> u64 {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|duration| duration.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn file_signature(path: &Path) -> Result<Option<FileSignature>, ZiEditError> {
+    match std::fs::metadata(path) {
+        Ok(meta) => Ok(Some(FileSignature {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+        })),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(ZiEditError::Io(e)),
+    }
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ZiEditError> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    crate::store::atomic_write(path, bytes)?;
+    Ok(())
+}
+
+/// 备份目录裁决：持久化 `settings.backupDir` 经 `paths::validate_storage_dir` 校验，
+/// 空或非法（盘符根 / 系统目录 / 普通文件 / 设备路径）回退 `<配置目录>/backups` 并记 warn。
+/// 返回（生效目录, 是否自定义），所有调用点（文本保存 / CSV 保存 / 打开备份目录 / 统计清理）共用。
+fn resolve_backup_dir(base: &Path, setting: Option<&str>) -> (PathBuf, bool) {
+    let fallback = base.join("backups");
+    let Some(configured) = setting.map(str::trim).filter(|s| !s.is_empty()) else {
+        return (fallback, false);
+    };
+    match crate::paths::validate_storage_dir(configured) {
+        Ok(dir) => (dir, true),
+        Err(e) => {
+            log::warn!("[ZiEdit] 自定义备份目录无效（{e}），已回退默认目录");
+            (fallback, false)
+        }
+    }
+}
+
+fn backups_dir_with_custom(app: &tauri::AppHandle) -> (PathBuf, bool) {
+    let base = crate::paths::config_dir(app).unwrap_or_else(|_| PathBuf::from("."));
+    let settings = settings_snapshot(app.clone());
+    resolve_backup_dir(
+        &base,
+        settings.get("backupDir").and_then(|value| value.as_str()),
+    )
+}
+
+/// 备份目录：自定义 `settings.backupDir`（已校验）或默认 `<配置目录>/backups/`
+/// （ADR 014 开发态隔离：debug → `-dev` 后缀目录）。
+pub(crate) fn backups_dir(app: &tauri::AppHandle) -> PathBuf {
+    backups_dir_with_custom(app).0
+}
+
+/// 严格历史备份命名 `{16位小写hex}.{非空原文件名}.{k>=1}.bak`。
+/// 自定义备份目录可能是用户任意文件夹：清空只认本应用生成的文件，
+/// 绝不按 `*.bak` 后缀泛删（`notes.bak` / `my.bak` / 缺 name 段或 k=0 一律不认）。
+fn owned_backup_name(name: &str) -> bool {
+    let Some(rest) = name.strip_suffix(".bak") else {
+        return false;
+    };
+    let Some((head, k)) = rest.rsplit_once('.') else {
+        return false;
+    };
+    if k.is_empty() || !k.bytes().all(|b| b.is_ascii_digit()) || k.parse::<u64>().unwrap_or(0) == 0
+    {
+        return false;
+    }
+    let Some((tag, original)) = head.split_once('.') else {
+        return false;
+    };
+    tag.len() == 16
+        && tag
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && !original.is_empty()
+}
+
+/// 滚动备份核心（纯函数便于单测）：把 path 当前内容复制为 <dir>/<hash>.<name>.1.bak，
+/// 旧 .k 依次右移，超出 keep 的淘汰；path 不存在或 keep=0 不动。
+/// 失败安全：新一份先落到同目录临时文件（复制失败时既有备份链原封不动——keep=1 时不会只剩
+/// 零份），再淘汰 / 右移，最后临时文件改名为 .1；右移被占用挡住而 .1 仍在时返回 Err，新份
+/// 不覆盖它。建目录 / 复制 / 改名失败返回 Err（调用方记日志，保存继续但备份链缺一节可观测）；
+/// 淘汰最旧与右移的 rename 失败记 warn 后继续。
+pub(crate) fn backup_roll_to(dir: &Path, path: &Path, keep: u32) -> Result<(), ZiEditError> {
+    if keep == 0 || !path.exists() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| ZiEditError::Msg(format!("backup dir: {e}")))?;
+    let mut h = DefaultHasher::new();
+    path.to_string_lossy().hash(&mut h);
+    let tag = format!("{:016x}", h.finish());
+    let name = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let bak = |k: u32| dir.join(format!("{}.{}.{}.bak", tag, name, k));
+    // 临时名（k=0 + .tmp）不匹配 owned_backup_name：清空备份不会误删，也不会被当成一份备份；
+    // 固定名让中断遗留的临时文件在下一次滚动时被覆盖带走
+    let tmp = bak(0).with_extension("bak.tmp");
+    if let Err(e) = std::fs::copy(path, &tmp) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(ZiEditError::Msg(format!("backup copy: {e}")));
+    }
+    let rotated = (|| -> Result<(), ZiEditError> {
+        // 淘汰最旧。删不掉（被杀软 / 同步盘占用）时保留它，滚动只推到它前面那一代：
+        // 照常滚动会用新一代覆盖仍占着的最旧一份，备份链静默少一代
+        let oldest_freed = match std::fs::remove_file(bak(keep)) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
+            Err(e) => {
+                log::warn!("[ZiEdit] 备份淘汰失败，保留最旧一份：{e}");
+                false
+            }
+        };
+        let mut k = keep.saturating_sub(if oldest_freed { 1 } else { 2 });
+        while k >= 1 {
+            let from = bak(k);
+            if from.exists()
+                && let Err(e) = std::fs::rename(&from, bak(k + 1))
+            {
+                log::warn!("[ZiEdit] 备份滚动 rename 失败：{e}");
+            }
+            if k == 1 {
+                break;
+            }
+            k -= 1;
+        }
+        if bak(1).exists() {
+            return Err(ZiEditError::Msg(
+                "backup rotate: newest backup is in use".into(),
+            ));
+        }
+        std::fs::rename(&tmp, bak(1)).map_err(|e| ZiEditError::Msg(format!("backup rename: {e}")))
+    })();
+    if rotated.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    rotated
+}
+
+/// 读取全文件为文本（编辑缓冲用；超出上限报错）。async + spawn_blocking：
+/// 走 TextRegistry（ensure_open + 块缓存组装 + 解码），与 text_open/text_lines 共享
+/// 探测缓存与块缓存，避免打开路径双读；返回形状/上限/错误串与旧实现一致。
+/// 读取前核对缓存条目与磁盘当前 (len,mtime) 一致，失配即失效重开——
+/// 不读回保存/外部改写前的旧块。
+#[tauri::command]
+pub async fn text_read_all(
+    app: tauri::AppHandle,
+    registry: tauri::State<'_, crate::commands::text::TextRegistry>,
+    path: String,
+    encoding_name: Option<String>,
+) -> Result<String, ZiEditError> {
+    use crate::commands::text::{ensure_open, snapshot, validate_registry_entry};
+
+    crate::paths::reject_device_path(&path)?;
+
+    ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
+    // 版本校验：条目 (len,mtime) ≠ 磁盘当前版本（text_save 落盘 / 外部改写）→ 失效重开
+    if !validate_registry_entry(&registry, &path)? {
+        ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
+    }
+    // 锁内只取 Arc 快照（块缓存 + 打开瞬间长度 + 编码名），组装与解码在阻塞线程
+    let snap = snapshot(&registry, &path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let len = snap.len;
+        if len > READ_ALL_LIMIT {
+            return Err(ZiEditError::Msg(format!(
+                "File exceeds the edit buffer limit ({} MB)",
+                READ_ALL_LIMIT / 1048576
+            )));
+        }
+        let mut out = Vec::with_capacity(len as usize);
+        {
+            let mut cache = snap
+                .cache
+                .lock()
+                .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            let chunks = len.div_ceil(crate::file_engine::CHUNK as u64);
+            for idx in 0..chunks {
+                let block = cache.read_chunk(idx)?;
+                out.extend_from_slice(&block);
+            }
+        }
+        if out.len() as u64 > READ_ALL_LIMIT {
+            return Err(ZiEditError::Msg(
+                "File grew beyond the 10MB edit buffer limit".into(),
+            ));
+        }
+        let (text, _) = encoding::decode(&out, &snap.encoding_name);
+        Ok(text)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// 保存：按编码写回（不可映射字符报错，由 UI 引导另存 UTF-8）；原子写；写前按 backup_keep 滚动备份（ADR 012）。
+/// async + spawn_blocking：全量重编码（≤10MB）、整文件备份拷贝与 fsync 不冻结主线程。
+/// 成功落盘后失效 TextRegistry 条目：前端只清了自己的 memo，后端块缓存/行索引
+/// 若不失效，保存后切走再切回可能装载旧块、后续保存可能覆盖新内容。
+#[tauri::command]
+#[allow(clippy::too_many_arguments)] // IPC 边界：打开基线 (len, mtime) 成对扩展，与 text.rs/compare.rs 同款豁免
+pub async fn text_save(
+    registry: tauri::State<'_, crate::commands::text::TextRegistry>,
+    path: String,
+    content: String,
+    encoding_name: String,
+    backup_keep: Option<u32>,
+    expected_len: Option<u64>,
+    expected_modified_ms: Option<u64>,
+    app: tauri::AppHandle,
+) -> Result<SaveStat, ZiEditError> {
+    let path_for_invalidate = path.clone();
+    let backup_dir = backups_dir(&app);
+    let stat = tauri::async_runtime::spawn_blocking(move || {
+        text_save_impl(
+            &path,
+            content,
+            &encoding_name,
+            backup_keep,
+            expected_len.zip(expected_modified_ms),
+            Some(&backup_dir),
+        )
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))??;
+    // 失效（探测缓存键含 len/mtime，自动跟随）：下次 ensure_open 按新基线重开
+    crate::commands::text::invalidate(&registry, &path_for_invalidate)?;
+    Ok(stat)
+}
+
+fn text_save_impl(
+    path: &str,
+    content: String,
+    encoding_name: &str,
+    backup_keep: Option<u32>,
+    expected: Option<(u64, u64)>,
+    backup_dir: Option<&Path>,
+) -> Result<SaveStat, ZiEditError> {
+    crate::paths::reject_device_path(path)?;
+    let p = PathBuf::from(path);
+    // 保存是基于打开时内容的写回。调用方带来打开基线时，先和当前磁盘对账；
+    // 编码或备份期间若外部程序再改写，后续签名检查把这段可控竞态收口为可恢复错误。
+    // 注：三次 file_signature 各守一个竞态窗口（编码前基线/编码后/备份后），
+    // 合并任两次都会改变竞态检查语义，故保留（stat 本身微秒级，热点在重编码/拷贝/fsync）。
+    let before = file_signature(&p)?;
+    if let Some((expected_len, expected_modified_ms)) = expected {
+        let changed = match &before {
+            Some(signature) => {
+                signature.len != expected_len
+                    || signature.modified.map(system_time_millis).unwrap_or(0)
+                        != expected_modified_ms
+            }
+            None => true,
+        };
+        if changed {
+            return Err(ZiEditError::ExternalChanged);
+        }
+    }
+    // 先编码校验（不可映射字符报错时不得先动备份，ADR 012）
+    let mut original = [0u8; 3];
+    let original_len = match std::fs::File::open(&p) {
+        Ok(mut file) => file.read(&mut original)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(e) => return Err(ZiEditError::Io(e)),
+    };
+    let bytes = encoding::encode_preserving_bom(&content, encoding_name, &original[..original_len])
+        .map_err(|e| match e {
+            // 编码本身不可写（UTF-32 / 未知名）不是「字符不可映射」：按写回错误原样透出，前端换成人话
+            crate::error::EncodeError::Unmappable => ZiEditError::Unmappable(e.to_string()),
+            other => ZiEditError::Encode(other),
+        })?;
+    if bytes.len() as u64 > SAVE_MAX_BYTES {
+        return Err(ZiEditError::TooLarge);
+    }
+    if file_signature(&p)? != before {
+        return Err(ZiEditError::ExternalChanged);
+    }
+    let keep = backup_keep.unwrap_or(0);
+    if keep > 0
+        && let Some(dir) = backup_dir
+        && let Err(e) = backup_roll_to(dir, &p, keep)
+    {
+        // ADR 012：备份是保护不是前置——失败不阻断保存，但必须可观测（不能 let _ = 静默失效）
+        log::warn!("[ZiEdit] 滚动备份失败：{e}——本次保存继续，备份链缺一节");
+    }
+    if file_signature(&p)? != before {
+        return Err(ZiEditError::ExternalChanged);
+    }
+    // 最终签名检查与 atomic_write 的 rename 之间，外部进程仍可能改写，
+    // 该更新会被覆盖；已启用且成功的滚动备份保留备份时的版本，但不保证捕获窗口内更新。
+    // 接受此边界：跨进程无协作锁，签名检查并非 CAS；保留原子落盘与可选备份的现有语义。
+    atomic_write(&p, &bytes)?;
+    // 返回落盘基线（len/modifiedMs）——前端 onSaved 同步立基线，
+    // 消除「轮询器 stat 发出于写盘前、返回于写盘后」窗口内被误判外部修改的 TOCTOU。
+    let meta =
+        std::fs::metadata(&p).map_err(|e| ZiEditError::Msg(format!("stat after save: {e}")))?;
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    Ok(SaveStat {
+        len: meta.len(),
+        modified_ms: modified,
+    })
+}
+
+/// 保存落盘基线：text_save 成功即返回，前端据此同步刷新大小/修改时间基线
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveStat {
+    pub len: u64,
+    pub modified_ms: u64,
+}
+
+/// 备份目录路径（设置面板「打开备份目录」用；自定义目录已校验）
+#[tauri::command]
+pub fn backup_dir(app: tauri::AppHandle) -> Result<String, ZiEditError> {
+    Ok(storage_stats::display_path(&backups_dir(&app)))
+}
+
+/// 备份目录统计：真实生效路径、存在性、是否自定义、严格白名单备份文件数与占用。
+#[tauri::command]
+pub async fn backup_stats(app: tauri::AppHandle) -> Result<StorageDirStats, ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, is_custom) = backups_dir_with_custom(&app);
+        Ok(storage_stats::dir_stats(&dir, is_custom, owned_backup_name))
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// 一键清空历史备份：目录经 `resolve_backup_dir` 重新裁决（非法自定义目录已回退默认），
+/// 单层非递归、跳过符号链接与目录，仅删严格 `owned_backup_name`，绝不泛删普通 `*.bak`。
+#[tauri::command]
+pub async fn backup_clear_all(app: tauri::AppHandle) -> Result<ClearDirResult, ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, _) = backups_dir_with_custom(&app);
+        Ok(storage_stats::clear_owned_files(
+            &dir,
+            owned_backup_name,
+            |_| false,
+        ))
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// 安全创建当前生效的备份目录并返回可展示的规范路径
+/// （「备份目录不存在」引导对话框的「立即创建并打开」）。
+#[tauri::command]
+pub fn backup_ensure_dir(app: tauri::AppHandle) -> Result<String, ZiEditError> {
+    let dir = backups_dir(&app);
+    std::fs::create_dir_all(&dir)?;
+    Ok(std::fs::canonicalize(&dir)
+        .map(|canonical| storage_stats::display_path(&canonical))
+        .unwrap_or_else(|_| storage_stats::display_path(&dir)))
+}
+
+/// 设置面板即时校验自定义快照 / 备份目录：薄封装 `paths::validate_storage_dir`，
+/// 拒绝盘符根 / 系统目录 / 设备路径 / 普通文件，返回规范化可展示路径。
+#[tauri::command]
+pub fn validate_user_dir(path: String) -> Result<String, ZiEditError> {
+    crate::paths::validate_storage_dir(&path).map(|resolved| storage_stats::display_path(&resolved))
+}
+
+// ---- 轻量运行日志治理（去噪 / 防熵增 / 安全清空）----
+
+/// 日志文件名主干：与 tauri-plugin-log 2.10.1 的命名严格一致——
+/// `TargetKind::LogDir { file_name: None }` 取 `app.package_info().name`
+/// （即 tauri.conf.json 的 `productName`，缺省才回退 Cargo 包名），写入 `<name>.log`；
+/// 轮转文件为 `<name>_<日期>.log`，撞名备份为 `.log.bak`。
+fn log_file_stem(app: &tauri::AppHandle) -> String {
+    app.package_info().name.clone()
+}
+
+fn log_dir(app: &tauri::AppHandle) -> Result<PathBuf, ZiEditError> {
+    use tauri::Manager;
+    app.path()
+        .app_log_dir()
+        .map_err(|e| ZiEditError::Msg(format!("app_log_dir: {e}")))
+}
+
+/// 白名单：活跃 `<stem>.log` 与轮转 `<stem>_*.log` / `<stem>_*.log.bak`（非递归）。
+fn owned_log_name(name: &str, stem: &str) -> bool {
+    let rotated_prefix = format!("{stem}_");
+    name == format!("{stem}.log")
+        || name
+            .strip_prefix(&rotated_prefix)
+            .is_some_and(|rest| rest.ends_with(".log") || rest.ends_with(".log.bak"))
+}
+
+fn log_stats_in(dir: &Path, stem: &str) -> StorageDirStats {
+    storage_stats::dir_stats(dir, false, |name| owned_log_name(name, stem))
+}
+
+/// 原地截断活跃日志：插件以 `append(true)` 持有句柄，`remove_file` 在 Windows 会留下
+/// DELETE_PENDING 墓碑；`write(true)` + `set_len(0)` 既清空内容又不产生 `\0` 空洞。
+/// 只接受普通文件（符号链接 / 目录拒绝，绝不跟随链接）。
+fn truncate_active_log(path: &Path) -> std::io::Result<u64> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    let len = meta.len();
+    let file = std::fs::OpenOptions::new().write(true).open(path)?;
+    file.set_len(0)?;
+    file.sync_all()?;
+    Ok(len)
+}
+
+/// 清空日志目录：历史轮转文件直接删除，活跃文件原地截断。
+/// 任何 IO 失败都只记 warn 并返回已完成的清理结果，绝不阻断主流程。
+fn log_clear_in(dir: &Path, stem: &str) -> ClearDirResult {
+    let mut out = ClearDirResult::default();
+    let active = format!("{stem}.log");
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for entry in rd.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+            continue;
+        };
+        if !meta.file_type().is_file() {
+            continue;
+        }
+        if name == active {
+            match truncate_active_log(&entry.path()) {
+                Ok(freed) => {
+                    out.cleared_files += 1;
+                    out.freed_bytes += freed;
+                }
+                Err(err) => log::warn!("[ZiEdit] 截断活跃日志失败：{err}"),
+            }
+        } else if owned_log_name(&name, stem) {
+            let len = meta.len();
+            match std::fs::remove_file(entry.path()) {
+                Ok(()) => {
+                    out.cleared_files += 1;
+                    out.freed_bytes += len;
+                }
+                Err(err) => log::warn!("[ZiEdit] 删除历史日志失败：{err}"),
+            }
+        } else {
+            out.skipped_other_files += 1;
+        }
+    }
+    out
+}
+
+/// 日志目录统计（仅白名单文件；失败返回 Err 由前端提示，不影响其它流程）。
+#[tauri::command]
+pub fn log_stats(app: tauri::AppHandle) -> Result<StorageDirStats, String> {
+    let dir = log_dir(&app).map_err(|e| e.to_string())?;
+    Ok(log_stats_in(&dir, &log_file_stem(&app)))
+}
+
+/// 一键清空日志：活跃文件原地截断、历史轮转删除；IO 异常降级为部分成功，绝不阻断。
+#[tauri::command]
+pub fn log_clear(app: tauri::AppHandle) -> Result<ClearDirResult, String> {
+    let dir = match log_dir(&app) {
+        Ok(dir) => dir,
+        Err(e) => {
+            log::warn!("[ZiEdit] 解析日志目录失败，跳过清理：{e}");
+            return Ok(ClearDirResult::default());
+        }
+    };
+    Ok(log_clear_in(&dir, &log_file_stem(&app)))
+}
+
+/// 返回日志目录真实路径并在缺失时安全创建（供设置 / 关于页「打开日志目录」）。
+#[tauri::command]
+pub fn log_open_dir(app: tauri::AppHandle) -> Result<String, String> {
+    let dir = log_dir(&app).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(storage_stats::display_path(&dir))
+}
+
+/// 本地字体导入：读字体文件返回 base64，前端经 FontFace API 会话注册。
+/// 只读字节不解析字体；文件大小上限 32MB（中文字体 ttf/otf 可达数十 MB）。
+/// async + spawn_blocking：数十 MB 读取 + base64 编码不冻结主线程
+#[tauri::command]
+pub async fn font_read(path: String) -> Result<String, ZiEditError> {
+    crate::paths::reject_device_path(&path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        const MAX_FONT_BYTES: u64 = 32 * 1024 * 1024;
+        let p = PathBuf::from(&path);
+        let meta = std::fs::metadata(&p)?;
+        if meta.len() > MAX_FONT_BYTES {
+            return Err(ZiEditError::Msg(format!("FONT_TOO_LARGE:{}", meta.len())));
+        }
+        let mut bytes = Vec::with_capacity(meta.len() as usize);
+        std::fs::File::open(&p).and_then(|f| f.take(MAX_FONT_BYTES + 1).read_to_end(&mut bytes))?;
+        if bytes.len() as u64 > MAX_FONT_BYTES {
+            return Err(ZiEditError::Msg(format!("FONT_TOO_LARGE:{}", bytes.len())));
+        }
+        Ok(base64_encode(&bytes))
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// base64 标准编码（无外部依赖自实现，字体导入专用）
+/// base64（自研实现，零新依赖；hex_bytes 窗口返回与 font_read 共用；s3 上传/取图与
+/// image_write 经 base64_decode 往返）
+pub fn base64_encode(data: &[u8]) -> String {
+    const TBL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        out.push(TBL[(n >> 18) as usize & 63] as char);
+        out.push(TBL[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            TBL[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TBL[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+/// base64 标准解码（自研实现，与 base64_encode 互逆；图床上传路径专用——
+/// 前端 FileReader 读图为 base64 过 IPC，Rust 侧解码后走 s3_put_object）。
+/// 严格校验：非法字符 / 长度非 4 倍数 / 填充位后仍有数据均报错（防静默截断）。
+pub fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
+    fn val(c: u8) -> Result<u32, String> {
+        match c {
+            b'A'..=b'Z' => Ok((c - b'A') as u32),
+            b'a'..=b'z' => Ok((c - b'a') as u32 + 26),
+            b'0'..=b'9' => Ok((c - b'0') as u32 + 52),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err(format!("invalid base64 character: {}", c as char)),
+        }
+    }
+    let bytes = s.as_bytes();
+    if !bytes.len().is_multiple_of(4) {
+        return Err(format!("length {} not multiple of 4", bytes.len()));
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for (ci, chunk) in bytes.chunks(4).enumerate() {
+        let pad = chunk.iter().filter(|&&c| c == b'=').count();
+        if pad > 2 || chunk[..4 - pad].contains(&b'=') {
+            return Err("misplaced padding".to_string());
+        }
+        // 尾块外的 '=' 都是非法（填充只出现在末块）
+        if ci + 1 < bytes.len() / 4 && pad > 0 {
+            return Err("padding in non-final chunk".to_string());
+        }
+        let n = (val(chunk[0])? << 18)
+            | (val(chunk[1])? << 12)
+            | if pad < 2 { val(chunk[2])? << 6 } else { 0 }
+            | if pad < 1 { val(chunk[3])? } else { 0 };
+        out.push((n >> 16) as u8);
+        if pad < 2 {
+            out.push((n >> 8) as u8);
+        }
+        if pad < 1 {
+            out.push(n as u8);
+        }
+    }
+    Ok(out)
+}
+
+/// 新建文件并整体写入；写盘中途失败时删掉本次新建的文件——不在目标名下留下截断内容
+/// （重试时同名会撞 Exists 而改存后缀，坏文件就此留在用户目录里）。
+fn write_new_all<W: std::io::Write>(
+    path: &Path,
+    mut writer: W,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    if let Err(e) = writer.write_all(bytes) {
+        drop(writer);
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// 写图片文件（「保存为本地文件」分支：拖入/粘贴图片落盘到
+/// Markdown 同目录 assets/ 下，前端负责目标路径与撞名后缀）。不覆盖已存在文件。
+/// async + spawn_blocking：base64 解码与写盘不冻结主线程
+#[tauri::command]
+pub async fn image_write(path: String, data_base64: String) -> Result<(), ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::paths::reject_device_path(&path)?;
+        let p = PathBuf::from(&path);
+        let bytes = base64_decode(&data_base64).map_err(|e| ZiEditError::Msg(e.to_string()))?;
+        if bytes.len() > 32 * 1024 * 1024 {
+            return Err(ZiEditError::TooLarge);
+        }
+        if let Some(parent) = p.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        write_new_all(&p, super::create_new_file(&p)?, &bytes)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// 文件头尺寸探测结果，不解码像素。
+#[derive(Serialize)]
+pub struct ImageProbeInfo {
+    pub width: u32,
+    pub height: u32,
+    pub format: String,
+}
+
+/// 图片查看守护：探测失败时放行，由前端照常加载。
+#[tauri::command]
+pub async fn image_probe(path: String) -> Result<Option<ImageProbeInfo>, ZiEditError> {
+    crate::paths::reject_device_path(&path)?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let probe = || -> Result<ImageProbeInfo, Box<dyn std::error::Error>> {
+            let size = imagesize::size(&path)?;
+            // 格式识别只读取有界文件头，不随图片文件大小分配内存。
+            let mut header = Vec::with_capacity(4096);
+            std::fs::File::open(&path)?
+                .take(4096)
+                .read_to_end(&mut header)?;
+            let format = imagesize::image_type(&header)?;
+            Ok(ImageProbeInfo {
+                width: u32::try_from(size.width)?,
+                height: u32::try_from(size.height)?,
+                format: format!("{format:?}"),
+            })
+        };
+        match probe() {
+            Ok(info) => Some(info),
+            Err(e) => {
+                log::warn!("[ZiEdit] image_probe 探测失败：{e}");
+                None
+            }
+        }
+    })
+    .await;
+    Ok(match result {
+        Ok(info) => info,
+        Err(e) => {
+            log::warn!("[ZiEdit] image_probe 阻塞任务失败：{e}");
+            None
+        }
+    })
+}
+
+/// JSON 只读格式化（async + spawn_blocking：整文解析重排不冻结主线程）
+#[tauri::command]
+pub async fn format_json(text: String) -> Result<String, ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let v: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|e| ZiEditError::Msg(format!("JSON parse error: {e}")))?;
+        serde_json::to_string_pretty(&v).map_err(ZiEditError::Json)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// XML 只读格式化（quick-xml 流式事件重排缩进；
+/// async + spawn_blocking：整文解析重排不冻结主线程
+#[tauri::command]
+pub async fn format_xml(text: String) -> Result<String, ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || format_xml_impl(&text))
+        .await
+        .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+fn format_xml_impl(text: &str) -> Result<String, ZiEditError> {
+    use quick_xml::Reader;
+    use quick_xml::Writer;
+    use quick_xml::events::Event;
+    let mut reader = Reader::from_str(text);
+    reader.config_mut().trim_text(false);
+    let mut out: Vec<u8> = Vec::new();
+    let mut writer = Writer::new_with_indent(&mut out, b' ', 2);
+    let mut depth: usize = 0;
+    let mut pending_text = String::new();
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) => {
+                flush_text(&mut writer, &mut pending_text)?;
+                writer
+                    .write_event(Event::Start(e.borrow()))
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+                depth += 1;
+            }
+            Ok(Event::End(e)) => {
+                flush_text(&mut writer, &mut pending_text)?;
+                depth = depth.saturating_sub(1);
+                writer
+                    .write_event(Event::End(e.borrow()))
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            }
+            Ok(Event::Empty(e)) => {
+                flush_text(&mut writer, &mut pending_text)?;
+                writer
+                    .write_event(Event::Empty(e.borrow()))
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            }
+            Ok(Event::Text(t)) => {
+                let txt = quick_xml::escape::unescape(t.as_ref())
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+                if !txt.trim().is_empty() {
+                    pending_text.push_str(trim_indent(&txt));
+                }
+            }
+            Ok(Event::CData(t)) => {
+                flush_text(&mut writer, &mut pending_text)?;
+                writer
+                    .write_event(Event::CData(t))
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            }
+            Ok(Event::Comment(t)) => {
+                flush_text(&mut writer, &mut pending_text)?;
+                writer
+                    .write_event(Event::Comment(t))
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            }
+            Ok(Event::Decl(t)) => {
+                flush_text(&mut writer, &mut pending_text)?;
+                writer
+                    .write_event(Event::Decl(t))
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            }
+            Ok(Event::PI(t)) => {
+                flush_text(&mut writer, &mut pending_text)?;
+                writer
+                    .write_event(Event::PI(t))
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            }
+            Ok(Event::GeneralRef(t)) => {
+                flush_text(&mut writer, &mut pending_text)?;
+                writer
+                    .write_event(Event::GeneralRef(t))
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            }
+            Ok(Event::DocType(t)) => {
+                writer
+                    .write_event(Event::DocType(t))
+                    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            }
+            Err(e) => return Err(ZiEditError::Msg(format!("XML parse error: {e}"))),
+            Ok(Event::Eof) => break,
+        }
+    }
+    flush_text(&mut writer, &mut pending_text)?;
+    String::from_utf8(out).map_err(|e| ZiEditError::Msg(e.to_string()))
+}
+
+/// 只剥掉含换行的首尾空白（元素之间的缩进）；同一行内与子元素相邻的边界空格属于文本本身
+/// （混合内容 `<p>Hello <b>world</b> again</p>`、`<t>Result: </t>`），格式化结果原样保留——
+/// 否则词与词、文字与标记会粘连，复制格式化结果就改变了文档内容。
+fn trim_indent(txt: &str) -> &str {
+    let lead = txt.len() - txt.trim_start().len();
+    let body = if txt[..lead].contains(['\n', '\r']) {
+        &txt[lead..]
+    } else {
+        txt
+    };
+    let tail = body.trim_end().len();
+    if body[tail..].contains(['\n', '\r']) {
+        &body[..tail]
+    } else {
+        body
+    }
+}
+
+fn flush_text<W: std::io::Write>(
+    writer: &mut quick_xml::Writer<W>,
+    pending: &mut String,
+) -> Result<(), ZiEditError> {
+    use quick_xml::events::{BytesText, Event};
+    if !pending.is_empty() {
+        writer
+            .write_event(Event::Text(BytesText::new(pending)))
+            .map_err(ZiEditError::Io)?;
+        pending.clear();
+    }
+    Ok(())
+}
+
+/// 校验和（流式，1MB 缓冲）。async：GB 级文件计算不冻结主线程
+#[tauri::command]
+pub async fn checksum(path: String, algo: String) -> Result<String, ZiEditError> {
+    crate::paths::reject_device_path(&path)?;
+    tauri::async_runtime::spawn_blocking(move || checksum_impl(&path, &algo))
+        .await
+        .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+fn checksum_impl(path: &str, algo: &str) -> Result<String, ZiEditError> {
+    use crc32fast::Hasher as Crc;
+    use md5::Md5;
+    use sha1::{Digest as _, Sha1};
+    use sha2::Sha256;
+    let mut f = std::fs::File::open(path)?;
+    let mut buf = vec![0u8; 1024 * 1024];
+    let mut crc = Crc::new();
+    let mut md5 = Md5::new();
+    let mut sha1 = Sha1::new();
+    let mut sha256 = Sha256::new();
+    let algo_l = algo.to_lowercase();
+    if !matches!(algo_l.as_str(), "crc32" | "md5" | "sha1" | "sha256") {
+        return Err(ZiEditError::Msg(
+            "Unsupported algorithm; use crc32/md5/sha1/sha256".into(),
+        ));
+    }
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        match algo_l.as_str() {
+            "crc32" => crc.update(&buf[..n]),
+            "md5" => md5.update(&buf[..n]),
+            "sha1" => sha1.update(&buf[..n]),
+            "sha256" => sha256.update(&buf[..n]),
+            _ => {
+                return Err(ZiEditError::Msg(
+                    "Unsupported algorithm; use crc32/md5/sha1/sha256".into(),
+                ));
+            }
+        }
+    }
+    Ok(match algo_l.as_str() {
+        "crc32" => format!("{:08x}", crc.finalize()),
+        "md5" => format!("{:x}", md5.finalize()),
+        "sha1" => format!("{:x}", sha1.finalize()),
+        "sha256" => format!("{:x}", sha256.finalize()),
+        _ => unreachable!(),
+    })
+}
+
+/// 删除到系统回收站（二次确认由 UI 负责）
+#[tauri::command]
+pub fn delete_to_trash(path: String) -> Result<(), ZiEditError> {
+    crate::paths::reject_device_path(&path)?;
+    trash::delete(&path).map_err(|e| ZiEditError::Msg(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 写盘中途失败：本次新建的文件被清掉，不在目标名下留截断内容
+    #[test]
+    fn partial_write_removes_the_new_file() {
+        struct FailAfter(u8);
+        impl std::io::Write for FailAfter {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                let n = buf.len().min(self.0 as usize);
+                if n == 0 {
+                    return Err(std::io::Error::other("disk full"));
+                }
+                self.0 -= n as u8;
+                Ok(n)
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("ziedit-partial-write-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("shot.png");
+        // 与 image_write 同口径：目标文件由 create_new_file 新建
+        drop(super::super::create_new_file(&p).unwrap());
+        let err = write_new_all(&p, FailAfter(3), &[0u8; 100]).unwrap_err();
+        assert_eq!(err.to_string(), "disk full");
+        assert!(!p.exists(), "截断文件不得留在目标名下");
+        // 同名重试不撞 Exists
+        super::super::create_new_file(&p).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 滚动备份失败（备份目录不可创建，如路径被同名文件占用）不得阻断保存：
+    /// 备份是保护不是前置（ADR 012）——文件按新内容落盘，失败只留 warn 可观测。
+    /// 与「原子替换失败」（store::replace_failure… 保留原文件）和「保存冲突」
+    /// （expected 失配 → ExternalChanged）相区分：备份失败时保存仍成功。
+    #[test]
+    fn backup_failure_does_not_block_save() {
+        let dir = std::env::temp_dir().join(format!("ziedit-backup-fail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("doc.txt");
+        std::fs::write(&p, b"old").unwrap();
+        // 备份「目录」实为一个普通文件：create_dir_all 必然失败
+        let blocked = dir.join("not-a-dir");
+        std::fs::write(&blocked, b"x").unwrap();
+        let stat = text_save_impl(
+            p.to_str().unwrap(),
+            "new".into(),
+            "UTF-8",
+            Some(3),
+            None,
+            Some(&blocked),
+        )
+        .expect("备份失败不得让保存失败");
+        assert_eq!(std::fs::read(&p).unwrap(), b"new");
+        assert!(stat.len > 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn new_files_never_overwrite_existing_content() {
+        let dir = std::env::temp_dir().join(format!(
+            "ziedit-create-new-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("new.txt").to_string_lossy().into_owned();
+        super::super::file_create(path.clone()).unwrap();
+        std::fs::write(&path, b"original").unwrap();
+        assert!(matches!(
+            super::super::file_create(path),
+            Err(ZiEditError::Exists)
+        ));
+        let image = dir.join("assets/image.png").to_string_lossy().into_owned();
+        tauri::async_runtime::block_on(image_write(image.clone(), base64_encode(b"original")))
+            .unwrap();
+        assert!(matches!(
+            tauri::async_runtime::block_on(image_write(
+                image.clone(),
+                base64_encode(b"replacement")
+            )),
+            Err(ZiEditError::Exists)
+        ));
+        assert_eq!(std::fs::read(image).unwrap(), b"original");
+        assert_eq!(std::fs::read(dir.join("new.txt")).unwrap(), b"original");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn persistence_transactions_are_mutually_exclusive() {
+        let tx = super::super::persistence_lock();
+        let (send, recv) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let _tx = super::super::persistence_lock();
+            send.send(()).unwrap();
+        });
+        assert!(matches!(
+            recv.try_recv(),
+            Err(std::sync::mpsc::TryRecvError::Empty)
+        ));
+        drop(tx);
+        recv.recv().unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn checksum_blocking_worker_preserves_digest() {
+        let path = std::env::temp_dir().join(format!("ziedit-checksum-abc-{}", std::process::id()));
+        std::fs::write(&path, b"abc").unwrap();
+        let digest = tauri::async_runtime::block_on(checksum(
+            path.to_string_lossy().into_owned(),
+            "sha256".into(),
+        ))
+        .unwrap();
+        assert_eq!(
+            digest,
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        std::fs::remove_file(path).unwrap();
+        assert!(
+            tauri::async_runtime::block_on(checksum(r"\\.\PhysicalDrive0".into(), "sha256".into()))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn settings_load_normalizes_null_to_empty_object() {
+        // 缺失 settings.json 时 load_or_default::<Value> 给 Null
+        assert_eq!(
+            settings_value_or_object(serde_json::Value::Null),
+            serde_json::json!({})
+        );
+        // 正常对象与非 null 标量原样透传
+        assert_eq!(
+            settings_value_or_object(serde_json::json!({ "fontSize": 14 })),
+            serde_json::json!({ "fontSize": 14 })
+        );
+        assert_eq!(
+            settings_value_or_object(serde_json::json!(3)),
+            serde_json::json!(3)
+        );
+    }
+
+    #[test]
+    fn checksum_empty_file_rejects_invalid_algorithm() {
+        let path = std::env::temp_dir().join(format!(
+            "ziedit-checksum-empty-{}-{}.tmp",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::File::create_new(&path).unwrap();
+        let result = tauri::async_runtime::block_on(checksum(
+            path.to_string_lossy().into_owned(),
+            "invalid".into(),
+        ));
+        std::fs::remove_file(path).unwrap();
+        assert!(result.is_err());
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("Unsupported algorithm")
+        );
+    }
+
+    #[test]
+    fn format_json_pretty() {
+        let out =
+            tauri::async_runtime::block_on(format_json(r#"{"a":1,"b":[1,2]}"#.into())).unwrap();
+        assert!(out.contains("\n  \"a\": 1"));
+    }
+
+    #[test]
+    fn format_xml_pretty() {
+        let out =
+            tauri::async_runtime::block_on(format_xml("<root><a>1</a><b><c/></b></root>".into()))
+                .unwrap();
+        assert!(out.contains("<root>\n  <a>1</a>"), "got: {}", out);
+        assert!(out.contains("<c/>"), "self-closing preserved: {}", out);
+    }
+
+    #[test]
+    fn format_xml_rejects_broken() {
+        assert!(tauri::async_runtime::block_on(format_xml("<a><b></a>".into())).is_err());
+    }
+
+    #[test]
+    fn format_xml_keeps_boundary_spaces_of_mixed_content() {
+        let out = tauri::async_runtime::block_on(format_xml(
+            "<p>Hello <b>world</b> again</p><t>Result: </t><a>\n  x\n</a>".into(),
+        ))
+        .unwrap();
+        assert!(
+            out.contains("<p>Hello <b>world</b> again</p>"),
+            "混合内容的边界空格属于文本：{out}"
+        );
+        assert!(
+            out.contains("<t>Result: </t>"),
+            "行内尾部空格属于文本：{out}"
+        );
+        assert!(
+            out.contains("<a>x</a>"),
+            "跨行的首尾空白仍按缩进剥掉：{out}"
+        );
+    }
+}
+
+// ---- 设置 ----
+
+/// settings.json 缺失/损坏时 `load_or_default::<Value>` 返回 `Value::Null`
+/// （`serde_json::Value` 的 `Default` 是 Null，非空对象）。前端启动序列把
+/// 返回值当对象解引用（app.ts 旧版凭据剔除），Null 会让首启直接崩溃——
+/// 这里统一归一化为空对象，与其余 load 命令（Vec/HashMap/结构体 Default）口径一致。
+fn settings_value_or_object(v: serde_json::Value) -> serde_json::Value {
+    if v.is_null() {
+        serde_json::json!({})
+    } else {
+        v
+    }
+}
+
+/// 内部只读快照（备份目录 / 导出图床 / 恢复目录 / 托盘语言等后台读取）：读取失败按空对象处理，
+/// 调用方各自有默认值。对外的 `settings_load` 命令则把读取失败原样报错（见其注释）。
+pub(crate) fn settings_snapshot(app: tauri::AppHandle) -> serde_json::Value {
+    let dir = match crate::paths::config_dir(&app) {
+        Ok(d) => d,
+        Err(_) => return serde_json::json!({}),
+    };
+    settings_value_or_object(crate::store::load_or_default(&crate::store::config_file(
+        &dir,
+        "settings.json",
+    )))
+}
+
+#[tauri::command]
+pub fn settings_load(app: tauri::AppHandle) -> Result<serde_json::Value, ZiEditError> {
+    let dir = crate::paths::config_dir(&app)?;
+    // 读取失败（权限 / 共享冲突等）原样报错，交前端决定回落与后续写回——不在此吞成空对象，
+    // 否则「读不到」与「尚无设置文件」对前端无从区分。
+    Ok(settings_value_or_object(crate::store::load(
+        &crate::store::config_file(&dir, "settings.json"),
+    )?))
+}
+
+#[tauri::command]
+pub fn settings_save(
+    app: tauri::AppHandle,
+    settings: serde_json::Value,
+) -> Result<(), ZiEditError> {
+    let dir = crate::paths::config_dir(&app)?;
+    let _tx = super::persistence_lock();
+    crate::store::save_limited(
+        &crate::store::config_file(&dir, "settings.json"),
+        &settings,
+        8 * 1024 * 1024,
+    )
+}
+
+#[cfg(test)]
+mod backup_tests {
+    use super::{
+        ZiEditError, backup_roll_to, file_signature, owned_backup_name, resolve_backup_dir,
+        system_time_millis, text_save_impl,
+    };
+    use std::path::PathBuf;
+    use std::time::SystemTime;
+
+    fn write(p: &PathBuf, s: &str) {
+        std::fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn roll_keeps_n_and_rotates() {
+        let dir = std::env::temp_dir().join("ZiEdit-backup-test-roll");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("a.txt");
+        write(&f, "v1");
+        backup_roll_to(&dir, &f, 2).unwrap();
+        write(&f, "v2");
+        backup_roll_to(&dir, &f, 2).unwrap();
+        write(&f, "v3");
+        backup_roll_to(&dir, &f, 2).unwrap();
+        // .1 = 最近一次写盘前的内容（v2），.2 = v1，v0 不存在
+        let files: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|x| x.file_name().to_string_lossy().to_string()))
+            .filter(|n| n.ends_with(".bak"))
+            .collect();
+        assert_eq!(
+            files.len(),
+            2,
+            "keep=2 should keep exactly 2 backups: {files:?}"
+        );
+        // 滚动语义：.1 = 最近一次写盘前内容（v3 已落盘待下次），.2 = 再前一次（v2）
+        assert_eq!(std::fs::read_to_string(get(&dir, 1)).unwrap(), "v3");
+        assert_eq!(std::fs::read_to_string(get(&dir, 2)).unwrap(), "v2");
+    }
+
+    #[test]
+    fn roll_failure_is_err_not_silent_rust05() {
+        // 目录被同名文件占据时 create_dir_all 失败必须返回 Err——
+        // 不能 let _ = 吞掉，否则保存照常、备份静默缺失（ADR 012 保护失效不可观测）。
+        let dir = std::env::temp_dir().join("ZiEdit-backup-test-err");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let blocked = dir.join("blocked"); // 同名文件挡住目录创建
+        write(&blocked, "x");
+        let f = dir.join("b.txt");
+        write(&f, "v1");
+        let err = backup_roll_to(&blocked, &f, 2).unwrap_err().to_string();
+        assert!(
+            !err.contains(&blocked.to_string_lossy().to_string()),
+            "backup 错误信息不得带用户路径：{err}"
+        );
+    }
+
+    /// 复制失败时既有的备份链原封不动：keep=1 时唯一的 .1 不会被先删后补成零份
+    #[test]
+    #[cfg(windows)]
+    fn failed_copy_keeps_existing_generations() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = std::env::temp_dir().join("ZiEdit-backup-test-copyfail");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("c.txt");
+        write(&f, "v1");
+        backup_roll_to(&dir, &f, 1).unwrap();
+        assert_eq!(std::fs::read_to_string(get(&dir, 1)).unwrap(), "v1");
+        write(&f, "v2");
+        // 独占打开源文件：复制失败
+        let guard = std::fs::OpenOptions::new()
+            .write(true)
+            .share_mode(0)
+            .open(&f)
+            .unwrap();
+        assert!(backup_roll_to(&dir, &f, 1).is_err());
+        drop(guard);
+        assert_eq!(
+            std::fs::read_to_string(get(&dir, 1)).unwrap(),
+            "v1",
+            "既有备份保留"
+        );
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "不留临时文件：{leftovers:?}");
+        // 占用解除后下一次滚动照常前进
+        backup_roll_to(&dir, &f, 1).unwrap();
+        assert_eq!(std::fs::read_to_string(get(&dir, 1)).unwrap(), "v2");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn get(dir: &PathBuf, k: u32) -> PathBuf {
+        let mut found = None;
+        for e in std::fs::read_dir(dir).unwrap() {
+            let n = e.unwrap().file_name().to_string_lossy().to_string();
+            if n.ends_with(&format!(".{}.bak", k)) {
+                found = Some(dir.join(n));
+            }
+        }
+        found.unwrap()
+    }
+
+    #[test]
+    fn roll_zero_or_missing_noop() {
+        let dir = std::env::temp_dir().join("ZiEdit-backup-test-noop");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("b.txt");
+        write(&f, "x");
+        backup_roll_to(&dir, &f, 0).unwrap();
+        assert!(backup_roll_to(&dir, &dir.join("missing.txt"), 3).is_ok());
+        let baks: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|x| x.file_name().to_string_lossy().to_string()))
+            .filter(|n| n.ends_with(".bak"))
+            .collect();
+        assert!(
+            baks.is_empty(),
+            "keep=0 and missing source should produce no backups: {baks:?}"
+        );
+    }
+
+    /// 超过 32 MiB（旧 SAVE_MAX_BYTES）的正文可另存导出：会话能持有的超限草稿（唯一副本）
+    /// 必须能经 text_save 落盘取回；落盘字节与编码后长度一致。
+    #[test]
+    fn oversized_draft_content_exports_via_text_save() {
+        let dir = std::env::temp_dir().join(format!(
+            "ZiEdit-save-oversize-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("big-draft.txt");
+        // 33MiB：超过旧 32MiB 上限、远低于现行 256MiB 会话上限
+        let content = "x".repeat(33 * 1024 * 1024);
+        let stat = text_save_impl(
+            path.to_str().unwrap(),
+            content.clone(),
+            "UTF-8",
+            None,
+            None,
+            None,
+        )
+        .expect("oversized draft must export");
+        assert_eq!(stat.len, content.len() as u64);
+        assert_eq!(std::fs::read(&path).unwrap().len(), content.len());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 超过保存上限（= 会话上限 256MiB）显式拒绝且原文件不动：上限仍拦截无界 IPC 字符串。
+    #[test]
+    fn text_save_over_cap_is_rejected_and_keeps_original() {
+        let dir = std::env::temp_dir().join(format!(
+            "ZiEdit-save-overcap-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("overcap.txt");
+        std::fs::write(&path, b"keep").unwrap();
+        let content = "x".repeat((crate::commands::misc::SAVE_MAX_BYTES + 1) as usize);
+        let err =
+            text_save_impl(path.to_str().unwrap(), content, "UTF-8", None, None, None).unwrap_err();
+        assert!(matches!(err, ZiEditError::TooLarge));
+        assert_eq!(std::fs::read(&path).unwrap(), b"keep");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 会话能持有的超限草稿跨重启保留：sealed session 写/读往返，>32MiB draftContent 不丢、
+    /// 不被会话上限（256MiB）拒绝——这是「只读保留、可另存导出」合同里“保留”一环的真实落盘验证。
+    #[test]
+    fn oversized_draft_survives_sealed_session_roundtrip() {
+        use crate::commands::recovery::{SealedJson, read_sealed_json, write_sealed_json};
+        use crate::commands::{SessionState, TabState};
+        use crate::kind_detect::ViewRoute;
+        let dir = std::env::temp_dir().join(format!(
+            "ZiEdit-session-oversize-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = crate::store::config_file(&dir, "session.json");
+        let draft = "m".repeat(33 * 1024 * 1024);
+        let session = SessionState {
+            tabs: vec![TabState {
+                path: "draft://1".into(),
+                route: ViewRoute::Text,
+                language: Some("Markdown".into()),
+                scroll: 0.0,
+                bookmarks: vec![],
+                draft_content: Some(draft.clone()),
+                route_locked: false,
+                md_mode: Some("wysiwyg".into()),
+                wrap: None,
+            }],
+            active_index: 0,
+        };
+        write_sealed_json(&file, &session, 256 * 1024 * 1024)
+            .expect("session with oversized draft must persist");
+        let back: SessionState = match read_sealed_json(&file, 256 * 1024 * 1024) {
+            SealedJson::Value(s) => s,
+            other => panic!("sealed session must reload, got {other:?}"),
+        };
+        assert_eq!(back.tabs[0].draft_content.as_deref(), Some(draft.as_str()));
+        assert_eq!(back.tabs[0].md_mode.as_deref(), Some("wysiwyg"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn expected_baseline_rejects_external_rewrite() {
+        let dir = std::env::temp_dir().join(format!(
+            "ZiEdit-save-baseline-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("baseline.txt");
+        std::fs::write(&path, b"opened").unwrap();
+        let signature = file_signature(&path).unwrap().unwrap();
+        std::fs::write(&path, b"external").unwrap();
+        let error = text_save_impl(
+            path.to_str().unwrap(),
+            "local".into(),
+            "UTF-8",
+            Some(0),
+            Some((
+                signature.len,
+                system_time_millis(signature.modified.unwrap()),
+            )),
+            None,
+        );
+        assert!(matches!(error, Err(ZiEditError::ExternalChanged)));
+        assert_eq!(std::fs::read(&path).unwrap(), b"external");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn signature_changes_when_file_grows() {
+        let dir = std::env::temp_dir().join("ZiEdit-save-signature-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("grow.txt");
+        std::fs::write(&p, b"one").unwrap();
+        let before = file_signature(&p).unwrap();
+        std::fs::write(&p, b"one-two").unwrap();
+        let after = file_signature(&p).unwrap();
+        assert_ne!(before, after);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 严格历史备份命名矩阵：只认 `{16位小写hex}.{非空原名}.{k>=1}.bak`
+    #[test]
+    fn owned_backup_name_matrix() {
+        for name in [
+            "0123456789abcdef.doc.txt.1.bak",
+            "0123456789abcdef.a.2.bak",
+            "fedcba9876543210.中文 文件名.10.bak",
+            "0000000000000000.x.y.z.3.bak",
+        ] {
+            assert!(owned_backup_name(name), "{name}");
+        }
+        for name in [
+            "notes.bak",
+            "my.bak",
+            "0123456789abcdef.bak",         // 缺原文件名段
+            "x.1.bak",                      // tag 非 16 位
+            "0123456789ABCDEF.a.1.bak",     // 大写 hex 不认
+            "0123456789abcdeg.a.1.bak",     // 非 hex
+            "0123456789abcdef.a.0.bak",     // k=0
+            "0123456789abcdef.a.-1.bak",    // 非正整数
+            "0123456789abcdef.a.1.BAK",     // 后缀大小写不认
+            "0123456789abcdef..1.bak",      // 原文件名为空
+            "0123456789abcdef.a.1.bak.tmp", // 非 .bak 结尾
+            "0123456789abcdef.a.1",         // 无后缀
+            "short.a.1.bak",
+        ] {
+            assert!(!owned_backup_name(name), "{name}");
+        }
+    }
+
+    /// 自定义备份目录经 validate_storage_dir：合法普通目录生效，空/非法回退默认
+    #[test]
+    fn resolve_backup_dir_validates_custom_or_falls_back() {
+        let root = crate::paths::storage_test_dir("backup-dir");
+        let base = root.join("config");
+        let custom = root.join("user backups");
+        std::fs::create_dir_all(&custom).unwrap();
+        let (dir, is_custom) = resolve_backup_dir(&base, custom.to_str());
+        assert!(is_custom);
+        assert_eq!(dir, std::fs::canonicalize(&custom).unwrap());
+        for setting in [
+            Some(if cfg!(windows) { r"C:\" } else { "/" }),
+            Some("  "),
+            None,
+        ] {
+            let (dir, is_custom) = resolve_backup_dir(&base, setting);
+            assert!(!is_custom, "{setting:?}");
+            assert_eq!(dir, base.join("backups"), "{setting:?}");
+        }
+        #[cfg(windows)]
+        if let Ok(system) = std::env::var("SystemRoot") {
+            let (dir, is_custom) = resolve_backup_dir(&base, Some(system.as_str()));
+            assert!(!is_custom);
+            assert_eq!(dir, base.join("backups"));
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// 文本保存走生效备份目录：backup_keep=0 不写任何备份；keep=1 备份落到自定义目录
+    #[test]
+    fn text_save_honours_backup_dir_and_zero_keep_writes_none() {
+        let root = std::env::temp_dir().join(format!(
+            "ZiEdit-backup-save-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let custom = root.join("custom-backups");
+        let file = root.join("doc.txt");
+        std::fs::write(&file, b"v1").unwrap();
+        let save = |content: &str, keep: u32| {
+            text_save_impl(
+                file.to_str().unwrap(),
+                content.into(),
+                "UTF-8",
+                Some(keep),
+                None,
+                Some(&custom),
+            )
+            .unwrap();
+        };
+        save("v2", 0);
+        assert!(!custom.exists(), "backup_keep=0 不得创建或写入备份目录");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "v2");
+        save("v3", 1);
+        let backups: Vec<String> = std::fs::read_dir(&custom)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|x| x.file_name().to_string_lossy().into_owned()))
+            .filter(|n| n.ends_with(".bak"))
+            .collect();
+        assert_eq!(backups.len(), 1, "{backups:?}");
+        assert!(owned_backup_name(&backups[0]), "{backups:?}");
+        assert_eq!(
+            std::fs::read_to_string(custom.join(&backups[0])).unwrap(),
+            "v2",
+            "备份内容应为写前版本"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "v3");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// 混放用户文件 / 普通 .bak / 目录 / 符号链接时清空备份零误删
+    #[test]
+    fn backup_clear_only_owned_names() {
+        let root = std::env::temp_dir().join(format!(
+            "ZiEdit-backup-clear-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let dir = root.join("mixed");
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in [
+            "0123456789abcdef.doc.txt.1.bak",
+            "fedcba9876543210.notes.md.2.bak",
+        ] {
+            std::fs::write(dir.join(name), b"backup").unwrap();
+        }
+        for name in [
+            "notes.txt",
+            "my.bak",
+            "notes.bak",
+            "0123456789abcdef.bak",
+            "x.1.bak",
+        ] {
+            std::fs::write(dir.join(name), b"user").unwrap();
+        }
+        std::fs::create_dir(dir.join("sub")).unwrap();
+        let outside = root.join("outside.txt");
+        std::fs::write(&outside, b"secret").unwrap();
+        let link = dir.join("1111111111111111.doc.txt.1.bak");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&outside, &link).is_ok();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&outside, &link).is_ok();
+        #[cfg(not(any(windows, unix)))]
+        let linked = false;
+
+        let result = super::storage_stats::clear_owned_files(&dir, owned_backup_name, |_| false);
+        assert_eq!(result.cleared_files, 2);
+        assert_eq!(result.freed_bytes, 12);
+        assert_eq!(result.skipped_other_files, 5);
+        assert!(!dir.join("0123456789abcdef.doc.txt.1.bak").exists());
+        assert!(!dir.join("fedcba9876543210.notes.md.2.bak").exists());
+        for name in [
+            "notes.txt",
+            "my.bak",
+            "notes.bak",
+            "0123456789abcdef.bak",
+            "x.1.bak",
+        ] {
+            assert!(dir.join(name).exists(), "{name} 必须保留");
+        }
+        assert!(dir.join("sub").exists());
+        if linked {
+            assert!(link.exists(), "符号链接本身不删");
+            assert_eq!(std::fs::read(&outside).unwrap(), b"secret");
+        } else {
+            eprintln!("skip: cannot create symlink in this environment");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    fn fixture(name: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "ziedit-log-{name}-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    /// 活跃日志被插件以 append(true) 持有：原地截断后继续写入必须从偏移 0 开始，且无 `\0` 空洞。
+    #[test]
+    fn append_opened_log_truncate_leaves_no_nul_hole() {
+        let dir = fixture("truncate");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("ZiEdit.log");
+        let mut append = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .unwrap();
+        append.write_all(b"old line\n").unwrap();
+        append.flush().unwrap();
+        assert_eq!(truncate_active_log(&path).unwrap(), 9);
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        append.write_all(b"new\n").unwrap();
+        append.flush().unwrap();
+        drop(append);
+        assert_eq!(std::fs::read(&path).unwrap(), b"new\n");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 仅白名单日志文件纳入统计与清理；无关文件与目录零触碰，活跃日志原地截断。
+    #[test]
+    fn log_stats_and_clear_only_whitelisted_files() {
+        let dir = fixture("whitelist");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ZiEdit.log"), b"active").unwrap();
+        std::fs::write(dir.join("ZiEdit_2026-12-02.log"), b"rotated").unwrap();
+        std::fs::write(dir.join("ZiEdit_2026-12-01.log.bak"), b"collision").unwrap();
+        for name in ["notes.txt", "other.log", "ZiEdit_notes.txt"] {
+            std::fs::write(dir.join(name), b"user").unwrap();
+        }
+        std::fs::create_dir(dir.join("sub")).unwrap();
+
+        let stats = log_stats_in(&dir, "ZiEdit");
+        assert!(stats.exists);
+        assert!(!stats.is_custom);
+        assert_eq!(stats.file_count, 3);
+        assert_eq!(stats.total_bytes, 6 + 7 + 9);
+
+        let result = log_clear_in(&dir, "ZiEdit");
+        assert_eq!(result.cleared_files, 3);
+        assert_eq!(result.freed_bytes, 6 + 7 + 9);
+        assert_eq!(result.skipped_other_files, 3);
+        assert!(dir.join("ZiEdit.log").exists());
+        assert_eq!(std::fs::metadata(dir.join("ZiEdit.log")).unwrap().len(), 0);
+        assert!(!dir.join("ZiEdit_2026-12-02.log").exists());
+        assert!(!dir.join("ZiEdit_2026-12-01.log.bak").exists());
+        for name in ["notes.txt", "other.log", "ZiEdit_notes.txt"] {
+            assert!(dir.join(name).exists(), "{name} 必须保留");
+        }
+        assert!(dir.join("sub").exists());
+
+        // 再次清空：活跃文件已空，仍计一次截断；轮转文件已不存在
+        let again = log_clear_in(&dir, "ZiEdit");
+        assert_eq!(again.cleared_files, 1);
+        assert_eq!(again.freed_bytes, 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn log_whitelist_naming_boundaries() {
+        for name in ["ZiEdit.log", "ZiEdit_2026-12-02.log", "ZiEdit_x.log.bak"] {
+            assert!(owned_log_name(name, "ZiEdit"), "{name}");
+        }
+        for name in [
+            "ZiEdit",
+            "ZiEdit.log.tmp",
+            "ZiEdit_notes.txt",
+            "other.log",
+            "notes.txt",
+            "ZiEdit_2026-12-02.log.old",
+        ] {
+            assert!(!owned_log_name(name, "ZiEdit"), "{name}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod image_probe_tests {
+    use super::*;
+
+    fn fixture_path() -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "ziedit-image-probe-{}-{}.tmp",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ))
+    }
+
+    fn probe_fixture(bytes: &[u8]) -> Result<Option<ImageProbeInfo>, ZiEditError> {
+        let path = fixture_path();
+        std::fs::write(&path, bytes).unwrap();
+        let result =
+            tauri::async_runtime::block_on(image_probe(path.to_string_lossy().into_owned()));
+        std::fs::remove_file(path).unwrap();
+        result
+    }
+
+    #[test]
+    fn image_probe_png_returns_dims() {
+        let png: [u8; 67] = [
+            137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1,
+            8, 0, 0, 0, 0, 58, 126, 155, 85, 0, 0, 0, 10, 73, 68, 65, 84, 120, 156, 99, 96, 0, 0,
+            0, 2, 0, 1, 72, 175, 164, 113, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
+        ];
+        let info = probe_fixture(&png).unwrap().unwrap();
+        assert_eq!((info.width, info.height), (1, 1));
+        assert_eq!(info.format, "Png");
+    }
+
+    #[test]
+    fn image_probe_bmp_returns_dims() {
+        let mut bmp = [0u8; 54];
+        bmp[..2].copy_from_slice(b"BM");
+        bmp[2..6].copy_from_slice(&54u32.to_le_bytes());
+        bmp[10..14].copy_from_slice(&54u32.to_le_bytes());
+        bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
+        bmp[18..22].copy_from_slice(&800i32.to_le_bytes());
+        bmp[22..26].copy_from_slice(&600i32.to_le_bytes());
+        bmp[26..28].copy_from_slice(&1u16.to_le_bytes());
+        bmp[28..30].copy_from_slice(&24u16.to_le_bytes());
+        let info = probe_fixture(&bmp).unwrap().unwrap();
+        assert_eq!((info.width, info.height), (800, 600));
+        assert_eq!(info.format, "Bmp");
+    }
+
+    #[test]
+    fn image_probe_text_file_none() {
+        assert!(probe_fixture(b"hello world").unwrap().is_none());
+    }
+
+    #[test]
+    fn image_probe_missing_file_none() {
+        let path = fixture_path();
+        assert!(!path.exists());
+        assert!(
+            tauri::async_runtime::block_on(image_probe(path.to_string_lossy().into_owned()))
+                .unwrap()
+                .is_none()
+        );
+    }
+}
