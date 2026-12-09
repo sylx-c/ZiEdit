@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#f6f6f4">
+<meta name="description" content="ZiEdit 是跨平台离线桌面文档与代码编辑器，在同一窗口内阅读、编辑与比对大文本、源代码、Markdown、表格、Office 文档与 PDF。">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="canonical" href="https://sylx-c.github.io/ZiEdit/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ZiEdit">
+<meta property="og:title" content="ZiEdit — 桌面文档与代码编辑器">
+<meta property="og:description" content="在同一窗口内阅读、编辑与比对大文本、源代码、Markdown、表格、Office 文档及 PDF。全程本地运行，MIT 开源。">
+<meta property="og:url" content="https://sylx-c.github.io/ZiEdit/">
+<meta property="og:image" content="https://sylx-c.github.io/ZiEdit/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<title>ZiEdit — 桌面文档与代码编辑器</title>
+<link rel="preload" as="font" type="font/woff2" href="fonts/JetBrainsMono-Regular.woff2" crossorigin>
+<link rel="preload" as="image" href="shots/zh/markdown.png" fetchpriority="high">
+<link rel="preload" as="image" href="shots/en/markdown.png">
+<link rel="stylesheet" href="styles.css">
+<script src="site.js"></script>
+</head>
+<body id="top">
+<svg class="svg-defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="icon-arrow" viewBox="0 0 24 24"><path d="M7 7h10v10M7 17 17 7"/></symbol>
+</svg>
+
+<header class="site-header">
+<div class="nav-shell">
+<a class="logo" href="#top" aria-label="ZiEdit 首页 / ZiEdit home">
+<svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="9" class="logo-bg"/><path d="M9.5 9.5h15v4.3l-9.1 8.4h9.1v4.4h-15v-4.3l9.1-8.4H9.5z" class="logo-letter"/><path d="M27.5 9.8h2.3v16.5h-2.3z" class="logo-accent"/></svg>
+<span>ZiEdit</span>
+</a>
+<input class="control-input nav-toggle" type="checkbox" id="nav-toggle" aria-label="打开导航 / Open navigation" aria-controls="nav-links">
+<nav class="nav-links" id="nav-links" aria-label="主导航 / Main navigation">
+<a href="#features"><span class="lang-zh">核心能力</span><span class="lang-en">Capabilities</span></a>
+<a href="#formats"><span class="lang-zh">支持格式</span><span class="lang-en">Formats</span></a>
+<a href="#privacy"><span class="lang-zh">本地运行</span><span class="lang-en">Local &amp; Privacy</span></a>
+<a class="nav-mobile-only" href="#download"><span class="lang-zh">下载</span><span class="lang-en">Download</span></a>
+</nav>
+<div class="nav-actions">
+<div class="lang-switch" role="group" aria-label="Language / 语言">
+<button class="active" type="button" data-set-lang="zh" aria-pressed="true">中文</button>
+<span class="lang-sep" aria-hidden="true">/</span>
+<button type="button" data-set-lang="en" aria-pressed="false">EN</button>
+</div>
+<!-- GitHub mark icon: @primer/octicons v19.19.0 (mark-github-16), MIT License, Copyright (c) 2025 GitHub Inc.
+Other UI icons (menu, x, arrow-up-right): Lucide 0.468.0, ISC License, Copyright (c) Cole Bemis 2013-2022 (Feather, MIT) and Lucide Contributors 2022.
+JetBrains Mono 2.304 (fonts/JetBrainsMono-Regular.woff2): SIL Open Font License 1.1.
+Full copies: third-party-licenses.txt -->
+<a class="nav-github" href="https://github.com/sylx-c/ZiEdit" target="_blank" rel="noopener noreferrer" aria-label="GitHub 仓库（新标签页打开） / GitHub repository (opens in a new tab)">
+<svg width="19" height="19" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
+</a>
+<a class="nav-cta" href="https://github.com/sylx-c/ZiEdit/releases/latest" target="_blank" rel="noopener noreferrer"><span class="lang-zh">下载</span><span class="lang-en">Download</span></a>
+<label class="menu-toggle" for="nav-toggle" aria-hidden="true">
+<svg class="icon-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+<svg class="icon-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m18 6-12 12M6 6l12 12"/></svg>
+</label>
+</div>
+</div>
+</header>
+
+<main>
+<section class="hero" aria-labelledby="hero-title">
+<div class="shell hero-copy">
+<h1 id="hero-title"><span class="lang-zh">桌面文档与代码编辑器</span><span class="lang-en">Desktop document and code editor</span></h1>
+<p class="lead"><span class="lang-zh">在同一窗口内阅读、编辑与比对大文本、源代码、Markdown、表格、Office 文档及 PDF。<br class="br-wide">全程本地运行，支持 Windows、macOS 与 Linux，基于 MIT 协议开源。</span><span class="lang-en">Read, edit and compare large logs, source code, Markdown, tables, Office documents and PDFs in one window. Runs locally for Windows, macOS and Linux under the MIT License.</span></p>
+<div class="actions">
+<a class="button button--primary" href="https://github.com/sylx-c/ZiEdit/releases/latest" target="_blank" rel="noopener noreferrer"><span class="lang-zh">下载 ZiEdit</span><span class="lang-en">Download ZiEdit</span> <span class="version">v1.0.0</span></a>
+<a class="button button--ghost" href="https://github.com/sylx-c/ZiEdit" target="_blank" rel="noopener noreferrer"><span class="lang-zh">GitHub 源码</span><span class="lang-en">Source on GitHub</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
+</div>
+</div>
+
+<fieldset class="shell showcase">
+<legend class="sr-only"><span class="lang-zh">切换界面预览</span><span class="lang-en">Switch interface preview</span></legend>
+<input class="control-input" type="radio" name="view" id="view-markdown" checked>
+<input class="control-input" type="radio" name="view" id="view-code">
+<input class="control-input" type="radio" name="view" id="view-text">
+<input class="control-input" type="radio" name="theme" id="theme-light" checked>
+<input class="control-input" type="radio" name="theme" id="theme-dark">
+<div class="showcase-bar">
+<div class="segmented" role="group" aria-label="预览视图 / Preview view">
+<label for="view-markdown">Markdown</label>
+<label for="view-code"><span class="lang-zh">源代码</span><span class="lang-en">Source</span></label>
+<label for="view-text"><span class="lang-zh">纯文本</span><span class="lang-en">Plain text</span></label>
+</div>
+<span class="bar-divider" aria-hidden="true"></span>
+<div class="segmented segmented--theme" role="group" aria-label="界面主题 / Theme">
+<label for="theme-light"><span class="lang-zh">浅色</span><span class="lang-en">Light</span></label>
+<label for="theme-dark"><span class="lang-zh">深色</span><span class="lang-en">Dark</span></label>
+</div>
+</div>
+<div class="showcase-stage">
+<figure class="shot panel-markdown panel-light lang-zh"><div class="shot-frame"><img src="shots/zh/markdown.png" alt="ZiEdit Markdown 渲染预览视图（浅色主题）" width="1280" height="832"></div><figcaption>Markdown 预览视图</figcaption></figure>
+<figure class="shot panel-markdown panel-light lang-en"><div class="shot-frame"><img src="shots/en/markdown.png" alt="ZiEdit Markdown rendered preview (light theme)" width="1280" height="832"></div><figcaption>Markdown preview</figcaption></figure>
+<figure class="shot panel-markdown panel-dark lang-zh"><div class="shot-frame"><img src="shots/zh/markdown-dark.png" alt="ZiEdit Markdown 渲染预览视图（深色主题）" width="1280" height="832"></div><figcaption>Markdown 预览视图</figcaption></figure>
+<figure class="shot panel-markdown panel-dark lang-en"><div class="shot-frame"><img src="shots/en/markdown-dark.png" alt="ZiEdit Markdown rendered preview (dark theme)" width="1280" height="832"></div><figcaption>Markdown preview</figcaption></figure>
+<figure class="shot panel-code panel-light lang-zh"><div class="shot-frame"><img src="shots/zh/code.png" alt="ZiEdit TypeScript 源代码视图（浅色主题）" width="1280" height="832"></div><figcaption>源代码视图 · 语法高亮与编码自动识别</figcaption></figure>
+<figure class="shot panel-code panel-light lang-en"><div class="shot-frame"><img src="shots/en/code.png" alt="ZiEdit TypeScript source code view (light theme)" width="1280" height="832"></div><figcaption>Source view · Syntax highlighting and automatic encoding detection</figcaption></figure>
+<figure class="shot panel-code panel-dark lang-zh"><div class="shot-frame"><img src="shots/zh/code-dark.png" alt="ZiEdit TypeScript 源代码视图（深色主题）" width="1280" height="832"></div><figcaption>源代码视图 · 语法高亮与编码自动识别</figcaption></figure>
+<figure class="shot panel-code panel-dark lang-en"><div class="shot-frame"><img src="shots/en/code-dark.png" alt="ZiEdit TypeScript source code view (dark theme)" width="1280" height="832"></div><figcaption>Source view · Syntax highlighting and automatic encoding detection</figcaption></figure>
+<figure class="shot panel-text panel-light lang-zh"><div class="shot-frame"><img src="shots/zh/text.png" alt="ZiEdit 纯文本视图（浅色主题）" width="1280" height="832"></div><figcaption>纯文本视图 · 行号、列标尺与右侧缩略图</figcaption></figure>
+<figure class="shot panel-text panel-light lang-en"><div class="shot-frame"><img src="shots/en/text.png" alt="ZiEdit plain-text view (light theme)" width="1280" height="832"></div><figcaption>Plain-text view · Line numbers, column ruler and minimap</figcaption></figure>
+<figure class="shot panel-text panel-dark lang-zh"><div class="shot-frame"><img src="shots/zh/text-dark.png" alt="ZiEdit 纯文本视图（深色主题）" width="1280" height="832"></div><figcaption>纯文本视图 · 行号、列标尺与右侧缩略图</figcaption></figure>
+<figure class="shot panel-text panel-dark lang-en"><div class="shot-frame"><img src="shots/en/text-dark.png" alt="ZiEdit plain-text view (dark theme)" width="1280" height="832"></div><figcaption>Plain-text view · Line numbers, column ruler and minimap</figcaption></figure>
+</div>
+</fieldset>
+</section>
+
+<section class="section shell" id="features" aria-labelledby="features-title">
+<h2 id="features-title"><span class="lang-zh">核心能力</span><span class="lang-en">Core capabilities</span></h2>
+<div class="pillar-grid">
+<article class="pillar">
+<span class="pillar-index">01</span>
+<h3><span class="lang-zh">大文件与多编码编辑</span><span class="lang-en">Large files &amp; encoding</span></h3>
+<p><span class="lang-zh">10 MiB 以内直接编辑；超大日志自动切换为分块流式只读，滚动、检索与书签定位保持流畅。</span><span class="lang-en">Edit files up to 10 MiB directly. Larger logs open in chunked streaming read-only mode so scrolling, search and bookmarks remain responsive.</span></p>
+<ul class="pillar-points">
+<li><span class="lang-zh">自动识别 UTF-8、GBK、Big5、Shift_JIS 等编码，支持转码另存</span><span class="lang-en">Automatic detection for UTF-8, GBK, Big5, Shift_JIS and more, with encoding conversion</span></li>
+<li><span class="lang-zh">支持矩形列选区、列编辑、正则批量替换与多源日志实时跟随</span><span class="lang-en">Column selection, regex search and replace, and multi-source log tailing</span></li>
+</ul>
+</article>
+<article class="pillar">
+<span class="pillar-index">02</span>
+<h3><span class="lang-zh">Markdown 写作与离线导出</span><span class="lang-en">Markdown &amp; offline export</span></h3>
+<p><span class="lang-zh">预览、即时渲染与源码三种形态，默认以预览打开；切换过程保持阅读位置与大纲高亮，无闪白中断。</span><span class="lang-en">Preview, Instant Rendering and Source modes, opening in Preview by default. Switching preserves your reading position and outline highlight without flicker.</span></p>
+<ul class="pillar-points">
+<li><span class="lang-zh">内置离线 MathJax 公式、Mermaid 图表、可编辑表格、目录与脚注</span><span class="lang-en">Offline MathJax equations, Mermaid diagrams, editable tables, TOC and footnotes</span></li>
+<li><span class="lang-zh">支持离线导出 Word (.docx) 与 PDF，无网络请求</span><span class="lang-en">Offline export to Word (.docx) and PDF with zero network requests</span></li>
+</ul>
+</article>
+<article class="pillar">
+<span class="pillar-index">03</span>
+<h3><span class="lang-zh">双文件深度比对</span><span class="lang-en">File comparison</span></h3>
+<p><span class="lang-zh">提供并排与统一视图，支持交换两侧与按类别筛选差异；Word 文档与 Excel 工作簿同样可直接比对内容。</span><span class="lang-en">Side-by-side and unified views with side swap and category filters. Word documents and Excel workbooks can be compared directly as well.</span></p>
+<ul class="pillar-points">
+<li><span class="lang-zh">标出编码、BOM、行尾空白、不可见与同形字符差异</span><span class="lang-en">Marks encoding, BOM, trailing whitespace, invisible and homoglyph differences</span></li>
+<li><span class="lang-zh">另存前可预览规范化与编码修复结果，原文件不受影响</span><span class="lang-en">Preview normalization and encoding repairs before saving to a new file</span></li>
+</ul>
+</article>
+</div>
+</section>
+
+<section class="section shell" id="formats" aria-labelledby="formats-title">
+<div class="section-header">
+<h2 id="formats-title"><span class="lang-zh">支持格式</span><span class="lang-en">Supported formats</span></h2>
+<p class="section-lead"><span class="lang-zh">文本与表格类文件支持直接编辑，Office 文档、PDF 与图片支持只读查阅。</span><span class="lang-en">Text and delimited files are editable in place; Office documents, PDFs and images open in read-only mode.</span></p>
+</div>
+<div class="format-groups">
+<div class="format-group">
+<div class="format-group-head">
+<h3><span class="lang-zh">编辑与查看</span><span class="lang-en">Edit &amp; view</span></h3>
+<span class="group-badge group-badge--edit"><span class="lang-zh">可编辑</span><span class="lang-en">Editable</span></span>
+</div>
+<ul class="format-table">
+<li>
+<div class="format-info"><strong><span class="lang-zh">纯文本与日志</span><span class="lang-en">Plain text &amp; logs</span></strong><span><span class="lang-zh">流式大文件、正则查找、日志尾随</span><span class="lang-en">Streaming large files, regex find, log tailing</span></span></div>
+<code>.txt .log</code>
+</li>
+<li>
+<div class="format-info"><strong><span class="lang-zh">源代码与配置</span><span class="lang-en">Source &amp; config</span></strong><span><span class="lang-zh">语法高亮、代码折叠、结构格式化</span><span class="lang-en">Syntax highlighting, folding, JSON/XML formatting</span></span></div>
+<code>.ts .js .py .go .rs .json .yaml …</code>
+</li>
+<li>
+<div class="format-info"><strong>Markdown</strong><span><span class="lang-zh">三态切换、专注与打字机模式、离线导出</span><span class="lang-en">Three modes, focus &amp; typewriter modes, offline export</span></span></div>
+<code>.md .markdown</code>
+</li>
+<li>
+<div class="format-info"><strong><span class="lang-zh">CSV / TSV 表格</span><span class="lang-en">CSV / TSV tables</span></strong><span><span class="lang-zh">单元格就地编辑、分隔符切换、表内搜索</span><span class="lang-en">In-place cell editing, delimiter switch, table search</span></span></div>
+<code>.csv .tsv</code>
+</li>
+</ul>
+</div>
+
+<div class="format-group">
+<div class="format-group-head">
+<h3><span class="lang-zh">只读查阅</span><span class="lang-en">Read-only viewing</span></h3>
+<span class="group-badge"><span class="lang-zh">只读</span><span class="lang-en">Read-only</span></span>
+</div>
+<ul class="format-table">
+<li>
+<div class="format-info"><strong><span class="lang-zh">Word 文档</span><span class="lang-en">Word documents</span></strong><span><span class="lang-zh">独立纸张分页、标题大纲、修订明细</span><span class="lang-en">Paginated layout, heading outline, revision list</span></span></div>
+<code>.docx .doc .odt</code>
+</li>
+<li>
+<div class="format-info"><strong><span class="lang-zh">Excel 工作簿</span><span class="lang-en">Excel workbooks</span></strong><span><span class="lang-zh">多工作表切换、冻结表头、公式查看</span><span class="lang-en">Multi-sheet tabs, frozen headers, formula view</span></span></div>
+<code>.xlsx .xls .ods</code>
+</li>
+<li>
+<div class="format-info"><strong><span class="lang-zh">演示文稿</span><span class="lang-en">Presentations</span></strong><span><span class="lang-zh">幻灯片卡片阅读、全文查找、选页缩略图</span><span class="lang-en">Slide cards, full-text find, page minimap</span></span></div>
+<code>.pptx</code>
+</li>
+<li>
+<div class="format-info"><strong><span class="lang-zh">PDF 文档</span><span class="lang-en">PDF documents</span></strong><span><span class="lang-zh">整页连续渲染、文字复制、书签目录</span><span class="lang-en">Continuous rendering, selectable text, bookmarks</span></span></div>
+<code>.pdf</code>
+</li>
+<li>
+<div class="format-info"><strong><span class="lang-zh">图片</span><span class="lang-en">Images</span></strong><span><span class="lang-zh">缩放适配、旋转预览、复制原图</span><span class="lang-en">Zoom, rotation and copy original</span></span></div>
+<code>.png .jpg .webp .svg .gif .bmp</code>
+</li>
+</ul>
+</div>
+</div>
+</section>
+
+<section class="privacy" id="privacy" aria-labelledby="privacy-title">
+<div class="shell">
+<h2 id="privacy-title"><span class="lang-zh">本地运行与数据安全</span><span class="lang-en">Local execution &amp; data safety</span></h2>
+<div class="privacy-grid">
+<div class="privacy-item">
+<h3><span class="lang-zh">无需账号</span><span class="lang-en">No account</span></h3>
+<p><span class="lang-zh">安装后直接运行，无登录门槛、无订阅限制，个人与团队均可免费使用。</span><span class="lang-en">Run immediately after installation with no login or subscription, free for personal and commercial use.</span></p>
+</div>
+<div class="privacy-item">
+<h3><span class="lang-zh">离线工作</span><span class="lang-en">Offline by default</span></h3>
+<p><span class="lang-zh">文件与配置均保存在本机。仅在你自行配置 S3 图床或开启 Markdown 远程图片加载时联网。</span><span class="lang-en">Files and settings stay on your machine. Network access occurs only for a user-configured S3 host or Markdown remote images.</span></p>
+</div>
+<div class="privacy-item">
+<h3><span class="lang-zh">崩溃恢复快照</span><span class="lang-en">Recovery snapshots</span></h3>
+<p><span class="lang-zh">编辑内容自动写入独立恢复快照，不覆盖原文件；如遇异常退出，重启即可找回。</span><span class="lang-en">Edits are written to separate recovery snapshots without altering original files, allowing recovery after an unexpected exit.</span></p>
+</div>
+<div class="privacy-item">
+<h3><span class="lang-zh">MIT 开源</span><span class="lang-en">MIT open source</span></h3>
+<p><span class="lang-zh">源代码与第三方许可清单托管于 GitHub，程序行为与构建过程均可核查。</span><span class="lang-en">Source code and third-party license notices are published on GitHub so every build and behavior can be verified.</span></p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="section shell download" id="download" aria-labelledby="download-title">
+<div class="download-copy">
+<h2 id="download-title"><span class="lang-zh">下载</span><span class="lang-en">Download</span></h2>
+<p class="section-lead"><span class="lang-zh">当前版本</span><span class="lang-en">Current release</span> <span class="version">v1.0.0</span><span class="lang-zh"> · 遵循 MIT 开源协议。</span><span class="lang-en"> · Licensed under MIT.</span></p>
+<div class="actions">
+<a class="button button--primary" href="https://github.com/sylx-c/ZiEdit/releases/latest" target="_blank" rel="noopener noreferrer"><span class="lang-zh">下载最新版</span><span class="lang-en">Download latest</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
+</div>
+<p class="download-links"><a href="https://github.com/sylx-c/ZiEdit/blob/main/docs/USER-GUIDE.md" target="_blank" rel="noopener noreferrer"><span class="lang-zh">使用指南</span><span class="lang-en">User guide</span></a><a href="https://github.com/sylx-c/ZiEdit/blob/main/docs/CHANGELOG.md" target="_blank" rel="noopener noreferrer"><span class="lang-zh">更新日志</span><span class="lang-en">Changelog</span></a><a href="https://github.com/sylx-c/ZiEdit/issues" target="_blank" rel="noopener noreferrer"><span class="lang-zh">问题反馈</span><span class="lang-en">Issues</span></a></p>
+</div>
+<ul class="platforms">
+<li><strong>Windows</strong><span class="platform-file"><span class="lang-zh">x64 安装包</span><span class="lang-en">x64 installer</span> <code>.exe</code></span><span class="platform-status is-tested"><span class="lang-zh">已通过实机验证</span><span class="lang-en">Verified on Windows</span></span></li>
+<li><strong>macOS</strong><span class="platform-file"><span class="lang-zh">磁盘映像</span><span class="lang-en">Disk image</span> <code>.dmg</code></span><span class="platform-status"><span class="lang-zh">CI 自动构建 · 暂未实机验证</span><span class="lang-en">Automated CI build · Untested on hardware</span></span></li>
+<li><strong>Linux</strong><span class="platform-file"><span class="lang-zh">安装包</span><span class="lang-en">Packages</span> <code>.deb / .rpm</code></span><span class="platform-status"><span class="lang-zh">CI 自动构建 · 暂未实机验证</span><span class="lang-en">Automated CI build · Untested on hardware</span></span></li>
+</ul>
+</section>
+</main>
+
+<footer class="site-footer">
+<div class="shell footer-main">
+<div class="footer-brand">
+<a class="logo" href="#top" aria-label="ZiEdit 首页 / ZiEdit home"><svg viewBox="0 0 36 36" aria-hidden="true"><rect x="1" y="1" width="34" height="34" rx="9" class="logo-bg"/><path d="M9.5 9.5h15v4.3l-9.1 8.4h9.1v4.4h-15v-4.3l9.1-8.4H9.5z" class="logo-letter"/><path d="M27.5 9.8h2.3v16.5h-2.3z" class="logo-accent"/></svg><span>ZiEdit</span></a>
+<p><span class="lang-zh">跨平台离线桌面文件查看与编辑工具</span><span class="lang-en">Cross-platform offline desktop file viewer and editor</span></p>
+</div>
+<nav class="footer-links" aria-label="页脚链接 / Footer links">
+<a href="https://github.com/sylx-c/ZiEdit/releases/latest" target="_blank" rel="noopener noreferrer"><span class="lang-zh">下载</span><span class="lang-en">Download</span></a>
+<a href="https://github.com/sylx-c/ZiEdit/blob/main/docs/USER-GUIDE.md" target="_blank" rel="noopener noreferrer"><span class="lang-zh">使用指南</span><span class="lang-en">User guide</span></a>
+<a href="https://github.com/sylx-c/ZiEdit/blob/main/docs/CHANGELOG.md" target="_blank" rel="noopener noreferrer"><span class="lang-zh">更新日志</span><span class="lang-en">Changelog</span></a>
+<a href="https://github.com/sylx-c/ZiEdit/issues" target="_blank" rel="noopener noreferrer"><span class="lang-zh">问题反馈</span><span class="lang-en">Issues</span></a>
+<a href="https://github.com/sylx-c/ZiEdit" target="_blank" rel="noopener noreferrer">GitHub</a>
+<a href="third-party-licenses.txt" target="_blank" rel="noopener noreferrer"><span class="lang-zh">第三方许可</span><span class="lang-en">Third-party notices</span></a>
+</nav>
+</div>
+<div class="shell footer-bottom">
+<span>© 2026 ZiEdit · <a href="https://github.com/sylx-c/ZiEdit/blob/main/LICENSE" target="_blank" rel="noopener noreferrer"><span class="lang-zh">MIT 开源协议</span><span class="lang-en">MIT License</span></a></span>
+<span><span class="lang-zh">Windows、macOS、Word、Excel 等名称归各自权利人所有，本项目与其无官方关联。</span><span class="lang-en">Windows, macOS, Word, Excel and other names belong to their respective owners. ZiEdit has no official affiliation with them.</span></span>
+</div>
+</footer>
+</body>
+</html>
