@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "capturedAt": "2026-12-09T16:07:58.020Z",
+  "capturedAt": "2026-12-10T09:37:51.724Z",
   "origin": "New real website first-viewport capture in this remediation session. No DOM/CSS injection, composition or image resampling.",
   "script": {
     "path": "scripts/capture-website-assets.mjs",
@@ -45,7 +45,7 @@
     {
       "path": "website/index.html",
       "bytes": 24909,
-      "sha256": "edb35df717ddc99a5be83f675dfdc3a1631de4c35f384f5f5d7acdc0aa374e8c"
+      "sha256": "92b60b70ac141b6687eca5f98ebf292a7087e2c57b9c858abf8cc8881d092a08"
     },
     {
       "path": "website/shots/en/code-dark.png",
