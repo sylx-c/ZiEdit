@@ -8,6 +8,12 @@ on:
     tags: ['v*']
   pull_request:
 
+# 同一分支 / 标签 / PR 来了新推送就取消旧的进行中运行：被取代的运行不必再排队抢 runner。
+# 分组键带 github.ref：main 与 v* 标签分属不同组，发布时同时推送互不取消。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   frontend:
     name: 前端（tsc + vitest）
