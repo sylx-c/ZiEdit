@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { fileEvidence, MARKDOWN_MATRIX_RESULT_COUNT, RELEASE_CHECKS } from "./release-acceptance.mjs";
 import { writeJson } from "./build-provenance.mjs";
 import { publishDecision } from "./publish-release.mjs";
+import { cleanupPlan, failedNotification, main as cleanupCiFailures } from "./cleanup-ci-failures.mjs";
 
 function candidateFixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ziedit-publish-"));
@@ -183,4 +184,107 @@ test("发布说明守卫：缺少文件参数或未知参数退出码 2（用法
   assert.match(missing.stderr, /--allow-draft/);
   const unknown = spawnSync(process.execPath, [notesGuard, "x.md", "--allow-dratf"], { encoding: "utf8" });
   assert.equal(unknown.status, 2);
+});
+
+// ---- 发布收口清理（scripts/cleanup-ci-failures.mjs）：只删失败收场的旧运行、只清失败通知，成功运行一律不动 ----
+const ciRun = (number, branch, conclusion, extra = {}) => ({
+  id: 1000 + number, run_number: number, run_attempt: 1, name: "ci", head_branch: branch, event: "push",
+  status: "completed", conclusion, html_url: `https://github.com/demo/app/actions/runs/${1000 + number}`, ...extra,
+});
+const ciNote = (id, title, repo = "demo/app", reason = "ci_activity") => ({ id: String(id), reason, subject: { title }, repository: { full_name: repo } });
+
+test("收口清理：失败通知标题解析出工作流与分支，取消等其它标题不算失败通知", () => {
+  assert.deepEqual(failedNotification("ci workflow run failed for main branch"), { workflow: "ci", branch: "main" });
+  assert.deepEqual(failedNotification("website deploy workflow run, Attempt #3 failed for release-9 branch"), { workflow: "website deploy", branch: "release-9" });
+  assert.equal(failedNotification("ci workflow run was canceled for main branch"), null);
+  assert.equal(failedNotification(undefined), null);
+});
+
+test("收口清理：只删已被取代的失败运行，成功运行（含重跑才过的）不删；失败通知跟着清，仍红 / 未结束 / PR 运行的整组保留", () => {
+  const runs = [
+    ciRun(13, "main", "success", { run_attempt: 3 }), ciRun(30, "main", "failure"), ciRun(32, "main", "failure"),
+    ciRun(35, "main", "success", { run_attempt: 4 }), ciRun(36, "main", "success"),
+    ciRun(37, "release-9", "failure"), ciRun(38, "release-9", "success", { run_attempt: 2 }),
+    ciRun(39, "feat-red", "failure"), ciRun(40, "feat-red", "failure"),
+    ciRun(41, "release-gone", "failure"),
+    ciRun(42, "feat-running", "failure"), ciRun(43, "feat-running", null, { status: "in_progress" }),
+    ciRun(44, "pr-fork", "failure", { event: "pull_request" }),
+    ciRun(45, "feat-cancelled", "failure"), ciRun(46, "feat-cancelled", "cancelled", { run_attempt: 2 }),
+  ];
+  const notes = [
+    ciNote(1, "ci workflow run, Attempt #2 failed for main branch"),
+    ciNote(2, "ci workflow run failed for release-9 branch"),
+    ciNote(3, "ci workflow run failed for feat-red branch"),
+    ciNote(4, "ci workflow run failed for release-gone branch"),
+    ciNote(5, "ci workflow run failed for pr-fork branch"),
+    ciNote(6, "ci workflow run failed for no-such-branch branch"),
+    ciNote(7, "ci workflow run failed for main branch", "someone/else"),
+    ciNote(8, "ci workflow run failed for main branch", "demo/app", "subscribed"),
+    ciNote(9, "ci workflow run was canceled for main branch"),
+  ];
+  const asked = [];
+  const plan = cleanupPlan(runs, notes, "demo/app", branch => { asked.push(branch); return branch !== "release-gone"; });
+  assert.deepEqual(plan.deleteRuns.map(run => [run.number, run.branch]), [[30, "main"], [32, "main"], [37, "release-9"], [41, "release-gone"], [45, "feat-cancelled"]]);
+  // 重跑才过的成功运行不在删除名单里，它们的失败通知照样标记完成
+  assert.deepEqual(plan.dismiss.map(note => note.id), ["1", "2", "4", "6"]);
+  assert.deepEqual(plan.kept.map(({ workflow, branch, reason, latest, runs, notifications }) => [workflow, branch, reason, latest.number, runs.map(run => run.number), notifications.map(note => note.id)]), [
+    ["ci", "feat-red", "最新一次运行仍失败", 40, [39, 40], ["3"]],
+    ["ci", "feat-running", "最新一次运行尚未结束", 43, [42], []],
+    ["ci", "pr-fork", "最新一次运行仍失败", 44, [44], ["5"]],
+  ]);
+  // 远端分支是否还在，只对「最新一次未了结」的推送分支问；PR 运行与已了结的组不问
+  assert.deepEqual(asked, ["feat-red", "release-gone", "feat-running"]);
+});
+
+// 假 gh：按真实 --paginate --slurp 的回包形状造数——运行列表每页是对象，通知与引用列表每页是数组
+function fakeGh(runs, notes, refExists = () => true) {
+  const calls = [];
+  const gh = (...args) => {
+    calls.push(args);
+    if (args[0] === "repo") return "demo/app\n";
+    const endpoint = args.at(-1), ref = /git\/matching-refs\/(heads|tags)\/(.+)$/.exec(endpoint);
+    if (ref) return JSON.stringify([refExists(ref[2]) ? [{ ref: `refs/${ref[1]}/${ref[2]}` }] : []]);
+    return JSON.stringify([endpoint.startsWith("notifications") ? notes : { workflow_runs: runs }]);
+  };
+  return { calls, gh };
+}
+const mutations = calls => calls.filter(args => args.includes("-X"));
+
+test("收口清理命令：默认只列计划；--apply 才先清通知后删运行；未知参数退出码 2 且不碰 GitHub", () => {
+  const runs = [ciRun(1, "main", "failure"), ciRun(2, "main", "success", { run_attempt: 2 })], notes = [ciNote(11, "ci workflow run failed for main branch")];
+  const preview = fakeGh(runs, notes);
+  const listed = cleanupCiFailures([], { gh: preview.gh });
+  assert.equal(listed.code, 0);
+  assert.equal(listed.plan.mode, "dry-run");
+  assert.deepEqual(listed.plan.deleteRuns.map(run => run.id), [1001]);
+  assert.deepEqual(listed.plan.dismiss, [{ id: "11", title: "ci workflow run failed for main branch" }]);
+  assert.deepEqual(mutations(preview.calls), []);
+
+  const live = fakeGh(runs, notes);
+  const applied = cleanupCiFailures(["--apply"], { gh: live.gh });
+  assert.equal(applied.code, 0);
+  assert.equal(applied.plan.mode, "apply");
+  assert.deepEqual(mutations(live.calls), [
+    ["api", "-X", "DELETE", "notifications/threads/11"],
+    ["api", "-X", "DELETE", "repos/demo/app/actions/runs/1001"],
+  ]);
+
+  const wrong = fakeGh([], []);
+  assert.equal(cleanupCiFailures(["--force"], { gh: wrong.gh }).code, 2);
+  assert.deepEqual(wrong.calls, []);
+});
+
+test("收口清理命令：分支最新一次运行仍失败时不删不清、退出码 1；该分支已从远端删除才算被取代", () => {
+  const runs = [ciRun(1, "main", "failure")], notes = [ciNote(11, "ci workflow run failed for main branch")];
+  const red = fakeGh(runs, notes);
+  const blocked = cleanupCiFailures(["--apply"], { gh: red.gh });
+  assert.equal(blocked.code, 1);
+  assert.deepEqual(blocked.plan.kept.map(item => [item.branch, item.reason, item.notifications.map(note => note.id)]), [["main", "最新一次运行仍失败", ["11"]]]);
+  assert.deepEqual(mutations(red.calls), []);
+
+  // 名字前缀相同不算存在：main2 的引用不能替 main 作证
+  const gone = fakeGh(runs, notes, branch => branch === "main2");
+  const cleared = cleanupCiFailures(["--apply"], { gh: gone.gh });
+  assert.equal(cleared.code, 0);
+  assert.deepEqual(mutations(gone.calls).map(args => args.at(-1)), ["notifications/threads/11", "repos/demo/app/actions/runs/1001"]);
 });
