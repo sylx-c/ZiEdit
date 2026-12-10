@@ -254,6 +254,13 @@ export class BlockWindow {
   private layoutDirty = false;
   /** 本次换窗里 measureTop 为「视口顶之上的块变了高」补过的滚动量：参照物补偿要把它扣掉（见 apply）。 */
   private measureShift = 0;
+  /**
+   * 换窗途中暂缓补滚动的二级窗口容器（表格、长列表）：记下换窗前量的高度，占位行对齐之后（见 settleContainers）再判。
+   * 合并占位行对齐会让容器的真实高度变动一两个排版单位；而竖跨十几万像素的容器，矩形高度读数按设备像素取整——
+   * 真实只差一个单位，读数就差整整一个设备像素。100% 缩放下一个设备像素正是 1px，撞上「变了 ≥1px 才补」的门槛：
+   * 对齐前补一次、对齐后读数回到原值却不回滚，表格里每换一次窗内容就下移 1px（真机 single-table-400k）。
+   */
+  private deferredContainers: Array<{ index: number; known: number }> = [];
   /** 贴底时自己写下的滚动位置：滚动事件带来的位置与它不同，就是用户或别的跳转在滚（见 sync）。 */
   private pinnedTop = -1;
   /** 各块类型实测到的外边距（px）：没量过的块按它补间隙。 */
@@ -1747,11 +1754,13 @@ export class BlockWindow {
   }
 
   /** 量窗口里的顶层块。合并占位已撑好高度时才调用：容器的总高要等它的行都撑开才是准的。 */
-  private measureTop(): void {
+  private measureTop(deferContainers = false): void {
     const doc = this.doc, top = mainRange(this.ranges, -1);
     if (!doc || !top) return;
     let base = this.base();
     const viewportTop = this.scroller.getBoundingClientRect().top;
+    const deferred = this.deferredContainers;
+    deferred.length = 0;
     let previous = -1, previousTop = 0, previousHeight = 0;
     for (const range of this.ranges) {
       if (range.parent >= 0) continue;
@@ -1776,7 +1785,12 @@ export class BlockWindow {
         // apply 的参照物补偿按 measureShift 扣掉它。start() 挂外壳前记的参照物已经是变高之后的位置，不补。
         // 只认此前量过的块：没量过的块刚随换窗进页面，它的估算差已经算在参照物的位移里（参照物补偿会补那一次），
         // 这里再补一次就是补两次——向上滚进没呈现过的区域时，视口内容按「估算差」整段跳走（jsdom：一块估高 400、实高 40，跳 360px）。
-        if (this.applying && knownMeasured && Math.abs(height - known) >= 1 && known > 0 && rect.top < viewportTop - 0.5) { this.scroller.scrollTop += height - known; this.measureShift += height - known; base = this.base(); }
+        // 换窗流程里（updateSpacers）带二级窗口的容器例外：此刻合并占位行还没对齐，读数不作数，留到对齐之后（见 settleContainers）。
+        // 别的入口不等对齐，照旧当场补；暂缓的条目只由同一次 updateSpacers 处理，不会留到下一次。
+        if (this.applying && knownMeasured && Math.abs(height - known) >= 1 && known > 0 && rect.top < viewportTop - 0.5) {
+          if (deferContainers && this.subs.size && this.isSubContainer(index)) deferred.push({ index, known });
+          else { this.scroller.scrollTop += height - known; this.measureShift += height - known; base = this.base(); }
+        }
         this.observe(element, -1, index);
         const estimate = this.estimateOf(doc.child(index));
         if (estimate > 0) this.calibrate(doc.child(index).type.name, height / estimate);
@@ -1796,6 +1810,36 @@ export class BlockWindow {
     }
     if (this.calibrationDirty) this.reestimate();
     this.pruneObserved();
+  }
+
+  /** 第 index 个顶层块是不是带二级窗口的容器（表格、长列表）。 */
+  private isSubContainer(index: number): boolean {
+    const doc = this.doc;
+    if (!doc) return false;
+    for (const parent of this.subs.keys()) if (doc.resolve(parent).index() === index) return true;
+    return false;
+  }
+
+  /**
+   * 合并占位行对齐之后，补判换窗途中暂缓的容器（见 measureTop）：对齐后的状态与换窗前记的是同类状态，
+   * 高度差就是内容的真实变化（行里的图片到位、公式出图），按同一规则补滚动；只剩取整噪声的不补。
+   */
+  private settleContainers(): void {
+    const doc = this.doc, pending = this.deferredContainers;
+    if (!doc || !pending.length) return;
+    const viewportTop = this.scroller.getBoundingClientRect().top;
+    for (const { index, known } of pending) {
+      const element = this.blockElement(index), rect = element?.getBoundingClientRect();
+      if (!element || !rect || !(rect.height > 0)) continue;
+      const height = snapToLayout(rect.height, rect.top - this.base());
+      this.table.set(index, height, this.table.gap(index));
+      this.table.markHeightMeasured(index);
+      this.noteSettled(element, index, height);
+      if (Math.abs(height - known) < 1 || rect.top >= viewportTop - 0.5) continue;
+      this.scroller.scrollTop += height - known;
+      this.measureShift += height - known;
+    }
+    pending.length = 0;
   }
 
   private measureChildren(range: BlockRange): void {
@@ -1950,13 +1994,15 @@ export class BlockWindow {
     if (!this.doc || !mainRange(this.ranges, -1)) return;
     this.writeSpacers();
     // 占位撑好之后容器的高度才是准的：补量窗口里的顶层块
-    this.measureTop();
+    this.measureTop(true);
     // 量过窗口里的块，窗口外各块的估算跟着校准（见 calibrate / reestimate）：合并占位按校准后的估算重写一遍
     this.writeSpacers();
     // 再把首块对回它在整篇呈现时的位置
     this.alignTopSpacer();
     // 二级窗口：行 / 项的占位同样对位（合并占位行自己的边框盒与目标差出的零头），列宽锁进真实行
     this.alignSubSpacers();
+    // 对齐之后再判容器的高度的真实变化（对齐前的读数不作数，见 settleContainers）
+    this.settleContainers();
     // 表格是刚从占位换进窗口的：换窗前量不到可用宽度，现在它真实呈现了，补量一次
     for (const [parent, sub] of this.subs) {
       if (sub.container.type.name !== 'table' || !this.doc?.nodeAt(parent)) continue;

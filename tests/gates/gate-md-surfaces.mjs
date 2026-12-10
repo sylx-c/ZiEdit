@@ -125,7 +125,7 @@ try {
       const controller = new AbortController(), options = { passive: true, signal: controller.signal };
       const sc = ${selector}; sc.scrollTop = 0;
       window.__gate.longtasks = []; window.__mdWheel = null; window.__mdResponses = []; window.__mdResponseEvents = []; window.__mdScrollWrites = []; window.__mdNativeScrolls = [];
-      // CM 会先派发布局锚定的 scroll，再提交原生 wheel。不能把程序回声当输入响应。
+      // CM 会先派发布局锚定的 scroll，再提交原生 wheel。滚轮之前的位置变化不是输入响应（见 committed 对 __mdWheel 的判断）。
       const native = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
       let written = sc.scrollTop, programEchoes = 0, nativeCommits = 0, setterCommits = 0;
       const committed = (top, eventAt) => {
@@ -141,13 +141,22 @@ try {
         queueMicrotask(() => sc.dispatchEvent(new CustomEvent('gate-native-wheel-commit',{detail:inputAt})));
         return true;
       };
+      // 平滑滚动由页面逐帧自己写位置：浏览器原生提交根本不发生，或总在写入之后才回传（60Hz 实测 27 笔滚轮零响应）。
+      // 滚轮之后第一次让位置真的变化的写入就是输入响应——计时口径不变（输入到首次移动），不看它经谁的手。
+      const responded = (before, after) => {
+        if (window.__mdWheel == null || Math.abs(after - before) < .01) return;
+        committed(after);
+      };
       Object.defineProperty(sc, 'scrollTop', {configurable:true,
         get() { return native.get.call(this); },
         set(value) {
           const before = native.get.call(this);
           if(committed(before)) setterCommits++;
           if (${!!process.env.ZIEDIT_MD_TRACE} && Math.abs(value-before)>.5) window.__mdScrollWrites.push({at:performance.now(),before,value,stack:new Error().stack});
-          native.set.call(this,value); written = native.get.call(this);
+          native.set.call(this,value);
+          const after = native.get.call(this);
+          responded(before, after);
+          written = after;
         }
       });
       sc.addEventListener('wheel', e => { window.__mdLastInputAt = e.timeStamp; committed(native.get.call(sc)); window.__mdWheel = e.timeStamp; }, { ...options, capture: true });

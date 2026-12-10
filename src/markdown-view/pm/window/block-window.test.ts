@@ -16,7 +16,7 @@ import type { MarkdownSurface } from '../view';
 import { setWindowEditingEnabled } from './window-policy';
 import { markUserScroll } from '../../../common/user-scroll';
 import {
-  BLOCK_PX, GAP_PX, SLOT_PX, VIEWPORT_PX, SCROLLER_TOP, childrenOf, flush, isOffWindow, isSpacer, open, paragraphs, heightOverrides,
+  BLOCK_PX, GAP_PX, ROW_PX, SLOT_PX, VIEWPORT_PX, SCROLLER_TOP, childrenOf, flush, isOffWindow, isSpacer, open, paragraphs, heightOverrides,
 } from '../../../../tests/helpers/pm-window-harness';
 import { installResizeObserver } from '../../../../tests/helpers/pm-window-resize';
 
@@ -911,5 +911,64 @@ describe('中段代码块下方连续分段：不卡死、不塌陷', () => {
       // 冷却期满那次补对齐本身是一次换窗（当前区间不盖视口），加上这次手动换窗
       expect(swaps() - initial).toBe(budget + 2);
     } finally { warn.mockRestore(); vi.useRealTimers(); }
+  });
+});
+
+describe('换窗途中带二级窗口的容器', () => {
+  // 真机 single-table-400k（100% 缩放）：合并占位行对齐让表格的真实高度只差一个排版单位，而竖跨十几万像素的表格
+  // 高度读数按设备像素取整——对齐前读数高出整整 1px、对齐后回到原值。旧逻辑在对齐前按「变了 ≥1px」补了滚动，
+  // 对齐后不回滚，表格里每换一次窗内容就下移 1px。
+  const corpus = (): string => paragraphs(20) + '\n| a | b |\n| --- | --- |\n'
+    + Array.from({ length: 300 }, (_, row) => `| r${row} | x |`).join('\n') + '\n\n' + paragraphs(20);
+  /**
+   * 让表格的矩形读数模拟设备像素取整：换窗途中量顶层块的那一步（占位行对齐之前）高度多报 preAlign 像素，
+   * 其余时刻多报 rest 像素。返回的函数撤销这次替换。
+   */
+  const quantize = (surface: unknown, preAlign: number, rest: number): (() => void) => {
+    const controller = (surface as { window: { measureTop(deferContainers?: boolean): void; alignSubSpacers(): void } }).window;
+    const table = document.querySelector('.md-prose > table')!;
+    const rect = Element.prototype.getBoundingClientRect;
+    let extra = rest;
+    Object.defineProperty(table, 'getBoundingClientRect', { configurable: true, value() {
+      const base = rect.call(this);
+      return { ...base, height: base.height + extra, bottom: base.bottom + extra } as DOMRect;
+    } });
+    const measure = controller.measureTop, align = controller.alignSubSpacers;
+    controller.measureTop = function (this: unknown, deferContainers?: boolean) { extra = preAlign; measure.call(this, deferContainers); };
+    controller.alignSubSpacers = function (this: unknown) { extra = rest; align.call(this); };
+    return () => {
+      delete (table as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      controller.measureTop = measure; controller.alignSubSpacers = align;
+    };
+  };
+
+  it('对齐前读数高 1px、对齐后回到原值：不补滚动', async () => {
+    const { surface, scroller } = await open(corpus());
+    const window_ = internals(surface);
+    // 先在表格里换一次窗：表格量过、占位行对齐过
+    scroller.scrollTop = 1000 + 120 * ROW_PX; await flush();
+    const known = window_.table.height(20);
+    expect(window_.table.heightMeasured(20)).toBe(true);
+    const requested = 1000 + 200 * ROW_PX;
+    const restore = quantize(surface, 1, 0);
+    try {
+      scroller.scrollTop = requested; await flush();
+      expect(window_.table.height(20)).toBe(known);
+      expect(scroller.scrollTop).toBeCloseTo(requested, 6);
+    } finally { restore(); }
+  });
+
+  it('窗口里的行真的高了 1px：对齐之后照常补一次滚动', async () => {
+    const { surface, scroller } = await open(corpus());
+    const window_ = internals(surface);
+    scroller.scrollTop = 1000 + 120 * ROW_PX; await flush();
+    const known = window_.table.height(20);
+    const requested = 1000 + 200 * ROW_PX;
+    // 第 160 行在两次换窗的窗口里都留着：它出图高了 1px
+    const row = [...document.querySelectorAll('.md-prose > table tr')].find(element => element.textContent?.includes('r160'))!;
+    heightOverrides.set(row, ROW_PX + 1);
+    scroller.scrollTop = requested; await flush();
+    expect(window_.table.height(20)).toBe(known + 1);
+    expect(scroller.scrollTop).toBeCloseTo(requested + 1, 6);
   });
 });
