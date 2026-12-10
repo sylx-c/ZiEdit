@@ -59,7 +59,7 @@
 
 ## 从源码构建
 
-基于 Tauri 2 + Rust + CodeMirror 6 构建，Markdown 即时渲染基于 ProseMirror。当前工程版本 1.0.0。
+基于 Tauri 2 + Rust + CodeMirror 6 构建，Markdown 即时渲染基于 ProseMirror。当前工程版本 1.0.1。
 
 环境要求：
 
