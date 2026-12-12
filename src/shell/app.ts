@@ -15,7 +15,7 @@ import { FileTree, relativeToRoot } from '../file-tree/tree';
 
 import { defaultModeFor, migrateLegacySettings, sanitize, menuWysiwygEligible, type ViewMode } from '../common/mode';
 
-import { DEFAULT_SETTINGS, ENC_TARGETS, csvClose, cliTakeMissing, ooxmlClose, fileStat, loadSession, onCliOpen, onCliMissing, onDirChanged, cliTakePending, openFile, zassetAllow, zassetReset, recentClear, saveSession, setSaveDefaults, settingsLoad, settingsSave as settingsSaveRaw, traySetLanguage, textOpen, textOpenMemoInvalidate, textClose, recoverySnapshot, recoveryDiscard, type HeaderLayoutMode, type SessionState, type Settings, type TabState } from '../common/ipc';
+import { DEFAULT_SETTINGS, ENC_TARGETS, csvClose, cliTakeMissing, ooxmlClose, fileStat, loadSession, onCliOpen, onCliMissing, onDirChanged, cliTakePending, openFile, zassetAllow, zassetReset, recentClear, saveSession, setSaveDefaults, settingsLoad, settingsSave as settingsSaveRaw, traySetLanguage, textOpen, textOpenMemoInvalidate, textClose, recoverySnapshot, recoveryDiscard, windowReady, type HeaderLayoutMode, type SessionState, type Settings, type TabState } from '../common/ipc';
 
 import { TabStore } from '../common/state';
 
@@ -268,6 +268,9 @@ export function normalizeEditorDom(): void {
   }
   if (rail.parentElement !== body) body.appendChild(rail);
 }
+
+/** 首屏排版完成后最多再等这么久让出一帧，然后显示主窗（隐藏的 WebView 不出帧时不会更久）。 */
+const FIRST_FRAME_WAIT_MS = 150;
 
 /** 启动参数：词典准备决策在启动入口（main.ts）。`dictionaryReady: false` = 双词典持续失败后的降级
  *  启动——此时 boot 不再对同一份已知不可用的词典发起兜底加载（必然失败并中断启动，工作台停在
@@ -2072,6 +2075,15 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   // 会话文件解密失败的提示放在首次渲染之后：状态栏提示区要先绑定，否则这条唯一的说明被直接丢弃
   if (blockSessionWrite) flash($t('err.sessionUnreadable'));
   if (oversizedDrafts > 0) flash($tf('draft.droppedTooLarge', oversizedDrafts));
+  // 主窗以隐藏状态创建：设置、皮肤与会话恢复都落到位、工作台首屏排好版之后，才交给原生显示，
+  // 启动过程不再先出现一段空白窗口。隐藏的 WebView 不出帧，requestAnimationFrame 可能一直不回调，
+  // 与一个短超时竞速，先到者触发显示（原生侧另有超时兜底）。
+  if ('__TAURI_INTERNALS__' in window) {
+    void new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, FIRST_FRAME_WAIT_MS);
+      requestAnimationFrame(() => { clearTimeout(timer); resolve(); });
+    }).then(() => windowReady()).catch(err => console.warn('window_ready', String(err)));
+  }
   window.addEventListener('beforeunload', () => {
     if (saveTimer) clearTimeout(saveTimer);
     if (blockSessionWrite) return;

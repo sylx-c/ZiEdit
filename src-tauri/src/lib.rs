@@ -339,6 +339,35 @@ fn tray_host_available() -> bool {
     true
 }
 
+/// 前端未按时报告首屏就绪时，主窗最晚在这个时间后无条件显示。
+const STARTUP_REVEAL_FALLBACK_MS: u64 = 5_000;
+
+/// 主窗隐藏期间的 WebView 底色：按已保存皮肤的明暗取外壳色，与 `styles.css` 各皮肤块的 `--chrome`
+/// 同一观感（浅色近白、深色取石墨外壳色）。读不到设置文件按浅色。
+fn startup_background(app: &tauri::AppHandle) -> tauri::webview::Color {
+    let dark = matches!(
+        commands::misc::settings_snapshot(app.clone())
+            .get("theme")
+            .and_then(|v| v.as_str()),
+        Some("graphite" | "black" | "pine")
+    );
+    if dark {
+        tauri::webview::Color(61, 65, 75, 255)
+    } else {
+        tauri::webview::Color(250, 250, 249, 255)
+    }
+}
+
+/// 工作台首屏可画后由前端调用：显示主窗并给焦点。主窗以隐藏状态创建（见 setup 里的构建处），
+/// 这是正常启动里唯一的显示入口。
+#[tauri::command]
+fn window_ready(app: tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
 #[tauri::command]
 fn tray_set_language(app: tauri::AppHandle, language: String) -> Result<(), ZiEditError> {
     let menu = tray_menu(&app, language.starts_with("zh"))
@@ -535,6 +564,7 @@ pub fn run() {
             commands::misc::settings_load,
             commands::misc::settings_save,
             tray_set_language,
+            window_ready,
             tray_available,
             commands::compare::compare_open,
             commands::compare::compare_detail,
@@ -610,6 +640,11 @@ pub fn run() {
             .min_inner_size(960.0, 600.0)
             .decorations(false)
             .center()
+            // 窗口以隐藏状态创建，等工作台首屏可画后由前端经 window_ready 交回显示（兜底见下方 build 之后）。
+            // WebView 从创建到页面出第一帧之间只能画自己的底色，这段空白对使用者就是「启动先白屏一下」；
+            // 隐藏期间原生底色按已保存皮肤的明暗取值，显示那一帧不会先闪白。
+            .visible(false)
+            .background_color(startup_background(app.handle()))
             // 桌面软件的宿主收紧（各平台都生效的那一部分）：不弹自动填充、不接管缩放热键与捏合缩放
             //（字号走应用内的缩放）、不加载浏览器扩展。这里不调用 additional_browser_args：
             // 它会整体替换 WebView2 的启动参数，隔离门禁构建靠替换这一处注入远程调试端口。
@@ -637,6 +672,21 @@ pub fn run() {
                     .and_then(|p| p.parent().map(|d| d.join("webview-dev")))
                     .unwrap_or_else(|| std::env::temp_dir().join("ZiEdit-webview-dev")),
             );
+            // 显示兜底：前端在首屏可画后调用 window_ready；若启动脚本在到达那一步之前异常退出，窗口会
+            // 一直隐藏、进程却留在后台。到点仍未显示就直接显示，保证任何启动失败都看得到界面。
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(
+                        STARTUP_REVEAL_FALLBACK_MS,
+                    ));
+                    if let Some(w) = handle.get_webview_window("main")
+                        && !w.is_visible().unwrap_or(true)
+                    {
+                        let _ = w.show();
+                    }
+                });
+            }
             wb.build()?;
             // 防御性修复（本机 100% 缩放下原生 HWND 与 DOM 布局均随最大化
             // 正确跟随、无法复现；用户症状「内容停在旧宽度、右侧大片留白」指向特定 DPI/缩放配置

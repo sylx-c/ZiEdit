@@ -726,6 +726,8 @@ export const settingsSave = (settings: Record<string, unknown>): Promise<void> =
 /** 更新原生托盘菜单文案（前端语言运行时切换后同步 Rust 菜单）。 */
 export const traySetLanguage = (language: 'zh-CN' | 'en-US') =>
   invoke<void>('tray_set_language', { language });
+/** 工作台首屏可画后显示主窗（主窗以隐藏状态创建，见后端主窗构建处）。 */
+export const windowReady = () => invoke<void>('window_ready');
 /** 本地字体导入：读字体文件返回 base64（Rust 侧 32MB 上限） */
 export const fontRead = (path: string) => invoke<string>('font_read', { path });
 
