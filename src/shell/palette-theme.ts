@@ -201,6 +201,7 @@ export function openPalette(reg: ActionRegistry, files?: PaletteFileSource): voi
 }
 
 // ── 主题（六套：三种浅色、三种深色） ──
+// 新增深色皮肤时同步后端 `startup_background`（主窗隐藏期间的 WebView 底色按皮肤键判明暗）。
 export const THEMES = [
   { key: 'paper', name: 'theme.paper', tone: 'light' },
   { key: 'warm', name: 'theme.warm', tone: 'light' },
