@@ -17,7 +17,7 @@ it('保存前后在途的延迟 stat 不得把外部版本吞进基线；两个�
   await vi.advanceTimersByTimeAsync(2000); await settle(); // 轮询已发出 stat，响应尚未返回
   // 保存回执先到：loaded 基线 = 回执。外部重写发生在保存之后，迟到的 stat 带回外部版本——
   // 它针对的是保存前的旧基线，协调器作废这次探测（不按旧观察值重载、不写观察基线）……
-  view.opts.onSaved('C:\\a.md', { len: 20, modifiedMs: 200 }, true);
+  view.opts.onSaved?.('C:\\a.md', { len: 20, modifiedMs: 200 }, true);
   vi.mocked(fileStat).mockResolvedValue({ len: 30, modifiedMs: 300, isDir: false });
   release({ len: 30, modifiedMs: 300, isDir: false }); await settle();
   expect(shell.edit).toBe(view);

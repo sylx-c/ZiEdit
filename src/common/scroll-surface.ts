@@ -1,12 +1,7 @@
 import type { EditorView } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import { cancelCmRestore, cmTopLine, cmScrollToLine, type ScrollAnchor } from './scroll-anchor';
-import type { OverviewSample, RailScrollSurface, ScrollLayoutSnapshot } from './rail-surface';
-
-// 排版快照与结构采样的类型已迁到 ./rail-surface（右轨契约的单一出处）；
-// 这里再出口，既有引用不变。本文件携带 CodeMirror，只允许被懒加载方在运行期引入。
-export type { OverviewSample, ScrollLayoutSnapshot };
-export interface ScrollSurfaceAdapter extends RailScrollSurface {
+import type { RailScrollSurface } from './rail-surface';export interface ScrollSurfaceAdapter extends RailScrollSurface {
   capture(): ScrollAnchor;
   restore(anchor: ScrollAnchor, align?: 'start' | 'center'): void;
 }

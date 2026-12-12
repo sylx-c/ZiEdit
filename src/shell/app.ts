@@ -33,7 +33,7 @@ import type { EditorView } from '@codemirror/view';
 
 import type { ImageView as ImageViewT } from '../image-view/view';
 
-import { PdfView } from '../pdf-view/view';
+import type { PdfView } from '../pdf-view/view';
 
 
 
@@ -53,7 +53,8 @@ import { SidebarCtl } from './sidebar';
 
 import { startAutosaveTimers } from './autosave';
 
-import { errorText, t as $t, tf as $tf, getLang, syncLangFromSettings } from '../common/i18n';
+import { applyLangFromSettings, ensureLang, errorText, t as $t, tf as $tf, getLang } from '../common/i18n';
+import { logStartupFailure } from '../common/startup-log';
 
 import { installBrowserShortcutGuard, installDefaultContextMenuGuard, installPointerTips } from '../common/ui-guards';
 
@@ -100,7 +101,7 @@ import type { Node as MarkdownNode } from 'prosemirror-model';
 
 import { DocumentSessionStore } from './document-session';
 
-import { viewModules as vm, ensureImagehost, ensureMdCommands, loadTextView, loadEdit, loadImage, loadCsv, loadCompare, loadRichDocx, loadPptx, loadProse, ensurePanels } from './view-modules';
+import { viewModules as vm, ensureImagehost, ensureMdCommands, loadTextView, loadEdit, loadImage, loadCsv, loadCompare, loadPdf, loadRichDocx, loadPptx, loadProse, ensurePanels } from './view-modules';
 
 // Office 文档扩展名判定（Word 富预览路由用）
 const isWordOoxmlPath = (p: string): boolean => /\.(docx|docm|dotx|dotm)$/i.test(p);
@@ -268,7 +269,13 @@ export function normalizeEditorDom(): void {
   if (rail.parentElement !== body) body.appendChild(rail);
 }
 
-export async function boot(): Promise<void> {
+/** 启动参数：词典准备决策在启动入口（main.ts）。`dictionaryReady: false` = 双词典持续失败后的降级
+ *  启动——此时 boot 不再对同一份已知不可用的词典发起兜底加载（必然失败并中断启动，工作台停在
+ *  静态骨架），直接以键名文案挂出其余功能齐备的可交互工作台。 */
+export async function boot(opts: { dictionaryReady?: boolean } = {}): Promise<void> {
+  // 语种兜底：settings 重同步（applyLangFromSettings → ensureLang → setLang）会等词典就位再提交，这里确保当前语种
+  // 词典就位后再重建 chrome/侧栏，避免首帧文案短暂显示键名
+  if (opts.dictionaryReady !== false) await ensureLang(getLang());
   normalizeEditorDom();
   // 桌面化兜底：右键不漏浏览器菜单（标准文本控件改弹应用内的文本编辑菜单），浏览器网页快捷键不触发；
   // title 提示统一走自定义层（原生在 WebView2 下延迟长且常不再触发）。
@@ -902,7 +909,7 @@ const scrollFrames = createScrollFrames(undefined, undefined, !!shellBridge && !
     void openFile(path)
       .then(async info => {
         if (info.language === 'Markdown' || info.route === 'image') {
-          await zassetAllow(dirOf(info.path)).catch(err => console.warn('allow_asset_dir', String(err)));
+          await zassetAllow(dirOf(info.path)).catch(err => console.warn('zasset_allow', String(err)));
         }
         if (!isCurrent()) return;
         noteLoaded(path, info);
@@ -1131,6 +1138,8 @@ async function saveTextAs(content: string, defaultName: string, encoding = 'UTF-
     get fileSizes() { return fileSizes; },
     get hlOverride() { return hlOverride; },
     get loadCompare() { return loadCompare; },
+    get loadPdf() { return loadPdf; },
+    get snapshotEditorBufferState() { return vm.snapshotEditorBufferState; },
     get loadCsv() { return loadCsv; },
     get loadEdit() { return loadEdit; },
     get loadImage() { return loadImage; },
@@ -2017,12 +2026,17 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   // 设置文件缺失时后端返回 null，这里同样按空配置处理。
   if (legacySettingsMigration.shouldPersist || hadLegacyS3Credentials) settingsSave(settings);
   setSaveDefaults({ backupKeep: settings.backupEnabled === false ? 0 : settings.backupKeep ?? 3 });
-  //  语言真相源：settings.language 为准（localStorage 仅是启动早期缓存）；不一致时
-  // 此处早于会话恢复与视图挂载，只需重建已挂载的 chrome/侧栏静态文案
-  if (syncLangFromSettings(settings.language)) {
-    mountChrome();
-    mountSidebar();
-    sbLayoutKey = '\u0000';
+  //  语言真相源：settings.language 为准（localStorage 仅是启动早期缓存）；不一致时先等目标语种
+  //  词典分片就位（applyLangFromSettings 内部 await ensureLang）再提交切换并重建，避免短暂直出键名；
+  //  此处早于会话恢复与视图挂载，只需重建已挂载的 chrome/侧栏静态文案。分片失败时保持当前语种启动。
+  try {
+    if (await applyLangFromSettings(settings.language)) {
+      mountChrome();
+      mountSidebar();
+      sbLayoutKey = '\u0000';
+    }
+  } catch (error) {
+    logStartupFailure({ lang: settings.language ?? getLang(), stage: 'settings-resync', error }); // 词典分片加载失败：保持当前语种启动并记日志
   }
   // 未显式保存语言时，界面仍可能由系统/缓存探测为中文；托盘必须同步最终语言。
   if ('__TAURI_INTERNALS__' in window) void traySetLanguage(getLang()).catch(err => console.warn('tray_set_language', String(err)));

@@ -27,6 +27,8 @@ pub const MAX_LINE_WINDOW_BYTES: usize = 4 * 1024 * 1024;
 
 /// 分块解码并逐行消费；回调返回 false 可取消，单行和原始文件大小均有界。
 /// 解码缓冲跨块复用（clear 保留容量，不再每块新分配 ~256KB）。
+/// UTF-32 没有 encoding_rs 身份：按 4 字节码元流式解码，开头先剥 BOM；其余编码走 encoding_rs
+/// 增量解码器。两条路径共用同一套切行（见 [`LineSplitter`]），行界语义一致。
 pub fn visit_lines(
     path: &Path,
     encoding: &str,
@@ -37,23 +39,95 @@ pub fn visit_lines(
     if cache.len() > max_bytes {
         return Err("size-limit".into());
     }
-    let enc = encoding_rs::Encoding::for_label(encoding.as_bytes()).ok_or("Unknown encoding")?;
-    let mut decoder = enc.new_decoder();
-    let mut line = String::new();
+    let mut lines = LineSplitter::new();
     let mut decoded = String::with_capacity(CHUNK * 4 + 16);
-    let mut no = 1;
-    let mut after_cr = false;
     let chunks = cache.len().div_ceil(CHUNK as u64);
-    for idx in 0..chunks {
-        let bytes = cache.read_chunk(idx).map_err(|e| e.to_string())?;
-        decoded.clear(); // 容量保留：跨块复用解码缓冲
-        let (_, used, _) = decoder.decode_to_string(&bytes, &mut decoded, idx + 1 == chunks);
-        if used != bytes.len() {
-            return Err("Decode buffer exceeded".into());
+    match CodeUnit::from_encoding_name(encoding) {
+        CodeUnit::Utf32(little_endian) => {
+            let unit = CodeUnit::Utf32(little_endian);
+            // 批尾不足 4 字节的部分留到下一批拼齐（块长是 4 的倍数时只有末块会有残尾）
+            let mut carry = [0u8; 4];
+            let mut carry_len = 0usize;
+            let mut first = true;
+            for idx in 0..chunks {
+                let bytes = cache.read_chunk(idx).map_err(|e| e.to_string())?;
+                let mut rest: &[u8] = &bytes;
+                if first {
+                    first = false;
+                    if rest.len() >= 4 && unit.read(rest, 0) == 0xFEFF {
+                        rest = &rest[4..];
+                    }
+                }
+                decoded.clear();
+                if carry_len > 0 {
+                    let take = (4 - carry_len).min(rest.len());
+                    carry[carry_len..carry_len + take].copy_from_slice(&rest[..take]);
+                    carry_len += take;
+                    rest = &rest[take..];
+                    if carry_len < 4 {
+                        continue;
+                    }
+                    decoded.push(char::from_u32(unit.read(&carry, 0)).unwrap_or('\u{FFFD}'));
+                }
+                let (units, tail) = rest.as_chunks::<4>();
+                for raw in units {
+                    decoded.push(char::from_u32(unit.read(raw, 0)).unwrap_or('\u{FFFD}'));
+                }
+                carry_len = tail.len();
+                carry[..carry_len].copy_from_slice(tail);
+                if !lines.push(&decoded, &mut on_line)? {
+                    return Ok(());
+                }
+            }
         }
+        _ => {
+            let enc =
+                encoding_rs::Encoding::for_label(encoding.as_bytes()).ok_or("Unknown encoding")?;
+            let mut decoder = enc.new_decoder();
+            for idx in 0..chunks {
+                let bytes = cache.read_chunk(idx).map_err(|e| e.to_string())?;
+                decoded.clear(); // 容量保留：跨块复用解码缓冲
+                let (_, used, _) =
+                    decoder.decode_to_string(&bytes, &mut decoded, idx + 1 == chunks);
+                if used != bytes.len() {
+                    return Err("Decode buffer exceeded".into());
+                }
+                if !lines.push(&decoded, &mut on_line)? {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    lines.finish(&mut on_line);
+    Ok(())
+}
+
+/// 已解码文本的切行状态（`visit_lines` 的两条解码路径共用）：`\n` / lone `\r` 为行界，
+/// `\r\n` 只算一个；块尾的半行留到下一块续上。
+struct LineSplitter {
+    line: String,
+    no: u64,
+    after_cr: bool,
+}
+
+impl LineSplitter {
+    fn new() -> Self {
+        Self {
+            line: String::new(),
+            no: 1,
+            after_cr: false,
+        }
+    }
+
+    /// 喂一块已解码文本。返回 false 表示回调取消了扫描。
+    fn push(
+        &mut self,
+        decoded: &str,
+        on_line: &mut impl FnMut(u64, &str) -> bool,
+    ) -> Result<bool, String> {
         for part in decoded.split_inclusive(['\r', '\n']) {
-            if after_cr && part == "\n" {
-                after_cr = false;
+            if self.after_cr && part == "\n" {
+                self.after_cr = false;
                 continue;
             }
             let ending = part.ends_with(['\r', '\n']);
@@ -62,24 +136,29 @@ pub fn visit_lines(
             } else {
                 part
             };
-            if line.len() + text.len() > MAX_LINE_WINDOW_BYTES {
+            if self.line.len() + text.len() > MAX_LINE_WINDOW_BYTES {
                 return Err("line-limit".into());
             }
-            line.push_str(text);
-            after_cr = part.ends_with('\r');
+            self.line.push_str(text);
+            self.after_cr = part.ends_with('\r');
             if ending {
-                if !on_line(no, &line) {
-                    return Ok(());
+                let no = self.no;
+                if !on_line(no, &self.line) {
+                    return Ok(false);
                 }
-                no += 1;
-                line.clear();
+                self.no += 1;
+                self.line.clear();
             }
         }
+        Ok(true)
     }
-    if !line.is_empty() {
-        on_line(no, &line);
+
+    /// 文件末尾不带行界符的最后一行
+    fn finish(&mut self, mut on_line: impl FnMut(u64, &str) -> bool) {
+        if !self.line.is_empty() {
+            on_line(self.no, &self.line);
+        }
     }
-    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -392,82 +471,109 @@ impl ByteScan {
     }
 }
 
-/// 定宽码元（UTF-16 / UTF-32）扫描建索引的状态机：按码元宽度推进，尾部残字节忽略
-/// （与逐单元 read_exact 在 EOF 断行的旧实现语义一致）。行界与字节扫描同语义：
+/// 定宽码元（UTF-16 / UTF-32）扫描建索引的状态机：按码元宽度推进，到文件末尾仍凑不满一个码元的
+/// 残字节忽略（与逐单元 read_exact 在 EOF 断行的旧实现语义一致）。行界与字节扫描同语义：
 /// `\n` / lone `\r` 均为行界，`\r\n` 只算一个。
+/// 短读会把一个码元切在两批之间：批尾不足一个码元的字节进 carry，下一批先拼齐再推进。
 struct WideScan {
     unit: CodeUnit, // 仅 Utf16(_) / Utf32(_)
+    width: usize,
     anchors: Vec<Anchor>,
     next_anchor: u64,
     lines: u64,
     line_start: u64,
     pos: u64,
     pending_cr: bool,
+    carry: [u8; 4],
+    carry_len: usize,
 }
 
 impl WideScan {
     fn new(unit: CodeUnit) -> Self {
         Self {
             unit,
+            width: unit.width() as usize,
             anchors: vec![Anchor { offset: 0, line: 0 }],
             next_anchor: ANCHOR_STRIDE,
             lines: 0,
             line_start: 0,
             pos: 0,
             pending_cr: false,
+            carry: [0; 4],
+            carry_len: 0,
         }
     }
 
     fn feed(&mut self, buf: &[u8]) {
-        let width = self.unit.width() as usize;
+        let width = self.width;
         let mut rest = buf;
+        if self.carry_len > 0 {
+            let take = (width - self.carry_len).min(rest.len());
+            self.carry[self.carry_len..self.carry_len + take].copy_from_slice(&rest[..take]);
+            self.carry_len += take;
+            rest = &rest[take..];
+            if self.carry_len < width {
+                return;
+            }
+            let unit = self.unit.read(&self.carry, 0);
+            self.step(unit);
+        }
         while rest.len() >= width {
             let unit = self.unit.read(rest, 0);
-            if self.pending_cr {
-                self.lines += 1;
-                self.line_start = if unit == 10 {
-                    self.pos + width as u64
-                } else {
-                    self.pos
-                };
-                self.pending_cr = false;
-                if self.line_start >= self.next_anchor {
-                    self.anchors.push(Anchor {
-                        offset: self.line_start,
-                        line: self.lines,
-                    });
-                    self.next_anchor = self.line_start + ANCHOR_STRIDE;
-                }
-                if unit == 10 {
-                    rest = &rest[width..];
-                    self.pos += width as u64;
-                    continue;
-                }
-            }
-            if unit == 10 {
-                self.lines += 1;
-                self.line_start = self.pos + width as u64;
-                if self.line_start >= self.next_anchor {
-                    self.anchors.push(Anchor {
-                        offset: self.line_start,
-                        line: self.lines,
-                    });
-                    self.next_anchor = self.line_start + ANCHOR_STRIDE;
-                }
-            } else if unit == 13 {
-                self.pending_cr = true;
-            }
+            self.step(unit);
             rest = &rest[width..];
-            self.pos += width as u64;
+        }
+        self.carry_len = rest.len();
+        self.carry[..self.carry_len].copy_from_slice(rest);
+    }
+
+    /// 推进一个码元
+    fn step(&mut self, unit: u32) {
+        let width = self.width as u64;
+        if self.pending_cr {
+            self.lines += 1;
+            self.line_start = if unit == 10 {
+                self.pos + width
+            } else {
+                self.pos
+            };
+            self.pending_cr = false;
+            self.add_anchor();
+            if unit == 10 {
+                self.pos += width;
+                return;
+            }
+        }
+        if unit == 10 {
+            self.lines += 1;
+            self.line_start = self.pos + width;
+            self.add_anchor();
+        } else if unit == 13 {
+            self.pending_cr = true;
+        }
+        self.pos += width;
+    }
+
+    /// 行首跨过下一个锚点步长时记一个锚点
+    fn add_anchor(&mut self) {
+        if self.line_start >= self.next_anchor {
+            self.anchors.push(Anchor {
+                offset: self.line_start,
+                line: self.lines,
+            });
+            self.next_anchor = self.line_start + ANCHOR_STRIDE;
         }
     }
 
     fn finish(mut self, file_len: u64) -> LineIndex {
+        // 残尾按最后一个完整码元结算：文件末尾不足一个码元的字节既不属于任何行，
+        // 也不构成新行——否则与逐块解码切行的行数口径（残尾忽略）不一致，索引多报一行
+        let end = self.pos;
         if self.pending_cr {
             self.lines += 1;
-            self.line_start = file_len;
+            self.line_start = end;
         }
-        if self.line_start < file_len {
+        if self.line_start < end {
             self.lines += 1;
         }
         if file_len == 0 {
@@ -939,7 +1045,7 @@ mod tests {
         }
     }
 
-    /// 供索引一致性用例手工编码定宽码元文本（UTF-32 走 encoding::encode 的显式拒绝路径之外）
+    /// 供索引一致性用例手工编码定宽码元文本（不带 BOM，偏移从文件开头起算）
     fn encode_unit_text(text: &str, name: &str) -> Vec<u8> {
         let (le, width) = match CodeUnit::from_encoding_name(name) {
             CodeUnit::Utf16(le) => (le, 2usize),
@@ -1025,5 +1131,161 @@ mod tests {
                 .contains("LINE_WINDOW_TOO_LARGE")
         );
         std::fs::remove_file(p).unwrap();
+    }
+
+    /// 跨文件搜索的流式切行：UTF-32 按 4 字节码元解码并先剥 BOM；一行可以跨 64KB 块，
+    /// CRLF 也可以被块边界分开，结果与原文逐行一致；回调返回 false 即停，超限照旧报哨兵。
+    #[test]
+    fn visit_lines_decodes_utf32_across_chunks() {
+        let dir = std::env::temp_dir().join("ZiEdit-fe-visit-utf32");
+        std::fs::create_dir_all(&dir).unwrap();
+        // 一块 = 16384 个码元：块 0 = BOM + 16382 个 a + \r，块 1 以 \n 开头——CRLF 被块边界分开；
+        // 之后的长行跨过块 1 / 块 2 的边界
+        let head = "a".repeat(CHUNK / 4 - 2);
+        let long = "b".repeat(CHUNK / 4 + 16);
+        let text = format!("{head}\r\nsecond\rthird\n{long}\n中文 ok");
+        for (name, bom) in [
+            ("UTF-32LE", [0xFFu8, 0xFE, 0x00, 0x00]),
+            ("UTF-32BE", [0x00u8, 0x00, 0xFE, 0xFF]),
+        ] {
+            let mut raw = bom.to_vec();
+            raw.extend(encode_unit_text(&text, name));
+            let p = dir.join(format!("visit-{}.txt", name));
+            std::fs::write(&p, &raw).unwrap();
+            let mut got = Vec::new();
+            visit_lines(&p, name, 100 * 1024 * 1024, |no, line| {
+                got.push((no, line.to_string()));
+                true
+            })
+            .unwrap();
+            let expected = [head.as_str(), "second", "third", long.as_str(), "中文 ok"]
+                .into_iter()
+                .enumerate()
+                .map(|(i, text)| (i as u64 + 1, text.to_string()))
+                .collect::<Vec<_>>();
+            assert_eq!(got, expected, "{name}");
+            let mut seen = 0;
+            visit_lines(&p, name, 100 * 1024 * 1024, |_, _| {
+                seen += 1;
+                seen < 2
+            })
+            .unwrap();
+            assert_eq!(seen, 2, "{name}: 回调返回 false 即停");
+            assert_eq!(
+                visit_lines(&p, name, 8, |_, _| true).unwrap_err(),
+                "size-limit"
+            );
+            std::fs::remove_file(&p).unwrap();
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 短读把码元切在两批之间（UTF-16 的 1 字节、UTF-32 的 1–3 字节残尾）：任意位置分批、
+    /// 甚至一次只喂 1 字节，行数与锚点都和一次喂完完全一致。
+    #[test]
+    fn wide_scan_survives_short_reads() {
+        let text = "alpha\r\nbeta中\r\ngamma\n中文δ\nlast";
+        for name in ["UTF-16LE", "UTF-16BE", "UTF-32LE", "UTF-32BE"] {
+            let unit = CodeUnit::from_encoding_name(name);
+            let bytes = encode_unit_text(text, name);
+            let whole = {
+                let mut scan = WideScan::new(unit);
+                scan.feed(&bytes);
+                scan.finish(bytes.len() as u64)
+            };
+            let expected = (whole.total_lines, whole.anchors);
+            assert_eq!(expected.0, 5, "{name}");
+            for split in 1..bytes.len() {
+                let mut scan = WideScan::new(unit);
+                scan.feed(&bytes[..split]);
+                scan.feed(&bytes[split..]);
+                let got = scan.finish(bytes.len() as u64);
+                assert_eq!(
+                    (got.total_lines, got.anchors),
+                    expected,
+                    "{name} 在第 {split} 字节处分批"
+                );
+            }
+            let mut bytewise = WideScan::new(unit);
+            for byte in &bytes {
+                bytewise.feed(std::slice::from_ref(byte));
+            }
+            let got = bytewise.finish(bytes.len() as u64);
+            assert_eq!(
+                (got.total_lines, got.anchors),
+                expected,
+                "{name} 逐字节喂入"
+            );
+        }
+    }
+
+    /// UTF-32 残尾的行数口径一致：完整 LF 之后只剩 1–3 字节残尾时，
+    /// 索引（含逐字节分批喂入）与逐块解码切行都不再把它多报成一行；
+    /// 样本跨过 4KiB 锚点步长，第二个锚点也被真实覆盖。
+    #[test]
+    fn utf32_residual_tail_agrees_between_index_and_visit_lines() {
+        let dir = std::env::temp_dir().join("ZiEdit-fe-utf32-residual");
+        std::fs::create_dir_all(&dir).unwrap();
+        // 2000+2000 码元 + 两个 LF：样本 > 4KiB，锚点步长被跨过
+        let text = format!("{}\n{}\n", "x".repeat(2000), "y".repeat(2000));
+        for name in ["UTF-32LE", "UTF-32BE"] {
+            let units = encode_unit_text(&text, name);
+            for residual in 1u8..=3 {
+                let mut raw = units.clone();
+                raw.extend(std::iter::repeat_n(residual, residual as usize));
+                let p = dir.join(format!("res-{}-{}.txt", name, residual));
+                std::fs::write(&p, &raw).unwrap();
+
+                // 文件级索引：残尾不构成新行
+                let index = build_index_encoded(&p, name).unwrap();
+                assert_eq!(
+                    index.total_lines, 2,
+                    "{name} 残尾 {residual} 字节：索引行数"
+                );
+
+                // 逐块解码切行：同一口径
+                let mut counted = 0u64;
+                visit_lines(&p, name, 100 * 1024 * 1024, |no, _| {
+                    counted = no;
+                    true
+                })
+                .unwrap();
+                assert_eq!(
+                    counted, 2,
+                    "{name} 残尾 {residual} 字节：切行行数与索引一致"
+                );
+
+                // 逐字节分批喂入的索引扫描：与一次喂完一致
+                let unit = CodeUnit::from_encoding_name(name);
+                let (whole_lines, whole_anchors) = {
+                    let mut scan = WideScan::new(unit);
+                    scan.feed(&raw);
+                    let whole = scan.finish(raw.len() as u64);
+                    (whole.total_lines, whole.anchors)
+                };
+                assert_eq!(whole_lines, 2, "{name} 一次喂完");
+                let mut bytewise = WideScan::new(unit);
+                for byte in &raw {
+                    bytewise.feed(std::slice::from_ref(byte));
+                }
+                let got = bytewise.finish(raw.len() as u64);
+                assert_eq!(got.total_lines, whole_lines, "{name} 逐字节喂入行数一致");
+                assert_eq!(
+                    got.anchors, whole_anchors,
+                    "{name} 残尾 {residual} 字节逐字节喂入"
+                );
+                // 覆盖第二个锚点：> 4KiB 样本在步长处有真实行首锚点，且落在码元边界
+                assert!(
+                    whole_anchors.iter().any(|a| a.offset >= ANCHOR_STRIDE),
+                    "{name}: 样本须跨过锚点步长"
+                );
+                assert!(
+                    whole_anchors.iter().all(|a| a.offset % unit.width() == 0),
+                    "{name}: 锚点须落在码元边界"
+                );
+                std::fs::remove_file(&p).unwrap();
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -26,13 +26,13 @@
   ],
   "inlineSources": [
     {
-      "path": "src/shell/chrome.ts",
+      "path": "src/shell/icons.ts",
       "symbol": "ICONS",
       "bytes": 7104,
       "sha256": "dfaee2cff62917958f0f34f846d4df1bf7d13ea0e067185f81744b97b87678af"
     },
     {
-      "path": "src/shell/chrome.ts",
+      "path": "src/shell/icons.ts",
       "symbol": "brandSvg",
       "bytes": 393,
       "sha256": "78b57032b13e5837228a4f5a456b421f2bbdda1c24f02fd4f9a06e9c7ab4bd42"

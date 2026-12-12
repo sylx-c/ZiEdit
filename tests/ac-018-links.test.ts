@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMarkdownKernel, MarkdownSurface } from '../src/markdown-view/pm/view';
 import type { MarkdownKernel } from '../src/markdown-view/pm/kernel';
 import { classifyLink, isAcceptableLinkAddress, linkActionFor } from '../src/markdown-view/pm/links';
-import type { MarkdownContextHit } from '../src/markdown-view/pm/view';
+import type { MarkdownContextHit, MarkdownLinkDraft } from '../src/markdown-view/pm/view';
 import { TextSelection } from 'prosemirror-state';
 
 /** 让对话框确认后的异步写回跑完。 */
@@ -35,10 +35,10 @@ afterEach(() => {
 function mount(mode: 'md' | 'wysiwyg') {
   const host = document.createElement('div');
   document.body.append(host);
-  const kernel = createMarkdownKernel({ mode, source, write: () => '' });
+  const kernel = createMarkdownKernel({ mode, source });
   const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
   mounted.push(surface);
-  const callbacks = { external: vi.fn(), markdown: vi.fn(), unsupported: vi.fn(), edit: vi.fn(async () => null), notice: vi.fn() };
+  const callbacks = { external: vi.fn(), markdown: vi.fn(), unsupported: vi.fn(), edit: vi.fn(async (_initial: MarkdownLinkDraft): Promise<MarkdownLinkDraft | null> => null), notice: vi.fn() };
   surface.onOpenExternal = callbacks.external;
   surface.onOpenMarkdown = callbacks.markdown;
   surface.onUnsupportedLink = callbacks.unsupported;
@@ -234,10 +234,10 @@ describe('链接命中与地址解析（2026-11-24 代码审查修复）', () =>
   function mountSource(mode: 'md' | 'wysiwyg', md: string) {
     const host = document.createElement('div');
     document.body.append(host);
-    const kernel = createMarkdownKernel({ mode, source: md, write: () => '' });
+    const kernel = createMarkdownKernel({ mode, source: md });
     const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
     mounted.push(surface);
-    const callbacks = { external: vi.fn(), markdown: vi.fn(), unsupported: vi.fn(), edit: vi.fn(async () => null), notice: vi.fn() };
+    const callbacks = { external: vi.fn(), markdown: vi.fn(), unsupported: vi.fn(), edit: vi.fn(async (_initial: MarkdownLinkDraft): Promise<MarkdownLinkDraft | null> => null), notice: vi.fn() };
     surface.onOpenExternal = callbacks.external;
     surface.onOpenMarkdown = callbacks.markdown;
     surface.onUnsupportedLink = callbacks.unsupported;
@@ -361,7 +361,7 @@ describe('链接文字以行内节点开头', () => {
   it('[`代码`](…)、[**粗体** 说明](…)：链接的首个子节点不是文本节点时，单击仍然打开', () => {
     const host = document.createElement('div');
     document.body.append(host);
-    const kernel = createMarkdownKernel({ mode: 'md', source: '[`代码`](https://code.test/a)\n\n[**粗体** 说明](https://bold.test/b)', write: () => '' });
+    const kernel = createMarkdownKernel({ mode: 'md', source: '[`代码`](https://code.test/a)\n\n[**粗体** 说明](https://bold.test/b)' });
     const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
     mounted.push(surface);
     const external = vi.fn();
@@ -378,7 +378,7 @@ describe('就地展开态下的链接卡', () => {
   it('单字链接：光标移入后链接文字已展开为源码（<a> 不在），「编辑地址」仍带出原文字与地址', async () => {
     const host = document.createElement('div');
     document.body.append(host);
-    const kernel = createMarkdownKernel({ mode: 'wysiwyg', source: '[点](https://example.com/one) 与后文\n', write: () => '' });
+    const kernel = createMarkdownKernel({ mode: 'wysiwyg', source: '[点](https://example.com/one) 与后文\n' });
     const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
     mounted.push(surface);
     const edit = vi.fn(async () => null);
@@ -399,7 +399,7 @@ describe('就地展开态下的链接卡', () => {
   it('指针按下链接不拆锚点：mousedown（pointer 元选区）之后的 click 仍能弹出链接卡', () => {
     const host = document.createElement('div');
     document.body.append(host);
-    const kernel = createMarkdownKernel({ mode: 'wysiwyg', source: '[站点](https://example.com/two) 与后文\n', write: () => '' });
+    const kernel = createMarkdownKernel({ mode: 'wysiwyg', source: '[站点](https://example.com/two) 与后文\n' });
     const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
     mounted.push(surface);
     // PM 处理鼠标按下时以 pointer 元派发选区事务：光标虽落进链接，但不得展开成源码
@@ -414,7 +414,7 @@ describe('就地展开态下的链接卡', () => {
   it('右键落在链接上：判别前移动光标不触发展开，链接命中仍可用于右键项', () => {
     const host = document.createElement('div');
     document.body.append(host);
-    const kernel = createMarkdownKernel({ mode: 'wysiwyg', source: '[站点](https://example.com/ctx) 与后文\n', write: () => '' });
+    const kernel = createMarkdownKernel({ mode: 'wysiwyg', source: '[站点](https://example.com/ctx) 与后文\n' });
     const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
     mounted.push(surface);
     const view = kernel.view!;

@@ -8,7 +8,7 @@ const migrated = [
   'gate-lib.mjs', 'gate-release-behavior.mjs', 'gate-md-consistency.mjs', 'gate-md-surfaces.mjs',
   'gate-md-navigation.mjs', 'gate-md-editing.mjs', 'gate-md-structure.mjs', 'gate-md-early-input.mjs',
   'gate-md-images.mjs', 'gate-md-selection.mjs', 'gate-scroll-position.mjs', 'gate-ir-settle.mjs',
-  'native-gate-ac36.mjs', 'gate-batch1-arrow.mjs', 'gate-batch1-scroll.mjs', 'gate-ir-scroll.mjs', 'gate-walk-f.mjs',
+  'stress/native-gate-ac36.mjs', 'gate-batch1-arrow.mjs', 'gate-batch1-scroll.mjs', 'gate-ir-scroll.mjs', 'gate-walk-f.mjs',
 ];
 
 describe('原生 Markdown 门禁统一 PM 迁移', () => {
@@ -28,14 +28,18 @@ describe('原生 Markdown 门禁统一 PM 迁移', () => {
     expect(lib).not.toContain('分屏');
   });
 
-  it('一致性门进入冷/热矩阵，发布验收只接受同一共享计数', () => {
+  it('一致性门与冷/热性能轮职责拆分，发布验收共享同一组常量口径', () => {
     const matrix = read('tests/gates/run-md-matrix.mjs');
     const acceptance = read('scripts/release-acceptance.mjs');
     const test = read('scripts/release-acceptance.test.mjs');
     expect(matrix).toContain("'gate-md-consistency.mjs'");
-    expect(acceptance).toContain('MARKDOWN_MATRIX_RESULT_COUNT = 28');
-    expect(acceptance).toContain('report.matrix?.results?.length === MARKDOWN_MATRIX_RESULT_COUNT');
-    expect(test).toContain('MARKDOWN_MATRIX_RESULT_COUNT');
+    expect(matrix).toContain('CORE_CORPORA');
+    expect(matrix).toContain('FULL_CORPORA');
+    expect(acceptance).toContain('MARKDOWN_PERF_CORE_COUNT = 8');
+    expect(acceptance).toContain('MARKDOWN_PERF_FULL_COUNT = 18');
+    expect(acceptance).toContain('MARKDOWN_FUNCTIONAL_COUNT = 9');
+    expect(test).toContain('MARKDOWN_PERF_CORE_COUNT');
+    expect(test).toContain('MARKDOWN_FUNCTIONAL_COUNT');
   });
 
   it('显示环境变化只记录不否决：矩阵子项与整轮结论不因远程桌面刷新率 / 分辨率 / 缩放变化作废，发布验收只核对冷热两轮是同一个 EXE', () => {
@@ -66,7 +70,7 @@ describe('原生 Markdown 门禁统一 PM 迁移', () => {
     expect(generator).toContain('buildExact(PM_ADMISSION_BYTES, 1,');
     // 各门禁的准入常量与 mode.ts 同值
     const limit = /export const WYSIWYG_LIMIT = ([^;]+);/.exec(read('src/common/mode.ts'))![1]!;
-    for (const gate of ['gate-md-surfaces.mjs', 'gate-writer-capacity.mjs', 'gate-walk-f.mjs', 'gen-corpus.mjs']) {
+    for (const gate of ['gate-md-surfaces.mjs', 'stress/gate-writer-capacity.mjs', 'gate-walk-f.mjs', 'gen-corpus.mjs']) {
       expect(read(`tests/gates/${gate}`), gate).toContain(`= ${limit};`);
     }
     expect(read('tests/gates/gate-md-surfaces.mjs')).not.toContain('512 * 1024');

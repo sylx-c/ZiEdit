@@ -67,7 +67,8 @@ it('读取失败保留视图及基线，下一次 focus 重试', async () => {
   focus(); await settle();
   expect(shell.edit).toBe(old);
   expect(old.destroyed).toBe(false);
-  expect(old.opts.expectedDisk.modifiedMs).toBe(original.modifiedMs);
+  expect(old.opts.expectedDisk).toBeTruthy();
+  expect(old.opts.expectedDisk!.modifiedMs).toBe(original.modifiedMs);
   expect(shell.flash).toHaveBeenCalledWith(t('msg.reloadFailed'));
   focus(); await settle();
   expect(shell.edit.opts.initialDoc).toBe('recovered');
@@ -129,7 +130,8 @@ it('文件增长至上限以上时保留现有编辑缓冲', async () => {
   focus(); await settle();
   expect(shell.edit).toBe(old);
   expect(textReadAll).not.toHaveBeenCalled();
-  expect(old.opts.expectedDisk.modifiedMs).toBe(100);
+  expect(old.opts.expectedDisk).toBeTruthy();
+  expect(old.opts.expectedDisk!.modifiedMs).toBe(100);
 });
 
 it('读盘期间磁盘再次变动时保留旧版本与缓冲', async () => {
@@ -139,7 +141,8 @@ it('读盘期间磁盘再次变动时保留旧版本与缓冲', async () => {
   focus(); await settle();
   expect(textReadAll).toHaveBeenCalledOnce();
   expect(shell.edit).toBe(old);
-  expect(old.opts.expectedDisk.modifiedMs).toBe(100);
+  expect(old.opts.expectedDisk).toBeTruthy();
+  expect(old.opts.expectedDisk!.modifiedMs).toBe(100);
 });
 
 it('F5 读盘期间继续编辑会保留缓冲及恢复快照', async () => {
@@ -151,7 +154,7 @@ it('F5 读盘期间继续编辑会保留缓冲及恢复快照', async () => {
   vi.mocked(textReadAll).mockReturnValueOnce(new Promise<string>(resolve => { finishRead = resolve; }));
   shell.actions.run('file.reload');
   await settle();
-  old.opts.onDocChange({});
+  (old.opts.onDocChange as (doc: unknown) => void)({});
   finishRead('stale'); await settle();
   expect(shell.edit).toBe(old);
   expect(recoveryDiscard).not.toHaveBeenCalled();

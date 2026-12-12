@@ -39,7 +39,7 @@ import { createPathActions } from './path-actions';
 import type { CsvContextAction, CsvView as CsvViewT } from '../csv-view/table';
 import type { CompareView as CompareViewT } from '../compare-view/view';
 import type { ImageView as ImageViewT } from '../image-view/view';
-import { PdfView } from '../pdf-view/view';
+import type { PdfView } from '../pdf-view/view';
 import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
 import type { SessionField, SessionFlag } from './document-session';
 import type { EditorView } from '@codemirror/view';
@@ -122,7 +122,7 @@ export function createShellMenus(ctx: ShellMenusCtx) {
       if (sel) items.push([$t('ctx.copySel'), () => void writeClipboardText(sel)]);
       if (tvNow?.hasRectSelection()) {
         items.push([$t('ctx.copyRect'), () => {
-          void tvNow.rectCopyText().then((rt: any) => {
+          void tvNow.rectCopyText().then((rt) => {
             if (rt != null) void writeClipboardText(rt);
           });
         }]);
@@ -389,7 +389,7 @@ export function createShellMenus(ctx: ShellMenusCtx) {
     },
     pathMenuItems: function pathMenuItems(path: string): Array<[string, () => void]> {
       const roots = ctx.tree?.rootPaths ?? [];
-      const root = roots.find((candidate: any) => relativeToRoot(candidate, path) !== null)
+      const root = roots.find((candidate) => relativeToRoot(candidate, path) !== null)
         ?? (roots.length ? null : ctx.localRoot ?? ctx.homeDirCached);
       return createPathActions(path, { rootPath: root, onError: message => flash(message) })
         .map(action => [action.label, () => { void action.run(); }] as [string, () => void]);
@@ -476,7 +476,7 @@ export function createShellMenus(ctx: ShellMenusCtx) {
           'sep',
           ...ctx.pathMenuItems(path),
           [$t('ctx.openWith'), () => void openWithDefault(path).catch(err => flash($tf('err.openSysFail', errorText(err))))],
-          [$t('ctx.checksum'), () => void ctx.ensurePanels().then((m: any) => document.body.appendChild(overlayDialog($t('checksum.title'), m.checksumPanel(path), () => void 0))).catch(err => flash($tf('err.openFail', errorText(err))))],
+          [$t('ctx.checksum'), () => void ctx.ensurePanels().then((m) => document.body.appendChild(overlayDialog($t('checksum.title'), m.checksumPanel(path), () => void 0))).catch(err => flash($tf('err.openFail', errorText(err))))],
           [$t('ctx.deleteTrash'), () => ctx.trashTreePath(path)],
       ];
       if (sel && sel.length >= 2) {

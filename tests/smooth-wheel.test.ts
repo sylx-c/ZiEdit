@@ -18,9 +18,12 @@ const cleanups: Array<() => void> = [];
 afterEach(() => { for (const stop of cleanups.splice(0)) stop(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 
+/** 替身滚动容器的旋钮：最小可表示单位、实际可达的终点、视口高 */
+type ReaderOptions = { unit?: number; reach?: number; viewport?: number };
+
 /** 替身滚动容器：视口固定 600。scrollTop 只能落在最小可表示单位 unit 的整数倍上，并被夹到容器实际可达的终点 reach
  *  （上报的 scrollHeight − clientHeight 经整数取整，可以与 reach 差不足 1 px）。帧时钟固定 16 ms 一帧。 */
-function reader(overflow: number, { unit = 1, reach = overflow, viewport = 600 }: Options = {}) {
+function reader(overflow: number, { unit = 1, reach = overflow, viewport = 600 }: ReaderOptions = {}) {
   const el = document.createElement('div');
   Object.defineProperties(el, { clientHeight: { value: viewport }, scrollHeight: { value: viewport + overflow } });
   let top = 0, now = 0, seq = 0;

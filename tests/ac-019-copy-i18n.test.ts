@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { dict, humanizeBackendError, pptxLimitLabel, renderErrorText, setLang, t, tf } from '../src/common/i18n';
+import { dict, humanizeBackendError, pptxLimitLabel, renderErrorText, setLang, tf } from '../src/common/i18n';
 import { PDF_MATCH_LIMIT, PdfFindController, type PdfSearchState } from '../src/pdf-view/find';
 
 const read = (rel: string): string => readFileSync(path.resolve(rel), 'utf8');

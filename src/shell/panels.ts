@@ -365,6 +365,8 @@ export function findInFilesPanel(root: string, onOpen: (path: string, line: numb
   const caseCb = mkCb('Aa', t('fb.caseTip'));
   const wordCb = mkCb('W', t('fb.wordTip'));
   const reCb = mkCb('.*', t('fb.regexTip'));
+  const gitCb = mkCb(t('fif.respectGitignore'), t('fif.respectGitignoreTip'));
+  (gitCb.querySelector('input') as HTMLInputElement).checked = true;
   const btn = document.createElement('button');
   btn.textContent = t('fif.search');
   const cancel = document.createElement('button');
@@ -373,7 +375,7 @@ export function findInFilesPanel(root: string, onOpen: (path: string, line: numb
   const exportBtn = document.createElement('button');
   exportBtn.textContent = t('fif.export');
   exportBtn.disabled = true;
-  form.append(rootInput, glob, needle, caseCb, wordCb, reCb, btn, cancel, exportBtn);
+  form.append(rootInput, glob, needle, caseCb, wordCb, reCb, gitCb, btn, cancel, exportBtn);
   const status = document.createElement('div');
   status.className = 'fif-status';
   status.setAttribute('role', 'status');
@@ -421,12 +423,12 @@ export function findInFilesPanel(root: string, onOpen: (path: string, line: numb
         caseSensitive: (caseCb.querySelector('input') as HTMLInputElement).checked,
         wholeWord: (wordCb.querySelector('input') as HTMLInputElement).checked,
         regex: (reCb.querySelector('input') as HTMLInputElement).checked,
-      } };
+      }, respectGitignore: (gitCb.querySelector('input') as HTMLInputElement).checked };
       unlisten = await listen<{ jobId: string; scanned: number }>('find-progress', event => {
         if (!disposed && event.payload.jobId === activeJob) status.textContent = tf('fif.progress', event.payload.scanned);
       });
       if (disposed || cancelRequested) { status.textContent = t('fif.cancelled'); return; }
-      const report = await findInFiles(query.root, query.needle, query.options, jobId, query.glob);
+      const report = await findInFiles(query.root, query.needle, query.options, jobId, query.glob, query.respectGitignore);
       if (disposed) return;
       const files = report.files;
       status.textContent = tf('fif.summary', report.scanned, files.length, report.skippedCount)

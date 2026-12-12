@@ -75,6 +75,7 @@ function status(over: Partial<S3CredentialStatus> = {}): S3CredentialStatus {
     maskedAccessKey: null,
     targetMatched: true,
     corrupted: false,
+    locked: false,
     ...over,
   };
 }
@@ -160,6 +161,14 @@ describe('图床配置弹窗：零明文与串行保存', () => {
     ipcMocks.s3CredentialsStatus.mockResolvedValue(status({ configured: true, corrupted: true }));
     const fourth = openDialog();
     await vi.waitFor(() => expect(field(fourth.mask, '.ih-status').textContent).toBe(t('set.ihCorrupt')));
+  });
+
+  it('钥匙串锁定：状态行提示解锁钥匙串，不误报成未配置', async () => {
+    ipcMocks.s3CredentialsStatus.mockResolvedValue(status({
+      configured: false, corrupted: false, locked: true, storageMode: 'os-secret-service',
+    }));
+    const { mask } = openDialog();
+    await vi.waitFor(() => expect(field(mask, '.ih-status').textContent).toBe(t('set.ihLocked')));
   });
 
   it('测试连接：表单有未保存修改时先串行保存，再探测并展示延迟 / 本地化错误', async () => {

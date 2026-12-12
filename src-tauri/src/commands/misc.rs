@@ -33,6 +33,24 @@ fn system_time_millis(time: SystemTime) -> u64 {
         .unwrap_or(0)
 }
 
+/// 有损保存拒绝哨兵：前端按此前缀映射成人话（见 src/common/i18n/errors.ts）。
+pub(crate) const LOSSY_DECODE_SAVE_MESSAGE: &str =
+    "LOSSY_DECODE_SAVE: source bytes could not be fully decoded when the file was opened";
+
+/// 从 reader 读满 `buf` 或到 EOF（单次 `read` 允许短读），返回实际读到的字节数。
+fn read_prefix(mut reader: impl std::io::Read, buf: &mut [u8]) -> usize {
+    let mut filled = 0;
+    while filled < buf.len() {
+        match reader.read(&mut buf[filled..]) {
+            Ok(0) => break,
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    filled
+}
+
 fn file_signature(path: &Path) -> Result<Option<FileSignature>, ZiEditError> {
     match std::fs::metadata(path) {
         Ok(meta) => Ok(Some(FileSignature {
@@ -194,6 +212,7 @@ pub async fn text_read_all(
     }
     // 锁内只取 Arc 快照（块缓存 + 打开瞬间长度 + 编码名），组装与解码在阻塞线程
     let snap = snapshot(&registry, &path)?;
+    let path_for_lossy = path.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let len = snap.len;
         if len > READ_ALL_LIMIT {
@@ -219,7 +238,11 @@ pub async fn text_read_all(
                 "File grew beyond the 10MB edit buffer limit".into(),
             ));
         }
-        let (text, _) = encoding::decode(&out, &snap.encoding_name);
+        let (text, had_errors) = encoding::decode(&out, &snap.encoding_name);
+        if had_errors {
+            // 有损解码的打开要与文件版本绑定登记：写盘入口据此拒绝覆盖原始字节
+            encoding::register_lossy_open(Path::new(&path_for_lossy));
+        }
         Ok(text)
     })
     .await
@@ -261,7 +284,7 @@ pub async fn text_save(
     Ok(stat)
 }
 
-fn text_save_impl(
+pub(crate) fn text_save_impl(
     path: &str,
     content: String,
     encoding_name: &str,
@@ -289,16 +312,22 @@ fn text_save_impl(
             return Err(ZiEditError::ExternalChanged);
         }
     }
-    // 先编码校验（不可映射字符报错时不得先动备份，ADR 012）
-    let mut original = [0u8; 3];
+    // 有损打开裁决：这一版文件是带着替换字符/消失的残尾解码出来的，
+    // 只改另一行再保存也会把整个原始字节序列覆盖掉——拒绝，引导换编码或先转换。
+    if encoding::opened_lossy(&p) {
+        return Err(ZiEditError::Msg(LOSSY_DECODE_SAVE_MESSAGE.to_string()));
+    }
+    // 先编码校验（不可映射字符报错时不得先动备份，ADR 012）。文件头读 4 字节：UTF-32 的 BOM 也是 4 字节，
+    // 只读 3 字节会让它被当成没有 BOM 而在保存时悄悄剥掉。单次 read 允许短读：循环读至填满或 EOF。
+    let mut original = [0u8; 4];
     let original_len = match std::fs::File::open(&p) {
-        Ok(mut file) => file.read(&mut original)?,
+        Ok(file) => read_prefix(file, &mut original),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
         Err(e) => return Err(ZiEditError::Io(e)),
     };
     let bytes = encoding::encode_preserving_bom(&content, encoding_name, &original[..original_len])
         .map_err(|e| match e {
-            // 编码本身不可写（UTF-32 / 未知名）不是「字符不可映射」：按写回错误原样透出，前端换成人话
+            // 未知编码名不是「字符不可映射」：按写回错误原样透出，前端换成人话
             crate::error::EncodeError::Unmappable => ZiEditError::Unmappable(e.to_string()),
             other => ZiEditError::Encode(other),
         })?;
@@ -323,6 +352,8 @@ fn text_save_impl(
     // 该更新会被覆盖；已启用且成功的滚动备份保留备份时的版本，但不保证捕获窗口内更新。
     // 接受此边界：跨进程无协作锁，签名检查并非 CAS；保留原子落盘与可选备份的现有语义。
     atomic_write(&p, &bytes)?;
+    // 新版本由本次保存完整写出，不再是有损来源
+    encoding::clear_lossy_open(&p);
     // 返回落盘基线（len/modifiedMs）——前端 onSaved 同步立基线，
     // 消除「轮询器 stat 发出于写盘前、返回于写盘后」窗口内被误判外部修改的 TOCTOU。
     let meta =
@@ -833,47 +864,65 @@ pub async fn checksum(path: String, algo: String) -> Result<String, ZiEditError>
         .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
+/// 校验和算法的强类型哈希器：算法在构造时一次性确定，消除下游按字符串
+/// 再匹配并以 `unreachable!()` 兜底的不可达分支。
+enum ChecksumHasher {
+    Crc32(crc32fast::Hasher),
+    Md5(md5::Md5),
+    Sha1(sha1::Sha1),
+    Sha256(sha2::Sha256),
+}
+
+impl ChecksumHasher {
+    /// 按算法名构造；未支持的算法返回 None（调用侧直接报错，不再兜底）。
+    fn new(algo: &str) -> Option<Self> {
+        use sha1::Digest as _;
+        Some(match algo {
+            "crc32" => Self::Crc32(crc32fast::Hasher::new()),
+            "md5" => Self::Md5(md5::Md5::new()),
+            "sha1" => Self::Sha1(sha1::Sha1::new()),
+            "sha256" => Self::Sha256(sha2::Sha256::new()),
+            _ => return None,
+        })
+    }
+
+    fn update(&mut self, buf: &[u8]) {
+        use sha1::Digest as _;
+        match self {
+            Self::Crc32(h) => h.update(buf),
+            Self::Md5(h) => h.update(buf),
+            Self::Sha1(h) => h.update(buf),
+            Self::Sha256(h) => h.update(buf),
+        }
+    }
+
+    /// 完成计算并输出十六进制摘要（crc32 为 8 位小写补零，其余 40/32/64 位）。
+    fn finalize_hex(self) -> String {
+        use sha1::Digest as _;
+        match self {
+            Self::Crc32(h) => format!("{:08x}", h.finalize()),
+            Self::Md5(h) => format!("{:x}", h.finalize()),
+            Self::Sha1(h) => format!("{:x}", h.finalize()),
+            Self::Sha256(h) => format!("{:x}", h.finalize()),
+        }
+    }
+}
+
 fn checksum_impl(path: &str, algo: &str) -> Result<String, ZiEditError> {
-    use crc32fast::Hasher as Crc;
-    use md5::Md5;
-    use sha1::{Digest as _, Sha1};
-    use sha2::Sha256;
+    let algo_l = algo.to_lowercase();
+    let mut hasher = ChecksumHasher::new(&algo_l).ok_or_else(|| {
+        ZiEditError::Msg("Unsupported algorithm; use crc32/md5/sha1/sha256".into())
+    })?;
     let mut f = std::fs::File::open(path)?;
     let mut buf = vec![0u8; 1024 * 1024];
-    let mut crc = Crc::new();
-    let mut md5 = Md5::new();
-    let mut sha1 = Sha1::new();
-    let mut sha256 = Sha256::new();
-    let algo_l = algo.to_lowercase();
-    if !matches!(algo_l.as_str(), "crc32" | "md5" | "sha1" | "sha256") {
-        return Err(ZiEditError::Msg(
-            "Unsupported algorithm; use crc32/md5/sha1/sha256".into(),
-        ));
-    }
     loop {
         let n = f.read(&mut buf)?;
         if n == 0 {
             break;
         }
-        match algo_l.as_str() {
-            "crc32" => crc.update(&buf[..n]),
-            "md5" => md5.update(&buf[..n]),
-            "sha1" => sha1.update(&buf[..n]),
-            "sha256" => sha256.update(&buf[..n]),
-            _ => {
-                return Err(ZiEditError::Msg(
-                    "Unsupported algorithm; use crc32/md5/sha1/sha256".into(),
-                ));
-            }
-        }
+        hasher.update(&buf[..n]);
     }
-    Ok(match algo_l.as_str() {
-        "crc32" => format!("{:08x}", crc.finalize()),
-        "md5" => format!("{:x}", md5.finalize()),
-        "sha1" => format!("{:x}", sha1.finalize()),
-        "sha256" => format!("{:x}", sha256.finalize()),
-        _ => unreachable!(),
-    })
+    Ok(hasher.finalize_hex())
 }
 
 /// 删除到系统回收站（二次确认由 UI 负责）
@@ -886,6 +935,88 @@ pub fn delete_to_trash(path: String) -> Result<(), ZiEditError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 头部前缀读取循环读至填满或 EOF：单次 read 只给 1 字节的 reader 也能读满 4 字节，
+    /// EOF 前不足则返回实际字节——UTF-32 的 4 字节 BOM 不得因短读被当成无 BOM。
+    #[test]
+    fn read_prefix_loops_until_full_or_eof() {
+        struct ByteAtATime<'a> {
+            data: &'a [u8],
+            pos: usize,
+        }
+        impl std::io::Read for ByteAtATime<'_> {
+            fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+                if self.pos >= self.data.len() || out.is_empty() {
+                    return Ok(0);
+                }
+                out[0] = self.data[self.pos];
+                self.pos += 1;
+                Ok(1)
+            }
+        }
+        let mut buf = [0u8; 4];
+        assert_eq!(
+            read_prefix(
+                ByteAtATime {
+                    data: b"\xFF\xFE\x00\x00",
+                    pos: 0
+                },
+                &mut buf
+            ),
+            4
+        );
+        assert_eq!(buf, [0xFF, 0xFE, 0x00, 0x00]);
+        let mut buf = [0u8; 4];
+        assert_eq!(
+            read_prefix(
+                ByteAtATime {
+                    data: b"abc",
+                    pos: 0
+                },
+                &mut buf
+            ),
+            3
+        );
+        assert_eq!(&buf[..3], b"abc");
+    }
+
+    /// 强类型哈希器：四种算法与既有字符串分派口径结果一致；未知算法显式 None
+    /// 而不是不可达兜底分支。
+    #[test]
+    fn checksum_hasher_matches_previous_outputs_and_rejects_unknown_algo() {
+        use sha1::Digest as _;
+        let data = b"hello ziedit";
+        let run = |algo: &str| {
+            let mut h = ChecksumHasher::new(algo).unwrap();
+            h.update(data);
+            h.finalize_hex()
+        };
+        let mut crc = crc32fast::Hasher::new();
+        crc.update(data);
+        assert_eq!(run("crc32"), format!("{:08x}", crc.finalize()));
+        assert!(ChecksumHasher::new("CRC32").is_none());
+        assert!(ChecksumHasher::new("xyz").is_none());
+        assert_eq!(run("md5"), {
+            let mut h = md5::Md5::new();
+            h.update(data);
+            format!("{:x}", h.finalize())
+        });
+        assert_eq!(run("sha1"), {
+            let mut h = sha1::Sha1::new();
+            h.update(data);
+            format!("{:x}", h.finalize())
+        });
+        assert_eq!(run("sha256"), {
+            let mut h = sha2::Sha256::new();
+            h.update(data);
+            format!("{:x}", h.finalize())
+        });
+        // 分块喂入与一次喂入等价（流式口径）
+        let mut h = ChecksumHasher::new("sha256").unwrap();
+        h.update(b"hello ");
+        h.update(b"ziedit");
+        assert_eq!(h.finalize_hex(), run("sha256"));
+    }
 
     /// 写盘中途失败：本次新建的文件被清掉，不在目标名下留截断内容
     #[test]
@@ -943,6 +1074,34 @@ mod tests {
         .expect("备份失败不得让保存失败");
         assert_eq!(std::fs::read(&p).unwrap(), b"new");
         assert!(stat.len > 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// UTF-32 的 BOM 是 4 字节：保存时读原文件头必须读够 4 字节，否则会把 BOM 当成不存在而悄悄剥掉。
+    #[test]
+    fn saving_utf32_keeps_the_four_byte_bom() {
+        let dir = std::env::temp_dir().join(format!("ziedit-utf32-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, bom) in [
+            ("UTF-32LE", [0xFFu8, 0xFE, 0x00, 0x00]),
+            ("UTF-32BE", [0x00u8, 0x00, 0xFE, 0xFF]),
+        ] {
+            let p = dir.join(format!("{}.txt", name.to_ascii_lowercase()));
+            std::fs::write(
+                &p,
+                encoding::encode_preserving_bom("old", name, &bom).unwrap(),
+            )
+            .unwrap();
+            text_save_impl(p.to_str().unwrap(), "new".into(), name, None, None, None).unwrap();
+            let saved = std::fs::read(&p).unwrap();
+            assert!(saved.starts_with(&bom), "{name}: BOM 必须保留");
+            assert_eq!(
+                encoding::decode(&saved, name),
+                ("new".into(), false),
+                "{name}"
+            );
+        }
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

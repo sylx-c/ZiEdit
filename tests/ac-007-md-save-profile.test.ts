@@ -1,10 +1,11 @@
-// @vitest-environment jsdom
 // 保存配置（缓冲层）：混合行尾统一、在途修改的一致性、活动/后台编码与行尾矩阵。
 // 统一 PM 面（渲染预览 / 即时渲染）的保存收口由 ac-018-save 锁（CRLF + GBK 写回、不可映射不覆写原文件）；
 // 旧 CM6 IR 的 LivePreviewView 保存用例随该实现退役（006 T072）。
 import { EditorState } from '@codemirror/state';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { serializeBufferedSave, snapshotEditorBufferState, type EditorBuffer } from '../src/common/editor-buffer';
+import { describe, expect, it, vi } from 'vitest';
+import { serializeBufferedSave } from '../src/common/editor-buffer';
+import { snapshotEditorBufferState } from '../src/common/cm-editor-buffer';
+import type { EditorBuffer } from '../src/common/editor-buffer';
 
 const ipc = vi.hoisted(() => ({ save: vi.fn() }));
 vi.mock('../src/common/ipc', () => ({ textOpen: async () => ({ newline: 'lf' }), textReadAll: vi.fn(), textSave: ipc.save }));

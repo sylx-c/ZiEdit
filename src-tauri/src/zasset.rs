@@ -6,42 +6,35 @@ use std::{
     sync::{LazyLock, Mutex},
 };
 
-static SCOPE: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+/// 授权根（规范路径）与授权时判定的「是否目录」。目录标记随表项缓存：读盘请求判定权限时不再访问文件系统
+static SCOPE: LazyLock<Mutex<HashSet<(PathBuf, bool)>>> =
+    LazyLock::new(|| Mutex::new(HashSet::new()));
 
-/// 受保护系统目录判定。输入须已 canonicalize；各系统根同样先 canonicalize（解析 8.3 短名、
-/// 符号链接并还原磁盘上的大小写），再按路径组件逐段比对前缀，不做字符串前缀比对。
-fn is_system_root(path: &Path) -> bool {
-    [
-        "SystemRoot",
-        "WINDIR",
-        "ProgramFiles",
-        "ProgramFiles(x86)",
-        "ProgramW6432",
-    ]
-    .into_iter()
-    .filter_map(std::env::var_os)
-    .filter_map(|root| std::fs::canonicalize(root).ok())
-    .any(|root| path == root || path.starts_with(&root))
-}
-
+/// 授权根的路径边界：设备路径、磁盘根与操作系统核心系统目录一律拒绝（跨平台同一张表：Windows 取自
+/// 环境变量，类 Unix 为固定路径）。输入先 `canonicalize`（解析符号链接、重解析点并还原磁盘上的大小写），
+/// 系统目录表同样取规范路径，之后按路径组件逐段比对，不做字符串前缀比对。
 fn validate(path: &str) -> Result<PathBuf, ZiEditError> {
     crate::paths::reject_device_path(path)?;
-    let p = std::fs::canonicalize(path)?;
-    if p.parent().is_none() {
+    let resolved = std::fs::canonicalize(path)?;
+    if crate::paths::is_storage_root(&resolved) {
         return Err(ZiEditError::Msg(
             "Asset root directories are forbidden".into(),
         ));
     }
-    if is_system_root(&p) {
+    if crate::paths::is_forbidden_system_dir(&resolved) {
         return Err(ZiEditError::Msg("System asset paths are forbidden".into()));
     }
-    Ok(p)
+    Ok(resolved)
 }
 
 #[tauri::command]
 pub fn zasset_allow(path: String) -> Result<(), ZiEditError> {
-    let path = validate(&path)?;
-    SCOPE.lock().unwrap_or_else(|e| e.into_inner()).insert(path);
+    let resolved = validate(&path)?;
+    let entry = (resolved.clone(), resolved.is_dir());
+    SCOPE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(entry);
     Ok(())
 }
 
@@ -50,18 +43,20 @@ pub fn zasset_reset(paths: Vec<String>) -> Result<(), ZiEditError> {
     // Invalid/deleted tabs must not prevent revocation of the previous session.
     let mut next = HashSet::new();
     for path in paths {
-        if let Ok(path) = validate(&path) {
-            next.insert(path);
+        if let Ok(resolved) = validate(&path) {
+            let entry = (resolved.clone(), resolved.is_dir());
+            next.insert(entry);
         }
     }
     *SCOPE.lock().unwrap_or_else(|e| e.into_inner()) = next;
     Ok(())
 }
 
-fn permitted(scope: &HashSet<PathBuf>, path: &Path) -> bool {
+/// `path` 就是某个授权根，或落在某个目录型授权根之下
+fn permitted(scope: &HashSet<(PathBuf, bool)>, path: &Path) -> bool {
     scope
         .iter()
-        .any(|root| path == root || (root.is_dir() && path.starts_with(root)))
+        .any(|(root, is_dir)| path == root || (*is_dir && path.starts_with(root)))
 }
 
 fn decode(path: &str) -> Option<String> {
@@ -183,23 +178,92 @@ pub fn respond(request: tauri::http::Request<Vec<u8>>) -> tauri::http::Response<
     let Ok(path) = std::fs::canonicalize(path) else {
         return response(404, "text/plain", Vec::new());
     };
-    // Keep the lock through the read: reset cannot race an authorized read.
-    let scope = SCOPE.lock().unwrap_or_else(|e| e.into_inner());
-    if !permitted(&scope, &path) {
-        return response(403, "text/plain", Vec::new());
-    }
     let Some(mime) = content_type(&path) else {
         return response(403, "text/plain", Vec::new());
     };
+    // 授权判定只短持锁；其后的元数据与读盘都在锁外进行：一个大文件的读取不阻塞其它请求与目录授权
+    let allowed = permitted(&SCOPE.lock().unwrap_or_else(|e| e.into_inner()), &path);
+    if !allowed {
+        return response(403, "text/plain", Vec::new());
+    }
     let Ok(meta) = std::fs::metadata(&path) else {
         return response(404, "text/plain", Vec::new());
     };
     if meta.len() > ZASSET_MAX_BYTES {
         return response(413, "text/plain", Vec::new());
     }
-    match std::fs::read(&path) {
+    match read_bytes(&path) {
         Ok(bytes) => response(200, mime, bytes),
         Err(_) => response(404, "text/plain", Vec::new()),
+    }
+}
+
+/// 读盘（`respond` 的唯一读盘点）。非测试构建就是 `std::fs::read` 原样转调，零行为变化；
+/// 测试构建经全局注入点把「已授权的大文件读取」停在读取中途，用于并发不阻塞的确定性证明。
+fn read_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    #[cfg(test)]
+    {
+        let injected = TEST_READ.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(read) = injected {
+            return read(path);
+        }
+    }
+    std::fs::read(path)
+}
+
+#[cfg(test)]
+type TestReader = std::sync::Arc<dyn Fn(&Path) -> std::io::Result<Vec<u8>> + Send + Sync>;
+
+#[cfg(test)]
+static TEST_READ: Mutex<Option<TestReader>> = Mutex::new(None);
+
+/// 后台读盘线程数上限。
+/// 取 4：单个 WebView 对同一协议源并发发起的子资源请求（图片、字体等）通常只有个位数，
+/// 4 个工作线程足以让典型页面的并行资源请求全部不排队；同时给阻塞式读盘设了硬上限，
+/// 资源极端爆发时（如一次性挂载上百张图）多余请求短暂排队，而不是每个请求各占一条线程。
+/// 每条线程空闲时阻塞在队列上，常驻成本只有 4 条线程栈。
+const IO_WORKERS: usize = 4;
+
+type Job = Box<dyn FnOnce() + Send + 'static>;
+
+/// 有界后台执行池：`respond`（含阻塞读盘）只在这里运行，桌面协议回调线程立即返回。
+/// 池在首次 `schedule` 时惰性创建；线程随进程存活，队列关闭（仅进程退出）后收到的任务静默丢弃，
+/// 不会 panic（对应窗口销毁、responder 失效的收尾阶段）。
+fn io_pool() -> &'static std::sync::mpsc::Sender<Job> {
+    static POOL: LazyLock<std::sync::mpsc::Sender<Job>> = LazyLock::new(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        let rx = std::sync::Arc::new(Mutex::new(rx));
+        for _ in 0..IO_WORKERS {
+            let rx = std::sync::Arc::clone(&rx);
+            let spawned = std::thread::Builder::new()
+                .name("zasset-io".into())
+                .spawn(move || {
+                    loop {
+                        let job = rx.lock().unwrap_or_else(|e| e.into_inner()).recv();
+                        if let Ok(job) = job {
+                            job();
+                        }
+                    }
+                });
+            // 池线程无法创建属于实现缺陷：宁可让首个 schedule panic，也不默默退化为回调线程内同步执行
+            spawned.expect("spawn zasset io worker");
+        }
+        tx
+    });
+    &POOL
+}
+
+/// 桌面协议的调度入口：把请求交给后台有界池执行，完成后回调 `respond_with`；
+/// 调用方（生产注册处与测试）立即返回，不执行任何 I/O。窗口销毁导致回调失效时，
+/// 回调内部按各自实现吞掉发送失败，调度本身不 panic。
+pub fn schedule<F>(request: tauri::http::Request<Vec<u8>>, respond_with: F)
+where
+    F: FnOnce(tauri::http::Response<Vec<u8>>) + Send + 'static,
+{
+    let job: Job = Box::new(move || respond_with(respond(request)));
+    // 池的接收端随进程存活，send 只在进程退出竞态时失败；此时丢弃任务即可，不得 panic
+    if io_pool().send(job).is_err() {
+        log::warn!("[ZiEdit] zasset 读盘池已关闭，丢弃一个资产请求");
     }
 }
 
@@ -207,25 +271,46 @@ pub fn respond(request: tauri::http::Request<Vec<u8>>) -> tauri::http::Response<
 mod tests {
     use super::*;
 
+    /// SCOPE 是进程级全局表，两表测试并发跑会互相重置授权：用测试模块内互斥串行化
+    static SCOPE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     #[cfg(windows)]
     #[test]
-    fn system_root_check_is_component_wise_after_canonicalize() {
+    fn system_dir_check_is_component_wise_after_canonicalize() {
+        use crate::paths::is_forbidden_system_dir;
         // 大小写变体：canonicalize 还原磁盘上的大小写后按组件命中
-        let windir = std::env::var_os("WINDIR").expect("WINDIR");
-        let canonical = std::fs::canonicalize(&windir).unwrap();
-        let system32 = std::fs::canonicalize(canonical.join("System32")).unwrap();
-        assert!(is_system_root(&system32));
-        let upper = PathBuf::from(system32.to_string_lossy().to_uppercase());
-        assert!(is_system_root(&std::fs::canonicalize(upper).unwrap()));
-        // 只共享字符串前缀、不是同一路径组件的兄弟目录不算系统根
-        let sibling = PathBuf::from(format!("{}-sibling", canonical.to_string_lossy()));
-        assert!(!is_system_root(&sibling));
-        // 仓库自身不在任何系统根之下
-        let repo = std::fs::canonicalize(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).unwrap();
-        assert!(!is_system_root(&repo));
+        let windir = PathBuf::from(std::env::var_os("WINDIR").expect("WINDIR"));
+        let err = |path: &Path| validate(&path.to_string_lossy()).unwrap_err().to_string();
+        assert_eq!(
+            err(&windir.join("System32")),
+            "System asset paths are forbidden"
+        );
+        let upper = PathBuf::from(windir.to_string_lossy().to_uppercase());
+        assert_eq!(err(&upper), "System asset paths are forbidden");
+        // 只共享字符串前缀、不是同一路径组件的兄弟目录不算系统目录
+        let sibling = PathBuf::from(format!("{}-sibling", windir.to_string_lossy()));
+        assert!(!is_forbidden_system_dir(&sibling));
+        // 仓库自身不在任何系统目录之下
+        let repo = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+        assert!(validate(&repo).is_ok());
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_core_system_directories_are_rejected_but_tmp_is_allowed() {
+        let err = |path: &str| validate(path).unwrap_err().to_string();
+        assert_eq!(err("/"), "Asset root directories are forbidden");
+        for path in ["/etc", "/proc", "/sys", "/usr", "/var/lib"] {
+            assert_eq!(err(path), "System asset paths are forbidden", "{path}");
+        }
+        // 临时目录里的测试文档可以授权（与存储目录的黑名单口径不同）
+        let doc = std::env::temp_dir().join(format!("zasset-tmp-{}", std::process::id()));
+        std::fs::create_dir_all(&doc).unwrap();
+        assert!(validate(&doc.to_string_lossy()).is_ok());
+        std::fs::remove_dir_all(doc).unwrap();
     }
     #[test]
     fn scope_rebuild_and_response() {
+        let _scope_guard = SCOPE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("zasset-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("test.png");
@@ -336,5 +421,172 @@ mod tests {
             .unwrap();
         assert_eq!(respond(denied).status(), 403);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// 锁外读盘并发证明（确定性）：屏障把「已授权的大文件读取」停在 read_bytes 读取中途（进入即发信号、
+    /// 等待放行），此时另一线程的 zasset_allow、另一文件的完整 respond（200）与 zasset_reset 都已先行
+    /// 完成；随后放行，大文件读取才结束。旧实现（读盘持锁）下，屏障期间授权表被读盘线程独占，
+    /// 并发操作永远无法在放行前完成，测试稳定超时判负。
+    ///
+    /// 断言纪律：每个 recv_timeout 的结果先保存；无论中间结果如何，都先放行屏障、回收读线程，
+    /// 再逐项断言——回归触发时不会把读线程留在屏障上占着授权表，挂住同进程后续测试。
+    #[test]
+    fn read_does_not_block_allow_reset_and_other_reads() {
+        let _scope_guard = SCOPE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("zasset-conc-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let other = std::env::temp_dir().join(format!("zasset-conc-other-{}", std::process::id()));
+        std::fs::create_dir_all(&other).unwrap();
+        let big = dir.join("big.png");
+        std::fs::write(&big, b"big-png-bytes").unwrap();
+        let other_file = other.join("other.png");
+        std::fs::write(&other_file, b"other").unwrap();
+        let uri = |file: &Path| {
+            tauri::http::Request::builder()
+                .uri(format!(
+                    "http://zasset.localhost/{}",
+                    file.to_string_lossy().replace('\\', "/")
+                ))
+                .body(Vec::new())
+                .unwrap()
+        };
+        zasset_reset(vec![]).unwrap();
+        zasset_allow(dir.to_string_lossy().into()).unwrap();
+
+        // 大文件读取线程：注入读取器——进入 big.png 的读取即发信号并停在屏障，直到放行；
+        // 其它文件的读取（含并发线程的小文件）照常走真实读盘，不受屏障影响。
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let gate = std::sync::Arc::new(std::sync::Mutex::new(false));
+        let gate_cvar = std::sync::Arc::new(std::sync::Condvar::new());
+        let gate_for_reader = std::sync::Arc::clone(&gate);
+        let cvar_for_reader = std::sync::Arc::clone(&gate_cvar);
+        *TEST_READ.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(std::sync::Arc::new(move |path: &Path| {
+                if path.file_name() == Some(std::ffi::OsStr::new("big.png")) {
+                    let _ = entered_tx.send(());
+                    let mut released = gate_for_reader.lock().unwrap();
+                    while !*released {
+                        released = cvar_for_reader.wait(released).unwrap();
+                    }
+                }
+                std::fs::read(path)
+            }));
+        let big_path = big.clone();
+        let reader = std::thread::spawn(move || {
+            let response = respond(uri(&big_path));
+            let _ = tx.send((response.status(), response.into_body().len()));
+        });
+        // 先确认大文件读取已获授权并停在读取中途：进入 read_bytes 意味着 permitted 判定已通过。
+        // 结果先保存，不在此处断言——保证下面的清理路径必然执行。
+        let entered = entered_rx.recv_timeout(std::time::Duration::from_secs(30));
+        // 并发操作线程：另一目录的授权 → 另一文件的完整读取 → 重置 → 回传结果。
+        // 大文件读取停在屏障期间，这些操作必须全部完成：旧实现（读盘持锁）下这里会卡到超时判负。
+        let dir_for_ops = dir.clone();
+        let other_for_ops = other.clone();
+        let other_file_for_ops = other_file.clone();
+        let (ops_tx, ops_rx) = std::sync::mpsc::channel();
+        let ops = std::thread::spawn(move || {
+            zasset_allow(other_for_ops.to_string_lossy().into()).unwrap();
+            let response = respond(uri(&other_file_for_ops));
+            let status = response.status();
+            zasset_reset(vec![dir_for_ops.to_string_lossy().into()]).unwrap();
+            // 回传在重置之后：保证收到消息时 allow、小文件读取与 reset 三步都已完成
+            let _ = ops_tx.send(status);
+        });
+        let ops_status = ops_rx.recv_timeout(std::time::Duration::from_secs(30));
+
+        // 保证执行的清理：放行屏障、回收两条线程（读线程此刻必然能走出屏障）、清空注入点
+        *gate.lock().unwrap() = true;
+        gate_cvar.notify_all();
+        let big_result = rx.recv_timeout(std::time::Duration::from_secs(30));
+        let reader_join = reader.join();
+        let ops_join = ops.join();
+        *TEST_READ.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        zasset_reset(vec![]).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(other).unwrap();
+
+        // 清理完成后才逐项断言
+        assert!(entered.is_ok(), "大文件读取未到达读取中途: {entered:?}");
+        let ops_status = ops_status.expect("并发授权表操作未在大文件读取中途完成");
+        assert_eq!(ops_status, 200);
+        let (status, len) = big_result.expect("放行后大文件读取未完成");
+        assert_eq!(status, 200);
+        assert_eq!(len, b"big-png-bytes".len());
+        reader_join.expect("读线程 panic");
+        ops_join.expect("并发操作线程 panic");
+    }
+
+    /// 经生产调度入口（schedule → 有界后台池）的端到端并发证明：一个请求的大文件读取停在屏障
+    /// 占住一条工作线程时，另一文件的同入口请求仍能在放行前完成 200 响应。旧的同步注册语义
+    /// （回调线程内直接执行读盘）下，屏障上的读取会占住回调线程，第二个请求永远得不到执行，
+    /// 稳定超时判负。
+    #[test]
+    fn scheduled_reads_run_on_bounded_pool_without_blocking_each_other() {
+        let _scope_guard = SCOPE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("zasset-sched-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let big = dir.join("big.png");
+        std::fs::write(&big, b"big-png-bytes").unwrap();
+        let other_file = dir.join("other.png");
+        std::fs::write(&other_file, b"other").unwrap();
+        let uri = |file: &Path| {
+            tauri::http::Request::builder()
+                .uri(format!(
+                    "http://zasset.localhost/{}",
+                    file.to_string_lossy().replace('\\', "/")
+                ))
+                .body(Vec::new())
+                .unwrap()
+        };
+        zasset_reset(vec![]).unwrap();
+        zasset_allow(dir.to_string_lossy().into()).unwrap();
+
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let gate = std::sync::Arc::new(std::sync::Mutex::new(false));
+        let gate_cvar = std::sync::Arc::new(std::sync::Condvar::new());
+        let gate_for_reader = std::sync::Arc::clone(&gate);
+        let cvar_for_reader = std::sync::Arc::clone(&gate_cvar);
+        *TEST_READ.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(std::sync::Arc::new(move |path: &Path| {
+                if path.file_name() == Some(std::ffi::OsStr::new("big.png")) {
+                    let _ = entered_tx.send(());
+                    let mut released = gate_for_reader.lock().unwrap();
+                    while !*released {
+                        released = cvar_for_reader.wait(released).unwrap();
+                    }
+                }
+                std::fs::read(path)
+            }));
+        let (big_tx, big_rx) = std::sync::mpsc::channel();
+        schedule(uri(&big), move |response| {
+            let _ = big_tx.send(response.status());
+        });
+        // 结果先保存：下面的放行与回收无论中间结果如何都要执行
+        let entered = entered_rx.recv_timeout(std::time::Duration::from_secs(30));
+        let (other_tx, other_rx) = std::sync::mpsc::channel();
+        schedule(uri(&other_file), move |response| {
+            let _ = other_tx.send(response.status());
+        });
+        let other_status = other_rx.recv_timeout(std::time::Duration::from_secs(30));
+
+        // 保证执行的清理：放行屏障、回收大文件结果、清空注入点
+        *gate.lock().unwrap() = true;
+        gate_cvar.notify_all();
+        let big_status = big_rx.recv_timeout(std::time::Duration::from_secs(30));
+        *TEST_READ.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        zasset_reset(vec![]).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+
+        match (entered, other_status, big_status) {
+            (Ok(()), Ok(other_status), Ok(big_status)) => {
+                assert_eq!(other_status, 200, "屏障期间另一文件的请求必须完成");
+                assert_eq!(big_status, 200);
+            }
+            (entered, other_status, big_status) => panic!(
+                "调度池并发回归：entered={entered:?} other={other_status:?} big={big_status:?}"
+            ),
+        }
     }
 }

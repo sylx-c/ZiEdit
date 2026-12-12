@@ -9,7 +9,7 @@ import { setClipboardWriteSink, writeClipboardText, writeClipboardTextChecked } 
 afterEach(() => { setClipboardWriteSink(undefined); vi.restoreAllMocks(); });
 
 /** 注册表创建时会读 ctx 的一批成员（文档会话、侧栏元素……），与复制无关：没有显式给出的成员一律给一个「什么都行」的替身。 */
-function anything(): unknown {
+function anything(): object {
   // 符号属性不给替身：instanceof 走默认判定（替身若应答 Symbol.hasInstance，什么值都会被当成它的实例）
   return new Proxy(function stub() { /* 调用也返回替身 */ }, {
     get: (_target, key) => (typeof key === 'symbol' || key === 'then' ? undefined : anything()),
@@ -61,11 +61,11 @@ describe('渲染预览的 Ctrl+C', () => {
 
 describe('写剪贴板的替身（原生验收的测试桥）', () => {
   it('设置后不再写系统剪贴板：文本交给替身、结果由替身回报；清除后恢复原通道', async () => {
-    const writeText = vi.fn(async () => {});
+    const writeText = vi.fn(async (_text: string) => {});
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     expect(await writeClipboardTextChecked('direct')).toBe(true); // 没有替身：照常写（这里是 Web 回退通道）
     expect(writeText.mock.calls.map(call => call[0])).toEqual(['direct']);
-    const sink = vi.fn(async () => false);
+    const sink = vi.fn(async (_text: string) => false);
     setClipboardWriteSink(sink);
     expect(await writeClipboardTextChecked('captured')).toBe(false);
     await writeClipboardText('captured too');

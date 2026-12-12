@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 008 US6 T040：三档阅读宽度在启动后的取值与回落（contracts/reading-layout.md §1；data-model.md §5 的 V7）。
 import { afterEach, expect, it, vi } from 'vitest';
-import { shell, startShell } from './shell-behavior-harness';
+import { startShell } from './shell-behavior-harness';
 import { settingsLoad } from '../src/common/ipc';
 
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });

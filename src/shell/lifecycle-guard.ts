@@ -7,7 +7,7 @@
  * 依赖方向：app → lifecycle-guard → common/ipc、shell/chrome；不 import 其它壳层模块。文档与会话状态一律经 ctx 注入的活绑定。
  */
 import { listen } from '@tauri-apps/api/event';
-import { fileStat, saveSession, recoveryList, recoveryRead, recoveryDiscard, recoveryClear, type RecoveryItem, type TabState, type SessionState, type Settings } from '../common/ipc';
+import { fileStat, saveSession, recoveryList, recoveryRead, recoveryDiscard, recoveryClear, trayAvailable, type RecoveryItem, type TabState, type SessionState, type Settings } from '../common/ipc';
 import { dlgAlert, brandSvg, flash, overlayDialog, type OverlayMask } from './chrome';
 import { closeActionFor } from './autosave';
 import { errorText, t as $t, tf as $tf } from '../common/i18n';
@@ -266,7 +266,13 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
           await getCurrentWindow().destroy();
         }).catch(error => flash(errorText(error)));
       };
+      // 系统托盘可用性启动时问一次：没有托盘的桌面上窗口一藏就找不回来，关闭一律按退出走。
+      // 命令缺失或调用失败按「有托盘」处理，保持既有行为。
+      let hasTray = true;
+      void Promise.resolve().then(() => trayAvailable()).then(available => { hasTray = available; }, () => undefined);
       const hideToTray = (): void => {
+        // 没有系统托盘就不藏窗口：藏了找不回来。改走退出流
+        if (!hasTray) { exitNow(); return; }
         void getCurrentWindow().hide().catch(() => void 0);
       };
       /** 关闭方式选择框（ask 且无记忆时） */
@@ -392,7 +398,7 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
           exitNow();
           return;
         }
-        const action = effectiveCloseAction(ctx.settings.closeBehavior, ctx.settings.rememberedCloseAction);
+        const action = effectiveCloseAction(ctx.settings.closeBehavior, ctx.settings.rememberedCloseAction, hasTray);
         if (action === 'exit') exitNow();
         else if (action === 'tray') hideToTray();
         else showAskCloseDialog();

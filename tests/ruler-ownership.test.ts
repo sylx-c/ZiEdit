@@ -30,7 +30,7 @@ vi.mock('../src/markdown-view/pm/view', () => ({
 }));
 
 import { EditorState } from '@codemirror/state';
-import { shell, startShell, settle } from './shell-behavior-harness';
+import { shell, startShell, settle, type ShellEditDouble } from './shell-behavior-harness';
 import { openFile, settingsLoad } from '../src/common/ipc';
 import { createRuler } from '../src/shell/ruler';
 
@@ -50,7 +50,7 @@ beforeEach(() => {
   shell.deferReady = false;
   shell.pendingReady.length = 0;
   shell.EditViewImpl = null;
-  shell.edit = null;
+  shell.edit = null as unknown as ShellEditDouble; // 用例间隔离：清掉最近登记的编辑面替身（与夹具自身的初值同法）
   pm.surface = null;
   pm.scroll.top = 0; pm.scroll.height = 2000; pm.scroll.viewport = 600;
   pm.MarkdownSurface.mockReset();
@@ -255,7 +255,9 @@ describe('US4 列标尺决策矩阵：有等宽列目标且设置开启才占整
     expect(overlay).not.toBeNull();
     expect(overlay!.querySelectorAll('.cm-marker-line')).toHaveLength(2);
     scrollBy(text, 48); flushFrames();
-    expect(overlay!.firstElementChild!.style.transform).toBe('translateX(-48px)');
+    // 刻度容器是脚本建出的 div：按 HTMLElement 读变换（jsdom 恒成立）
+    const firstRow = overlay!.firstElementChild as HTMLElement;
+    expect(firstRow.style.transform).toBe('translateX(-48px)');
     r.asTextView(null);
     expect(document.querySelector('.cm-markers')).toBeNull();
     scrollBy(text, 96); flushFrames();
@@ -299,7 +301,7 @@ async function openWithRuler(files: string[]): Promise<void> {
   shell.EditViewImpl = RulerEditView;
   await startShell({ rail: true });
   document.getElementById('editorBody')!.insertAdjacentHTML('beforebegin', RULER);
-  vi.mocked(openFile).mockImplementation(async path => ({ path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false }));
+  vi.mocked(openFile).mockImplementation(async path => ({ path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false }));
   shell.cli(files);
   await settle(); flushFrames();
 }
@@ -311,7 +313,7 @@ describe('US4 壳层接线：源码面有列标尺，其余面收起整行', () 
     expect(shell.getRulerTarget()).toBe(live('C:\\doc.md').view.scrollDOM);
     expect(marks().querySelectorAll('.ruler-cell').length).toBeGreaterThan(0);
     expect(rail().classList.contains('no-ruler')).toBe(false);
-    expect(shell.actions.get('view.toggleRuler').checked?.()).toBe(true);
+    expect(shell.actions.get('view.toggleRuler')!.checked?.()).toBe(true);
   });
 
   it('设置开关：关闭即收起整行并撤销监听；重新开启重新绑定到当前滚动容器', async () => {
@@ -365,7 +367,9 @@ describe('US4 壳层接线：源码面有列标尺，其余面收起整行', () 
     expect(overlay!.querySelectorAll('.cm-marker-line')).toHaveLength(2);
     const source = live('C:\\doc.md').view.scrollDOM;
     scrollBy(source, 30); flushFrames();
-    expect(overlay!.firstElementChild!.style.transform).toBe('translateX(-30px)');
+    // 刻度容器是脚本建出的 div：按 HTMLElement 读变换（jsdom 恒成立）
+    const firstRow = overlay!.firstElementChild as HTMLElement;
+    expect(firstRow.style.transform).toBe('translateX(-30px)');
     shell.actions.run('view.mdPreview'); await settle(); flushFrames();
     expect(document.querySelector('.cm-markers')).toBeNull();
   });

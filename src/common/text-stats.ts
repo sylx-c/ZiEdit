@@ -84,7 +84,7 @@ export interface SourceScan {
 }
 
 /** 一片至多这么多个码元（约两毫秒）；接缝落在代理对中间时把整个代理对让给后一片 */
-export const SOURCE_SLICE_CHARS = 64 * 1024;
+const SOURCE_SLICE_CHARS = 64 * 1024;
 /** 一次调度里连续扫描的时长上限（毫秒，缺省值）：到了就把下一片排到下一次调度 */
 const DEFAULT_SLICE_BUDGET_MS = 6;
 

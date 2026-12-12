@@ -55,7 +55,7 @@ it.each(['saveAs', 'close', 'ignore'])('删除状态格支持 %s', async action 
 it('树删除成功关闭净标签；脏标签保留标记；精确限定目录前缀', async () => {
   vi.useFakeTimers(); await startShell();
   // 使用树文件上下文入口提交目录路径，验证删除后处置的目录边界。
-  vi.mocked(openFile).mockResolvedValueOnce({ path: 'C:\\dir\\clean.txt', route: 'text', language: null, len: 10, modifiedMs: 100, readonly: false });
+  vi.mocked(openFile).mockResolvedValueOnce({ path: 'C:\\dir\\clean.txt', route: 'text', language: null, len: 10, modifiedMs: 100, readonly: false, binary: false });
   shell.cli(['C:\\dir\\clean.txt', 'C:\\dir2\\safe.txt', 'C:\\dir\\dirty.txt']); await settle();
   shell.edit.opts.onStatus({ dirty: true, line: 1, col: 1 });
   shell.confirm.mockResolvedValueOnce(true);

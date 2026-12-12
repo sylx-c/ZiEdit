@@ -27,11 +27,110 @@ export function isProductPath(relPath) {
     'LICENSE', 'THIRD-PARTY-NOTICES.md',
   ].includes(normalized);
 }
+
+/** 含版本号字段的清单文件：仅版本号变更计入 metadata，其余配置/依赖变更计入 shell（避免升版本号作废业务域验收）。 */
+const VERSION_MANIFESTS = new Set(['package.json', 'src-tauri/tauri.conf.json', 'src-tauri/Cargo.toml']);
+
+/** 剔除版本清单中的自身版本号字段（保留依赖版本与其他全部配置），供 shell 域计算规范化内容散列。 */
+export function stripManifestVersion(relPath, content) {
+  const normalized = String(relPath).replaceAll('\\', '/');
+  if (normalized === 'package.json' || normalized === 'src-tauri/tauri.conf.json') {
+    try {
+      const parsed = JSON.parse(content);
+      if (parsed && typeof parsed === 'object' && 'version' in parsed) parsed.version = '';
+      return JSON.stringify(parsed);
+    } catch { return content; }
+  }
+  if (normalized === 'src-tauri/Cargo.toml') {
+    let inPackage = false;
+    let stripped = false;
+    return content.split(/\r?\n/).map(line => {
+      const trimmed = line.trim();
+      if (/^\[/.test(trimmed)) inPackage = trimmed === '[package]';
+      if (inPackage && !stripped && /^version\s*=\s*"[^"]*"/.test(trimmed)) {
+        stripped = true;
+        return 'version = ""';
+      }
+      return line;
+    }).join('\n');
+  }
+  return content;
+}
+
+/**
+ * 将单个产品文件路径映射到受影响的能力域列表：
+ *   markdown / formats / recovery / shell / metadata
+ * 未知的新产品文件默认归入 shell（fail-closed，避免漏测）。
+ */
+export function domainsForProductPath(relPath) {
+  const p = String(relPath).replaceAll('\\', '/');
+  if (!isProductPath(p)) return [];
+  if (VERSION_MANIFESTS.has(p)) return ['metadata', 'shell'];
+  if (
+    p === 'LICENSE'
+    || p === 'THIRD-PARTY-NOTICES.md'
+    || p === 'src/markdown-view/unicode-emojis.NOTICE.md'
+    || p.startsWith('compliance/')
+    || p.startsWith('public/third-party-licenses/')
+    || p.startsWith('public/font-licenses/')
+  ) return ['metadata'];
+  if (
+    p.startsWith('src/markdown-view/')
+    || p.startsWith('public/renderers/mathjax/')
+    || p.startsWith('public/renderers/mermaid/')
+    || p.startsWith('public/renderers/font/')
+    || ['src/common/mode.ts', 'src/common/rail-surface.ts', 'src/common/rail-samples.ts', 'src/common/scroll-surface.ts', 'src/common/prose-anchor.ts'].includes(p)
+  ) return ['markdown'];
+  if (
+    /^src\/(pdf-view|csv-view|docx-rich|pptx-view|prose-view|image-view|compare-view)\//.test(p)
+    || /^src-tauri\/src\/(ooxml|kind_detect|compare)\//.test(p)
+    || ['src-tauri/src/commands/compare.rs', 'src-tauri/src/commands/csv.rs', 'src-tauri/src/file_engine/csv_edit.rs', 'src-tauri/src/file_engine/image_clipboard.rs'].includes(p)
+    || p.startsWith('public/pdfjs-assets/')
+  ) return ['formats'];
+  if (
+    p.startsWith('src/text-view/')
+    || ['src-tauri/src/commands/recovery.rs', 'src-tauri/src/commands/text.rs', 'src-tauri/src/file_engine/mod.rs', 'src-tauri/src/store.rs', 'src-tauri/src/vault.rs'].includes(p)
+  ) return ['recovery'];
+  return ['shell'];
+}
+
+export const PRODUCT_DOMAINS = Object.freeze(['markdown', 'formats', 'recovery', 'shell', 'metadata']);
+
+function computeDomainHashes(root, productFiles) {
+  const buckets = Object.fromEntries(PRODUCT_DOMAINS.map(domain => [domain, []]));
+  for (const item of productFiles) {
+    const domains = domainsForProductPath(item.path);
+    for (const domain of domains) {
+      let hash = item.sha256;
+      if (domain === 'shell' && VERSION_MANIFESTS.has(item.path) && hash !== null) {
+        try {
+          const raw = fs.readFileSync(path.join(root, item.path), 'utf8');
+          hash = sha256(stripManifestVersion(item.path, raw));
+        } catch { /* fallback to original sha256 */ }
+      }
+      buckets[domain].push({ path: item.path, sha256: hash });
+    }
+  }
+  return Object.fromEntries(PRODUCT_DOMAINS.map(domain => [domain, sha256(JSON.stringify(buckets[domain]))]));
+}
+
 export function sameProductSource(a, b) {
   if (!a || !b) return false;
   if (a.productSha256 && b.productSha256) return a.productSha256 === b.productSha256;
   return Boolean(a.sha256 && a.sha256 === b.sha256);
 }
+
+/**
+ * 校验两份源码快照在指定能力域集合上是否完全一致。
+ * 任一侧缺少 domains（历史快照）或未指定域时安全回退到 sameProductSource（fail-closed）。
+ */
+export function sameDomains(a, b, requiredDomains) {
+  if (!a || !b) return false;
+  if (!Array.isArray(requiredDomains) || requiredDomains.length === 0) return sameProductSource(a, b);
+  if (!a.domains || !b.domains) return sameProductSource(a, b);
+  return requiredDomains.every(domain => typeof a.domains[domain] === 'string' && a.domains[domain] === b.domains[domain]);
+}
+
 export function sourceSnapshot(root) {
   const git = args => execFileSync('git', args, { cwd: root, windowsHide: true, maxBuffer: 32 * 1024 * 1024 }).toString();
   const names = [...new Set(git(['ls-files', '-z', '--cached', '--others', '--exclude-standard']).split('\0').filter(Boolean))].sort();
@@ -44,14 +143,16 @@ export function sourceSnapshot(root) {
   return {
     sha256: sha256(JSON.stringify(files)),
     productSha256: sha256(JSON.stringify(productFiles)),
+    domains: computeDomainHashes(root, productFiles),
     files,
     commit: git(['rev-parse', 'HEAD']).trim(),
     dirty: git(['status', '--porcelain']).trim() !== '',
   };
 }
 export function verificationMatches(report, source) {
-  return report?.status === 'passed' && report.sourceBefore?.sha256 === source.sha256
-    && report.sourceAfter?.sha256 === source.sha256 && report.checks?.length > 0
+  // 工程验证按产品源码指纹对齐：修改文档、注释或门禁脚本不作废已通过的工程验证报告
+  return report?.status === 'passed' && sameProductSource(report.sourceBefore, source)
+    && sameProductSource(report.sourceAfter, source) && report.checks?.length > 0
     && report.checks.every(check => check.exitCode === 0);
 }
 export function filesBelow(dir) {

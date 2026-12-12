@@ -311,6 +311,8 @@ fn load_vault_credentials(vault: &Vault, config: &ImageHostConfig) -> Result<Vau
         }
         Ok(None) => Err("E6011:credentials-missing".into()),
         Err(VaultError::Corrupted) => Err("E6011:vault-corrupted".into()),
+        // 钥匙串锁定：凭据还在、只是读不了。报专用码让界面提示解锁，不落进「凭据缺失 / 密文损坏」
+        Err(VaultError::Locked) => Err("E6011:vault-locked".into()),
         Err(e) => Err(format!("E6011:{e}")),
     }
 }
@@ -418,6 +420,16 @@ fn test_budget(elapsed: Duration) -> Result<Duration, String> {
     Ok(remaining)
 }
 
+/// rustls 加密 provider 全局幂等安装：reqwest 0.13 走 rustls-no-provider（不带默认
+/// provider），必须在首次构造 TLS 客户端前装好。显式选 ring 后端（规避 aws-lc-sys 的
+/// C 构建链），Once 保证进程内只装一次；重复安装会失败，失败即说明已装好，忽略之。
+fn install_rustls_provider() {
+    static RUSTLS_PROVIDER: std::sync::Once = std::sync::Once::new();
+    RUSTLS_PROVIDER.call_once(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
 /// 禁重定向、禁代理 + 锁定已校验 IP 的客户端。
 fn guarded_client(
     host: &str,
@@ -425,6 +437,7 @@ fn guarded_client(
     connect_timeout: Duration,
     request_timeout: Duration,
 ) -> Result<reqwest::Client, String> {
+    install_rustls_provider();
     let mut builder = reqwest::Client::builder()
         .connect_timeout(connect_timeout)
         .timeout(request_timeout)
@@ -541,29 +554,27 @@ pub async fn s3_credentials_save(
     access_key_id: String,
     secret_access_key: String,
 ) -> Result<S3CredentialStatus, String> {
-    let mut ak_bytes = access_key_id.into_bytes();
-    let mut sk_bytes = secret_access_key.into_bytes();
-    if ak_bytes.is_empty()
-        || sk_bytes.is_empty()
-        || ak_bytes.iter().all(|b| b.is_ascii_whitespace())
-        || sk_bytes.iter().all(|b| b.is_ascii_whitespace())
+    // 入参立刻收进离开作用域即擦除的容器：下面任何提前返回都不会把明文留在普通缓冲里原样释放
+    let access_key_id = SecretString::from_bytes(access_key_id.into_bytes());
+    let secret_access_key = SecretString::from_bytes(secret_access_key.into_bytes());
+    let blank = |value: &SecretString| value.expose().bytes().all(|b| b.is_ascii_whitespace());
+    if access_key_id.is_empty()
+        || secret_access_key.is_empty()
+        || blank(&access_key_id)
+        || blank(&secret_access_key)
     {
-        secure_zero(&mut ak_bytes);
-        secure_zero(&mut sk_bytes);
         return Err("E6001:credentials".into());
     }
     let config = ImageHostConfig::load(&settings_path(&app)?)?;
     config.require_s3_target(false)?;
     let record = VaultRecord {
         version: 1,
-        access_key_id: SecretString::from_bytes(ak_bytes.clone()),
-        secret_access_key: SecretString::from_bytes(sk_bytes.clone()),
+        access_key_id,
+        secret_access_key,
         target_fingerprint: config.fingerprint(),
         saved_at_unix: now_unix(),
     };
-    // 入参副本立即擦除；记录本体由 SecretString::Drop 负责。
-    secure_zero(&mut ak_bytes);
-    secure_zero(&mut sk_bytes);
+    // 记录本体由 SecretString::Drop 负责擦除
     let vault = Vault::new(&app).map_err(|e| format!("E6011:{e}"))?;
     vault.save(&record).map_err(|e| format!("E6011:{e}"))?;
     Ok(vault.status(&config.fingerprint()))
@@ -1672,6 +1683,19 @@ fn sanitize_svg(bytes: &[u8]) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
     use image::GenericImageView;
+
+    /// rustls ring provider 经 Once 幂等安装：连续构造两个 TLS 客户端都成功
+    /// （第二次安装尝试被 Once 短路，不会 panic，也不会因 provider 未装而失败）。
+    #[test]
+    fn guarded_client_builds_repeatedly_with_installed_provider() {
+        let addrs = vec!["127.0.0.1:443".parse().unwrap()];
+        let first = guarded_client("127.0.0.1", &addrs, REQ_TIMEOUT, REQ_TIMEOUT);
+        let second = guarded_client("127.0.0.1", &addrs, REQ_TIMEOUT, REQ_TIMEOUT);
+        assert!(first.is_ok(), "{:?}", first.err());
+        assert!(second.is_ok(), "{:?}", second.err());
+        // 安装幂等：Once 已执行过，provider 已在默认槽位（重复安装被忽略）
+        install_rustls_provider();
+    }
 
     #[test]
     fn cache_atomic_write_failure_does_not_fall_back_to_overwrite() {

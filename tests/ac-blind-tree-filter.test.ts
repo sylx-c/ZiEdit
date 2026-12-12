@@ -9,9 +9,9 @@ beforeEach(async () => {
   vi.clearAllMocks();
   host = document.createElement('div');
   vi.mocked(listDir).mockResolvedValue([
-    { name: 'Server.LOG', isDir: false, len: 1, route: 'text', language: null },
-    { name: 'notes.txt', isDir: false, len: 1, route: 'text', language: null },
-    { name: 'logs', isDir: true, len: 0, route: 'text', language: null },
+    { name: 'Server.LOG', isDir: false, len: 1, route: 'text', language: null, binary: false },
+    { name: 'notes.txt', isDir: false, len: 1, route: 'text', language: null, binary: false },
+    { name: 'logs', isDir: true, len: 0, route: 'text', language: null, binary: false },
   ]);
   await new FileTree(host, '/root', { onOpenFile: vi.fn() }).render();
 });

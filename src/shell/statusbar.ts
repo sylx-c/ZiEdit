@@ -32,7 +32,7 @@ import type { TextView as TextViewT, TextViewStatus } from '../text-view/view';
 import type { EditView as EditViewT, EditStatus } from '../text-view/edit';
 import type { CsvView as CsvViewT } from '../csv-view/table';
 import type { ImageView as ImageViewT } from '../image-view/view';
-import { PdfView } from '../pdf-view/view';
+import type { PdfView } from '../pdf-view/view';
 import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
 import type { SessionField, SourceBuffers, SessionFlag, DocumentSessionStore } from './document-session';
 import { TabStore } from '../common/state';
@@ -98,7 +98,7 @@ export interface StatusbarCtx {
   setEncoding: (next: string) => void;
   setMode: (tab: TabState, m: ViewMode) => void;
   settings: Settings;
-  shellBridge: Record<string, any> | undefined;
+  shellBridge: object | undefined;
   statusHintEl: HTMLSpanElement | null;
   statusRenderQueued: boolean;
   statusbar: HTMLElement;
@@ -112,12 +112,24 @@ export interface StatusbarCtx {
   wysiwygEligible: (tab: TabState) => boolean;
 }
 // ---- ctx 类型结束 ----
+/** 状态栏按「入口有无」派发的活动实例结构能力：各视图实现其一即可，不落任何具体视图类。 */
+interface StatusBarSurface {
+  openGotoBar?: () => void;
+  getContent?: () => string;
+  toggleColumnMode?: () => void;
+  toggleOverwrite?: () => void;
+  setEncoding?: (enc: string) => void;
+  setHighlightLanguage?: (lang: string | null | 'auto') => void;
+  setLanguage?: (lang: string | null) => void;
+  toggleFollow?: () => void;
+}
+
 export function createStatusbar(ctx: StatusbarCtx) {
   /** 本帧读出的滚动快照：由帧分发者传入，状态栏不再自行重复读取标题几何。 */
   let scrollFrame: ScrollFrameSnapshot | null = null;
   let lastPopoverDocKey = ''; // 字数弹层所属的文档键（路径 + 路由 + 形态）
   /** 当前活动实例（结构能力入口）；壳层未注入时退回 currentView。 */
-  const surface = (): Record<string, any> | null => (ctx.activeInstance?.() ?? ctx.currentView ?? null) as Record<string, any> | null;
+  const surface = (): StatusBarSurface | null => ctx.activeInstance?.() ?? ctx.currentView ?? null;
   return {
     renderStatus: function renderStatus(frame?: ScrollFrameSnapshot): void {
       scrollFrame = frame ?? null;
@@ -208,9 +220,10 @@ export function createStatusbar(ctx: StatusbarCtx) {
       modeIcon.className = 'st-mode-ic';
       const modeText = document.createElement('span');
       modeCell.append(modeIcon, modeText);
-      const posCell = clickable(cell('mono', $t('st.tip.pos')), () =>
-        typeof surface()?.openGotoBar === 'function' ? surface()!.openGotoBar() : null
-      );
+      const posCell = clickable(cell('mono', $t('st.tip.pos')), () => {
+        const view = surface();
+        return typeof view?.openGotoBar === 'function' ? view.openGotoBar() : null;
+      });
       const nlQuick = (id: NlId) => () => {
         const t0 = ctx.store.active();
         if (t0 && t0.route === 'text' && !t0.path.startsWith('draft://')) void ctx.nlConvertSave(t0.path, id);
@@ -308,7 +321,7 @@ export function createStatusbar(ctx: StatusbarCtx) {
             ctx.popupAbove(cellExt, [
               [$t('msg.fileChangedReload'), () => void ctx.reloadConflicting(tab.path)],
               [$t('msg.fileChangedSave'), () => {
-                void ctx.saveDirtyTab(tab.path).then((ok: any) => {
+                void ctx.saveDirtyTab(tab.path).then((ok) => {
                   if (ok) void ctx.reloadActiveTab(tab, false);
                 });
               }],
@@ -322,11 +335,12 @@ export function createStatusbar(ctx: StatusbarCtx) {
             ctx.popupAbove(cellDel, [
               [$t('msg.fileDeletedSaveAs'), () => {
                 // 缓冲内容另存到新位置（脏缓冲的唯一恢复路径；原路径文件已入回收站）
-                const content = typeof surface()?.getContent === 'function' ? surface()!.getContent() as string : null;
+                const surfaceNow = surface();
+                const content = typeof surfaceNow?.getContent === 'function' ? surfaceNow.getContent() : null;
                 if (content != null) void ctx.saveTextAs(content, tab.path.split(/[\\/]/).pop() ?? 'untitled.txt', 'UTF-8', tab.path);
               }],
               [$t('common.close'), () => {
-                const i = ctx.store.tabs.findIndex((t: any) => t.path === tab.path);
+                const i = ctx.store.tabs.findIndex((t) => t.path === tab.path);
                 if (i >= 0) ctx.closeTabGuarded(i); // 脏缓冲仍走三键守卫（closeTabGuarded 内部按 path 重解）
               }],
               [$t('msg.fileChangedIgnore'), () => {
@@ -349,8 +363,9 @@ export function createStatusbar(ctx: StatusbarCtx) {
       let colCell: HTMLElement | null = null;
       if (colRelevant) {
         colCell = clickable(cell('raised col-badge', $t('st.tip.col')), () => {
+          const surfaceNow = surface();
           // 流式查看面不可编辑，COL 点击仅在源码编辑面有效
-          if (typeof surface()?.toggleColumnMode === 'function') surface()!.toggleColumnMode();
+          if (typeof surfaceNow?.toggleColumnMode === 'function') surfaceNow.toggleColumnMode();
         });
         colCell.textContent = 'COL';
       }
@@ -380,9 +395,10 @@ export function createStatusbar(ctx: StatusbarCtx) {
       const insRelevant = !ctx.settings.readOnlyMode && !!tab && tab.route === 'text' && (mode === 'edit');
       let insCell: HTMLElement | null = null;
       if (insRelevant) {
-        insCell = clickable(cell('raised', ''), () =>
-          typeof surface()?.toggleOverwrite === 'function' ? surface()!.toggleOverwrite() : null
-        );
+        insCell = clickable(cell('raised', ''), () => {
+          const view = surface();
+          return typeof view?.toggleOverwrite === 'function' ? view.toggleOverwrite() : null;
+        });
       }
       const insDot = document.createElement('span');
       const insLabel = document.createElement('span');
@@ -559,8 +575,9 @@ export function createStatusbar(ctx: StatusbarCtx) {
     setEncoding: function setEncoding(next: string): void {
       const tab = ctx.activeTab();
       if (!tab) return;
-      if (typeof surface()?.setEncoding === 'function') {
-        surface()!.setEncoding(next);
+      const surfaceNow = surface();
+      if (typeof surfaceNow?.setEncoding === 'function') {
+        surfaceNow.setEncoding(next);
         ctx.encodingByPath.set(tab.path, next);
         ctx.renderStatus();
         return;

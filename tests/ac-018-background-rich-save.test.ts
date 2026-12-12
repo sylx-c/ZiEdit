@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createFileOps } from '../src/shell/file-ops';
 import type { FileOpsCtx } from '../src/shell/file-ops';
+import type { MarkdownSaveRequest } from '../src/shell/markdown-save';
 
 const PATH = 'C:\\docs\\a.md';
 
@@ -16,7 +17,7 @@ function build() {
     recoveryPending: new Map([[PATH, { content: '# 过期快照\n', diskChanged: false }]]),
     documents: { getMarkdownContent: (path: string) => (path === PATH ? rich : undefined), get: () => session, isCurrent: () => true, unchanged: () => true },
     markdownProfiles: new Map([[kernel, { newline: 'LF', encoding: 'UTF-8' }]]),
-    markdownSaves: { save: vi.fn(async () => true) },
+    markdownSaves: { save: vi.fn(async (_request: MarkdownSaveRequest) => true) },
     settings: { readOnlyMode: false },
     tabLock: new Set<string>(),
     diskBaseline: () => undefined,

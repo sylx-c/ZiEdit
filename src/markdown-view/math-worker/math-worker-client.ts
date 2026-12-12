@@ -4,12 +4,12 @@
 // 线程起不来 / 崩了 / 超时 / 请求不合法时回落主线程并计数。主线程路径（render-service 的 renderMathOnMainThread）
 // 是唯一的回落实现，线程只是快路径——任何情况下公式都能出来。
 // 安全：线程回的 SVG 先规范化、再与主线程直出走同一条清洗（cleanRenderHtml）才进 DOM；线程只加载随包资源（入口里写死）。
-import { type MeasurementTable, type MetricsSnapshot } from './measurements';
+import { type MathItem, type MeasurementTable, type MetricsSnapshot } from './measurements';
 import { normalizeMathSvg } from './normalize';
 import { definesState } from './priming';
 
 export type MathResult = { html: string; error?: undefined } | { html?: undefined; error: string };
-export interface MathItem { source: string; display: boolean }
+export type { MathItem } from './measurements';
 export interface MathWorkerStats {
   /** 线程初始化耗时（ms，线程自己报的）；没起来为 null。 */
   initMs: number | null;

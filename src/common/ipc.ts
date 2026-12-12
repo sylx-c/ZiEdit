@@ -225,8 +225,6 @@ export const textSave = (
     expectedModifiedMs: expected?.modifiedMs ?? null,
   });
 export const backupDir = () => invoke<string>('backup_dir');
-/** 打开日志目录（OS 日志目录，经系统文件管理器展示） */
-export const openLogDir = () => invoke<null>('open_log_dir');
 /** 用系统默认程序打开任意用户路径（Rust 侧直调 opener，不走前端 open-path 权限面） */
 export const openWithDefault = (path: string) => invoke<null>('open_with_default', { path });
 export const imageProbe = (path: string): Promise<{ width: number; height: number; format: string } | null> =>
@@ -262,8 +260,13 @@ export const findInFiles = (
   needle: string,
   opts: FindOptions,
   jobId: string,
-  glob = '*'
-) => invoke<FifResult>('find_in_files', { root, needle, opts, jobId, glob, maxFiles: null });
+  glob = '*',
+  /** 是否遵守各级 .gitignore（缺省遵守） */
+  respectGitignore = true
+) =>
+  invoke<FifResult>('find_in_files', {
+    root, needle, opts, jobId, glob, maxFiles: null, respectGitignore,
+  });
 export const findCancel = (jobId: string) => invoke<void>('find_cancel', { jobId });
 
 // ---- 最近列表与收藏（四页签侧栏；is_dir 由后端读取时现算）----
@@ -501,7 +504,7 @@ export const encodeConvertSave = (src: string, dst: string, toEnc: string) =>
   invoke<number>('encode_convert_save', { src, dst, toEnc });
 /** 常用编码表（encoding_rs 标签）：状态栏编码切换与「转换编码另存」共用同一张表，两处清单一致。
  *  UTF-8 恒不带 BOM——BOM 属元信息另由规范化另存处理。 */
-export const ENC_TARGETS = ['UTF-8', 'GBK', 'GB18030', 'Big5', 'Shift_JIS', 'windows-1252', 'UTF-16LE', 'UTF-16BE'] as const;
+export const ENC_TARGETS = ['UTF-8', 'GBK', 'GB18030', 'Big5', 'Shift_JIS', 'windows-1252', 'UTF-16LE', 'UTF-16BE', 'UTF-32LE', 'UTF-32BE'] as const;
 
 /** 冷启动 CLI 文件拉取：监听就绪后取走 Rust 暂存的 pending（一次性） */
 export const cliTakePending = () => invoke<string[]>('cli_take_pending');
@@ -600,6 +603,16 @@ export const logStats = () => invoke<StorageDirStats>('log_stats');
 export const logClear = () => invoke<ClearDirResult>('log_clear');
 export const logOpenDir = () => invoke<string>('log_open_dir');
 
+/** 系统托盘是否可用（后端启动时实测创建结果）。只有后端明确回 false 才算无托盘：非 Tauri 环境、
+ *  命令缺失或调用失败一律按「有托盘」处理，保持既有行为。 */
+export const trayAvailable = async (): Promise<boolean> => {
+  try {
+    return (await invoke<unknown>('tray_available')) !== false;
+  } catch {
+    return true;
+  }
+};
+
 // ---- 图床凭据保险库（零前端明文回显）----
 export type VaultStorageMode = 'os-dpapi' | 'os-keychain' | 'os-secret-service' | 'memory-only' | 'none';
 export interface S3CredentialStatus {
@@ -613,6 +626,9 @@ export interface S3CredentialStatus {
   targetMatched: boolean;
   /** 密文损坏或无法解密（换用户 / 拷机）：提示重新配置或清除，不静默覆盖 */
   corrupted: boolean;
+  /** 系统钥匙串处于锁定状态（仅 Linux Secret Service 会出现）：凭据读不到，界面须提示解锁钥匙串，
+   *  而不是误报「未配置」；锁定不降级为 memory-only */
+  locked: boolean;
 }
 export interface S3TestResult { ok: boolean; status: number; latencyMs: number; code: string | null }
 /** 调用时序硬约束：端点 / 桶 / 区域与凭据同时修改时，必须先 `await settingsSave(...)` 落盘，再调用本函数——
@@ -636,6 +652,8 @@ export interface MarkdownExportIr {
   blocks: ExportBlock[];
   /** 脚注定义（label → 块） */
   footnotes: Record<string, ExportBlock[]>;
+  /** 界面语言（如 'zh' / 'en'）：导出文案（提示块标题等）随界面语言输出；缺省时后端按已保存的界面语言兜底 */
+  language?: string;
 }
 export type ExportBlock =
   | { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; inlines: ExportInline[]; anchor?: string }

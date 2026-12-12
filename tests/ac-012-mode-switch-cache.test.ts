@@ -11,8 +11,7 @@ import { createSourceStatsSource, sourceWordStats, textWordStats } from '../src/
 import { parseMarkdown } from '../src/markdown-view/pm/markdown-parser';
 import type { MarkdownKernel } from '../src/markdown-view/pm/kernel';
 
-type Kernel = Markdown & { unmount: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> };
-interface Markdown { dirty: boolean; getMarkdown(): string }
+type Kernel = MarkdownKernel & { unmount: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> };
 
 // ── 缓存的纯逻辑 ──
 
@@ -167,9 +166,11 @@ describe('字数统计：中英混排口径与按文档缓存', () => {
     expect(next.child(1)).not.toBe(paragraph);
     expect(next.child(2)).toBe(doc.child(2));
     const second = markdownWordStats(next);
+    expect(first).toBeTruthy();
+    expect(second).toBeTruthy();
     expect(second).not.toBe(first);
-    expect(second.words).toBe(first.words + 2);
-    expect(second.blocks).toBe(3);
+    expect(second!.words).toBe(first!.words + 2);
+    expect(second!.blocks).toBe(3);
   });
 
   it('源码面的统计来源：版本号没变直接返回缓存；变了才重算', () => {
@@ -270,7 +271,7 @@ vi.mock('../src/markdown-view/pm/view', () => ({
 }));
 
 import { shell, startShell, settle } from './shell-behavior-harness';
-import { openFile, settingsLoad, textReadAll } from '../src/common/ipc';
+import { openFile, settingsLoad, textReadAll, type OpenedInfo } from '../src/common/ipc';
 
 /** 带编辑器状态的源码面替身：壳层据此认定「旧视图已就绪」，才会走延后交换。 */
 class SourceEditView {
@@ -283,7 +284,7 @@ class SourceEditView {
     queueMicrotask(() => { opts.onReady?.(); opts.onStatus?.({ dirty: opts.startDirty === true, line: 7, col: 1 }); });
   }
   get primaryNewline() { return 'LF'; }
-  get contentRevision() { return () => 0; }
+  // contentRevision 是方法（与真实 EditView 同名契约：壳层与侧栏指纹都按「调用」取版本号），不能同时再声明同名 getter
   contentRevision() { return 0; }
   contentSizeHint() { return 7; }
   destroy = vi.fn(() => { this.destroyed = true; pm.log.push('destroy-source'); });
@@ -326,8 +327,8 @@ async function start() {
     return surface;
   });
   await startShell();
-  vi.mocked(openFile).mockImplementation(async path => ({
-    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+  vi.mocked(openFile).mockImplementation(async (path): Promise<OpenedInfo> => ({
+    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false,
   }));
   vi.mocked(textReadAll).mockResolvedValue('# 标题\n\n正文');
   shell.EditViewImpl = SourceEditView as never;
@@ -337,7 +338,7 @@ async function start() {
 }
 const run = async (action: string): Promise<void> => { shell.actions.run(action); await settle(); await settle(); };
 
-beforeEach(() => { shell.realToolbar = false; shell.realMenubar = false; shell.EditViewImpl = null; shell.edit = null; });
+beforeEach(() => { shell.realToolbar = false; shell.realMenubar = false; shell.EditViewImpl = null; shell.edit = null as never; });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
 describe('三模式切换：首帧落位、旧视图留到新视图就绪', () => {

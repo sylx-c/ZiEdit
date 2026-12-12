@@ -12,7 +12,7 @@ describe('minimap 极短文档', () => {
     let version = 1;
     const map = new Minimap(parent, {
       surface: { element: parent, snapshot: () => ({ version, top: 200, height: 1000, viewport: 100 }),
-        capture: () => ({ line: 1, surface: 'ir' }), restore: () => {}, scrollTo: () => {},
+        scrollTo: () => {},
         overview: count => Array.from({ length: count }, () => ({ text: 'heading', kind: 'heading' })) },
       totalLines: () => 100, scrollTop: () => 0, scrollHeight: () => 1000, clientHeight: () => 100,
       scrollTo: () => {}, lineText: () => undefined,
@@ -43,7 +43,7 @@ describe('minimap 极短文档', () => {
     let version = 1, length = 80;
     const minimap = new Minimap(parent, {
       surface: { element: parent, snapshot: () => ({ version, top: 0, height: 1000, viewport: 100 }),
-        capture: () => ({ line: 1, surface: 'ir' }), restore: () => {}, scrollTo: () => {},
+        scrollTo: () => {},
         overview: count => Array.from({ length: count }, () => ({ text: 'x'.repeat(length), kind: 'code' })) },
       totalLines: () => 100, scrollTop: () => 0, scrollHeight: () => 1000,
       clientHeight: () => 100, scrollTo: () => {}, lineText: () => undefined,
@@ -76,7 +76,7 @@ describe('minimap 极短文档', () => {
     });
     const minimap = new Minimap(parent, {
       surface: { element: parent, snapshot: () => ({ version, top: version * 100, height: version * 1000, viewport: 400 }),
-        capture: () => ({ line: 1, surface: 'preview' }), restore: () => {}, scrollTo: () => {}, overview },
+        scrollTo: () => {}, overview },
       totalLines: () => 100, scrollTop: () => 0, scrollHeight: () => 1000,
       clientHeight: () => 400, scrollTo: () => {}, lineText: () => undefined,
     });

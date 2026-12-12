@@ -14,8 +14,6 @@ use serde::Serializer;
 pub enum EncodeError {
     #[error("Unknown encoding: {0}")]
     Unknown(String),
-    #[error("Unsupported encoding: {0}")]
-    Unsupported(String),
     #[error("Characters cannot be written back in this encoding")]
     Unmappable,
 }

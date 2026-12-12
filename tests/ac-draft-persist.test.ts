@@ -42,8 +42,9 @@ describe('草稿会话持久化', () => {
 
   it('设置保存刷新工具栏，不可见字符切换接入编辑面而非 IR', () => {
     // 设置面板的保存回调随 006 T068 归 app-dialogs（openSettings）。
-    const save = shellSection(shellSource('app-dialogs'), 'save: next => {', '\n      },\n    });');
-    expect(save).toContain('if (next.language && next.language !== getLang()) switchLanguage(next.language);');
+    const save = shellSection(shellSource('app-dialogs'), 'save: next => {', '\n      },\n    };');
+    expect(save).toContain('const picked = next.language && next.language !== getLang() ? next.language : undefined;');
+    expect(save).toContain('switchLanguage(picked, {');
     expect(save).toContain('refreshViewCommands();');
     // 「不可见字符」动作随 006 T070 归 action-registry；「view.invisible → view.wrap」的注册先后即模块内顺序。
     const invisible = shellSection(shellSource('action-registry'), "id: 'view.invisible', label:", "id: 'view.wrap', label:");

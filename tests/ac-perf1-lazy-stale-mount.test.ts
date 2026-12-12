@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { shell, startShell, settle } from './shell-behavior-harness';
 import { openFile } from '../src/common/ipc';
+import type { OpenedInfo } from '../src/common/ipc';
 
 vi.mock('../src/image-view/view', () => new Promise(resolve => {
   (globalThis as { __faReleaseImage?: () => void }).__faReleaseImage = () =>
@@ -22,7 +23,7 @@ vi.mock('../src/image-view/view', () => new Promise(resolve => {
 describe('懒加载迟到续体隔离（oracle 修 #2）', () => {
   it('首开图片期间切换标签，迟到模块解析不清掉新视图内容', async () => {
     await startShell();
-    const imgInfo = { path: 'C:\\slow.png', len: 10, modifiedMs: 1, route: 'image' as const, language: null, readonly: false };
+    const imgInfo: OpenedInfo = { path: 'C:\\slow.png', len: 10, modifiedMs: 1, route: 'image', language: null, readonly: false, binary: false };
     vi.mocked(openFile).mockResolvedValueOnce(imgInfo); // 第一次：慢图片
     shell.cli(['C:\\slow.png']);
     await settle(); // 挂载启动，卡在 loadImage()（模块 Promise 未放行）

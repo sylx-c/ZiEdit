@@ -17,6 +17,8 @@ pub const TAIL_SAMPLE: u64 = 64 * 1024;
 const DECL_SCAN: usize = 4 * 1024;
 /// 探测缓存容量（打开/对比/搜索路径的重复探测零 I/O）
 const PROBE_CACHE_CAP: usize = 32;
+/// 有损打开登记容量（有界 LRU：只记最近打开的文件，超容量自然淘汰）
+const LOSSY_OPEN_CAP: usize = 64;
 
 // ---- 进程内探测缓存 ----
 
@@ -66,6 +68,11 @@ impl<K: Clone + Eq + std::hash::Hash, V> ProbeLru<K, V> {
         *tick += 1;
         entry.0 = *tick;
         Some(&entry.1)
+    }
+
+    /// 按键删除（存在返回 true）：缓存项显式失效用
+    pub(crate) fn remove(&mut self, key: &K) -> bool {
+        self.map.remove(key).is_some()
     }
 
     /// 键已存在则覆盖并刷新 tick；否则在容量约束下插入（淘汰最久未用）。
@@ -144,7 +151,7 @@ fn read_tail_from(f: &mut std::fs::File, len: u64) -> std::io::Result<Option<Vec
 }
 
 /// UTF-32 的规范名（Web 编码标准标签）：encoding_rs 没有对应的 `Encoding`，解码由本模块
-/// 手工完成（[`decode_utf32`]）；写回不受支持（[`encode`] 显式拒绝），文件不会被悄悄转码。
+/// 手工完成（[`decode_utf32`]），写回同样按标量值手工编码（[`encode`]），文件不会被悄悄转码。
 pub const UTF32LE: &str = "UTF-32LE";
 pub const UTF32BE: &str = "UTF-32BE";
 const BOM_UTF32LE: [u8; 4] = [0xFF, 0xFE, 0x00, 0x00];
@@ -178,50 +185,92 @@ fn from_bom(head: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// 第二级：文件内显式声明（XML / HTML / Python coding 注释）
+/// 第二级：文件内显式声明（XML / HTML / 脚本 coding 注释）。
+/// 只认真实的声明语法位置：普通源码的字符串或注释里出现 `charset="gbk"` 之类的字面量，
+/// 不再把整个文件判成 GBK。
 fn from_declaration(head: &[u8]) -> Option<&'static Encoding> {
-    let text = String::from_utf8_lossy(&head[..DECL_SCAN.min(head.len())]).to_ascii_lowercase();
-    // XML: <?xml version="1.0" encoding="gbk"?>
-    if let Some(i) = text.find("encoding=") {
-        let rest = &text[i + 9..];
-        let quote = rest.chars().next()?;
-        if quote == '"' || quote == '\'' {
-            let end = rest[1..].find(quote)? + 1;
-            let label = &rest[1..end];
-            if let Some(enc) = Encoding::for_label(label.as_bytes())
-                && (enc != encoding_rs::UTF_8 || text.contains("<?xml"))
-            {
+    let scanned = &head[..DECL_SCAN.min(head.len())];
+    let text = String::from_utf8_lossy(scanned).to_ascii_lowercase();
+    // XML：前导空白之后紧跟 `<?xml`，编码属性只在该声明内部认
+    if let Some(rest) = text.trim_start().strip_prefix("<?xml")
+        && let Some(end) = rest.find("?>")
+        && let Some(enc) = label_after(&rest[..end], "encoding=", true)
+    {
+        return Some(enc);
+    }
+    // HTML：只认开头 1KB 内真实声明上下文里的 `<meta …>` 标签里的 charset 属性；
+    // 源码字符串里的完整标签、HTML 注释里的标签都不是声明，不得把整个文件判成对应编码。
+    // 要求文档上下文（<!doctype html 或 <html 标签先于 meta 出现），并先剥掉 <!-- --> 注释区段。
+    let head1k = String::from_utf8_lossy(&scanned[..1024.min(scanned.len())]).to_ascii_lowercase();
+    let no_comments = strip_html_comments(&head1k);
+    let html_ctx = match no_comments.find("<meta") {
+        Some(first) => &no_comments[..first],
+        None => "",
+    };
+    let in_html_doc = html_ctx.contains("<!doctype html")
+        || html_ctx
+            .match_indices("<html")
+            .any(|(i, tag)| no_comments[i + tag.len()..].starts_with(['>', ' ', '\t', '\r', '\n']));
+    if in_html_doc {
+        let mut rest = no_comments.as_str();
+        while let Some(start) = rest.find("<meta") {
+            let tag = &rest[start..];
+            let Some(end) = tag.find('>') else { break };
+            if let Some(enc) = label_after(&tag[..end], "charset=", false) {
                 return Some(enc);
             }
+            rest = &tag[end + 1..];
         }
     }
-    // HTML: <meta charset=...>
-    if let Some(i) = text.find("charset=") {
-        let rest = text[i + 8..].trim_start_matches(['"', '\'']);
-        let label: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .collect();
-        if !label.is_empty()
-            && let Some(enc) = Encoding::for_label(label.as_bytes())
-        {
-            return Some(enc);
-        }
-    }
-    // Python: # -*- coding: gbk -*-
-    if let Some(i) = text.find("coding:") {
-        let rest = text[i + 7..].trim_start_matches(['"', '\'']);
-        let label: String = rest
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
-            .collect();
-        if !label.is_empty()
-            && let Some(enc) = Encoding::for_label(label.as_bytes())
+    // 脚本：只认前两行里的注释行（`#` / `;` / `//` / `/*`）
+    for line in text.lines().take(2) {
+        let line = line.trim_start();
+        let is_comment = ["#", ";", "//", "/*"]
+            .iter()
+            .any(|prefix| line.starts_with(prefix));
+        if is_comment
+            && let Some(enc) =
+                label_after(line, "coding:", false).or_else(|| label_after(line, "coding=", false))
         {
             return Some(enc);
         }
     }
     None
+}
+
+/// 剥掉 `<!-- … -->` 注释区段（未闭合的注释剥到片段末尾）：注释里的 `<meta charset=…>`
+/// 不是编码声明。仅用于声明扫描，不承担完整的 HTML 语法解析。
+fn strip_html_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<!--") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 4..];
+        match after.find("-->") {
+            Some(end) => rest = &after[end + 3..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// 在已小写的片段内解析 `key=label` 形式的编码标签；`quoted_only` 为 true 时
+/// 必须带引号（XML 属性），否则容忍无引号写法（HTML meta charset、脚本 coding 行）。
+/// 键后的空白照常允许（`coding: gbk`、`charset = "gbk"`）。
+fn label_after(text: &str, key: &str, quoted_only: bool) -> Option<&'static Encoding> {
+    let i = text.find(key)?;
+    let rest = &text[i + key.len()..];
+    let rest = if quoted_only {
+        rest.trim_start().strip_prefix(['"', '\''])?
+    } else {
+        rest.trim_start_matches([' ', '\t', '"', '\''])
+    };
+    let label: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect();
+    Encoding::for_label(label.as_bytes())
 }
 
 /// UTF-16 采样零错误校验，容忍采样边界切断的代理对：头采样末尾的孤立高代理、尾采样开头的
@@ -399,6 +448,46 @@ fn detect_cache() -> &'static Mutex<ProbeLru<ProbeKey, EncodingInfo>> {
     CACHE.get_or_init(|| Mutex::new(ProbeLru::new(PROBE_CACHE_CAP)))
 }
 
+// ---- 有损解码打开登记 ----
+//
+// 打开路径（编辑缓冲）按所选编码解码文件；源字节解不出来时文本里是 U+FFFD、
+// 残尾字节直接消失。把这样的编辑缓冲原样写回就是丢数据，所以打开时把
+// 「该文件在当前 (len, mtime) 版本下经有损解码打开」登记在案（键与探测缓存同口径，
+// 容量有界），所有写盘入口写盘前统一裁决：拒绝保存，引导用户换编码或先转换。
+
+fn lossy_open_cache() -> &'static Mutex<ProbeLru<ProbeKey, ()>> {
+    static CACHE: OnceLock<Mutex<ProbeLru<ProbeKey, ()>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(ProbeLru::new(LOSSY_OPEN_CAP)))
+}
+
+/// 登记：该文件在当前 (len, mtime) 版本下经有损解码打开。
+pub(crate) fn register_lossy_open(path: &Path) {
+    if let Ok(key) = probe_key(path)
+        && let Ok(mut cache) = lossy_open_cache().lock()
+    {
+        cache.put(key, ());
+    }
+}
+
+/// 裁决：磁盘上这一版的文件是否是有损解码打开的来源。
+pub(crate) fn opened_lossy(path: &Path) -> bool {
+    probe_key(path).is_ok_and(|key| {
+        lossy_open_cache()
+            .lock()
+            .map(|mut cache| cache.get(&key).is_some())
+            .unwrap_or(false)
+    })
+}
+
+/// 成功落盘后清除登记：新版本文件由保存方完整写出，不再是有损来源。
+pub(crate) fn clear_lossy_open(path: &Path) {
+    if let Ok(key) = probe_key(path)
+        && let Ok(mut cache) = lossy_open_cache().lock()
+    {
+        cache.remove(&key);
+    }
+}
+
 /// 头部采样共享缓存：kind_detect 嗅探（≤4KB 窗口）与编码探测
 /// （64KB 窗口）复用同一次文件头读取。键与失效规则同探测缓存 `(path, len, mtime)`，
 /// 按各自窗口截断使用，识别语义不变。
@@ -525,10 +614,19 @@ fn decode_utf32(bytes: &[u8], little_endian: bool) -> (String, bool) {
     (text, had_errors)
 }
 
-/// UTF-8 按名称编码写回（保存用）
+/// UTF-8 按名称编码写回（保存用）。UTF-32 按标量值手工写 4 字节（encoding_rs 无此编码）。
 pub fn encode(text: &str, name: &str) -> Result<Vec<u8>, EncodeError> {
-    if utf32_byte_order(name).is_some() {
-        return Err(EncodeError::Unsupported(name.into()));
+    if let Some(little_endian) = utf32_byte_order(name) {
+        return Ok(text
+            .chars()
+            .flat_map(|ch| {
+                if little_endian {
+                    (ch as u32).to_le_bytes()
+                } else {
+                    (ch as u32).to_be_bytes()
+                }
+            })
+            .collect());
     }
     let enc =
         Encoding::for_label(name.as_bytes()).ok_or_else(|| EncodeError::Unknown(name.into()))?;
@@ -559,6 +657,21 @@ pub fn encode_preserving_bom(
     original: &[u8],
 ) -> Result<Vec<u8>, EncodeError> {
     let mut bytes = encode(text, name)?;
+    // 文件 BOM 与正文开头的 U+FEFF 分开处理：BOM 是文件元信息，只要原文件带 BOM
+    // 就补回——正文本身以 U+FEFF 开头（编码结果恰好以 BOM 字节开头）不是跳过的理由，
+    // 否则带 BOM 文件保存一次就丢掉文件 BOM，再打开时探测退化、正文首字符被吞。
+    // UTF-32：按字节序保留原文件的 4 字节 BOM（无 encoding_rs 身份，先行处理）
+    if let Some(little_endian) = utf32_byte_order(name) {
+        let bom = if little_endian {
+            BOM_UTF32LE
+        } else {
+            BOM_UTF32BE
+        };
+        if original.starts_with(&bom) {
+            bytes.splice(0..0, bom);
+        }
+        return Ok(bytes);
+    }
     let enc =
         Encoding::for_label(name.as_bytes()).ok_or_else(|| EncodeError::Unknown(name.into()))?;
     let bom: &[u8] = if enc == encoding_rs::UTF_8 {
@@ -570,19 +683,15 @@ pub fn encode_preserving_bom(
     } else {
         &[]
     };
-    if !bom.is_empty() && original.starts_with(bom) && !bytes.starts_with(bom) {
+    if !bom.is_empty() && original.starts_with(bom) {
         bytes.splice(0..0, bom.iter().copied());
     }
     Ok(bytes)
 }
 
-/// CSV 写回错误哨兵：编码本身不可写（UTF-32）不是「单元格不可映射」，按写回错误原文透出
-/// （前端按 `Unsupported encoding:` 规则换成人话）；其余仍是 `CSV_UNMAPPABLE:`。
+/// CSV 写回错误哨兵：编码名未知或字符不可映射都归入 `CSV_UNMAPPABLE:`，原因跟在冒号后。
 pub fn csv_encode_error(e: EncodeError) -> String {
-    match e {
-        EncodeError::Unsupported(_) => e.to_string(),
-        e => format!("CSV_UNMAPPABLE:{e}"),
-    }
+    format!("CSV_UNMAPPABLE:{e}")
 }
 
 #[cfg(test)]
@@ -850,16 +959,19 @@ mod tests {
         assert_eq!(lru.get(&3), Some(&"c"));
     }
 
-    /// UTF-32：BOM 级给出规范名（不再落入启发式被当成 UTF-8）、解码手工还原、写回显式拒绝。
+    /// UTF-32：BOM 级给出规范名（不再落入启发式被当成 UTF-8）、解码手工还原、
+    /// 按标量值写回并按字节序保留 BOM。
     #[test]
-    fn utf32_bom_is_named_decoded_and_never_written_back() {
+    fn utf32_bom_is_named_decoded_and_written_back() {
         for (name, little_endian) in [(UTF32LE, true), (UTF32BE, false)] {
-            let mut bytes: Vec<u8> = if little_endian {
-                BOM_UTF32LE.to_vec()
+            let bom: [u8; 4] = if little_endian {
+                BOM_UTF32LE
             } else {
-                BOM_UTF32BE.to_vec()
+                BOM_UTF32BE
             };
-            bytes.extend("A中😀\r\n".chars().map(|ch| ch as u32).flat_map(|u| {
+            let text = "A中😀\r\n";
+            let mut bytes = bom.to_vec();
+            bytes.extend(text.chars().map(|ch| ch as u32).flat_map(|u| {
                 if little_endian {
                     u.to_le_bytes()
                 } else {
@@ -872,11 +984,15 @@ mod tests {
                 (info.name.as_str(), info.source),
                 (name, EncodingSource::Bom)
             );
-            assert_eq!(decode(&bytes, name), ("A中😀\r\n".into(), false));
-            assert_eq!(
-                encode("x", name),
-                Err(EncodeError::Unsupported(name.into()))
-            );
+            assert_eq!(decode(&bytes, name), (text.into(), false));
+            // 按原编码写回：逐字节还原（含 4 字节 BOM 保留）
+            let written = encode_preserving_bom(text, name, &bytes).unwrap();
+            assert_eq!(written, bytes);
+            assert_eq!(decode(&written, name), (text.into(), false));
+            // 原文件无 BOM 时写回不带 BOM
+            let plain = encode(text, name).unwrap();
+            assert!(!plain.starts_with(&bom));
+            assert_eq!(decode(&plain, name), (text.into(), false));
         }
         // 损坏码位：代理区 / 超出范围 / 尾部残字节 → U+FFFD 并标记替换
         let mut bad = BOM_UTF32LE.to_vec();
@@ -886,6 +1002,138 @@ mod tests {
         let (text, had_errors) = decode(&bad, UTF32LE);
         assert_eq!(text, "\u{FFFD}\u{FFFD}");
         assert!(had_errors);
+    }
+
+    /// 文件 BOM 与正文开头的 U+FEFF 分开处理：原文件 = BOM + U+FEFF + 正文时，
+    /// 解码只消费一次文件签名、正文里的 U+FEFF 保留；写回必须重新补上文件 BOM，
+    /// 逐字节往返——不能因「正文编码结果恰好以 BOM 字节开头」就跳过补签名。
+    #[test]
+    fn bom_preserved_even_when_body_starts_with_feff() {
+        for (name, bom) in [
+            ("UTF-8", &b"\xEF\xBB\xBF"[..]),
+            ("UTF-16LE", &[0xFF, 0xFE][..]),
+            ("UTF-16BE", &[0xFE, 0xFF][..]),
+            ("UTF-32LE", &BOM_UTF32LE[..]),
+            ("UTF-32BE", &BOM_UTF32BE[..]),
+        ] {
+            // 原文件：文件 BOM + 正文首字符 U+FEFF + A
+            let original: Vec<u8> = bom
+                .iter()
+                .copied()
+                .chain(encode("\u{FEFF}A", name).unwrap())
+                .collect();
+            let (text, err) = decode(&original, name);
+            assert!(!err, "{name}");
+            assert!(
+                text.starts_with('\u{FEFF}'),
+                "{name}: 正文首字符是正文的 U+FEFF"
+            );
+            // 写回：文件 BOM 照常补上，逐字节还原
+            let written = encode_preserving_bom(&text, name, &original).unwrap();
+            assert_eq!(
+                written, original,
+                "{name}: 文件 BOM + 正文 U+FEFF 逐字节往返"
+            );
+            assert!(decode(&written, name).0.starts_with('\u{FEFF}'), "{name}");
+            // 原文件不带 BOM：写回也不加签名（正文不含 U+FEFF 时字节流无歧义）
+            let plain = encode("A", name).unwrap();
+            assert_eq!(
+                encode_preserving_bom("A", name, &plain).unwrap(),
+                plain,
+                "{name}: 无文件 BOM 时不凭空补签名"
+            );
+            // 正文以 U+FEFF 开头、原文件无 BOM：写回后语义往返（文件签名按目标策略独立处理）
+            let plain_feff = encode(text.as_str(), name).unwrap();
+            let written_feff = encode_preserving_bom(&text, name, &plain_feff).unwrap();
+            assert_eq!(
+                decode(&written_feff, name),
+                (text.clone(), false),
+                "{name}: 正文 U+FEFF 写回后重新打开不丢字"
+            );
+        }
+        // 非 Unicode 编码不受影响：GBK 没有 BOM 概念，写回不添字节
+        let gbk = encode("中文", "GBK").unwrap();
+        assert_eq!(encode_preserving_bom("中文", "GBK", &gbk).unwrap(), gbk);
+    }
+
+    /// HTML 声明的上下文再收紧：源码字符串里的完整 `<meta charset="gbk">`、
+    /// HTML 注释里的标签都不得把文件判成 GBK；注释外的真实标签照常识别。
+    #[test]
+    fn meta_declaration_requires_html_context() {
+        // 源码字符串里出现完整 meta 标签：没有 HTML 文档上下文，不是声明
+        let in_string = "let s = \"<meta charset=\\\"gbk\\\">\"; // 示例\nfn main() {}\n";
+        assert_eq!(from_declaration(in_string.as_bytes()), None);
+        // HTML 注释里的标签：剥掉注释后不再认
+        let in_comment = "<!doctype html><!-- <meta charset=\"gbk\"> --><body>hi</body>";
+        assert_eq!(from_declaration(in_comment.as_bytes()), None);
+        // 注释挡不住注释外的真实标签
+        let mixed = "<html><!-- <meta charset=\"utf-8\"> --><meta charset=\"gbk\">";
+        assert_eq!(from_declaration(mixed.as_bytes()), Some(encoding_rs::GBK));
+        // 上下文必须是文档标签：`<html` 后跟空白或 `>` 才算，形似的前缀不算
+        let not_doc = "<htmlish data=1><meta charset=\"gbk\">";
+        assert_eq!(from_declaration(not_doc.as_bytes()), None);
+    }
+
+    /// 有损打开登记：登记后裁决为真、落盘清除后为假；文件版本（len/mtime）变化后
+    /// 旧登记不再命中——拒绝的是「当前这一版有损解码出来的内容」，不是路径本身。
+    #[test]
+    fn lossy_open_registry_tracks_file_version() {
+        let dir = std::env::temp_dir().join(format!("ZiEdit-enc-lossy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("lossy.txt");
+        std::fs::write(&p, b"\xFF\xFE\x00\x00\x0A\x00\x00\x00").unwrap();
+        assert!(!opened_lossy(&p));
+        register_lossy_open(&p);
+        assert!(opened_lossy(&p));
+        // 外部改写（长度变化）→ 键失配，登记不再命中
+        std::fs::write(&p, b"\xFF\xFE\x00\x00").unwrap();
+        assert!(!opened_lossy(&p));
+        register_lossy_open(&p);
+        clear_lossy_open(&p);
+        assert!(!opened_lossy(&p));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 显式声明的上下文收窄：源码字符串里出现 `charset="gbk"` 字面量不再误判为 GBK；
+    /// 真实的 XML 声明、HTML meta 标签与脚本 coding 注释行仍照常识别。
+    #[test]
+    fn declaration_context_is_narrowed() {
+        // 普通源码：字面量在字符串或注释里，整个文件必须保持 UTF-8
+        let literal = "const url = \"/search?charset=gbk&q=1\"; // charset=\"gbk\" 只是字面量\nfn main() {}\n";
+        let p = fixture("lit8", literal.as_bytes());
+        let info = detect(&p).unwrap();
+        assert_eq!(info.name, "UTF-8");
+        assert_eq!(info.source, EncodingSource::Heuristic);
+        assert!(from_declaration(literal.as_bytes()).is_none());
+        // encoding= 出现在非声明位置也不认
+        let not_xml = "let s = '<?xml encoding=\"gbk\"?>'; // 示例\n";
+        assert!(from_declaration(not_xml.as_bytes()).is_none());
+        // XML：容忍前导空白，只在真实声明之内识别
+        assert_eq!(
+            from_declaration(b"  <?xml version=\"1.0\" encoding=\"gbk\"?>"),
+            Some(encoding_rs::GBK)
+        );
+        assert_eq!(
+            from_declaration(b"<?xml version=\"1.0\"?><root encoding=\"gbk\"/>"),
+            None
+        );
+        // HTML：开头 1KB 内的 meta 标签照常识别，前面不含 charset 的 meta 不挡路
+        let html = "<!doctype html><meta name=\"viewport\" content=\"width=device-width\">\
+                    <meta charset=\"gb2312\"><body>hi";
+        assert_eq!(from_declaration(html.as_bytes()), Some(encoding_rs::GBK));
+        // meta 落在 1KB 之外不再认；1KB 切点落在多字节字符中间也不得出错
+        let mut late = String::from("<html><head>");
+        late.push_str(&"中".repeat(400));
+        late.push_str("<meta charset=\"gbk\">");
+        assert!(from_declaration(late.as_bytes()).is_none());
+        // 脚本 coding 声明：前两行里的注释行照常识别
+        assert_eq!(
+            from_declaration(b"#!/usr/bin/env python3\n# -*- coding: gbk -*-\nprint(1)\n"),
+            Some(encoding_rs::GBK)
+        );
+        // 第三行、或非注释行里的 coding: 不再认
+        assert!(from_declaration(b"x = 1\ny = 2\n# coding: gbk\n").is_none());
+        assert!(from_declaration(b"x = 1 // coding: gbk\ny = 2\n").is_none());
     }
 
     /// 无 BOM UTF-16：采样边界恰把代理对切断（头以高代理结尾、尾以低代理开头）不得漏判。

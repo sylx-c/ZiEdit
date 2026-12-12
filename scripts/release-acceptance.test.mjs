@@ -3,8 +3,57 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { fileEvidence, nativeEvidenceFiles, RELEASE_CHECKS, MARKDOWN_MATRIX_RESULT_COUNT, releaseAcceptance, sameWebviewEnvironment } from './release-acceptance.mjs';
+import {
+  fileEvidence, nativeEvidenceFiles, RELEASE_CHECKS_PATCH, RELEASE_CHECKS_MAJOR,
+  MARKDOWN_PERF_CORE_COUNT, MARKDOWN_PERF_FULL_COUNT, MARKDOWN_FUNCTIONAL_COUNT,
+  WRITING_SMOKE_MIN_MS, WRITING_FULL_MIN_MS, inferReleaseTier, releaseAcceptance, sameWebviewEnvironment,
+} from './release-acceptance.mjs';
 import { writeJson, sha256 } from './build-provenance.mjs';
+
+function makeSource(id, domains = null) {
+  return {
+    sha256: `full-${id}`,
+    productSha256: `prod-${id}`,
+    dirty: false,
+    ...(domains ? { domains } : {}),
+  };
+}
+
+function buildRecords(root, manifest, source, tier = 'patch') {
+  const checks = tier === 'major' ? RELEASE_CHECKS_MAJOR : RELEASE_CHECKS_PATCH;
+  const perfCount = tier === 'major' ? MARKDOWN_PERF_FULL_COUNT : MARKDOWN_PERF_CORE_COUNT;
+  const records = {};
+  for (const kind of checks) {
+    const isPerf = kind === 'markdown-cold' || kind === 'markdown-warm';
+    const isFunc = kind === 'markdown-functional';
+    const report = {
+      kind, verdict: true, platform: 'win32', sourceBefore: source, sourceAfter: source, exeSha256: 'gate-exe',
+      installerSha256: manifest.artifacts[0].sha256, independentEnvironment: true,
+      runUrl: 'https://github.com/test/repo/actions/runs/123',
+      durationMs: kind === 'writing-20min' ? WRITING_FULL_MIN_MS : WRITING_SMOKE_MIN_MS,
+      files: [fileEvidence(root, path.join(root, 'native.json'))],
+      ...(isPerf ? {
+        matrix: {
+          mode: 'perf', corpusSet: tier === 'major' ? 'full' : 'core', verdict: true, displayChanged: false,
+          webviewEnvironment: { scale: 1, gpu: 'GPU' },
+          results: Array.from({ length: perfCount }, () => ({ verdict: true })),
+        },
+      } : {}),
+      ...(isFunc ? {
+        matrix: {
+          mode: 'functional', verdict: true, displayChanged: false,
+          webviewEnvironment: { scale: 1, gpu: 'GPU' },
+          results: Array.from({ length: MARKDOWN_FUNCTIONAL_COUNT }, () => ({ verdict: true })),
+        },
+      } : {}),
+      days: [{ date: '2026-01-01', minutes: 10, tester: 'Tester', notes: 'editing, Markdown, formats', blockers: 0 }],
+    };
+    const file = path.join(root, kind + '.json');
+    writeJson(file, report);
+    records[kind] = fileEvidence(root, file);
+  }
+  return records;
+}
 
 test('热轮覆盖共享位置报告不使冷轮独立证据失效，修改冷轮副本仍能检出', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ziedit-native-evidence-'));
@@ -21,76 +70,120 @@ test('热轮覆盖共享位置报告不使冷轮独立证据失效，修改冷�
   } finally { fs.rmSync(root, { recursive: true }); }
 });
 
-test('工程通过只产生候选，必须同源、同包、全部验收才能允许发布', () => {
-  assert.equal(MARKDOWN_MATRIX_RESULT_COUNT, 28, '矩阵 = 18 份 surfaces + 10 项门禁（006 的 13 份 + 009 的 5 份语料与 3 项门禁）');
+test('档位推导与冷热/功能拆分口径：patch 需 8 份核心语料 + 9 项单轮功能 + 3 分钟写作；major 需 18 份全量 + 20 分钟写作', () => {
+  assert.equal(MARKDOWN_PERF_CORE_COUNT, 8);
+  assert.equal(MARKDOWN_PERF_FULL_COUNT, 18);
+  assert.equal(MARKDOWN_FUNCTIONAL_COUNT, 9);
+  assert.equal(inferReleaseTier({ version: '1.0.0' }), 'major');
+  assert.equal(inferReleaseTier({ version: '1.1.0' }), 'major');
+  assert.equal(inferReleaseTier({ version: '1.0.2' }), 'patch');
+  assert.equal(inferReleaseTier({ version: '1.0.2', releaseTier: 'major' }), 'major');
+
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ziedit-acceptance-'));
   try {
     fs.writeFileSync(path.join(root, 'setup.exe'), 'installer');
     fs.writeFileSync(path.join(root, 'native.json'), 'actual observations');
-    const source = { sha256: 'source', dirty: false };
-    const manifest = { status: 'candidate', channel: 'release', platform: 'win32', sourceBefore: source, sourceAfter: source,
-      artifacts: [fileEvidence(root, path.join(root, 'setup.exe'))] };
-    assert.equal(releaseAcceptance(root, manifest).releaseReady, false);
-    const records = {};
-    for (const kind of RELEASE_CHECKS) {
-      const report = { kind, verdict: true, platform: 'win32', sourceBefore: source, sourceAfter: source, exeSha256: 'gate-exe',
-        installerSha256: manifest.artifacts[0].sha256, independentEnvironment: true, runUrl: 'https://github.com/test/repo/actions/runs/123',
-        durationMs: 1200000, files: [fileEvidence(root, path.join(root, 'native.json'))],
-        matrix: { verdict: true, displayChanged: false, webviewEnvironment: { scale: 1, gpu: 'GPU' }, results: Array.from({ length: MARKDOWN_MATRIX_RESULT_COUNT }, () => ({ verdict: true })) },
-        days: [{ date: '2026-01-01', minutes: 60, tester: 'Tester', notes: 'editing, Markdown, formats', blockers: 0 }] };
-      const file = path.join(root, kind + '.json'); writeJson(file, report); records[kind] = fileEvidence(root, file);
-    }
-    assert.equal(releaseAcceptance(root, manifest, records).releaseReady, true);
-    // 2026-11-28 所有者决定：验收中途断开 / 重连远程桌面、刷新率 / 分辨率 / 缩放变化只记录、不否决——
-    // 冷热两轮是同一个 EXE、各子项按自身判据通过时，显示环境变化与冷热环境不同都照常放行。
-    const coldFile0 = path.join(root, 'markdown-cold.json'), warmFile0 = path.join(root, 'markdown-warm.json');
-    const coldOriginal = JSON.parse(fs.readFileSync(coldFile0, 'utf8')), warmOriginal = JSON.parse(fs.readFileSync(warmFile0, 'utf8'));
-    const remote = { refreshRate: 32, width: 2560, height: 1440 }, local = { refreshRate: 60, width: 1920, height: 1080 };
-    writeJson(coldFile0, { ...coldOriginal, matrix: { ...coldOriginal.matrix, displayChanged: true, display: remote, displayEnd: local,
-      webviewEnvironment: { scale: 1.25, gpu: 'ANGLE (NVIDIA)' } } });
-    writeJson(warmFile0, { ...warmOriginal, matrix: { ...warmOriginal.matrix, displayChanged: true, display: local, displayEnd: local,
-      webviewEnvironment: { scale: 1, gpu: 'ANGLE (Intel)' } } });
-    records['markdown-cold'] = fileEvidence(root, coldFile0); records['markdown-warm'] = fileEvidence(root, warmFile0);
-    assert.equal(releaseAcceptance(root, manifest, records).releaseReady, true);
-    // 冷热两轮必须是同一个 EXE：这一条仍然拦截
-    writeJson(warmFile0, { ...warmOriginal, exeSha256: 'another-exe' });
-    records['markdown-warm'] = fileEvidence(root, warmFile0);
-    const mixed = releaseAcceptance(root, manifest, records);
+    const source = makeSource('v1', { markdown: 'm1', formats: 'f1', recovery: 'r1', shell: 's1', metadata: 'meta1' });
+    const patchManifest = {
+      version: '1.0.2', status: 'candidate', channel: 'release', platform: 'win32',
+      sourceBefore: source, sourceAfter: source, artifacts: [fileEvidence(root, path.join(root, 'setup.exe'))],
+    };
+    assert.equal(releaseAcceptance(root, patchManifest).releaseReady, false);
+
+    const patchRecords = buildRecords(root, patchManifest, source, 'patch');
+    const patchResult = releaseAcceptance(root, patchManifest, patchRecords);
+    assert.equal(patchResult.releaseTier, 'patch');
+    assert.equal(patchResult.releaseReady, true);
+
+    // 同一份 patch 证据用于 major（1.1.0）必须拒绝（8 份语料不足 18 份、3 分钟不足 20 分钟）
+    const majorManifest = { ...patchManifest, version: '1.1.0' };
+    const rejectedMajor = releaseAcceptance(root, majorManifest, patchRecords);
+    assert.equal(rejectedMajor.releaseTier, 'major');
+    assert.equal(rejectedMajor.releaseReady, false);
+    assert.equal(rejectedMajor.checks['markdown-cold'].status, 'failed');
+    assert.equal(rejectedMajor.checks['writing-20min'].status, 'pending');
+
+    // major 补齐 18 份全量语料与 20 分钟写作后放行；且同一份 major 证据向下兼容 patch 档位（大包含小）
+    const majorRecords = buildRecords(root, majorManifest, source, 'major');
+    assert.equal(releaseAcceptance(root, majorManifest, majorRecords).releaseReady, true);
+    assert.equal(releaseAcceptance(root, patchManifest, majorRecords).releaseReady, true);
+
+    // 显示环境变化只留档不否决；冷热 EXE 不一致仍严格拦截
+    const coldFile = path.join(root, 'markdown-cold.json'), warmFile = path.join(root, 'markdown-warm.json');
+    const coldOrig = JSON.parse(fs.readFileSync(coldFile, 'utf8'));
+    const warmOrig = JSON.parse(fs.readFileSync(warmFile, 'utf8'));
+    writeJson(coldFile, { ...coldOrig, matrix: { ...coldOrig.matrix, displayChanged: true, webviewEnvironment: { scale: 1.25, gpu: 'ANGLE (NVIDIA)' } } });
+    writeJson(warmFile, { ...warmOrig, matrix: { ...warmOrig.matrix, displayChanged: true, webviewEnvironment: { scale: 1, gpu: 'ANGLE (Intel)' } } });
+    patchRecords['markdown-cold'] = fileEvidence(root, coldFile);
+    patchRecords['markdown-warm'] = fileEvidence(root, warmFile);
+    assert.equal(releaseAcceptance(root, patchManifest, patchRecords).releaseReady, true);
+
+    writeJson(warmFile, { ...warmOrig, exeSha256: 'another-exe' });
+    patchRecords['markdown-warm'] = fileEvidence(root, warmFile);
+    const mixed = releaseAcceptance(root, patchManifest, patchRecords);
     assert.equal(mixed.releaseReady, false);
-    assert.equal(mixed.checks['markdown-warm'].status, 'failed');
     assert.match(mixed.checks['markdown-warm'].reason, /EXE/);
-    writeJson(coldFile0, coldOriginal); records['markdown-cold'] = fileEvidence(root, coldFile0);
-    writeJson(warmFile0, warmOriginal); records['markdown-warm'] = fileEvidence(root, warmFile0);
-    assert.equal(releaseAcceptance(root, manifest, records).releaseReady, true);
-    // 旧 19 项报告不得因共享常量迁移而被误放行；恢复后其余证据仍应独立有效。
-    const coldFile = path.join(root, 'markdown-cold.json'), coldReport = JSON.parse(fs.readFileSync(coldFile, 'utf8'));
-    writeJson(coldFile, { ...coldReport, matrix: { ...coldReport.matrix, results: coldReport.matrix.results.slice(0, 19) } });
-    records['markdown-cold'] = fileEvidence(root, coldFile);
-    assert.equal(releaseAcceptance(root, manifest, records).checks['markdown-cold'].status, 'failed');
-    writeJson(coldFile, coldReport); records['markdown-cold'] = fileEvidence(root, coldFile);
-    // 产品源码指纹相同、只是测试脚本 / 文档变了（全量 sha256 不同）：证据仍有效——验收按产品指纹比对；产品指纹不同才作废
-    const productOnly = { productSha256: 'product-a', sha256: 'with-docs-1', dirty: false };
-    writeJson(coldFile, { ...coldReport, sourceBefore: productOnly, sourceAfter: productOnly });
-    records['markdown-cold'] = fileEvidence(root, coldFile);
-    const docOnlyManifest = { ...manifest, sourceBefore: { productSha256: 'product-a', sha256: 'with-docs-2', dirty: false }, sourceAfter: { productSha256: 'product-a', sha256: 'with-docs-2' } };
-    assert.equal(releaseAcceptance(root, docOnlyManifest, records).checks['markdown-cold'].status, 'passed');
-    writeJson(coldFile, { ...coldReport, sourceBefore: { productSha256: 'product-b', sha256: 'x' }, sourceAfter: { productSha256: 'product-b', sha256: 'x' } });
-    records['markdown-cold'] = fileEvidence(root, coldFile);
-    assert.equal(releaseAcceptance(root, docOnlyManifest, records).checks['markdown-cold'].status, 'failed');
-    writeJson(coldFile, coldReport); records['markdown-cold'] = fileEvidence(root, coldFile);
-    assert.equal(releaseAcceptance(root, manifest, records).releaseReady, true);
-    // 只跑了子集的矩阵（环境里残留 ZIEDIT_MATRIX_ONLY 时 run-md-matrix 会只跑一部分并打印 PASS）不算整轮验收
-    writeJson(coldFile, { ...coldReport, matrix: { ...coldReport.matrix, partial: true } });
-    records['markdown-cold'] = fileEvidence(root, coldFile);
-    assert.equal(releaseAcceptance(root, manifest, records).checks['markdown-cold'].status, 'failed');
-    writeJson(coldFile, coldReport); records['markdown-cold'] = fileEvidence(root, coldFile);
-    assert.equal(releaseAcceptance(root, { ...manifest, sourceBefore: { ...source, dirty: true } }, records).releaseReady, false);
-    assert.equal(releaseAcceptance(root, { ...manifest, channel: 'dev' }, records).releaseReady, false);
-    assert.equal(releaseAcceptance(root, manifest, { ...records, 'markdown-warm': records['markdown-cold'] }).releaseReady, false);
+    writeJson(warmFile, warmOrig); patchRecords['markdown-warm'] = fileEvidence(root, warmFile);
+
+    // partial 子集、功能模式冒充性能模式、脏工作树、篡改文件、替换安装包全部拒绝
+    writeJson(coldFile, { ...coldOrig, matrix: { ...coldOrig.matrix, partial: true } });
+    patchRecords['markdown-cold'] = fileEvidence(root, coldFile);
+    assert.equal(releaseAcceptance(root, patchManifest, patchRecords).checks['markdown-cold'].status, 'failed');
+
+    writeJson(coldFile, { ...coldOrig, matrix: { ...coldOrig.matrix, mode: 'functional' } });
+    patchRecords['markdown-cold'] = fileEvidence(root, coldFile);
+    assert.equal(releaseAcceptance(root, patchManifest, patchRecords).checks['markdown-cold'].status, 'failed');
+    writeJson(coldFile, coldOrig); patchRecords['markdown-cold'] = fileEvidence(root, coldFile);
+
+    assert.equal(releaseAcceptance(root, { ...patchManifest, sourceBefore: { ...source, dirty: true } }, patchRecords).releaseReady, false);
+    assert.equal(releaseAcceptance(root, { ...patchManifest, channel: 'dev' }, patchRecords).releaseReady, false);
+    assert.equal(releaseAcceptance(root, patchManifest, { ...patchRecords, 'markdown-warm': patchRecords['markdown-cold'] }).releaseReady, false);
     fs.writeFileSync(path.join(root, 'native.json'), 'modified observations');
-    assert.equal(releaseAcceptance(root, manifest, records).releaseReady, false);
+    assert.equal(releaseAcceptance(root, patchManifest, patchRecords).releaseReady, false);
+    fs.writeFileSync(path.join(root, 'native.json'), 'actual observations');
     fs.writeFileSync(path.join(root, 'setup.exe'), 'different package');
-    assert.equal(releaseAcceptance(root, manifest, records).releaseReady, false);
+    assert.equal(releaseAcceptance(root, patchManifest, patchRecords).releaseReady, false);
+  } finally { fs.rmSync(root, { recursive: true }); }
+});
+
+test('按模块域复用证据：改 Markdown 只作废 Markdown 相关项，formats 与 data-safety 保持有效；改版本号不作废业务原生项', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ziedit-domain-reuse-'));
+  try {
+    fs.writeFileSync(path.join(root, 'setup.exe'), 'installer-v1');
+    fs.writeFileSync(path.join(root, 'native.json'), 'obs');
+    const s1 = makeSource('1', { markdown: 'm1', formats: 'f1', recovery: 'r1', shell: 's1', metadata: 'meta1' });
+    const m1 = {
+      version: '1.0.2', status: 'candidate', channel: 'release', platform: 'win32',
+      sourceBefore: s1, sourceAfter: s1, artifacts: [fileEvidence(root, path.join(root, 'setup.exe'))],
+    };
+    const records = buildRecords(root, m1, s1, 'patch');
+
+    // 场景 A：仅修改 Markdown（例如修表格 1px 偏移）→ markdown 与 writing/resources 失效，formats 与 data-safety 继续通过并标 reused
+    const sMdFix = makeSource('2', { markdown: 'm2', formats: 'f1', recovery: 'r1', shell: 's1', metadata: 'meta1' });
+    const mMdFix = { ...m1, sourceBefore: sMdFix, sourceAfter: sMdFix };
+    const afterMdFix = releaseAcceptance(root, mMdFix, records);
+    assert.equal(afterMdFix.releaseReady, false);
+    assert.equal(afterMdFix.checks['markdown-cold'].status, 'failed');
+    assert.equal(afterMdFix.checks['markdown-functional'].status, 'failed');
+    assert.equal(afterMdFix.checks['writing-smoke'].status, 'failed');
+    assert.equal(afterMdFix.checks.resources.status, 'failed');
+    assert.equal(afterMdFix.checks.engineering.status, 'failed'); // 始终绑定精确候选
+    assert.equal(afterMdFix.checks.formats.status, 'passed');
+    assert.equal(afterMdFix.checks.formats.reused, true);
+    assert.equal(afterMdFix.checks['data-safety'].status, 'passed');
+    assert.equal(afterMdFix.checks['data-safety'].reused, true);
+
+    // 场景 B：仅修改版本号/许可（metadata 域变更）→ 全部业务原生验收继续有效，只需重跑工程/装包/CI/试用
+    const sMeta = makeSource('3', { markdown: 'm1', formats: 'f1', recovery: 'r1', shell: 's1', metadata: 'meta2' });
+    const mMeta = { ...m1, version: '1.0.3', sourceBefore: sMeta, sourceAfter: sMeta };
+    const afterMeta = releaseAcceptance(root, mMeta, records);
+    for (const id of ['markdown-cold', 'markdown-warm', 'markdown-functional', 'formats', 'resources', 'data-safety', 'writing-smoke']) {
+      assert.equal(afterMeta.checks[id].status, 'passed', `${id} 应跨 metadata 复用`);
+      assert.equal(afterMeta.checks[id].reused, true);
+    }
+    for (const id of ['engineering', 'installed-package', 'windows-ci', 'trial-two-days']) {
+      assert.equal(afterMeta.checks[id].status, 'failed', `${id} 必须严格绑定当前候选`);
+    }
   } finally { fs.rmSync(root, { recursive: true }); }
 });
 

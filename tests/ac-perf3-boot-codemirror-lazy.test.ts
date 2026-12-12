@@ -4,7 +4,10 @@
 // 构建图结论（本地取证）：首屏静态闭包仅 index/core/markdown-it。
 // 本锁防回漂：若有人把 scroll-surface 改回运行期 import，codemirror 重新进入首屏图，此测试红。
 import { expect, it } from 'vitest';
+import ts from 'typescript';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { shellSource, shellSources } from './shell-sources';
 
 const read = (p: string): string => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
@@ -81,4 +84,98 @@ it('视图模块不引用右轨容器、不自行挂接缩略图；渲染面不�
   expect(ruler).not.toMatch(/rail\.style\.display/);
   // 开关动作与自动收起只经宿主配置，不再有逐视图分支
   expect(shellSources().join('\n')).not.toMatch(/setMinimapVisible|setMinimapAutoHideShort|attachMinimap|detachMinimap|reattachMinimap|hasMinimap/);
+});
+
+// ── 首屏静态闭包硬断言（黑名单全量核对，不再只抽查壳层模块） ──
+// 从 src/main.ts 出发递归追踪全部会产生运行时模块边的静态 import（TS AST：值导入、副作用导入、
+// 非 type 的值再出口），闭包内不得出现任何重依赖。语种词典按源契约只要求「不得同时静态导入」，
+// 这里保留更严口径：任一语种词典进入闭包即判红——首屏只应加载当前语种，词典只允许经 i18n.ts
+// 的动态 import 按语种加载，任一静态进入都意味着语种拆包在某条边上失效。
+// 另一口径（本图不覆盖，勿混淆）：CSS 的 @import / url() 与构建器把动态边合入静态 chunk 的结果
+// 都不在源码模块图里——CSS 资源由构建期核算（scripts/bundle-budget.mjs 的产物口径），动态边静态化
+// 由产物 chunk 图核对，此处只锁源码层面的静态闭包。
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+
+/** TS AST 解析静态导入/再导出的模块说明符：只有会产生运行时模块边的写法才算首屏闭包边——
+ *  值导入（`import {x} from`）、副作用导入（`import './x'`）、非 type 的值再出口（`export {x} from`）。
+ *  `import type` 与 `export type ... from` 编译期擦除，不算边。AST 取词不受行首缩进、跨行换行、
+ *  注释位置影响（此前的逐行正则在这些写法上有盲区）。 */
+function staticImportSpecifiers(src: string): Array<{ spec: string; kind: string }> {
+  const out: Array<{ spec: string; kind: string }> = [];
+  const source = ts.createSourceFile('closure.ts', src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      if (!node.importClause) out.push({ spec: node.moduleSpecifier.text, kind: 'side-effect' });
+      else if (!node.importClause.isTypeOnly) out.push({ spec: node.moduleSpecifier.text, kind: 'value' });
+    } else if (
+      ts.isExportDeclaration(node) && !node.isTypeOnly &&
+      node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      out.push({ spec: node.moduleSpecifier.text, kind: 'reexport' });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return out;
+}
+
+/** 相对说明符 → 仓库内 .ts 文件路径；解析不出（裸包名 / 非源码 / CSS 等资源）返回 null */
+function resolveLocal(fromFile: string, spec: string): string | null {
+  if (!spec.startsWith('.')) return null;
+  let base = posix.normalize(posix.join(posix.dirname(fromFile), spec));
+  for (const candidate of [`${base}.ts`, `${base}/index.ts`, base]) {
+    if (existsSync(join(ROOT, candidate)) && candidate.endsWith('.ts')) return candidate;
+  }
+  return null;
+}
+
+/** 重依赖包黑名单：包名及其 `/` 子路径都算命中（项目实际使用 `pdfjs-dist/build/pdf.mjs` 这类子路径导入）。
+ *  `@codemirror/`、`prosemirror-` 是前缀形态已覆盖子路径；markdown-it、pdfjs-dist、docx-preview 按
+ *  「精确包名或其 `/` 子路径」匹配——`markdown-it-x` 这类无关包不得误伤。 */
+const BANNED_PACKAGES = /^(@codemirror\/|prosemirror-|markdown-it(?:\/|$)|pdfjs-dist(?:\/|$)|docx-preview(?:\/|$))/;
+const BANNED_FILES = [
+  'src/markdown-view/export-ir.ts',
+  'src/markdown-view/export-figures.ts',
+  'src/pdf-view/view.ts',
+];
+
+it('首屏静态闭包（自 main.ts 递归）不含任何重依赖与语种词典', () => {
+  const violations: string[] = [];
+  const seen = new Set<string>(['src/main.ts']);
+  const queue = ['src/main.ts'];
+  while (queue.length > 0) {
+    const file = queue.pop()!;
+    const src = readFileSync(join(ROOT, file), 'utf8');
+    for (const { spec } of staticImportSpecifiers(src)) {
+      if (BANNED_PACKAGES.test(spec)) violations.push(`${file} -> ${spec}`);
+      const local = resolveLocal(file, spec);
+      if (!local) continue;
+      if (BANNED_FILES.includes(local)) violations.push(`${file} -> ${local}`);
+      // 更严口径：任一语种词典进入闭包即失败（源契约只禁双份同入，见上文说明）
+      if (local === 'src/common/i18n/zh-CN.ts' || local === 'src/common/i18n/en-US.ts') violations.push(`${file} -> ${local}`);
+      if (!seen.has(local)) { seen.add(local); queue.push(local); }
+    }
+  }
+  expect(seen.size, '闭包应已覆盖启动路径').toBeGreaterThan(5);
+  expect(violations, violations.join('\n')).toEqual([]);
+});
+
+// 黑名单与本地解析的口径反例（防漏报回归）：匹配只认包名及其 `/` 子路径，形近包名不得误伤；
+// 本地模块按项目规则（相对路径、省略扩展名）解析，解析不出的裸包名不进闭包但也不得算本地边。
+it('重依赖黑名单按包名及其子路径匹配：子路径导入判红，形近包名不误伤', () => {
+  const banned = ['pdfjs-dist', 'pdfjs-dist/build/pdf.mjs', 'markdown-it/lib/index.mjs', 'docx-preview', 'docx-preview/dist/style.css', '@codemirror/view', 'prosemirror-model'];
+  const allowed = ['markdown-it-x', 'pdfjs-dist-legacy', 'docx-preview-types', 'codemirror-x', 'prosemirrorx'];
+  for (const spec of banned) expect(BANNED_PACKAGES.test(spec), spec).toBe(true);
+  for (const spec of allowed) expect(BANNED_PACKAGES.test(spec), spec).toBe(false);
+});
+
+it('本地模块解析按项目规则跟踪：相对路径与省略扩展名；裸包名与无 index 的目录不是本地边', () => {
+  expect(resolveLocal('src/shell/app.ts', './autosave')).toBe('src/shell/autosave.ts');
+  expect(resolveLocal('src/shell/app.ts', '../common/i18n')).toBe('src/common/i18n.ts');
+  expect(resolveLocal('src/main.ts', './shell/app')).toBe('src/shell/app.ts');
+  // 漏解析会把一条真实闭包边当成外部包放过：省略扩展名与 ./ 前缀是项目里的主流写法
+  expect(resolveLocal('src/common/i18n.ts', './i18n/zh-CN')).toBe('src/common/i18n/zh-CN.ts');
+  expect(resolveLocal('src/main.ts', 'vue')).toBeNull();
+  expect(resolveLocal('src/main.ts', './common')).toBeNull(); // src/common 无 index.ts：不得误解析成目录
 });

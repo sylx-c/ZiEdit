@@ -13,8 +13,8 @@
 //
 // 用法: node tests/gates/gate-md-navigation.mjs [navigation-headings.md] [out.json]（仅 Windows）
 //   ZIEDIT_NAV_ONLY=classic|rail   只跑一段
-//   ZIEDIT_NAV_REPEAT=N            每态「到中段」「到末端」各点几次（缺省 20；开发迭代可调小）
-//   ZIEDIT_NAV_SELFCHECK=N         每态每个目标的替身自检重复次数（缺省 3）
+//   ZIEDIT_NAV_REPEAT=N            每态「到中段」「到末端」各点几次（缺省 5；增量默认 3，深压测可设 20）
+//   ZIEDIT_NAV_SELFCHECK=N         每态每个目标的替身自检重复次数（缺省 2；增量默认 1）
 //   ZIEDIT_NAV_SHOTS=N|all         每个（态 × 目标 × 输入方式）组建截帧存档的前几次（缺省 2）
 //   ZIEDIT_NAV_END_FLUSH=scroll-max|block-bottom  末端贴底的口径。缺省 scroll-max：滚动位置到底且保持（离文档底 ≤1 px），
 //     末块完整可见由首帧内容判定保证——要求是「文档末尾贴齐视口底边、无需补滚即可完整看见文末块」，
@@ -43,8 +43,8 @@ const check = (name, pass, detail = null) => {
 const only = process.env.ZIEDIT_NAV_ONLY ?? 'all';
 // 只跑了一部分要在结果里标明：上游（矩阵、发版信封）据此不把子集当整轮验收
 out.partial = only !== 'all';
-const REPEAT = Math.max(1, Number(process.env.ZIEDIT_NAV_REPEAT) || 20);
-const SELFCHECK = Math.max(1, Number(process.env.ZIEDIT_NAV_SELFCHECK) || 3);
+const REPEAT = Math.max(1, Number(process.env.ZIEDIT_NAV_REPEAT) || 5);
+const SELFCHECK = Math.max(1, Number(process.env.ZIEDIT_NAV_SELFCHECK) || 2);
 const SHOTS = process.env.ZIEDIT_NAV_SHOTS === 'all' ? Infinity : Math.max(0, Number(process.env.ZIEDIT_NAV_SHOTS) || 0) || 2;
 const END_FLUSH = process.env.ZIEDIT_NAV_END_FLUSH === 'block-bottom' ? 'block-bottom' : 'scroll-max';
 

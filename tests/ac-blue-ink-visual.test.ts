@@ -102,7 +102,7 @@ describe('工作台美术细节 · 保留原布局与六主题', () => {
     document.body.appendChild(entry);
     entry.focus();
     const reg = new ActionRegistry();
-    reg.add({ id: 'view.theme', label: 'theme.title', run: () => undefined });
+    reg.add({ id: 'view.theme', label: 'theme.title', group: 'view', run: () => undefined });
     openPalette(reg);
     const input = document.querySelector<HTMLInputElement>('.cmd-input')!;
     const list = document.querySelector('.cmd-list')!;

@@ -165,32 +165,35 @@ pub fn respond(app: &tauri::AppHandle, request: Request<Vec<u8>>) -> Response<Ve
     serve(&state, &request)
 }
 
-/// 输出路径裁决：设备路径、系统目录、盘符根与相对路径一律拒绝。
-pub fn is_allowed_output_path(path: &str) -> bool {
+/// 输出路径裁决：设备路径、系统目录、盘符根与相对路径一律拒绝。返回裁决后的完整输出路径——父目录已按
+/// 文件系统的实际语义解析（符号链接、`..` 都已落地）。调用方必须用它建临时文件和最终文件，不能再拿
+/// 调用方给的原始字符串：否则「校验的目录」和「实际写入的目录」可能是两个地方。
+pub fn allowed_output_path(path: &str) -> Result<PathBuf, &'static str> {
+    const INVALID: &str = "EXPORT_PATH_INVALID";
     let trimmed = path.trim();
     if trimmed.is_empty() {
-        return false;
+        return Err(INVALID);
     }
-    if crate::paths::reject_device_path(trimmed).is_err() {
-        return false;
-    }
+    crate::paths::reject_device_path(trimmed).map_err(|_| INVALID)?;
     let candidate = Path::new(trimmed);
     if !candidate.is_absolute() {
-        return false;
+        return Err(INVALID);
     }
     let Some(parent) = candidate.parent() else {
-        return false;
+        return Err(INVALID);
     };
     if parent.as_os_str().is_empty() || !parent.is_dir() {
-        return false;
+        return Err(INVALID);
     }
-    if candidate
-        .file_name()
-        .is_none_or(|name| name.to_string_lossy().trim().is_empty())
-    {
-        return false;
+    let Some(name) = candidate.file_name() else {
+        return Err(INVALID);
+    };
+    if name.to_string_lossy().trim().is_empty() {
+        return Err(INVALID);
     }
-    crate::paths::validate_storage_dir(parent.to_string_lossy().as_ref()).is_ok()
+    let dir = crate::paths::validate_document_dir(parent.to_string_lossy().as_ref())
+        .map_err(|_| INVALID)?;
+    Ok(dir.join(name))
 }
 
 struct PrintGuard<'a> {
@@ -255,9 +258,10 @@ pub fn print_to_pdf(
     images: Vec<PrintImage>,
     output: &Path,
 ) -> Result<u64, String> {
-    if !is_allowed_output_path(output.to_string_lossy().as_ref()) {
-        return Err("EXPORT_PATH_INVALID".into());
-    }
+    // 裁决后的输出路径：父目录已按文件系统的实际语义解析，临时文件与最终文件都建在它上面——
+    // 校验的目录与实际写入的目录必须是同一个。
+    let output = allowed_output_path(output.to_string_lossy().as_ref())
+        .map_err(|_| "EXPORT_PATH_INVALID".to_string())?;
     let mut tmp_name = output
         .file_name()
         .ok_or_else(|| "EXPORT_PATH_INVALID".to_string())?
@@ -414,7 +418,7 @@ pub fn print_to_pdf(
     if bytes == 0 {
         return Err("EXPORT_IO:empty-pdf".into());
     }
-    std::fs::rename(&tmp, output).map_err(|error| format!("EXPORT_IO:{error}"))?;
+    std::fs::rename(&tmp, &output).map_err(|error| format!("EXPORT_IO:{error}"))?;
     Ok(bytes)
 }
 
@@ -546,6 +550,26 @@ fn print_file_uri(path: &Path) -> Result<String, String> {
         .map_err(|_| "EXPORT_PRINT_UNAVAILABLE".to_string())
 }
 
+/// 「打印到文件」虚拟打印机的名字随 locale 变化（由 GTK 自己翻译）。导出 PDF 必须选中这台打印机：
+/// 名字取 GTK 翻译目录里当前 locale 下的同一串，不写死英文。
+#[cfg(target_os = "linux")]
+fn file_printer_name() -> String {
+    gtk::glib::dgettext(Some("gtk30"), "Print to File").to_string()
+}
+
+/// A4 纵向、四边页边距归零：版心只由打印页样式里的 `@page` 规则决定，各平台同一份。
+#[cfg(target_os = "linux")]
+fn a4_page_setup() -> gtk::PageSetup {
+    let setup = gtk::PageSetup::new();
+    setup.set_paper_size(&gtk::PaperSize::new(Some("iso_a4")));
+    setup.set_orientation(gtk::PageOrientation::Portrait);
+    setup.set_top_margin(0.0, gtk::Unit::Mm);
+    setup.set_bottom_margin(0.0, gtk::Unit::Mm);
+    setup.set_left_margin(0.0, gtk::Unit::Mm);
+    setup.set_right_margin(0.0, gtk::Unit::Mm);
+    setup
+}
+
 #[cfg(target_os = "linux")]
 fn linux_print(window: &tauri::WebviewWindow, tmp: &Path, started: Instant) -> Result<(), String> {
     use webkit2gtk::PrintOperationExt;
@@ -561,10 +585,11 @@ fn linux_print(window: &tauri::WebviewWindow, tmp: &Path, started: Instant) -> R
             }
             let operation = webkit2gtk::PrintOperation::new(&view);
             let settings = gtk::PrintSettings::new();
-            settings.set_printer("Print to File");
+            settings.set_printer(&file_printer_name());
             settings.set("output-file-format", Some("pdf"));
             settings.set("output-uri", Some(uri.as_str()));
             operation.set_print_settings(&settings);
+            operation.set_page_setup(&a4_page_setup());
             let finished_tx = print_tx.clone();
             operation.connect_finished(move |_| {
                 let _ = finished_tx.send(Ok(()));
@@ -700,23 +725,62 @@ mod tests {
 
     #[test]
     fn rejects_invalid_output_paths() {
-        assert!(!is_allowed_output_path("relative.pdf"));
-        assert!(!is_allowed_output_path(""));
+        assert!(allowed_output_path("relative.pdf").is_err());
+        assert!(allowed_output_path("").is_err());
         #[cfg(windows)]
         {
-            assert!(!is_allowed_output_path(r"C:\"));
-            assert!(!is_allowed_output_path(r"C:\Windows\System32\out.pdf"));
-            assert!(!is_allowed_output_path(r"\\.\NUL"));
+            assert!(allowed_output_path(r"C:\").is_err());
+            assert!(allowed_output_path(r"C:\Windows\System32\out.pdf").is_err());
+            assert!(allowed_output_path(r"\\.\NUL").is_err());
             let temp = std::env::temp_dir().join("ziedit-output-check.pdf");
-            assert!(is_allowed_output_path(temp.to_string_lossy().as_ref()));
+            // 返回的是裁决后的路径：父目录已解析成真实目录，文件名保持不变
+            let resolved = allowed_output_path(temp.to_string_lossy().as_ref()).unwrap();
+            assert_eq!(resolved.file_name(), temp.file_name());
+            assert!(resolved.parent().is_some_and(|dir| dir.is_dir()));
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         {
-            assert!(!is_allowed_output_path("/"));
-            assert!(!is_allowed_output_path("/etc/out.pdf"));
-            // 非 Windows 的临时目录落在禁用的系统前缀下（/tmp、/var），必须同样拒绝。
+            assert!(allowed_output_path("/").is_err());
+            assert!(allowed_output_path("/etc/out.pdf").is_err());
+            // 临时目录放行：导出到 /tmp 下的文档是常规用法
             let temp = std::env::temp_dir().join("ziedit-output-check.pdf");
-            assert!(!is_allowed_output_path(temp.to_string_lossy().as_ref()));
+            assert!(allowed_output_path(temp.to_string_lossy().as_ref()).is_ok());
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
+        {
+            assert!(allowed_output_path("/").is_err());
+            assert!(allowed_output_path("/etc/out.pdf").is_err());
+            // 系统临时目录落在禁用的系统前缀下（/private/var），不在放行区，必须同样拒绝
+            let temp = std::env::temp_dir().join("ziedit-output-check.pdf");
+            assert!(allowed_output_path(temp.to_string_lossy().as_ref()).is_err());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "GTK 对象要求在主线程且已初始化 GTK：在图形会话里用 --ignored --test-threads=1 显式运行"]
+    fn linux_pdf_export_targets_the_file_printer_on_borderless_a4() {
+        // 「打印到文件」的名字与 GTK 文件后端取自同一串译文：非空，C locale 下就是英文原名
+        assert!(!file_printer_name().trim().is_empty());
+        gtk::init().expect("GTK init on the main thread of a graphical session");
+        let setup = a4_page_setup();
+        let paper = setup.paper_size();
+        assert!(
+            (paper.width(gtk::Unit::Mm) - 210.0).abs() < 0.01,
+            "A4 宽 210mm"
+        );
+        assert!(
+            (paper.height(gtk::Unit::Mm) - 297.0).abs() < 0.01,
+            "A4 高 297mm"
+        );
+        assert_eq!(setup.orientation(), gtk::PageOrientation::Portrait);
+        for margin in [
+            setup.top_margin(gtk::Unit::Mm),
+            setup.bottom_margin(gtk::Unit::Mm),
+            setup.left_margin(gtk::Unit::Mm),
+            setup.right_margin(gtk::Unit::Mm),
+        ] {
+            assert_eq!(margin, 0.0, "页边距归零，版心交给 @page");
         }
     }
 

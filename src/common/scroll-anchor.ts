@@ -202,4 +202,4 @@ export function cmScrollToRailRatio(view: EditorView, ratio: number): void {
 
 // PM 富文本侧语义锚的纯几何函数见 ./prose-anchor（本模块静态依赖 CodeMirror，而 PM 内核不得
 // 依赖 CM——两套编辑内核互斥加载）；在此再导出，跨形态位置语言仍是「一事一处」的同一入口。
-export { captureProseAnchor, proseAnchorTop, type ProseAnchor } from './prose-anchor';
+export { captureProseAnchor, proseAnchorTop } from './prose-anchor';

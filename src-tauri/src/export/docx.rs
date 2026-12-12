@@ -136,12 +136,12 @@ impl RelSet {
         id
     }
 
-    fn image(&mut self, key: &str, bytes: &[u8]) -> String {
+    fn image(&mut self, key: &str, bytes: &[u8], ext: &str) -> String {
         if let Some((id, _, _)) = self.images.get(key) {
             return id.clone();
         }
         let id = self.fresh_id();
-        let name = format!("media/image{}.png", self.images.len() + 1);
+        let name = format!("media/image{}.{ext}", self.images.len() + 1);
         self.entries.push((id.clone(), name.clone(), false));
         self.images
             .insert(key.to_string(), (id.clone(), name, bytes.to_vec()));
@@ -175,6 +175,8 @@ struct Docx<'a> {
     bookmark_id: u32,
     drawing_id: u32,
     force_bold: bool,
+    /// 界面语言为英文：提示块标题与图片占位文案随之输出
+    is_en: bool,
     /// 最近写出的块是表格（表格与提示块都以 w:tbl 收尾）：单元格 / 正文不得以表格收尾
     last_is_table: bool,
     footnotes: Vec<(u32, String, Vec<ExportBlock>)>,
@@ -201,6 +203,7 @@ impl<'a> Docx<'a> {
             bookmark_id: 1,
             drawing_id: 1,
             force_bold: false,
+            is_en: ir.is_english(),
             last_is_table: false,
             footnotes,
             footnote_ids,
@@ -453,7 +456,7 @@ impl<'a> Docx<'a> {
             bold: Some(true),
             ..Default::default()
         };
-        self.write_text_runs(kind.label(), Some(&marks));
+        self.write_text_runs(kind.label(self.is_en), Some(&marks));
         self.xml.end("w:p");
         self.write_blocks(blocks, ctx);
         if self.last_is_table {
@@ -540,13 +543,20 @@ impl<'a> Docx<'a> {
     ) {
         if let Some(encoded) = png_base64
             && let Ok(Media::Png(bytes, width, height)) = figure_png(encoded, width_px, height_px)
+            && self.media.charge_figure(&bytes).is_ok()
         {
             let key = format!(
                 "{kind}-{}-{width}-{height}-{}",
                 bytes.len(),
                 self.drawing_id
             );
-            self.write_picture_paragraph(&bytes, width, height, &key, width_px, height_px, ctx);
+            self.write_picture_paragraph(
+                &Media::Png(bytes, width, height),
+                &key,
+                width_px,
+                height_px,
+                ctx,
+            );
             return;
         }
         let text = figure_fallback_text(kind, source);
@@ -562,46 +572,47 @@ impl<'a> Docx<'a> {
         ctx: RenderCtx,
     ) {
         let media = self.media.resolve(src);
-        match media {
-            Media::Png(bytes, width, height) => {
-                self.write_picture_paragraph(&bytes, width, height, src, width_px, height_px, ctx);
+        match &media {
+            Media::Png(..) | Media::Jpeg(..) => {
+                self.write_picture_paragraph(&media, src, width_px, height_px, ctx);
             }
-            other => {
+            _ => {
                 let label = if alt.trim().is_empty() { src } else { alt };
                 self.open_paragraph(None, None, ctx);
-                self.write_text_runs(&format!("[图片：{label}]"), None);
+                self.write_text_runs(&super::image_placeholder_text(self.is_en, label), None);
                 self.xml.end("w:p");
-                let _ = other;
             }
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// 整段图片：media 携带字节与原始尺寸，部件扩展名按媒体类型落 `.png` / `.jpg`。
     fn write_picture_paragraph(
         &mut self,
-        bytes: &[u8],
-        intrinsic_w: u32,
-        intrinsic_h: u32,
+        media: &Media,
         key: &str,
         width_px: Option<u32>,
         height_px: Option<u32>,
         ctx: RenderCtx,
     ) {
         self.open_paragraph(None, None, ctx);
-        self.write_picture_run(bytes, intrinsic_w, intrinsic_h, key, width_px, height_px);
+        self.write_picture_run(media, key, width_px, height_px);
         self.xml.end("w:p");
     }
 
     fn write_picture_run(
         &mut self,
-        bytes: &[u8],
-        intrinsic_w: u32,
-        intrinsic_h: u32,
+        media: &Media,
         key: &str,
         width_px: Option<u32>,
         height_px: Option<u32>,
     ) {
-        let rid = self.rels.image(key, bytes);
+        let (bytes, intrinsic_w, intrinsic_h, ext) = match media {
+            Media::Png(bytes, width, height) => (bytes, *width, *height, "png"),
+            Media::Jpeg(bytes, width, height) => (bytes, *width, *height, "jpg"),
+            // 占位媒体不产生图片段
+            _ => return,
+        };
+        let rid = self.rels.image(key, bytes, ext);
         let intrinsic_w = u64::from(intrinsic_w.max(1));
         let intrinsic_h = u64::from(intrinsic_h.max(1));
         let target_w = width_px.map_or(intrinsic_w, |width| u64::from(width.max(1)));
@@ -783,16 +794,15 @@ impl<'a> Docx<'a> {
                     height_px,
                 } => {
                     let media = self.media.resolve(src);
-                    match media {
-                        Media::Png(bytes, width, height) => {
+                    match &media {
+                        Media::Png(..) | Media::Jpeg(..) => {
                             let key = src.clone();
-                            self.write_picture_run(
-                                &bytes, width, height, &key, *width_px, *height_px,
-                            );
+                            self.write_picture_run(&media, &key, *width_px, *height_px);
                         }
                         _ => {
                             let label = if alt.trim().is_empty() { src } else { alt };
-                            self.write_text_runs(&format!("[图片：{label}]"), None);
+                            let text = super::image_placeholder_text(self.is_en, label);
+                            self.write_text_runs(&text, None);
                         }
                     }
                 }
@@ -806,13 +816,19 @@ impl<'a> Docx<'a> {
                     if let Some(encoded) = png_base64
                         && let Ok(Media::Png(bytes, width, height)) =
                             figure_png(encoded, *width_px, *height_px)
+                        && self.media.charge_figure(&bytes).is_ok()
                     {
                         let key = format!(
                             "inline-{}-{width}-{height}-{}",
                             bytes.len(),
                             byte_digest(&bytes)
                         );
-                        self.write_picture_run(&bytes, width, height, &key, *width_px, *height_px);
+                        self.write_picture_run(
+                            &Media::Png(bytes, width, height),
+                            &key,
+                            *width_px,
+                            *height_px,
+                        );
                         continue;
                     }
                     let marks = ExportMarks {
@@ -980,7 +996,7 @@ impl<'a> Docx<'a> {
         for (id, _label, blocks) in &self.footnotes {
             let id_text = id.to_string();
             xml.start("w:footnote", &[("w:id", &id_text)]);
-            if !write_footnote_blocks(&mut xml, blocks) {
+            if !write_footnote_blocks(&mut xml, self.is_en, blocks) {
                 // 脚注至少要有一个块级元素，否则 Word 视该部件为损坏。
                 xml.start("w:p", &[]);
                 xml.end("w:p");
@@ -992,13 +1008,13 @@ impl<'a> Docx<'a> {
     }
 }
 
-fn write_footnote_blocks(xml: &mut Xml, blocks: &[ExportBlock]) -> bool {
+fn write_footnote_blocks(xml: &mut Xml, is_en: bool, blocks: &[ExportBlock]) -> bool {
     let mut wrote = false;
     for block in blocks {
         match block {
             ExportBlock::Paragraph { inlines, .. } | ExportBlock::Heading { inlines, .. } => {
                 xml.start("w:p", &[]);
-                write_plain_inlines(xml, inlines);
+                write_plain_inlines(xml, is_en, inlines);
                 xml.end("w:p");
                 wrote = true;
             }
@@ -1013,7 +1029,7 @@ fn write_footnote_blocks(xml: &mut Xml, blocks: &[ExportBlock]) -> bool {
                 wrote = true;
             }
             ExportBlock::Blockquote { blocks } | ExportBlock::Callout { blocks, .. } => {
-                wrote |= write_footnote_blocks(xml, blocks);
+                wrote |= write_footnote_blocks(xml, is_en, blocks);
             }
             ExportBlock::Details { summary, blocks } => {
                 xml.start("w:p", &[]);
@@ -1024,7 +1040,7 @@ fn write_footnote_blocks(xml: &mut Xml, blocks: &[ExportBlock]) -> bool {
                 write_plain_text(xml, summary, Some(&marks));
                 xml.end("w:p");
                 wrote = true;
-                wrote |= write_footnote_blocks(xml, blocks);
+                wrote |= write_footnote_blocks(xml, is_en, blocks);
             }
             ExportBlock::List { items, .. } => {
                 for item in items {
@@ -1041,14 +1057,14 @@ fn write_footnote_blocks(xml: &mut Xml, blocks: &[ExportBlock]) -> bool {
                     if let Some((first, rest)) = item.blocks.split_first()
                         && let ExportBlock::Paragraph { inlines, .. } = first
                     {
-                        write_plain_inlines(xml, inlines);
+                        write_plain_inlines(xml, is_en, inlines);
                         rendered_first = true;
                         xml.end("w:p");
-                        write_footnote_blocks(xml, rest);
+                        write_footnote_blocks(xml, is_en, rest);
                     }
                     if !rendered_first {
                         xml.end("w:p");
-                        write_footnote_blocks(xml, &item.blocks);
+                        write_footnote_blocks(xml, is_en, &item.blocks);
                     }
                     wrote = true;
                 }
@@ -1064,7 +1080,7 @@ fn write_footnote_blocks(xml: &mut Xml, blocks: &[ExportBlock]) -> bool {
                             xml.end("w:r");
                         }
                         first = false;
-                        write_plain_inlines(xml, &cell.inlines);
+                        write_plain_inlines(xml, is_en, &cell.inlines);
                     }
                     xml.end("w:p");
                     wrote = true;
@@ -1101,7 +1117,8 @@ fn write_footnote_blocks(xml: &mut Xml, blocks: &[ExportBlock]) -> bool {
             ExportBlock::ImageBlock { src, alt, .. } => {
                 xml.start("w:p", &[]);
                 let label = if alt.trim().is_empty() { src } else { alt };
-                write_plain_text(xml, &format!("[图片：{label}]"), None);
+                let text = super::image_placeholder_text(is_en, label);
+                write_plain_text(xml, &text, None);
                 xml.end("w:p");
                 wrote = true;
             }
@@ -1110,7 +1127,7 @@ fn write_footnote_blocks(xml: &mut Xml, blocks: &[ExportBlock]) -> bool {
     wrote
 }
 
-fn write_plain_inlines(xml: &mut Xml, inlines: &[ExportInline]) {
+fn write_plain_inlines(xml: &mut Xml, is_en: bool, inlines: &[ExportInline]) {
     for inline in inlines {
         match inline {
             ExportInline::Text { text, marks } => write_plain_text(xml, text, marks.as_ref()),
@@ -1122,7 +1139,8 @@ fn write_plain_inlines(xml: &mut Xml, inlines: &[ExportInline]) {
             ExportInline::MathInline { latex, .. } => write_plain_text(xml, latex, None),
             ExportInline::Image { src, alt, .. } => {
                 let label = if alt.trim().is_empty() { src } else { alt };
-                write_plain_text(xml, &format!("[图片：{label}]"), None);
+                let text = super::image_placeholder_text(is_en, label);
+                write_plain_text(xml, &text, None);
             }
             ExportInline::FootnoteRef { label } => {
                 write_plain_text(xml, &format!("[{label}]"), None);
@@ -1502,6 +1520,10 @@ fn content_types_xml() -> Vec<u8> {
         "Default",
         &[("Extension", "png"), ("ContentType", "image/png")],
     );
+    xml.empty(
+        "Default",
+        &[("Extension", "jpg"), ("ContentType", "image/jpeg")],
+    );
     for (part, content_type) in [
         (
             "/docProps/core.xml",
@@ -1725,7 +1747,7 @@ mod tests {
     use quick_xml::events::Event as XmlEvent;
     use std::collections::HashSet;
     use std::io::Read;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
 
     fn temp_dir(tag: &str) -> PathBuf {
         crate::paths::storage_test_dir(&format!("docx-{tag}"))
@@ -1902,6 +1924,7 @@ mod tests {
                 },
             ],
             footnotes,
+            language: None,
         }
     }
 
@@ -2287,5 +2310,215 @@ mod tests {
             }
         }
         targets
+    }
+
+    /// 构包并取出 document.xml 文本（图片经 MediaResolver 解析）。
+    fn document_text(dir: &Path, ir: &MarkdownExportIr) -> String {
+        let media = MediaResolver::new(
+            crate::export::MediaMode::Docx,
+            dir.join("config"),
+            ir,
+            Default::default(),
+        );
+        let bytes = build_docx(ir, &media).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut document = String::new();
+        archive
+            .by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut document)
+            .unwrap();
+        document
+    }
+
+    #[test]
+    fn jpeg_photo_embeds_original_part() {
+        let dir = temp_dir("jpeg-docx");
+        std::fs::write(dir.join("doc.md"), b"x").unwrap();
+        let jpeg = {
+            let mut image = image::RgbaImage::new(32, 24);
+            let mut seed = 7u32;
+            for pixel in image.pixels_mut() {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                *pixel = image::Rgba([(seed >> 24) as u8, (seed >> 16) as u8, 255, 255]);
+            }
+            let mut out = Vec::new();
+            image::DynamicImage::ImageRgba8(image)
+                .write_to(
+                    &mut std::io::Cursor::new(&mut out),
+                    image::ImageFormat::Jpeg,
+                )
+                .unwrap();
+            out
+        };
+        std::fs::write(dir.join("photo.jpg"), &jpeg).unwrap();
+        let ir = MarkdownExportIr {
+            title: "t".into(),
+            doc_path: Some(dir.join("doc.md").to_string_lossy().to_string()),
+            blocks: vec![ExportBlock::ImageBlock {
+                src: "photo.jpg".into(),
+                alt: "photo".into(),
+                width_px: None,
+                height_px: None,
+            }],
+            footnotes: std::collections::BTreeMap::new(),
+            language: None,
+        };
+        let media = MediaResolver::new(
+            crate::export::MediaMode::Docx,
+            dir.join("config"),
+            &ir,
+            Default::default(),
+        );
+        let bytes = build_docx(&ir, &media).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        // 直通：媒体部件保持 .jpg 扩展名且字节与原文件一致
+        let mut part = Vec::new();
+        archive
+            .by_name("word/media/image1.jpg")
+            .unwrap()
+            .read_to_end(&mut part)
+            .unwrap();
+        assert_eq!(part, jpeg);
+        let mut content_types = String::new();
+        archive
+            .by_name("[Content_Types].xml")
+            .unwrap()
+            .read_to_string(&mut content_types)
+            .unwrap();
+        assert!(
+            content_types.contains(r#"<Default Extension="jpg" ContentType="image/jpeg"/>"#),
+            "{content_types}"
+        );
+    }
+
+    #[test]
+    fn figure_png_falls_back_to_source_when_budget_exhausted() {
+        use crate::export::MAX_EMBEDDED_BYTES;
+        let dir = temp_dir("figure-budget-docx");
+        std::fs::write(dir.join("doc.md"), b"x").unwrap();
+        let png = {
+            let image = image::RgbaImage::from_pixel(4, 3, image::Rgba([10, 20, 30, 255]));
+            let mut out = Vec::new();
+            image::DynamicImage::ImageRgba8(image)
+                .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::Png)
+                .unwrap();
+            out
+        };
+        let ir = MarkdownExportIr {
+            title: "t".into(),
+            doc_path: Some(dir.join("doc.md").to_string_lossy().to_string()),
+            blocks: vec![ExportBlock::MathBlock {
+                latex: "E=mc^2".into(),
+                svg: None,
+                png_base64: Some(crate::commands::misc::base64_encode(&png)),
+                width_px: Some(4),
+                height_px: Some(3),
+            }],
+            footnotes: std::collections::BTreeMap::new(),
+            language: None,
+        };
+        // 预算已被普通图片吃满：公式退回源码兜底文本，不再产出媒体部件
+        let media = MediaResolver::new(
+            crate::export::MediaMode::Docx,
+            dir.join("config"),
+            &ir,
+            Default::default(),
+        );
+        media.fill_embedded_budget(MAX_EMBEDDED_BYTES);
+        let bytes = build_docx(&ir, &media).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut document = String::new();
+        archive
+            .by_name("word/document.xml")
+            .unwrap()
+            .read_to_string(&mut document)
+            .unwrap();
+        assert!(document.contains("E=mc^2"), "{document}");
+        let mut has_media_parts = false;
+        for i in 0..archive.len() {
+            if let Ok(file) = archive.by_index(i)
+                && file.name().unwrap().starts_with("word/media/")
+            {
+                has_media_parts = true;
+            }
+        }
+        assert!(!has_media_parts);
+        // 预算未满：同一段公式正常产出图片部件
+        let media = MediaResolver::new(
+            crate::export::MediaMode::Docx,
+            dir.join("config"),
+            &ir,
+            Default::default(),
+        );
+        let bytes = build_docx(&ir, &media).unwrap();
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut media_parts = Vec::new();
+        for i in 0..archive.len() {
+            if let Ok(file) = archive.by_index(i)
+                && file.name().unwrap().starts_with("word/media/")
+            {
+                media_parts.push(file.name().unwrap().to_string());
+            }
+        }
+        assert!(!media_parts.is_empty(), "{media_parts:?}");
+    }
+
+    #[test]
+    fn callout_titles_follow_ir_language() {
+        let dir = temp_dir("callout-lang");
+        std::fs::write(dir.join("doc.md"), b"x").unwrap();
+        let kinds = [
+            super::super::CalloutKind::Note,
+            super::super::CalloutKind::Tip,
+            super::super::CalloutKind::Important,
+            super::super::CalloutKind::Warning,
+            super::super::CalloutKind::Caution,
+        ];
+        let make_ir = |language: Option<&str>| MarkdownExportIr {
+            title: "t".into(),
+            doc_path: Some(dir.join("doc.md").to_string_lossy().to_string()),
+            blocks: kinds
+                .iter()
+                .map(|kind| ExportBlock::Callout {
+                    kind: *kind,
+                    blocks: Vec::new(),
+                })
+                .collect(),
+            footnotes: std::collections::BTreeMap::new(),
+            language: language.map(str::to_string),
+        };
+        let en = document_text(&dir, &make_ir(Some("en")));
+        for label in ["Note", "Tip", "Important", "Warning", "Caution"] {
+            assert!(en.contains(&format!(">{label}<")), "{label} missing: {en}");
+        }
+        assert!(!en.contains("提示"));
+
+        let zh = document_text(&dir, &make_ir(None));
+        for label in ["提示", "技巧", "重要", "警告", "注意"] {
+            assert!(zh.contains(&format!(">{label}<")), "{label} missing: {zh}");
+        }
+    }
+
+    #[test]
+    fn image_placeholder_text_follows_ir_language() {
+        let dir = temp_dir("placeholder-lang");
+        std::fs::write(dir.join("doc.md"), b"x").unwrap();
+        let make_ir = |language: Option<&str>| MarkdownExportIr {
+            title: "t".into(),
+            doc_path: Some(dir.join("doc.md").to_string_lossy().to_string()),
+            blocks: vec![ExportBlock::ImageBlock {
+                src: "gone.png".into(),
+                alt: "gone".into(),
+                width_px: None,
+                height_px: None,
+            }],
+            footnotes: std::collections::BTreeMap::new(),
+            language: language.map(str::to_string),
+        };
+        let en = document_text(&dir, &make_ir(Some("en")));
+        assert!(en.contains("[Image: gone]"), "{en}");
+        let zh = document_text(&dir, &make_ir(None));
+        assert!(zh.contains("[图片：gone]"), "{zh}");
     }
 }

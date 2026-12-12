@@ -72,6 +72,13 @@ beforeEach(() => {
 });
 afterAll(() => { closeAll(); setLang('zh-CN'); });
 
+/** 取当前 Markdown 渲染面并按真实接口补齐只读标志（测试桥的类型只声明了 kernel 字段）。 */
+function mdSurface(): { isReadOnly: boolean } {
+  const surface = shell.getMarkdownSurface();
+  expect(surface, '渲染面应已挂载').toBeTruthy();
+  return surface as unknown as { isReadOnly: boolean };
+}
+
 describe('Ctrl+/ 源码 ⇄ 即时渲染互切', () => {
   it('源码态按 Ctrl+/ 进入即时渲染，再按回到源码；动作带快捷键', async () => {
     await openMd();
@@ -79,7 +86,7 @@ describe('Ctrl+/ 源码 ⇄ 即时渲染互切', () => {
     expect(shell.actions.get('view.toggleInstant')?.shortcut).toBe('Ctrl+/');
     expect(press(document.body, { key: '/', ctrlKey: true }).defaultPrevented, '按键应被互切动作消费').toBe(true);
     await settleUntil(() => shell.getMode() === 'wysiwyg' && !!shell.getMarkdownSurface(), '应进入即时渲染');
-    expect(shell.getMarkdownSurface()!.isReadOnly, '即时渲染是可编辑形态').toBe(false);
+    expect(mdSurface().isReadOnly, '即时渲染是可编辑形态').toBe(false);
     expect(press(document.body, { key: '/', ctrlKey: true }).defaultPrevented).toBe(true);
     await settleUntil(() => shell.getMode() === 'edit', '应回到源码');
   });
@@ -88,10 +95,10 @@ describe('Ctrl+/ 源码 ⇄ 即时渲染互切', () => {
     await openMd();
     shell.actions.run('view.tabLock'); // Markdown 的「只读」= 切到渲染预览
     await settleUntil(() => shell.getMode() === 'md' && !!shell.getMarkdownSurface(), '应进入渲染预览');
-    expect(shell.getMarkdownSurface()!.isReadOnly).toBe(true);
+    expect(mdSurface().isReadOnly).toBe(true);
     expect(press(document.body, { key: '/', ctrlKey: true }).defaultPrevented).toBe(true);
     await settleUntil(() => shell.getMode() === 'wysiwyg' && !!shell.getMarkdownSurface(), '应切入即时渲染');
-    expect([shell.tabLock.has(MD), shell.getMarkdownSurface()!.isReadOnly]).toEqual([false, false]);
+    expect([shell.tabLock.has(MD), mdSurface().isReadOnly]).toEqual([false, false]);
   });
 
   it('全局只读开启、非 Markdown 文档或没有文档时 Ctrl+/ 不动作', async () => {

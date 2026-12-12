@@ -71,6 +71,17 @@ try {
       manifest.licenseDelivery.push(fileEvidence(root, path.join(extraction, 'verification-report.json')));
     }
   }
+  if (manifest.exitCode === 0 && process.platform === 'linux') {
+    const packages = artifacts.filter(file => file.endsWith('.deb'));
+    if (!packages.length) throw new Error('No Linux package available for license delivery verification');
+    manifest.licenseDelivery = [];
+    for (const [index, pkg] of packages.entries()) {
+      const extraction = path.join(staging, `license-extraction-${index}`);
+      const check = spawnSync(process.execPath, ['scripts/verify-deb-licenses.mjs', pkg, extraction], { cwd: root, stdio: 'inherit' });
+      if (check.status !== 0) throw new Error('Linux package license/source payload was not verified');
+      manifest.licenseDelivery.push(fileEvidence(root, path.join(extraction, 'verification-report.json')));
+    }
+  }
   accepted = manifest.exitCode === 0 && manifest.artifacts.length > 0 && sourceBefore.sha256 === manifest.sourceAfter.sha256;
   manifest.status = accepted ? 'candidate' : 'failed';
   if (!accepted) throw new Error('Build failed, source changed, or installers are missing');

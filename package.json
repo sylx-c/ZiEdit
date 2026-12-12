@@ -44,8 +44,10 @@
     "node": ">=24"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@mathjax/mathjax-stix2-font": "4.1.3",
     "@tauri-apps/cli": "^2",
+    "@types/node": "^24.19.5",
     "jsdom": "^30.1.3",
     "mermaid": "12.2.0",
     "stackback": "file:tools/stackback-compat",
@@ -64,8 +66,14 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "test": "vitest run",
+    "test:changed": "vitest run --changed",
+    "test:related": "vitest related --run",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "typecheck:test": "tsc -p tsconfig.test.json --noEmit",
+    "lint": "biome lint src tests scripts",
     "gate:plan": "node tests/gates/run-impacted.mjs --dry-run",
     "gate:changed": "node tests/gates/run-impacted.mjs",
+    "gate:changed:full-unit": "node tests/gates/run-impacted.mjs --full-unit",
     "license:check": "node scripts/verify-license-compliance.mjs",
     "license:dist": "node scripts/verify-license-compliance.mjs --dist"
   },

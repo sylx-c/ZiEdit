@@ -4,7 +4,7 @@
 //   无实际编辑不写盘不标脏；dirty 保存带已读基线、writer 一次；写盘期间新输入不清脏；
 //   失败保脏不推进基线；崩溃快照直读 PM 状态；关闭守卫先保存后关、失败保留标签。
 import { afterEach, expect, it, vi } from 'vitest';
-import { shell, startShell, settle } from './shell-behavior-harness';
+import { MODULE_LOAD_WAIT_MS, shell, startShell, settle } from './shell-behavior-harness';
 import { openFile, recoverySnapshot, textOpen, textReadAll, textSave } from '../src/common/ipc';
 import { t } from '../src/common/i18n';
 import type { MarkdownSurface } from '../src/markdown-view/pm/view';
@@ -23,14 +23,14 @@ async function openRich(mode: 'view.mdWysiwyg' | 'view.mdPreview' = 'view.mdWysi
   vi.useFakeTimers();
   await startShell();
   vi.mocked(openFile).mockImplementation(async path => ({
-    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+    path, len: 10, modifiedMs: 100, route: 'text', binary: false, language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
   }));
   vi.mocked(textReadAll).mockResolvedValue(source);
   shell.cli([doc]);
   await settle();
   shell.actions.run(mode);
   // 真实 PM 模块按需动态加载：等挂载完成（settle 的微任务数不够覆盖模块求值）
-  await vi.waitFor(() => expect((shell.getMarkdownSurface as (() => MarkdownSurface | undefined) | undefined)?.()?.path).toBe(doc));
+  await vi.waitFor(() => expect((shell.getMarkdownSurface as (() => MarkdownSurface | undefined) | undefined)?.()?.path).toBe(doc), { timeout: MODULE_LOAD_WAIT_MS });
   const surface = shell.getMarkdownSurface() as MarkdownSurface;
   await settle();
   return surface;

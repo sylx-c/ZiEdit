@@ -7,13 +7,29 @@
    —— 模块类名保持（tv-/hv-/ev-/csv-/md-/sym-/ov-/ctx-/fif-/sum-/set-），
       chrome 类名（titlebar/menubar/toolbar/sidebar/tabs/statusbar/dlg/cmd）。 */
 :root{
-  --mono:'JetBrains Mono','Cascadia Code','SF Mono',ui-monospace,Menlo,Consolas,monospace;
+  --mono:'JetBrains Mono','Cascadia Code','SF Mono',ui-monospace,Menlo,Consolas,'Noto Sans Mono CJK SC','Noto Sans CJK SC','WenQuanYi Micro Hei Mono','Microsoft YaHei',monospace;
   --gutter-w:46px;
   --mm-w:90px;
   /* 桌面工作台尺度：统一小控件尺寸与交互节奏，避免各面板各自取魔法数。 */
   --ui-fs-caption:11px;--ui-fs-body:12.5px;--ui-space-1:4px;--ui-space-2:8px;--ui-space-3:12px;
   --ui-radius-sm:3px;--ui-radius-md:6px;--ui-motion-fast:120ms;--ui-motion-page:160ms;
-  /* Markdown 阅读栏 ReadColumn：渲染类视图统一限宽水平居中 */
+  /* ── 变量别名：未重写模块自动继承新色板；链接默认跟随交互色，主题可单独拆分 ── */
+  --panel:var(--chrome);
+  --fg-dim:var(--muted);
+  --link:var(--accent);
+  /* ── Lezer classHighlighter 着色（tok-* → --syn-*） ── */
+  --tok-keyword:var(--syn-kw);
+  --tok-string:var(--syn-str);
+  --tok-number:var(--syn-num);
+  --tok-comment:var(--syn-cm);
+  --tok-atom:var(--syn-kw);
+  --tok-def:var(--syn-fn);
+  --tok-var:var(--fg);
+  --tok-type:var(--syn-ty);
+  --tok-prop:var(--syn-ty);
+  --tok-op:var(--fg);
+  --tok-punct:var(--muted);
+  --tok-meta:var(--syn-fn);
 }
 
 /* ── 功能色板 · 浅色 ────────────────────────────────
@@ -370,14 +386,6 @@
 }
 
 
-
-/* ── 变量别名：未重写模块自动继承新色板；链接默认跟随交互色，主题可单独拆分 ── */
-:root{
-  --panel:var(--chrome);
-  --fg-dim:var(--muted);
-  --link:var(--accent);
-}
-
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 
 /* 复选框统一自绘：原生复选框在 125% 缩放下落在半个物理像素上时会丢边（只画出半个方框），
@@ -398,7 +406,7 @@ input[type=checkbox]:not(.md-task-check):disabled{opacity:.5;cursor:default}
 input[type=checkbox]:not(.md-task-check):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 html,body{height:100%;overflow:hidden}
 body{
-  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI','Microsoft YaHei',system-ui,sans-serif;
+  font-family:-apple-system,BlinkMacSystemFont,'Segoe UI Variable Text','Segoe UI','Microsoft YaHei','Noto Sans CJK SC','Noto Sans SC','Source Han Sans SC','WenQuanYi Micro Hei',system-ui,sans-serif;
   font-size:13px;line-height:1.5;color:var(--fg);
   background:var(--bg);display:flex;flex-direction:column;
   -webkit-font-smoothing:antialiased;
@@ -635,10 +643,10 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 }
 .sidebar-swap:hover{color:var(--fg);background:var(--hover)}
 .tr:focus-visible,.sidebar-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.tr{border-radius:3px}
 .statusbar .st-cell.ext-mod,.statusbar .st-cell.ext-del{order:-1;font-weight:700}
-.statusbar .st-cell.ext-del{background:color-mix(in srgb,var(--c-red) 12%,var(--chrome));border-color:var(--c-red)}
-.statusbar .st-cell.ext-mod{background:color-mix(in srgb,var(--c-amber) 12%,var(--chrome));border-color:var(--c-amber)}
+/* 不支持 color-mix() 的旧渲染内核的回退约定：同一属性先写一条标准声明，后面的 color-mix() 不被识别时整条丢弃、前者生效。全文同此写法。 */
+.statusbar .st-cell.ext-del{background:transparent;background:color-mix(in srgb,var(--c-red) 12%,var(--chrome));border-color:var(--c-red)}
+.statusbar .st-cell.ext-mod{background:transparent;background:color-mix(in srgb,var(--c-amber) 12%,var(--chrome));border-color:var(--c-amber)}
 :root.ui-comfortable .toolbar{height:38px}
 :root.ui-comfortable .toolbar .tb{height:30px;min-width:30px}
 :root.ui-comfortable .seg .tb{height:26px}
@@ -647,7 +655,7 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 :root.ui-comfortable .tr{height:26px}
 :root.ui-comfortable .statusbar{height:32px}
 :root.ui-comfortable .st-cell{height:24px}
-@media(max-width:760px){.toolbar{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}.toolbar>*,.toolbar-left>*,.toolbar-context>*{flex-shrink:0}.toolbar .tb-spacer{flex:0 0 8px}.toolbar-right{margin-left:auto}.sidebar{width:200px}.statusbar{gap:2px}.st-cell{padding:0 4px}.st-hint{max-width:20%}}
+@media(max-width:760px){.toolbar{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}.toolbar::-webkit-scrollbar{height:6px}.toolbar::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:3px}.toolbar>*,.toolbar-left>*,.toolbar-context>*{flex-shrink:0}.toolbar .tb-spacer{flex:0 0 8px}.toolbar-right{margin-left:auto}.sidebar{width:200px}.statusbar{gap:2px}.st-cell{padding:0 4px}.st-hint{max-width:20%}}
 .sidebar-body{flex:1;overflow-y:auto;padding:6px 6px 10px}
 
 /* 文件树行（.tr） */
@@ -866,7 +874,9 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .conflict-slot:empty{display:none}
 .conflict-bar{
   display:flex;align-items:center;gap:12px;box-sizing:border-box;padding:5px 12px;
+  background:var(--chrome);
   background:color-mix(in srgb,var(--c-amber) 14%,var(--chrome));
+  border-bottom:1px solid var(--c-amber);
   border-bottom:1px solid color-mix(in srgb,var(--c-amber) 55%,var(--border));
   color:var(--fg);font-size:12px;
 }
@@ -877,7 +887,7 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
   background:var(--surface-2);color:var(--fg);cursor:pointer;font-size:11px;flex-shrink:0;
 }
 .conflict-btn:hover{border-color:var(--accent)}
-.conflict-btn.conflict-compare{border-color:color-mix(in srgb,var(--c-amber) 70%,var(--border));color:var(--c-amber)}
+.conflict-btn.conflict-compare{border-color:var(--c-amber);border-color:color-mix(in srgb,var(--c-amber) 70%,var(--border));color:var(--c-amber)}
 .conflict-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .ruler-marks{
   position:absolute;inset:0;
@@ -909,14 +919,6 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .view-host{position:relative;height:100%}
 .view-host[hidden]{display:none}
 .view-empty{color:var(--muted);padding:24px 8px}
-.view-empty.welcome{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;height:100%}
-.welcome-brand{display:flex;align-items:center;justify-content:center;gap:8px;font-size:22px;font-weight:650;color:var(--fg)}
-.welcome-brand .brand{width:28px;height:28px}
-.welcome-cards{display:grid;grid-template-columns:repeat(4,minmax(0,160px));gap:12px}
-.welcome-card{min-height:72px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--fg);cursor:pointer}
-.welcome-card:hover,.welcome-card:focus-visible{border-color:var(--accent);outline:none}
-.welcome-recent{display:flex;flex-direction:column;gap:4px;min-width:280px}
-.welcome-recent-item{background:none;border:0;color:var(--fg);text-align:left;padding:4px 8px;cursor:pointer}
 .view-placeholder{color:var(--muted);font-family:var(--mono)}
 .view-path{margin-bottom:8px;word-break:break-all}
 .view-kind{color:var(--accent)}
@@ -926,6 +928,7 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
   position:absolute;inset:0;overflow:auto;outline:none;
   font-family:var(--mono);
   font-size:var(--tv-fs,12px);
+  scrollbar-width:none;
   /* 横滚条贴底自绘（竖向滚动由右侧虚拟滚动条承担，原生竖条隐藏） */
 }
 /* 滚动条可见性关键(WebView2/Edge 156 实测):标准 scrollbar-width 一旦非 auto,
@@ -933,8 +936,8 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
  * scrollbar-width:none。竖向滚动均由右侧自绘 rail 承担的容器一律 none;webkit 规则
  * 仅作旧引擎回退。横滚(软换行关/超长行)改走 Shift+滚轮与换行开关,原生横条一并隐藏。
  * 嵌套滚动块(IR 表格块)无自绘条,恢复 auto 保留原生双向条。 */
-.tv-scroller{scrollbar-width:none}
 .tv-scroller::-webkit-scrollbar{width:0;height:10px}
+.tv-scroller::-webkit-scrollbar:vertical{width:0;display:none}
 .tv-scroller::-webkit-scrollbar-corner{background:transparent}
 .tv-scroller::-webkit-scrollbar-thumb:horizontal{
   background:var(--scrollbar);border-radius:5px;
@@ -943,8 +946,9 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .tv-scroller::-webkit-scrollbar-thumb:horizontal:hover{background:var(--scrollbar-hover)}
 /* 编辑面（CM）同策略：竖向滚动由右侧自绘 vscroll 承担，原生竖条隐藏（与查看面一致；
  * 此前遗漏——溢出文档会同时出现原生竖条+自绘条双滚动条）。嵌套块（IR 表格块）无自绘条，恢复原生。 */
-.cm-scroller{scrollbar-width:none}
+.cm-scroller{scrollbar-width:none;font-family:inherit;line-height:1.6}
 .cm-scroller::-webkit-scrollbar{width:0;height:10px}
+.cm-scroller::-webkit-scrollbar:vertical{width:0;display:none}
 .cm-scroller::-webkit-scrollbar-corner{background:transparent}
 .cm-scroller::-webkit-scrollbar-thumb:horizontal{
   background:var(--scrollbar);border-radius:5px;
@@ -954,7 +958,7 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .tv-sizer{position:relative;min-height:100%}
 .tv-viewport{position:absolute;left:0;right:0;top:0;will-change:transform}
 .tv-row{display:flex;height:19.2px;line-height:19.2px;white-space:pre}
-.tv-long{background:color-mix(in srgb,var(--surface-2) 45%,transparent)}
+.tv-long{background:var(--surface-2);background:color-mix(in srgb,var(--surface-2) 45%,transparent)}
 .tv-long-controls{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;padding:0 4px;color:var(--muted)}
 .tv-long-btn{width:18px;height:18px;padding:0;border:0;border-radius:3px;background:transparent;color:var(--muted);font:14px/18px var(--mono);cursor:pointer}
 .tv-long-btn:hover{background:var(--hover);color:var(--fg)}
@@ -1081,21 +1085,6 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .tv-ln.bm{color:var(--accent);font-weight:bold}
 .tv-ln.bm::before{content:"●";font-size:8px;margin-right:3px;vertical-align:1px}
 
-/* ── Lezer classHighlighter 着色（tok-* → --syn-*） ── */
-:root{
-  --tok-keyword:var(--syn-kw);
-  --tok-string:var(--syn-str);
-  --tok-number:var(--syn-num);
-  --tok-comment:var(--syn-cm);
-  --tok-atom:var(--syn-kw);
-  --tok-def:var(--syn-fn);
-  --tok-var:var(--fg);
-  --tok-type:var(--syn-ty);
-  --tok-prop:var(--syn-ty);
-  --tok-op:var(--fg);
-  --tok-punct:var(--muted);
-  --tok-meta:var(--syn-fn);
-}
 .tok-keyword{color:var(--tok-keyword)}
 .tok-string,.tok-string2{color:var(--tok-string)}
 .tok-number{color:var(--tok-number)}
@@ -1115,7 +1104,7 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .tok-strong{font-weight:bold}
 
 /* 查找命中三色（行弱底 + 命中词强色 + 当前命中第三色；编辑态 cm-searchMatch 同令牌） */
-.tv-row.hit{background:color-mix(in srgb, var(--find-hl) 32%, transparent);box-shadow:inset 3px 0 0 color-mix(in srgb, var(--find-hl) 55%, transparent)}
+.tv-row.hit{background:var(--find-hl);background:color-mix(in srgb, var(--find-hl) 32%, transparent);box-shadow:inset 3px 0 0 var(--find-hl);box-shadow:inset 3px 0 0 color-mix(in srgb, var(--find-hl) 55%, transparent)}
 .tv-hit-c{background:var(--find-hl);border-radius:2px}
 .tv-hit-c.current{background:var(--find-hl-cur);font-weight:600;color:oklch(0.20 0.02 60)}
 [data-tone="dark"] .tv-hit-c.current{color:oklch(0.15 0.02 60)}
@@ -1213,7 +1202,7 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .csv-row{display:flex;height:24px;line-height:24px;position:absolute;left:0;right:0;white-space:nowrap}
 .csv-row:nth-child(even){background:var(--hover)}
 .csv-cell{flex:none;width:var(--csv-cell-width,64px);padding:0 8px;overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--border);position:relative;box-sizing:border-box}
-.csv-cell.csv-selected{background:color-mix(in srgb,var(--accent) 18%,transparent);outline:1px solid var(--accent);outline-offset:-1px}
+.csv-cell.csv-selected{background:transparent;background:color-mix(in srgb,var(--accent) 18%,transparent);outline:1px solid var(--accent);outline-offset:-1px}
 .csv-cell.csv-editing{overflow:visible;z-index:6}
 .csv-cell-editor{box-sizing:border-box;width:100%;height:100%;min-height:24px;padding:1px 5px;border:1px solid var(--accent);background:var(--bg);color:var(--fg);font:inherit;resize:vertical}
 .csv-col-grip{position:absolute;right:-3px;top:0;bottom:0;width:7px;cursor:col-resize;z-index:2;touch-action:none}
@@ -1267,6 +1256,7 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .mm-structure.mc{--mm-ink:var(--syn-cm)}
 .mm-structure.ml{--mm-ink:var(--syn-ty)}
 .mm-structure.mh,.mm-structure.mc,.mm-structure.ml{
+  background-image:linear-gradient(to right,transparent var(--mm-left),var(--mm-ink) var(--mm-left),var(--mm-ink) var(--mm-right),transparent var(--mm-right));
   background-image:linear-gradient(to right,transparent var(--mm-left),
     color-mix(in srgb,var(--mm-ink) 55%,transparent) var(--mm-left),
     color-mix(in srgb,var(--mm-ink) 55%,transparent) var(--mm-right),transparent var(--mm-right));
@@ -1282,11 +1272,13 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 /* 视口框：与外壳控件同一套语言——不铺实灰底，只留强调色细描边与极淡底色，圆角取 md */
 .mm-viewport{
   position:absolute;left:6px;right:3px;top:10px;bottom:10px;
+  border:1px solid var(--accent);
   border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);
+  background:transparent;
   background:color-mix(in srgb,var(--accent) 5%,transparent);
   border-radius:var(--ui-radius-md);pointer-events:none;
 }
-.mm-viewport.live{border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.mm-viewport.live{border-color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:transparent;background:color-mix(in srgb,var(--accent) 8%,transparent)}
 /* 右轨滚动条：贴地图左缘的 4px 强调色细条，位置与长度同地图视口框逐帧对齐；槽本体只作点击/拖拽热区，
    坐标系与地图一致（轨全高）。地图隐藏时细线落在正文右缘，滚动功能不受开关影响。 */
 .vscroll{
@@ -1344,13 +1336,6 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
   width:100%;text-align:center;font-size:10.5px;line-height:14px;color:var(--muted);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;
 }
-
-/* 尾随台 */
-.tb-src{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;flex-shrink:0}
-.tb-row{display:flex;gap:8px;white-space:pre;font-size:12.5px;line-height:20px;font-family:var(--mono)}
-.tb-lv-err{color:var(--c-red)}
-.tb-lv-warn{color:var(--c-amber)}
-.tb-lv-info{color:var(--c-blue)}
 
 /* ── Status bar（原有分段尺寸，细线表面） ──
    窄窗与高缩放保护常驻：路径提示是唯一可收缩的一格（先收缩、可缩到 0、省略号截断），
@@ -1741,7 +1726,6 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 /* ── CodeMirror 编辑视图（替换路径，令牌化主题） ── */
 .cm-editor{height:100%;background:var(--bg);color:var(--fg);font-family:var(--mono)}
 .cm-editor.cm-focused{outline:none}
-.cm-scroller{font-family:inherit;line-height:1.6}
 /* 列模式开启：编辑区 crosshair 光标反馈 */
 .cm-scroller.col-mode .cm-content,.col-mode .cm-scroller .cm-content{cursor:crosshair}
 /* CM 注入的 &light/&dark 基础主题为双类选择器且后挂载；html 前缀提高特异性，确保应用 token 生效。 */
@@ -1794,7 +1778,7 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 .cmp-file{font-family:inherit;color:var(--fg);max-width:240px;overflow:hidden;text-overflow:ellipsis;flex-shrink:0}
 /* 冻结快照会话的侧别说明（当前编辑 / 磁盘快照）：琥珀描边小标签，与冲突条同一语义色 */
 .cmp-side-label{font-size:10.5px;line-height:14px;padding:0 4px;border-radius:3px;flex-shrink:0;white-space:nowrap;
-  color:var(--c-amber);border:1px solid color-mix(in srgb,var(--c-amber) 70%,var(--border))}
+  color:var(--c-amber);border:1px solid var(--c-amber);border:1px solid color-mix(in srgb,var(--c-amber) 70%,var(--border))}
 .cmp-meta-dim{font-family:var(--mono);color:var(--faint);font-size:10.5px;overflow:hidden;text-overflow:ellipsis;min-width:0}
 /* 头部空间不足时先撤次要的投影说明，保证 A/B 文件名完整（文件名截断比丢说明更难辨认）。
    完整口径仍可悬停文件名查看。 */
@@ -1873,10 +1857,11 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 }
 .cmp-btn:hover{border-color:var(--accent)}
 .cmp-btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
-/* ③ A-B 对齐列头 */
+/* ③ A-B 对齐列头：右侧内缩与滚动区相同（总览条 + 间隙 + 停靠让位 + 纵向滚动条占位 --cmp-gutter），
+ * 五列与正文行、底部双横滚条逐列对齐 */
 .cmp-cols{
   display:grid;grid-template-columns:48px minmax(0,1fr) 30px 48px minmax(0,1fr);
-  margin-right:var(--cmp-dock,0px);
+  box-sizing:border-box;padding-right:calc(var(--cmp-map-w,12px) + 4px + var(--cmp-dock,0px) + var(--cmp-gutter,0px));
   align-items:center;height:24px;background:var(--surface-2);
   border-bottom:1px solid var(--border);font-size:10.5px;color:var(--muted);
 }
@@ -1890,9 +1875,9 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 }
 .cmp-sizer{position:relative;min-height:100%}
 .cmp-block{position:absolute;left:0;right:0}
-.cmp-block.replace{background:color-mix(in oklch,var(--diff-chg) 62%,transparent)}
-.cmp-block.delete{background:color-mix(in oklch,var(--diff-del) 62%,transparent)}
-.cmp-block.insert{background:color-mix(in oklch,var(--diff-add) 62%,transparent)}
+.cmp-block.replace{background:var(--diff-chg);background:color-mix(in oklch,var(--diff-chg) 62%,transparent)}
+.cmp-block.delete{background:var(--diff-del);background:color-mix(in oklch,var(--diff-del) 62%,transparent)}
+.cmp-block.insert{background:var(--diff-add);background:color-mix(in oklch,var(--diff-add) 62%,transparent)}
 /* 块左缘 3px 类别色轨：替换=琥珀、删除=红（A 栏左缘），插入=绿（B 栏起点） */
 .cmp-block.replace::before,.cmp-block.delete::before,.cmp-block.insert::before{
   content:'';position:absolute;top:0;bottom:0;width:3px;
@@ -1901,7 +1886,7 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 .cmp-block.delete::before{left:0;background:var(--c-red)}
 .cmp-block.insert::before{left:calc(126px + (100% - 126px) / 2);background:var(--c-green)}
 /* 当前差异块（◀▶ 导航落点） */
-.cmp-block.cur{outline:1px solid color-mix(in oklch,var(--accent) 55%,transparent);outline-offset:-1px}
+.cmp-block.cur{outline:1px solid var(--accent);outline:1px solid color-mix(in oklch,var(--accent) 55%,transparent);outline-offset:-1px}
 /* 大块按页渲染：页外那一段行的占位 */
 .cmp-gap{pointer-events:none}
 .cmp-row{
@@ -1912,15 +1897,31 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
   color:var(--faint);text-align:right;padding-right:8px;user-select:none;
   font-variant-numeric:tabular-nums;background:var(--gutter-bg);
 }
-.cmp-nowrap .cmp-ln,.cmp-nowrap .cmp-mid{position:sticky;z-index:1}
-.cmp-nowrap .cmp-ln:nth-child(1){left:0}
-.cmp-nowrap .cmp-mid{left:48px}
-.cmp-nowrap .cmp-ln:nth-child(4){left:78px}
+/* 非折行：统一视图保持原有单栏横滚语义（文本格不裁剪，长行撑出 .cmp-scroller 的横向行程）；
+ * 并排非折行的横向滚动交给底部双横滚条驱动 --cmp-sx-a/b 平移行内文本，文本格按窗宽裁剪 */
 .cmp-nowrap .cmp-tx{overflow:visible;text-overflow:clip}
+.cmp-hs-on .cmp-tx{overflow:hidden;text-overflow:clip}
 .cmp-tx{overflow:hidden;text-overflow:ellipsis;padding:0 8px;color:var(--fg)}
+/* 行内文本平移层：单层内嵌 span，由根级 --cmp-sx-a/b 驱动横向平移（折行态变量为 0，零影响） */
+.cmp-tx-in{display:inline-block;white-space:inherit}
+.cmp-nowrap .cmp-tx-in{min-width:max-content}
+.cmp-tx.cmp-a .cmp-tx-in{transform:translateX(calc(-1 * var(--cmp-sx-a,0px)))}
+.cmp-tx.cmp-b .cmp-tx-in{transform:translateX(calc(-1 * var(--cmp-sx-b,0px)))}
+/* 底部双横滚条：与 5 列网格同列宽对齐，A/B 各占自己的文本列 */
+.cmp-hscrolls{
+  position:absolute;left:0;right:calc(var(--cmp-map-w,12px) + 4px + var(--cmp-dock,0px) + var(--cmp-gutter,0px));bottom:0;height:12px;
+  display:none;grid-template-columns:48px minmax(0,1fr) 30px 48px minmax(0,1fr);align-items:stretch;
+}
+.cmp-hs-on .cmp-hscrolls{display:grid}
+.cmp-hs-on .cmp-scroller{bottom:12px;overflow-x:hidden;overflow-y:auto}
+.cmp-hscroll{overflow-x:auto;overflow-y:hidden;min-width:0}
+.cmp-hscroll.a{grid-column:2;grid-row:1}
+.cmp-hscroll.b{grid-column:5;grid-row:1}
+.cmp-hscroll-dummy{height:1px}
 .cmp-eq{color:var(--muted)}
 .cmp-tx.cmp-absent{
   background:var(--hover);
+  background-image:repeating-linear-gradient(135deg,transparent 0 5px,var(--faint) 5px 6px);
   background-image:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in oklch,var(--faint) 55%,transparent) 5px 6px);
 }
 .cmp-tx.cat-encoding{background:var(--c-blue-wash)}
@@ -1964,7 +1965,9 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 .cmp-ov-cur{position:absolute;left:0;right:0;height:2px;background:var(--accent);border-radius:1px}
 .cmp-ov-view{
   position:absolute;left:0;right:0;min-height:12px;pointer-events:none;border-radius:3px;
+  background:transparent;
   background:color-mix(in oklch,var(--accent) 16%,transparent);
+  box-shadow:inset 0 0 0 1px var(--accent);
   box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--accent) 62%,transparent);
 }
 
@@ -2069,19 +2072,16 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 /* 禁用态必须可见：置灰+禁用光标（守护卡「以文本模式打开」等） */
 .pdf-err button:disabled, .pdf-guard button:disabled { opacity: .45; cursor: not-allowed; }
 .pdf-info { flex: none; display: flex; gap: 8px; align-items: center; justify-content: center; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--chrome); font-size: 12px; }
-.pdf-info input { width: 64px; height: 26px; text-align: center; font-variant-numeric: tabular-nums; }
-.pdf-info button { flex: none; height: 26px; padding: 0 10px; cursor: pointer; }
-.pdf-info button { color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; font-size: 12px; transition: background 0.1s, border-color 0.1s; }
+.pdf-info input { width: 64px; height: 26px; text-align: center; font-variant-numeric: tabular-nums; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 0 6px; font-size: 12px; outline: none; }
+.pdf-info button { flex: none; height: 26px; padding: 0 10px; cursor: pointer; color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; font-size: 12px; transition: background 0.1s, border-color 0.1s; }
 .pdf-info button:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
 .pdf-info button:disabled { opacity: .45; cursor: default; }
-.pdf-info input { color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 0 6px; font-size: 12px; outline: none; }
 .pdf-info input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 /* 限制说明提高字号与不透明度，改善亮色主题可读性。 */
 .pdf-note { font-size: 12px; opacity: .85; }
-.pdf-page { background: white; box-shadow: 0 2px 8px #0005; }
+.pdf-page { background: white; box-shadow: 0 2px 8px #0005; flex: none; position: relative; }
 .pdf-scroll { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
 .pdf-flow { display: flex; flex-direction: column; align-items: center; gap: 24px; width: max-content; min-width: 100%; }
-.pdf-page { flex: none; position: relative; }
 .pdf-page canvas { display: block; width: 100%; height: 100%; }
 .pdf-measuring { padding: 12px; text-align: center; }
 .pdf-scroll:focus-visible, .pdf-info :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -2093,10 +2093,11 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 }
 
 /* 结构差异清单 / 修订报告面板（xlsx 单元格级差异 + docx 审阅通道） */
-.cmp-dock{position:absolute;top:var(--cmp-top,89px);right:var(--cmp-map-w,12px);bottom:0;width:360px;z-index:4}
 .cmp-list{position:absolute;top:var(--cmp-top,89px);right:var(--cmp-map-w,12px);bottom:0;width:min(420px,60%);z-index:5;
   display:flex;flex-direction:column;background:var(--bg-raised,var(--bg));border-left:1px solid var(--border);
   box-shadow:-4px 0 12px rgba(0,0,0,.12);font-size:12px}
+/* 停靠态必须声明在 .cmp-list 之后：宽度收窄并去掉投影，实际宽度经 --cmp-dock 让给主视图 */
+.cmp-list.cmp-dock{right:0;width:min(360px,42vw);z-index:4;box-shadow:none}
 .cmp-list-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);font-weight:600}
 .cmp-list-key{display:flex;align-items:center;gap:4px;font-weight:400}
 .cmp-list-key input{width:64px;height:22px;padding:0 6px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--fg);font:inherit;outline:none}
@@ -2108,7 +2109,7 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 .cmp-list-entries.collapsed{display:none}
 .cmp-list-row{display:grid;grid-template-columns:minmax(90px,150px) 1fr 14px 1fr;gap:6px;padding:3px 10px;align-items:baseline}
 .cmp-list-row.cmp-jump{cursor:pointer}
-.cmp-list-row.cmp-jump:hover{background:color-mix(in oklch,var(--diff-chg) 20%,transparent)}
+.cmp-list-row.cmp-jump:hover{background:var(--hover);background:color-mix(in oklch,var(--diff-chg) 20%,transparent)}
 .cmp-list-ref{font-family:var(--mono,monospace);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cmp-list-val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cmp-list-val.before{color:var(--c-red)}
@@ -2116,16 +2117,17 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 .cmp-list-arrow{color:var(--muted)}
 .cmp-list-row.rev-ins .cmp-list-val.rev-text{color:var(--c-green)}
 .cmp-list-row.rev-del .cmp-list-val.rev-text{color:var(--c-red)}
-.cmp-tx.cat-content-a{color:var(--fg);font-weight:600;background:var(--c-red-wash);text-decoration:underline;text-decoration-color:var(--c-red)}
-.cmp-tx.cat-content-b{color:var(--fg);font-weight:600;background:var(--c-green-wash);text-decoration:underline;text-decoration-color:var(--c-green)}
 
 /* PDF 对比诚实提示（不出噪声 diff） */
 .cmp-pdf-note{padding:24px 20px;max-width:64ch;color:var(--fg);line-height:1.7}
 
 /* docx 富预览（docx-preview 渲染容器） */
-.docx-rich{height:100%;display:flex;flex-direction:column;background:var(--bg)}
+/* 相对定位约束修订抽屉：抽屉绝不越界覆盖顶栏或页码条 */
+.docx-rich{position:relative;overflow:hidden;height:100%;display:flex;flex-direction:column;background:var(--bg)}
 .docx-rich-loading{padding:24px 20px;color:var(--muted)}
 .docx-rich-scroll{flex:1;min-height:0;overflow:auto;padding:16px 0}
+/* 正文区域外壳：不随正文滚动，修订抽屉的定位容器（与 scroller 互为兄弟） */
+.docx-rich-body{position:relative;flex:1;min-height:0;display:flex}
 .docx-rich-zoom{position:relative;display:flex;justify-content:center;align-items:flex-start;min-width:100%;transform-origin:top center}
 .docx-rich-pages{position:relative;display:flex;flex-direction:column;align-items:center;gap:16px;transform-origin:top center;will-change:transform;--docx-paper:var(--bg);--docx-ink:var(--fg)}
 /* 透明列式画布：页间距交给 gap，纸张底色与阴影落在每张 section.docx 上。 */
@@ -2142,29 +2144,37 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 .docx-info :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 
 /* 双表对照（A/B 同名 sheet 并排联动 + 差异高亮） */
-.cmp-duo{position:absolute;inset:var(--cmp-top,89px) 0 0 0;z-index:6;display:flex;flex-direction:column;background:var(--bg)}
+/* 层级低于差异清单：右侧让出 --cmp-dock 宽度，实现真并排零遮挡 */
+.cmp-duo{position:absolute;inset:var(--cmp-top,89px) var(--cmp-dock,0px) 0 0;z-index:3;display:flex;flex-direction:column;background:var(--bg)}
 .cmp-duo-head{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);font-weight:600;font-size:12px;overflow-x:auto}
 .cmp-duo-sheet{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto}
 .cmp-duo-badge{min-width:16px;padding:0 4px;border-radius:8px;background:var(--accent);color:var(--bg);font-size:10px;line-height:16px;text-align:center}
 .cmp-duo-body{flex:1;display:grid;grid-template-columns:1fr 1fr;min-height:0}
 .cmp-duo-side{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--border)}
 .cmp-duo-side:last-child{border-right:0}
-.cmp-duo-colhead{display:flex;border-bottom:1px solid var(--border);overflow:hidden;font-family:var(--mono,monospace);font-size:11px;color:var(--muted)}
-.cmp-duo-corner{flex:0 0 44px;border-right:1px solid var(--border)}
-.cmp-duo-col{flex:1 0 84px;padding:2px 6px;border-right:1px solid var(--border);white-space:nowrap}
+/* 列头 sticky 以 .cmp-duo-scroll 为锚（自身不是滚动容器）：sticky 顶置 + max-content 宽
+ * 随横向滚动与数据列逐列对齐；角格 sticky left 相对同一滚动容器，横滚后与行号、数据列对齐 */
+.cmp-duo-colhead{position:sticky;top:0;z-index:2;width:max-content;min-width:100%;display:flex;border-bottom:1px solid var(--border);font-family:var(--mono,monospace);font-size:11px;color:var(--muted);background:var(--bg)}
+.cmp-duo-corner{position:sticky;left:0;z-index:3;flex:0 0 44px;border-right:1px solid var(--border);background:var(--bg)}
+.cmp-duo-col{flex:0 0 84px;padding:2px 6px;border-right:1px solid var(--border);white-space:nowrap}
 .cmp-duo-scroll{flex:1;overflow:auto;position:relative}
+/* 总高由两侧较大行数撑出：短侧滚到尽头时长侧尾部仍可达 */
+.cmp-duo-sizer{position:relative}
 .cmp-duo-rows{position:relative}
-.cmp-duo-row{display:flex;position:absolute;left:0;right:0;font-size:12px}
-.cmp-duo-no{flex:0 0 44px;border-right:1px solid var(--border);padding:0 6px;color:var(--muted);font-family:var(--mono,monospace);font-size:11px;white-space:nowrap;overflow:hidden}
-.cmp-duo-cell{flex:1 0 84px;padding:0 6px;border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.cmp-duo-row.cmp-duo-diff{background:color-mix(in oklch,var(--diff-chg) 14%,transparent)}
-.cmp-duo-cell-diff{background:color-mix(in oklch,var(--diff-chg) 30%,transparent);font-weight:600}
+.cmp-duo-row{display:flex;position:absolute;left:0;width:max-content;min-width:100%;font-size:12px}
+.cmp-duo-no{position:sticky;left:0;z-index:1;flex:0 0 44px;border-right:1px solid var(--border);padding:0 6px;color:var(--muted);font-family:var(--mono,monospace);font-size:11px;white-space:nowrap;overflow:hidden;background:var(--bg)}
+.cmp-duo-cell{flex:0 0 84px;padding:0 6px;border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmp-duo-row.cmp-duo-diff{background:var(--hover);background:color-mix(in oklch,var(--diff-chg) 14%,transparent)}
+.cmp-duo-cell-diff{background:var(--diff-chg);background:color-mix(in oklch,var(--diff-chg) 30%,transparent);font-weight:600}
 .cmp-duo-cell-hit{outline:2px solid var(--accent,#4a8);outline-offset:-2px;transition:outline .2s}
 
 /*幻灯片卡片。颜色只引用六套主题共用的令牌。 */
 .pptx-view{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--bg);color:var(--fg)}
 .pptx-cards{flex:1;min-height:0;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:24px;align-items:center}
-.pptx-card{width:min(960px,100%);background:var(--panel,var(--bg));color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:28px 36px;box-shadow:0 1px 6px color-mix(in oklch,var(--fg) 12%,transparent)}
+.pptx-card{width:min(960px,100%);background:var(--panel,var(--bg));color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:28px 36px;box-shadow:var(--shadow-sm)}
+/* 抬升阴影含 color-mix() 与主题变量，放进 @supports 条件块：同一属性连写两条的回退约定对它不成立——
+ * 后一条带 var()，旧内核要到取值时才发现 color-mix() 不支持，届时整条失效而不会退回前一条 */
+@supports (box-shadow:0 1px 6px color-mix(in oklch,red 12%,transparent)){.pptx-card{box-shadow:0 1px 6px color-mix(in oklch,var(--fg) 12%,transparent)}}
 .pptx-card.hidden-slide{opacity:.72;outline:1px dashed var(--muted)}
 .pptx-card-title{margin:0 0 8px;font-size:calc(var(--pptx-fs,20px) * 1.4);line-height:1.3}
 .pptx-hidden{display:inline-block;margin:0 0 8px;padding:1px 6px;border-radius:4px;background:var(--surface-2);color:var(--muted);font-size:11px}
@@ -2189,14 +2199,43 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 .pptx-page-input{width:64px;height:26px;text-align:center;font-variant-numeric:tabular-nums;color:var(--fg);background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:0 6px;font-size:12px;outline:none}
 .pptx-page-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
 .pptx-limit,.pptx-loading{color:var(--muted);padding:8px 16px}
-.pptx-find-hit{background:color-mix(in oklch,var(--diff-chg,orange) 45%,transparent)}
+.pptx-find-hit{background:var(--diff-chg,orange);background:color-mix(in oklch,var(--diff-chg,orange) 45%,transparent)}
 
 .docx-rich-pages.paper-theme{--docx-paper:var(--bg);--docx-ink:var(--fg)}
 .docx-rich-pages.paper-white{--docx-paper:oklch(1 0 0);--docx-ink:oklch(0.2 0.01 258)}
+/* 暗色护眼纸面：注入样式与内联声明改写后的专用覆写变量（--docx-ink-override /
+ * --docx-dark-ink / --docx-light-bg）只在这里定义——切回原样白纸或浅色护眼时变量失配，
+ * 各声明回落到改写时保留的原值（纯黑仍是 #000000），原文档样式原样恢复。
+ * 只动中性色——彩色强调文字与图片矢量图形一律原样（严禁 filter / mix-blend-mode）。 */
+[data-tone="dark"] .docx-rich-pages.paper-theme{--docx-ink:#d9d9d9;--docx-ink-override:#d9d9d9;--docx-dark-ink:#d9d9d9;--docx-light-bg:#2b2b2b}
+[data-tone="dark"] .docx-rich-pages.paper-theme section.docx{--docx-ink:#d9d9d9;--docx-ink-override:#d9d9d9;--docx-dark-ink:#d9d9d9;--docx-light-bg:#2b2b2b}
+/* 图形子树内把样式表改写变量还原成原值：注入样式里的类 / 属性选择器从文本上分不清会不会落到图形元素，
+ * 改写后的声明即便命中矢量图形，其中的颜色也与原稿一致（改写只针对纯黑，原值即 #000000） */
+[data-tone="dark"] .docx-rich-pages.paper-theme :is(svg,svg *,img,image,canvas,picture,picture *,video){--docx-ink-override:#000000}
+.docx-rev-bar{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);background:var(--chrome);font-size:12px}
 .docx-rev-badge{color:var(--c-amber);font-weight:600}
 .docx-rev-open{background:none;border:0;color:var(--accent);cursor:pointer}
-.docx-rev-drawer{position:absolute;top:0;right:0;bottom:0;width:320px;background:var(--surface);border-left:1px solid var(--border);overflow:auto}
+/* 修订抽屉：定位容器是不随正文滚动的正文区域外壳（.docx-rich-body，与正文 scroller 互为兄弟）——
+ * 跳到后面的页时抽屉仍在原位；页码条与修订栏在外壳之外的普通流里，窄窗口下也不会被抽屉遮住 */
+.docx-rev-drawer{position:absolute;top:0;right:0;bottom:0;width:320px;z-index:4;background:var(--surface);border-left:1px solid var(--border);box-shadow:-4px 0 12px rgba(0,0,0,.16);overflow:auto;font-size:12px}
 .docx-rev-drawer.closed{display:none}
+/* 抽屉内容：标题行与条目沿用差异清单停靠面板的口径（界面字号、细分割线、增删用同一组红绿） */
+.docx-rev-drawer header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--surface);font-weight:600}
+.docx-rev-close{height:22px;padding:0 10px;border:1px solid var(--border);border-radius:5px;background:var(--surface-2);color:var(--fg);cursor:pointer;font-size:11px}
+.docx-rev-close:hover{border-color:var(--accent)}
+.docx-rev-body{padding:2px 0 8px}
+.docx-rev-row{padding:8px 10px;border-bottom:1px solid var(--border);line-height:1.5}
+.docx-rev-row:last-child{border-bottom:0}
+.docx-rev-kind{display:inline-block;padding:0 6px;border-radius:var(--ui-radius-md);background:var(--hover);font-size:11px;font-weight:600;line-height:16px}
+.docx-rev-ins .docx-rev-kind{color:var(--c-green)}
+.docx-rev-del .docx-rev-kind{color:var(--c-red)}
+.docx-rev-author{margin-left:6px}
+.docx-rev-date{margin-left:6px;color:var(--muted);font-size:11px}
+.docx-rev-text{margin:4px 0 0;overflow-wrap:anywhere}
+.docx-rev-row.docx-rev-ins .docx-rev-text{color:var(--c-green)}
+.docx-rev-row.docx-rev-del .docx-rev-text{color:var(--c-red)}
+.docx-rev-loading,.docx-rev-empty,.docx-rev-error{margin:0;padding:12px 10px;color:var(--muted)}
+.docx-rev-error{color:var(--c-red)}
 .prose-view{height:100%;overflow:auto}
 .prose-col{box-sizing:border-box;width:min(800px,100%);margin:0 auto;padding:32px 48px 96px}
 .prose-h{font-weight:650;line-height:1.35}
@@ -2213,7 +2252,7 @@ html .cm-editor .cm-tooltip-autocomplete ul li[aria-selected]{background:var(--a
 .cmp-unified.side-b{background:var(--c-green-wash)}
 .cmp-unified .cmp-sign{color:var(--muted);text-align:center}
 .cmp-skipbar{height:24px;color:var(--muted);cursor:pointer;padding:0 8px}
-.cmp-hit{background:color-mix(in oklch,var(--diff-chg,orange) 28%,transparent)}
+.cmp-hit{background:var(--diff-chg,orange);background:color-mix(in oklch,var(--diff-chg,orange) 28%,transparent)}
 .cmp-hit-cur{outline:1px solid var(--diff-chg,orange)}
 .cmp-tools{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-bottom:1px solid var(--border)}
 /* 工具按钮独占一格（布局上仍是本行的直接成员），类别过滤行挂在本行的其余位置 */

@@ -95,7 +95,9 @@ const WIDE = 100;
 export function maxContentUnits(blocks: Array<{ aw?: number[]; bw?: number[] }>): number {
   let max = 0;
   for (const block of blocks) {
-    for (const units of [...(block.aw ?? []), ...(block.bw ?? [])]) max = Math.max(max, units);
+    // 单次扫描同时取两侧最大值：几十万行的宽度记录不做复制拼接（避免逐块复制 aw/bw 的额外开销）
+    if (block.aw) for (const units of block.aw) if (units > max) max = units;
+    if (block.bw) for (const units of block.bw) if (units > max) max = units;
   }
   return max;
 }

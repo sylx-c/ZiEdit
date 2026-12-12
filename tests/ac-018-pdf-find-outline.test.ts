@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { flattenPdfOutline, loadPdfOutline, resolvePdfDestination, type PdfOutlineNode } from '../src/pdf-view/outline';
+import { flattenPdfOutline, loadPdfOutline, resolvePdfDestination } from '../src/pdf-view/outline';
 import { PdfFindController, PdfSearch, buildPdfTextIndex, findPdfPageMatches, PDF_MATCH_LIMIT } from '../src/pdf-view/find';
 import { t, tf } from '../src/common/i18n';
 import type { PdfTextLayerHandle } from '../src/pdf-view/text-layer';
@@ -84,7 +84,7 @@ describe('loadPdfOutline', () => {
       { title: 'A', level: 1, pageNumber: 1, kind: 'page', children: [
         { title: 'A.1', level: 2, pageNumber: 2, kind: 'page', children: [] },
         { title: 'A.2', level: 2, pageNumber: null, kind: 'invalid', children: [] },
-      ] } as PdfOutlineNode[],
+      ] },
     ]);
     expect(rows.map(row => [row.name, row.level, row.enabled])).toEqual([['A', 1, true], ['A.1', 2, true], ['A.2', 2, false]]);
   });
@@ -207,7 +207,8 @@ describe('PdfFindController（输入防抖与回车相邻，2026-11-24 原生门
     await new Promise(resolve => setTimeout(resolve, 450)); // 纯计数已入队，排在步进之后
     release();
     await vi.waitFor(() => expect(countText(host)).toBe(tf('fb.count', 1, 2)), { timeout: 3000 });
-    expect(getSelection().toString()).toBe('reader-marker'); // 步进没有被纯计数取消，落位成功
+    expect(getSelection(), '步进落位需要窗口选区').toBeTruthy(); // 步进没有被纯计数取消，落位成功
+    expect(getSelection()!.toString()).toBe('reader-marker');
     expect(host.textContent).not.toContain(t('tv.notFoundBar'));
     controller.destroy();
   });

@@ -98,8 +98,11 @@ impl<'a> Emitter<'a> {
     }
 
     fn render(&mut self, title: &str) -> Result<String, String> {
-        self.out
-            .push_str("<!DOCTYPE html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">");
+        // 界面语言决定 <html lang> 与正文标题 / 占位文案
+        let lang = if self.ir.is_english() { "en" } else { "zh-CN" };
+        self.out.push_str("<!DOCTYPE html><html lang=\"");
+        self.out.push_str(lang);
+        self.out.push_str("\"><head><meta charset=\"utf-8\">");
         self.out
             .push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">");
         self.out.push_str("<title>");
@@ -263,7 +266,7 @@ impl<'a> Emitter<'a> {
             self.out,
             "<div class=\"callout {class}\"><div class=\"callout-label\">"
         );
-        escape_into(&mut self.out, kind.label());
+        escape_into(&mut self.out, kind.label(self.ir.is_english()));
         self.out.push_str("</div>");
         self.write_blocks(blocks);
         self.out.push_str("</div>");
@@ -323,6 +326,7 @@ impl<'a> Emitter<'a> {
         }
         if let Some(encoded) = png_base64
             && let Ok(Media::Png(bytes, width, height)) = figure_png(encoded, width_px, height_px)
+            && self.media.charge_figure(&bytes).is_ok()
         {
             self.out
                 .push_str("<div class=\"figure\"><img src=\"data:image/png;base64,");
@@ -414,7 +418,19 @@ impl<'a> Emitter<'a> {
             Media::PlaceHolder(_, _) => {
                 let label = if alt.trim().is_empty() { src } else { alt };
                 self.out.push_str("<span class=\"placeholder\">");
-                escape_into(&mut self.out, &format!("[图片：{label}]"));
+                escape_into(
+                    &mut self.out,
+                    &super::image_placeholder_text(self.ir.is_english(), label),
+                );
+                self.out.push_str("</span>");
+            }
+            // Media::Jpeg 只在 Word 通道产生；HTML 通道按占位兜底，保持穷尽
+            Media::Jpeg(..) => {
+                self.out.push_str("<span class=\"placeholder\">");
+                escape_into(
+                    &mut self.out,
+                    &super::image_placeholder_text(self.ir.is_english(), src),
+                );
                 self.out.push_str("</span>");
             }
         }
@@ -449,6 +465,7 @@ impl<'a> Emitter<'a> {
                     if let Some(encoded) = png_base64
                         && let Ok(Media::Png(bytes, width, height)) =
                             figure_png(encoded, *width_px, *height_px)
+                        && self.media.charge_figure(&bytes).is_ok()
                     {
                         self.out.push_str("<img src=\"data:image/png;base64,");
                         self.out
@@ -549,8 +566,14 @@ impl<'a> Emitter<'a> {
         if self.ir.footnotes.is_empty() {
             return;
         }
-        self.out
-            .push_str("<section class=\"footnotes\"><h2>脚注</h2><ol>");
+        let heading = if self.ir.is_english() {
+            "Footnotes"
+        } else {
+            "脚注"
+        };
+        self.out.push_str("<section class=\"footnotes\"><h2>");
+        escape_into(&mut self.out, heading);
+        self.out.push_str("</h2><ol>");
         let footnotes = self.ir.footnotes.clone();
         for (index, (_label, blocks)) in footnotes.iter().enumerate() {
             let _ = write!(self.out, "<li id=\"fn-{}\">", index + 1);
@@ -892,6 +915,7 @@ mod tests {
                 code: "<script>alert(1)</script>".into(),
             }],
             footnotes: BTreeMap::new(),
+            language: None,
         }
     }
 
@@ -987,6 +1011,7 @@ mod tests {
                 },
             ],
             footnotes: BTreeMap::new(),
+            language: None,
         };
         let media =
             MediaResolver::new(MediaMode::Html, dir.join("config"), &ir, Default::default());
@@ -1022,6 +1047,7 @@ mod tests {
                 height_px: Some(10),
             }],
             footnotes: BTreeMap::new(),
+            language: None,
         };
         let media =
             MediaResolver::new(MediaMode::Html, dir.join("config"), &ir, Default::default());
@@ -1055,6 +1081,7 @@ mod tests {
                 }],
             }],
             footnotes: BTreeMap::new(),
+            language: None,
         };
         let dir = std::env::temp_dir().join(format!(
             "ziedit-html-link-{}-{}",
@@ -1067,5 +1094,44 @@ mod tests {
         assert!(html.contains("safe"));
         assert!(!html.contains("javascript:"));
         assert!(!html.contains("rgb("));
+    }
+
+    #[test]
+    fn english_ir_switches_lang_titles_and_placeholders() {
+        let ir = MarkdownExportIr {
+            title: "t".into(),
+            doc_path: None,
+            blocks: vec![
+                ExportBlock::Callout {
+                    kind: CalloutKind::Warning,
+                    blocks: Vec::new(),
+                },
+                ExportBlock::ImageBlock {
+                    src: "gone.png".into(),
+                    alt: String::new(),
+                    width_px: None,
+                    height_px: None,
+                },
+            ],
+            footnotes: BTreeMap::from([(
+                "n".to_string(),
+                vec![ExportBlock::Paragraph {
+                    align: None,
+                    inlines: Vec::new(),
+                }],
+            )]),
+            language: Some("en".into()),
+        };
+        let media = MediaResolver::new(
+            MediaMode::Html,
+            std::env::temp_dir().join(format!("ziedit-html-en-{}", std::process::id())),
+            &ir,
+            Default::default(),
+        );
+        let html = build_html(&ir, &media, "t").unwrap();
+        assert!(html.contains(r#"<html lang="en">"#));
+        assert!(html.contains(">Warning<"));
+        assert!(html.contains("<h2>Footnotes</h2>"));
+        assert!(html.contains("[Image: gone.png]"));
     }
 }

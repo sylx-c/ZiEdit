@@ -34,7 +34,7 @@ export interface BuildExportIrOptions {
 /** 单图 PNG 上限（base64 字符数即 ASCII 字节数）。 */
 export const EXPORT_PNG_MAX_BYTES = 8 * 1024 * 1024;
 /** 整份 IR 序列化上限（UTF-8 字节）。 */
-export const EXPORT_IR_MAX_BYTES = 64 * 1024 * 1024;
+const EXPORT_IR_MAX_BYTES = 64 * 1024 * 1024;
 /** 调用方据此映射本地化错误文案。 */
 export const EXPORT_IR_TOO_LARGE = 'EXPORT_IR_TOO_LARGE';
 
@@ -68,7 +68,7 @@ const FIGURE_TIMEOUT_MS = 10_000;
 /** 导出端接受的图形边长上限（后端同值校验）；超出即按源码文本降级，不让整篇 IR 被拒。 */
 const FIGURE_MAX_DIMENSION = 100_000;
 /** 光栅化画布像素总量上限（width × height × scale²）：超限按比例降低缩放，保持纵横比，不让画布分配失败。 */
-export const EXPORT_RASTER_MAX_PIXELS = 64 * 1024 * 1024;
+const EXPORT_RASTER_MAX_PIXELS = 64 * 1024 * 1024;
 
 const childrenOf = (node: MarkdownNode): MarkdownNode[] => {
   const children: MarkdownNode[] = [];

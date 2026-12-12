@@ -9,7 +9,7 @@
 - 也可以在文件树中筛选、双击文件，或把文件拖到窗口。重复打开同一路径会激活已有标签。
 - 按 `Ctrl+N` 新建未命名文本。首次保存时选择文件路径；按 `F5` 从磁盘重新加载。
 - 文件树右键可新建、重命名、删除到回收站；在路径框粘贴绝对路径并按 Enter 可直接打开。
-- 左侧一次显示两个页签（默认「文件 / 大纲」，点 ⇄ 换到「最近 / 收藏」，再点换回），点击即切换。打开本地文件时，文件树自动展开所在目录并高亮该文件。
+- 左侧一次显示两个页签（默认「文件 / 大纲」，点 ⇄ 换到「最近 / 收藏」，再点换回），点击即切换。打开本地文件时，文件树只高亮当前文件；目录默认收起，不会自动展开所在目录。
 - 文件树自动监听当前目录与已展开的子目录：在资源管理器里新建、重命名或删除文件后约 1 秒内自动同步，并保留展开状态与当前文件高亮。目录为空、全部被隐藏、过滤无结果或无法访问时，树区显示原因与恢复按钮（显示全部文件、清除过滤、重试）。
 - 窗口重新获得焦点或切回标签时检查外部修改：干净缓冲自动重载并提示；有未保存修改时保留当前编辑，并在编辑区顶部显示冲突条，可选择“保留当前编辑”“重新加载磁盘版”或“对比差异”（用当前内存内容与磁盘最新内容比较）。文件被移走或删除后，可用“另存为”保留缓冲内容。
 
@@ -46,6 +46,7 @@
 - `Ctrl+F` 查找，`Ctrl+H` 替换，`F3`/`Shift+F3` 跳到下一处/上一处，`Ctrl+G` 按从 1 开始的行号跳转。
 - 查找栏支持区分大小写、全字和正则。替换只对可编辑文本提供；流式查看面只有查找。
 - `Ctrl+Shift+F` 在文件中查找，选择目录并设置文件通配符；点击结果可跳到对应行。
+- 多文件查找默认遵守所选目录内各级 `.gitignore` 规则，跳过被忽略的文件与目录（查找面板的「遵守 .gitignore」开关可关闭）；命中的文件与结果按路径稳定排序。
 - 渲染预览与即时渲染都在原位查找并高亮；`Ctrl+H` 在即时渲染下带着当前查找词切到源码并展开替换，渲染预览是只读的、不提供替换。执行批量操作前先确认范围并保留备份。
 
 ## 6. Markdown 三种形态
@@ -58,8 +59,10 @@
 - 写作辅助：视图菜单「Markdown」中的专注模式淡化当前块之外的内容，打字机模式让光标保持在视野固定高度（跨重启保留）。状态栏显示字数，点击可查看中文字数、英文词数、字符数、块数与预计阅读时间。粘贴的 Markdown 文本自动转为结构化内容（`Ctrl+Shift+V` 粘贴为纯文本）；选区可复制为 Markdown、纯文本或 HTML。
 - 链接：渲染预览中单击外链交系统浏览器、相对 `.md` 链接在新标签打开、`#锚点` 页内跳转；即时渲染中单击链接弹出操作卡（打开链接 / 编辑地址 / 复制地址 / 取消），`Ctrl/Cmd+单击` 直接打开。可编辑的即时渲染中右键链接提供「编辑链接…」「复制链接地址」「取消链接」，链接可打开时另有「打开链接」。
 - 图片可拖入或粘贴到即时渲染并写入本地，可设置替代文本与 25%–100% 缩放；默认允许加载 HTTP(S) 远程图片，可在设置中关闭，关闭不影响自有图床图片经本地缓存显示。启用图床后，上传和取图会访问你配置的 S3 兼容地址；访问凭据保存在操作系统用户级加密保险库中（Windows DPAPI、macOS 钥匙串、Linux Secret Service；无可用钥匙串时只保留在本次会话内存并提示），界面不回显明文密钥，更改端点后旧凭据自动解绑。配置弹窗提供常见服务商预设模板、最小权限策略示例与「测试连接」，默认在上传前剥离照片的位置与设备隐私元数据（可关闭）。
+- Linux 上系统钥匙串处于锁定状态时，已保存的图床凭据只是暂时读不出：设置与图床弹窗会提示先解锁钥匙串，不会误报成「尚未配置凭据」，也不会改存到内存。
 - 即时渲染的代码块：复制按钮在右上角，语言输入与自动补全在右下角（靠近窗口底边时候选列表向上展开）；点击进入代码块编辑时字号、行距与位置保持不变。在空行键入 ```` ``` ```` 或 ```` ```py ```` 这类围栏开头时，光标旁会弹出语言候选：方向键挑选，`Enter` / `Tab` 或点击即生成对应语言的代码块，`Esc` 收起。在代码块内修改后按 `Ctrl+S` 保存当前文档。
 - 离线导出：文件菜单「导出为 Word (.docx)…」与「导出为 PDF (.pdf)…」按当前最新正文（含未保存修改与草稿）生成白底排版的文件，保留标题、行内样式、列表、任务列表、引用、提示块、表格、代码块与本地图片，公式与图表渲染为图形嵌入。本地图片只读取文档所在目录内的文件，其余图片以文字占位并在完成提示中列出；导出全程不产生网络请求，取消不会留下半成品。
+- 导出 Word 时，未带旋转信息的 JPEG 照片按原文件嵌入，不再转成 PNG；本地图片、内嵌图片与自有图床的缓存图片合计不超过 256 MiB，超出的图片以提示占位。英文界面下导出时，提示块标题与脚注标题用英文。
 
 ## 7. CSV、图片、PDF 与 Office
 
@@ -67,6 +70,7 @@
 - 图片视图支持缩放、旋转、适应窗口和 100% 显示，并可复制原图文件。
 - PDF 提供连续整页渲染、位置对齐的可选文字层（可划词复制正文）、全文搜索（`Ctrl+F`，上一个 / 下一个跨页定位）、书签大纲、页码跳转、缩放和旋转；超过 100 MiB 不加载。加载失败或加密文件请用系统查看器。
 - Word 提供版式预览、纸张外观、正文查找与标题大纲；含修订时可打开修订明细。工作簿用底部标签切换工作表，表头冻结，坐标框显示当前位置，公式按钮只切换显示、不重算。演示文稿按幻灯片卡片阅读，也可切到文本投影；正文查找（`Ctrl+F`）会显示命中计数。Word 预览可打开不超过 100 MiB 的文件，演示文稿最多 512 页，超出时给出提示。这些视图不回写原文件。
+- Word 纸张设为「跟随主题」时，深色主题下文档里显式设置的纯黑文字与纯白底色自动换成可读的深浅，彩色文字与图片保持原样；切回「原样白纸」即恢复文档原貌。修订明细展开在正文区域内的右侧抽屉里，不遮挡顶栏与底部页码条。
 - 工作簿与演示文稿只能阅读：不提供另存入口（「另存为」对这两种类型不可用）；工作簿没有源码形态，工具栏只提供公式显示开关。
 - Word 按独立纸张分页展示，底部页码条显示「当前页 / 总页数」，可输入页码或用上一页 / 下一页跳转，滚动时页码实时联动。右侧「缩略图」开启时，PDF、Word 与演示文稿在右侧显示选页小地图：点击任意页即跳转，滚动时高亮跟随。每页的页码标在缩略图下方，Word 与演示文稿还在页码下标出章节标题。
 
@@ -77,12 +81,15 @@
 - 对比视图提供并排与统一视图，可交换两侧、自动折行，关闭折行后可横向滚动查看长行。使用差异导航或 `Alt+←/→` 跳到上一处/下一处差异；`Ctrl+F` 可在两侧全文查找。单击行号、双击文本或右键可跳到对应行，单击文本只用于选字。可只显示差异并按图例过滤类别。冻结快照对比不能交换两侧。
 - 除增加、删除和修改外，还会标出编码、同形字符、Unicode 规范化、不可见字符、行尾空白和 BOM 差异。
 - 规范化操作先预览再另存为新文件。任一源文件变化后重新比较，避免使用过期结果；二进制输入不能比较。规范化另存与编码转换另存只处理不超过 100 MiB 的文件；对比本身不受这个上限约束，更大的文件仍可打开并比较。
+- 工作簿对比可开启「双表对照」：两侧工作表并排、纵向联动滚动，差异行与差异单元格高亮。再开启「差异清单」时，清单停靠在右侧与双表对照并排、互不遮挡；点击清单条目可直接定位并高亮目标单元格。
+- 并排视图关闭自动折行时，底部出现左右两条独立的横向滚动条：拖动任一条，两侧同步水平滚动，每一栏按自己的内容宽度限位，长行不会把另一栏挤出视野。
+- Word 修订记录可直接读成差异清单：打开「按修订对比」后修订报告停靠在右侧，可从报告头部关闭，再次点击工具栏按钮也会收起。
 
 ## 9. 标签与书签
 
 - `Ctrl+Tab` 按最近使用切换标签；`Ctrl+PageUp/PageDown` 按标签顺序切换。`Ctrl+W` 关闭当前标签，`Ctrl+Shift+W` 关闭全部，`Ctrl+Shift+T` 重开最近关闭的标签。
 - 在支持书签的文本视图中，`Ctrl+F2` 添加或取消当前行书签，`F2` 跳到下一书签；侧栏大纲可跳到标题或代码符号。
-- 侧栏「最近」与「收藏」面板可重开路径，收藏支持分组。`Ctrl+Shift+T` 可重开最近关闭的标签。
+- 侧栏「最近」与「收藏」面板可重开路径，收藏支持分组。
 
 ## 10. 日志尾随台
 
@@ -98,10 +105,11 @@
 - 工具栏中段的「文字」控件（文本与 Markdown 视图可见）、`Ctrl+=`/`Ctrl+-` 调整字号（10–18），`Ctrl+0` 恢复 12（即时渲染内 `Ctrl+0` 改为把当前块转成普通段落，不改变字号）；源码与流式文本视图中也可用 `Ctrl+滚轮`。视图菜单“外观”也提供主题、文字大小与字体。
 - 从“视图 → 外观 → 导入本地字体…”选择编辑字体，或恢复默认 JetBrains Mono。
 - 关闭按钮可设置为询问、直接退出或最小化到托盘；“记住我的选择”可在设置中清除。语言切换保留当前编辑内容，设置表单里尚未保存的修改也不会丢失。
+- 「最小化到托盘」依赖系统托盘。在没有托盘的环境（部分 Linux 桌面）里该项不可选并附有说明，关闭按钮一律按「直接退出」处理。
 - 文件与备份分组：新建文档默认保存位置可选当前文件所在目录、固定保存目录或交给系统；固定保存目录行提供「选择」与「清除」，未设置固定目录时「没有打开文件夹时，也把上面的固定目录显示在左侧文件树里」自动置灰并说明前置条件。
 - 自动保存方式分为「临时恢复快照（推荐：不改写原文件，异常退出后可恢复）」与「直接写入原文件（每 N 秒保存一次）」，N 随上方间隔实时变化；选项下方的说明卡解释它与「保存前自动备份旧版本」的区别。快照目录显示真实路径、份数与占用，可恢复默认、打开目录或经确认一键清空快照。
 - 「保存前自动备份旧版本」可设置保留份数；备份目录同样显示路径与占用，可选择、恢复默认、打开目录或经确认一键清空备份。备份目录尚未创建时点击「打开备份目录」会弹出说明对话框，可直达设置备份目录或立即创建并打开。
-- 日志与诊断分组显示本地运行日志的路径与占用，可打开日志目录或经确认清空日志；关于对话框提供同样入口。日志只保留当前一份，单文件上限 512 KB。
+- 日志与诊断分组显示本地运行日志的路径与占用，可打开日志目录或经确认清空日志；关于对话框只提供打开日志目录，清空日志入口在设置页。日志只保留当前一份，单文件上限 512 KB。
 
 ## 12. 快捷键与命令面板
 
@@ -123,7 +131,7 @@ This guide follows the same twelve topics as the in-app Help panel. Menu names f
 - Press `Ctrl+O` to choose one or more files, or `Ctrl+Shift+O` to choose a folder.
 - You can also filter the file tree, double-click a file, or drop files into the window. Opening a path that already has a tab activates that tab. `Ctrl+N` creates an untitled text document.
 - Use `F5` to reload from disk. Context-menu actions in the tree create, rename or move items to the trash. Paste an absolute path into the path field and press Enter.
-- Two sidebar tabs are visible at a time (Files / Outline by default; press ⇄ to flip to Recent / Favorites and back); click to switch. Opening a local file expands its folder in the tree and highlights the file.
+- Two sidebar tabs are visible at a time (Files / Outline by default; press ⇄ to flip to Recent / Favorites and back); click to switch. Opening a local file highlights the file in the tree; folders stay collapsed by default and the file's folder is not expanded automatically.
 - The tree watches the current folder and the expanded subfolders: files created, renamed or deleted in the system file manager appear within about a second, keeping the expansion state and the active file highlight. An empty folder, one with everything hidden, a filter with no matches or an inaccessible folder shows the reason and a recovery button (show all files, clear filter, retry).
 - When the window regains focus or you switch back to a tab, external changes are checked: a clean buffer reloads automatically with a notice; unsaved edits are kept and a conflict bar appears above the editor with **Keep my edits**, **Reload from disk** and **Compare** (current in-memory text against the latest disk content). If a file was moved or deleted, use Save As to keep the buffer.
 
@@ -144,6 +152,7 @@ This guide follows the same twelve topics as the in-app Help panel. Menu names f
 - Autosave defaults to sidecar recovery snapshots, so timed snapshots do not rewrite the original file. Settings can switch to direct file writes, or set the interval to `0` to disable timed saves and snapshots.
 - Auto-save on close is separate. When closing tabs or restoring a session with unsaved edits, choose Save, Discard or Cancel in the confirmation.
 - After an abnormal exit, startup lists recoverable buffers. Restore selected items and review them before pressing `Ctrl+S`, or discard all. A snapshot may miss the last few keystrokes.
+- Enable backups in Settings and set how many copies to keep; Tools opens the backup folder. Restore snapshots and backups are separate mechanisms.
 
 ## 4. Rectangle selection and column editing
 
@@ -151,6 +160,7 @@ This guide follows the same twelve topics as the in-app Help panel. Menu names f
 - `Alt+Shift+Up/Down/Left/Right` grows the rectangle. In column mode, `Shift+Arrow` adjusts its edges. Press Esc to return to a single cursor. A vertical drag (across lines with little horizontal movement) creates a zero-width column caret; `Alt+click` adds or removes a column caret.
 - In column mode, typing writes to the same position on every line (including IME input) and `Tab` inserts indentation in the whole column; the space beyond line ends is highlighted as virtual space, and with a zero-width caret `Backspace` / `Delete` removes one character to the left / right on every line. CJK characters, full-width characters and tabs all align by visual column.
 - `Ctrl+C` copies the rectangle and pads short lines with spaces. Delete or Backspace removes the selected columns and shifts remaining text left.
+- Column editing is available in the source editor only; Instant Rendering and the large-file streaming view do not provide it. Switch back to the source editor to edit columns.
 - Right-click Column has four groups: fill and numbering (column fill, Number columns…, pad to fixed width, insert blank column), content changes (case, increment/decrement numbers, sort, de-duplicate), alignment and sums, and cut / paste / delete column. Number columns… sets the start value, step, minimum digits, radix (10 / 16 / 8 / 2), prefix and suffix with a live preview. The context menu keeps the existing rectangle.
 
 ## 5. Find, replace and go to line
@@ -158,6 +168,7 @@ This guide follows the same twelve topics as the in-app Help panel. Menu names f
 - `Ctrl+F` opens Find, `Ctrl+H` opens Replace, `F3`/`Shift+F3` moves to the next/previous match, and `Ctrl+G` jumps to a one-based line number.
 - Find supports case sensitivity, whole words and regular expressions. Replace is available only for editable text; the streaming view provides find only.
 - `Ctrl+Shift+F` searches files in a selected directory with filename globs. Click a result to open its line.
+- Search in files follows the `.gitignore` rules at every level of the chosen folder and skips ignored files and directories; turn this off with the Respect .gitignore switch in the search panel. Matching files and hits are sorted by path.
 - Rendered preview and Instant Rendering both find in place with highlights. `Ctrl+H` in Instant Rendering switches to source with the current search term and opens Replace; the read-only rendered preview offers no replacement. Confirm the scope before running a batch operation and keep a backup when making broad replacements.
 
 ## 6. Three Markdown modes
@@ -170,8 +181,10 @@ This guide follows the same twelve topics as the in-app Help panel. Menu names f
 - Writing aids: Focus mode (View → Markdown) dims everything except the current block, and Typewriter mode keeps the caret at a fixed height in the viewport (both persist across restarts). The status bar shows the word count; click it for Chinese characters, English words, characters, blocks and estimated reading time. Pasted Markdown text is converted into structured content (`Ctrl+Shift+V` pastes plain text), and a selection can be copied as Markdown, plain text or HTML.
 - Links: in rendered preview, clicking opens external links in the system browser, relative `.md` links in a new tab and `#anchors` in place. In Instant Rendering, clicking a link shows an action card (Open link / Edit address / Copy address / Cancel), and `Ctrl/Cmd+click` opens it directly. In editable Instant Rendering, right-clicking a link offers Edit link…, Copy link address and Remove link, plus Open link when the link can be opened.
 - Drop or paste images into Instant Rendering to store them locally, then edit alt text and choose 25%–100% scaling. HTTP(S) remote images load by default and can be disabled in Settings; disabling them does not affect your own image-host pictures, which display from the local cache. When image hosting is enabled, uploads and retrieval access the configured S3-compatible endpoint; access credentials live in an OS user-level encrypted vault (Windows DPAPI, macOS Keychain, Linux Secret Service; without an available keychain they stay in session memory only, with a notice), the UI never echoes the secret key, and changing the endpoint unbinds the old credentials. The configuration dialog offers common provider presets, a least-privilege policy example and Test Connection; location and device privacy metadata is stripped from photos before upload by default (can be turned off).
+- On Linux, while the system keyring is locked the saved image-host credentials are only temporarily unreadable: Settings and the image host dialog ask you to unlock the keyring instead of reporting that no credentials are configured, and nothing is redirected to memory.
 - Code blocks in Instant Rendering keep the copy button at the top right and the language field with autocomplete at the bottom right (the suggestion list opens upwards near the bottom of the window); clicking into a code block keeps its font size, line spacing and position unchanged. After editing inside a code block, `Ctrl+S` saves the document.
 - Offline export: File → Export as Word (.docx)… and Export as PDF (.pdf)… build a clean white-layout file from the latest content (including unsaved edits and drafts), keeping headings, inline styles, lists, task lists, quotes, callouts, tables, code blocks and local images, with math and diagrams embedded as figures. Local images are read only from the document folder; other images become placeholder text and are listed in the completion notice. Export makes no network requests and cancelling leaves no partial file.
+- When exporting to Word, JPEG photos without rotation metadata are embedded as-is instead of being converted to PNG. Local, embedded and own image-host cached images share a 256 MiB total budget; images beyond it become placeholder notices. In the English UI the callout titles and the footnote heading are written in English.
 
 ## 7. CSV, images, PDF and Office
 
@@ -179,8 +192,9 @@ This guide follows the same twelve topics as the in-app Help panel. Menu names f
 - Images support zoom, rotation, fit-to-window and 100% display, and can copy the original image file.
 - PDF provides continuous full-page rendering, a position-aligned selectable text layer for copying body text, full-text search (`Ctrl+F`, with previous/next cross-page navigation), bookmark outlines, page jumps, zoom and rotation. Files above 100 MiB are blocked. Use the system viewer for failures or encrypted files.
 - Word provides layout preview, paper appearance, find and heading outlines; documents with revisions can open a revision list. Workbooks switch sheets from bottom tabs, freeze headers, show the current cell in a name box, and use a formula button that only changes the display. Presentations open as slide cards, can switch to a text projection, and support find (`Ctrl+F`) with a hit count. Word preview opens files up to 100 MiB and presentations up to 512 slides; larger input is reported. These views do not write back.
+- With Word paper set to Follow theme, explicitly black text and pure white backgrounds in the document switch to readable dark and light tones under dark themes, while colored text and pictures keep their original look; Original white restores the document as written. The revision list opens in a drawer inside the page area and does not cover the header or the page bar.
 - Workbooks and presentations are read-only: Save As is unavailable for these two types. Workbooks have no source view; the toolbar only offers the formula display switch.
-- Word is shown as separate pages with a page bar at the bottom showing current page / total pages; type a page number or use previous / next to jump, and the number follows while you scroll. With the right-side Minimap switched on, PDF, Word and presentations show a page minimap on the right: click any page to jump, and the highlight follows scrolling.
+- Word is shown as separate pages with a page bar at the bottom showing current page / total pages; type a page number or use previous / next to jump, and the number follows while you scroll. With the right-side Minimap switched on, PDF, Word and presentations show a page minimap on the right: click any page to jump, and the highlight follows scrolling. Each page's number is shown below its thumbnail; Word and presentations also list section titles under the numbers.
 
 ## 8. Compare two files
 
@@ -189,6 +203,9 @@ This guide follows the same twelve topics as the in-app Help panel. Menu names f
 - Side-by-side / unified, wrap, only-differences, swap, expand all and collapse all live in the compare segment of the top toolbar; the view itself keeps only Normalize & Save As and Convert Encoding & Save As. The Side-by-side / Unified segment shows the selected layout as pressed, and the Only Differences and opened difference-list buttons do the same.
 - Comparison identifies added, removed and changed content as well as encoding, confusable characters, Unicode normalization, invisible characters, trailing spaces and BOM differences.
 - Preview normalization repairs before saving to a new file. Compare again after either source changes; binary input is unsupported. Normalization save and encoding-conversion save handle files up to 100 MiB; comparison itself is not capped at that limit, and larger files still open and compare.
+- Workbook comparison offers Dual tables: both sheets scroll together vertically with changed rows and cells highlighted. With the Diff list also on, the list docks on the right next to the sheets without overlap; click an entry to locate and highlight its cell.
+- In the side-by-side view with wrapping off, two independent horizontal scroll bars appear at the bottom. Drag either one to scroll both sides together horizontally; each side is limited by its own content width, so a long line never pushes the other side out of view.
+- Word revision marks can be read straight into a difference list: turn on By revisions and the revision report docks on the right. Close it from its header, or click the toolbar button again.
 
 ## 9. Tabs and bookmarks
 
@@ -209,10 +226,11 @@ This guide follows the same twelve topics as the in-app Help panel. Menu names f
 - Use the Text control in the middle of the toolbar (visible for text and Markdown views), `Ctrl+=`/`Ctrl+-` for sizes 10–18; `Ctrl+0` resets to 12 (inside Instant Rendering, `Ctrl+0` turns the current block into a plain paragraph instead). `Ctrl+wheel` also works in source and streaming text views. View → Appearance also contains theme, text size and font controls.
 - Import a font through View → Appearance → Import local font, or restore JetBrains Mono.
 - Close behavior can ask, exit directly or minimize to the tray. Clear a remembered choice in Settings. Changing language preserves current edits, including unsaved settings-form changes.
+- Minimize to tray requires a system tray. Where no tray is available (some Linux desktops) the option is disabled with an explanation, and the close button always exits directly.
 - Files & Backup: the default location for new documents can be the current file folder, a fixed save folder or the system; the fixed folder row offers Choose and Clear, and when no fixed folder is set, “When no folder is open, show the fixed folder above in the left file tree” is disabled with a prerequisite note.
 - The autosave target offers Temporary recovery snapshots (recommended: the original file is not rewritten and recovery is possible after an abnormal exit) and Write directly to the original file (save every N seconds); N follows the interval field live, and the note card below explains how this differs from Back up previous versions before saving. The snapshot folder shows its real path, file count and size, and can be reset, opened or cleared after confirmation.
 - Back up previous versions before saving sets how many backups to keep; the backup folder also shows its path and size and can be chosen, reset, opened or cleared after confirmation. If the backup folder does not exist, Open Backup Folder shows an explanatory dialog with direct links to Settings or to create and open it immediately.
-- Logs & Diagnostics shows the local run log path and size, and can open the folder or clear the log after confirmation; the About dialog offers the same actions. Only one log file is kept, capped at 512 KB.
+- Logs & Diagnostics shows the local run log path and size, and can open the folder or clear the log after confirmation; the About dialog only opens the log folder, and the clear-log entry lives on the Settings page. Only one log file is kept, capped at 512 KB.
 
 ## 12. Shortcuts and command palette
 

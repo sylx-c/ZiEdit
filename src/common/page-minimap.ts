@@ -319,7 +319,7 @@ export class PageMinimap implements RailWidget {
   private armThumbnails(): void {
     if (!this.shown || !this.adapter.renderThumbnail) return;
     this.clearThumbTimer();
-    this.thumbTimer = setTimeout(() => {
+    this.thumbTimer = window.setTimeout(() => {
       this.thumbTimer = null;
       this.requestVisibleThumbnails();
     }, THUMB_DEBOUNCE_MS);
@@ -359,7 +359,7 @@ export class PageMinimap implements RailWidget {
     } else {
       // 没有 requestIdleCallback 的运行时退到 0ms 定时器：仍排在当前绘制与用户输入之后。
       this.idleIsIdleCallback = false;
-      this.idleHandle = setTimeout(() => { this.idleHandle = null; this.pump(); }, 0);
+      this.idleHandle = window.setTimeout(() => { this.idleHandle = null; this.pump(); }, 0);
     }
   }
 

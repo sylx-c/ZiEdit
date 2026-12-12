@@ -8,7 +8,7 @@ import { assertExportIrSize, rasterizeSvg } from './export-ir';
 import type { ExportBlock, ExportInline, MarkdownExportIr } from '../common/ipc';
 
 /** 页心宽度（A4 去页边距，96dpi）：嵌入图形按此宽度等比缩放，超宽的图不溢出页面。 */
-export const EXPORT_CONTENT_WIDTH_PX = 600;
+const EXPORT_CONTENT_WIDTH_PX = 600;
 /** MathJax 的 ex 单位换算（导出正文约 16px 字号时 1ex ≈ 8px）。 */
 const EX_PX = 8;
 /** 单图导出渲染上限：超时只降级这一张，下一张从自己的计时重新开始。 */

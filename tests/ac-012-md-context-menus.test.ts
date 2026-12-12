@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../src/common/i18n';
 import { MD_BLOCK_COMMANDS, MD_INLINE_COMMANDS } from '../src/markdown-view/md-commands';
 import type { MarkdownContextHit, MarkdownSurface } from '../src/markdown-view/pm/view';
-import type { CtxMenuChildren, CtxMenuItem } from '../src/shell/chrome';
+import type { CtxMenuChildren, CtxMenuItem, CtxMenuParent } from '../src/shell/chrome';
 import { createShellMenus, type ShellMenusCtx } from '../src/shell/shell-menus';
 
 /** 任何右键菜单里都不许再出现的文案（两种语言）。 */
@@ -62,9 +62,11 @@ const MD_TAB = { path: 'C:\\doc.md', route: 'text', language: 'Markdown' } as ne
 const TXT_TAB = { path: 'C:\\doc.txt', route: 'text', language: 'Text' } as never;
 
 let captured: Array<{ items: CtxMenuItem[]; x: number; y: number }> = [];
-function build(overrides: Record<string, unknown> = {}): { menus: ReturnType<typeof createShellMenus>; ctx: Record<string, unknown> } {
+/** reg 的替身形状：用例断言它收到了哪条动作 id（其余 ctx 字段保持宽松）。 */
+type ShellMenusTestCtx = Record<string, unknown> & { reg?: { run: ReturnType<typeof vi.fn>; availability: () => { enabled: boolean } } };
+function build(overrides: Record<string, unknown> = {}): { menus: ReturnType<typeof createShellMenus>; ctx: ShellMenusTestCtx } {
   captured = [];
-  const ctx: Record<string, unknown> = {
+  const ctx: ShellMenusTestCtx = {
     EDIT_LIMIT: 10 * 1024 * 1024,
     EditView: FakeEditView, TextView: FakeTextView,
     MD_BLOCK_COMMANDS, MD_INLINE_COMMANDS,
@@ -272,7 +274,7 @@ describe('渲染面的右键菜单', () => {
     };
     run(t('md.h2'), rawParagraph);
     run(t('md.table.insertTitle'), rawParagraph);
-    const callouts = rawParagraph.find(item => item !== 'sep' && plain(item[0]) === t('md.calloutMenu'))![2]!;
+    const callouts = rawParagraph.find((item): item is CtxMenuParent => item !== 'sep' && plain(item[0]) === t('md.calloutMenu'))![2]!;
     run(t('md.calloutTIP'), callouts);
     expect(target.execContextAction.mock.calls.map(call => call[0])).toEqual([{ format: 'h2' }, { format: 'table' }, { format: 'callout:TIP' }]);
   });
@@ -306,7 +308,7 @@ describe('渲染面的右键菜单', () => {
     expect(align.map(item => item === 'sep' ? '' : item[0])).toEqual([`　${t('md.table.alignLeft')}`, `✓ ${t('md.table.alignCenter')}`, `　${t('md.table.alignRight')}`]);
     expect(align.every(item => item !== 'sep' && item[1] !== null)).toBe(true);
     for (const item of raw.slice(0, 13) as Array<[string, (() => void) | null, CtxMenuChildren?]>) {
-      if (item[2]?.length) { for (const child of item[2]) if (child !== 'sep') child[1](); }
+      if (item[2]?.length) { for (const child of item[2]) if (child !== 'sep') child[1]!(); }
       else item[1]?.();
     }
     expect(target.execContextAction.mock.calls.map(call => call[0])).toEqual([
@@ -434,7 +436,7 @@ describe('渲染面的右键菜单', () => {
   it('CSV 右键：动作原样转交，点击即执行', () => {
     const run = vi.fn();
     const { menus } = build();
-    menus.csvViewMenu([{ label: '复制单元格', run }, { label: '复制整行', run }], 120, 80);
+    menus.csvViewMenu([{ id: 'cell', label: '复制单元格', run }, { id: 'row', label: '复制整行', run }], 120, 80);
     const entries = open();
     expect(labelsOf(entries)).toEqual(['复制单元格', '复制整行']);
     for (const [, fn] of lastLeaves() as Array<[string, () => void]>) fn();
@@ -475,7 +477,9 @@ describe('形态切换只剩状态栏模式格一处', () => {
     }
     expect(read('../src/shell/statusbar.ts').match(/ctx\.mdModeMenuItems\(/g)).toHaveLength(1); // 模式格点击
     expect(read('../src/shell/app.ts').match(/\.mdModeMenuItems\(/g)).toHaveLength(1); // 转交函数的定义
-    const i18n = readFileSync(resolve(__dirname, '../src/common/i18n.ts'), 'utf8');
+    // i18n 按语种拆包：两个语种表分别检查（i18n.ts 只保留取词逻辑，不含文案）
+    const i18n = readFileSync(resolve(__dirname, '../src/common/i18n/zh-CN.ts'), 'utf8')
+      + readFileSync(resolve(__dirname, '../src/common/i18n/en-US.ts'), 'utf8');
     expect(i18n).not.toMatch(/'ctx\.mdModes'/);
     for (const text of FORBIDDEN) expect(i18n).not.toContain(text);
   });
@@ -502,7 +506,7 @@ vi.mock('../src/markdown-view/pm/view', () => ({
   }),
 }));
 import { shell, startShell, settle } from './shell-behavior-harness';
-import { openFile, settingsLoad, textReadAll } from '../src/common/ipc';
+import { openFile, settingsLoad, textReadAll, type OpenedInfo } from '../src/common/ipc';
 
 interface DomEntry { label: string; disabled: boolean; children: DomEntry[] }
 function readRows(host: Element): DomEntry[] {
@@ -536,14 +540,15 @@ describe('经壳层路由：各视图右键弹出的都是应用内菜单', () =
   it('源码 → 即时渲染 → 渲染预览：三次右键都没有「Markdown 模式」，预览严格只读', async () => {
     vi.mocked(settingsLoad).mockResolvedValue({ mdDefaultMode: 'source', mdDefaultModeMigrated: true } as never);
     await startShell();
-    vi.mocked(openFile).mockImplementation(async path => ({
-      path, len: 10, modifiedMs: 100, route: 'text', language: 'Markdown', readonly: false,
+    vi.mocked(openFile).mockImplementation(async (path): Promise<OpenedInfo> => ({
+      path, len: 10, modifiedMs: 100, route: 'text', language: 'Markdown', readonly: false, binary: false,
     }));
     vi.mocked(textReadAll).mockResolvedValue('# 标题\n\n正文');
     shell.cli(['C:\\doc.md']);
     for (let round = 0; round < 50 && shell.getMode() !== 'edit'; round++) await settle();
     // 源码面的右键（行为夹具的编辑面替身没有内核：菜单装配照常进行，图片上传项不出现）
-    const source = await openBy(() => shell.edit.opts.onContextMenu(120, 80));
+    const sourceContextMenu = shell.edit.opts.onContextMenu as (x: number, y: number) => void; // 夹具把右键回调原样塞进 opts
+    const source = await openBy(() => sourceContextMenu(120, 80));
     expect(domLabels(source)).toEqual([t('act.undo'), t('act.redo'), t('act.cut'), t('act.copy'), t('act.paste'), t('act.selectAll'), t('act.find'), t('act.replace'), t('act.gotoLine'), t('act.toggleComment')]);
     assertNoModeMenu(source);
 

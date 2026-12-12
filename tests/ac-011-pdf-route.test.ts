@@ -34,7 +34,9 @@ it('恢复 PDF 先授权后 mount 并隐藏尺子；回退走 TextView 且不重
   expect(ruler.style.display).toBe('none');
   const detected = vi.mocked(openFile).mock.calls.length;
   pdf.fallback!('C:\\a.pdf'); await settle();
-  expect(pdf.destroy).toHaveBeenCalled(); expect(shell.store.active().route).toBe('text');
+  expect(pdf.destroy).toHaveBeenCalled();
+  expect(shell.store.active()).toBeTruthy();
+  expect(shell.store.active()!.route).toBe('text');
   expect(pdf.text).toHaveBeenCalledWith('C:\\a.pdf', expect.objectContaining({ language: 'Pdf' }));
   expect(openFile).toHaveBeenCalledTimes(detected);
 });

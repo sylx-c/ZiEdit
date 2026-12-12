@@ -10,10 +10,10 @@ import { markUserScroll } from '../../common/user-scroll';
 import { windowHostOf } from './window/window-plugin';
 
 /** 阅读栏根节点上的两个状态类（样式见 styles.css）。 */
-export const FOCUS_MODE_CLASS = 'md-focus-mode';
-export const TYPEWRITER_MODE_CLASS = 'md-typewriter';
+const FOCUS_MODE_CLASS = 'md-focus-mode';
+const TYPEWRITER_MODE_CLASS = 'md-typewriter';
 /** 选区所在的顶层块（专注模式下唯一不淡化的块）。 */
-export const ACTIVE_BLOCK_CLASS = 'md-focus-active';
+const ACTIVE_BLOCK_CLASS = 'md-focus-active';
 /** 光标行停在视口的这个高度比例上。 */
 const CARET_LINE_RATIO = 0.5;
 /** 光标行离目标位置不到这么多像素时不滚（同一行里继续输入不产生可见移动）。 */
@@ -165,7 +165,7 @@ export function writingModesPlugin(): Plugin {
         if (frame) return;
         // 下一帧再量、再滚：不在按键处理里强制排版；没有动画帧的环境退到定时器
         const run = (): void => { frame = 0; if (!view.isDestroyed) centerCaretLine(view); };
-        frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : setTimeout(run, 16);
+        frame = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : window.setTimeout(run, 16);
       };
       syncClasses(view);
       return {

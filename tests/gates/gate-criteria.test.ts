@@ -540,7 +540,7 @@ describe('门禁源码契约', () => {
   });
 
   it('G01-4 ac36 每次读探针前、以及轮末，都核对探针仍绑在当前 EditorView 上', () => {
-    const source = gate('native-gate-ac36.mjs');
+    const source = gate('stress/native-gate-ac36.mjs');
     expect(source).toContain('globalThis.__ZIEDIT_PM_PERF_VIEW__ = view');
     expect(source).toMatch(/const readProbe = async \(\) => \{\s*await assertProbeBound\(\);/);
     expect(source).toMatch(/await readProbe\(\);\s*rec\.pmProbeBinding = await assertProbeBound\(\);/);
@@ -641,17 +641,6 @@ describe('门禁源码契约', () => {
     expect(source).toMatch(/for \(const problem of pixelToleranceProblems\(diff\)\) round\.failReasons\.push\(/);
     expect(source).toMatch(/changed: diff\.changed,\s*maxChannelDelta: diff\.maxChannelDelta, bbox: diff\.bbox, tolerance: PIXEL_TOLERANCE/);
     expect(source).not.toContain("round.failReasons.push('pixel-mismatch')");
-  });
-
-  it('G01-5 / G01-6 poc-webview2-clipboard：CF_HTML 写入前自检；开跑前留底、finally 里还原、还原不成则退出码非 0', () => {
-    const source = gate('poc-webview2-clipboard.mjs');
-    expect(source).toMatch(/const payload = cfHtml\(html\), problems = cfHtmlOffsetProblems\(Buffer\.from\(payload, 'utf8'\)\);\s*\/\/[^\n]*\n\s*if \(problems\.length\) throw new Error\(/);
-    expect(source).toContain('副作用：会改写使用者的系统剪贴板');
-    const snapshot = source.indexOf('clipboardSnapshot = snapshotClipboard()'), spawn = source.indexOf('const child = spawn(EXE');
-    expect(snapshot).toBeGreaterThan(0);
-    expect(snapshot).toBeLessThan(spawn);
-    expect(source).toMatch(/finally \{[\s\S]*out\.findings\.clipboard = restoreClipboard\(clipboardSnapshot\);[\s\S]*process\.exitCode = out\.verdict && out\.findings\.clipboard\.ok \? 0 : 1;/);
-    expect(source).toContain("out.errors.push('clipboard snapshot failed; POC did not start:");
   });
 });
 

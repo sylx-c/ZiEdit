@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "capturedAt": "2026-12-10T09:37:51.724Z",
+  "capturedAt": "2026-12-11T03:52:05.917Z",
   "origin": "New real website first-viewport capture in this remediation session. No DOM/CSS injection, composition or image resampling.",
   "script": {
     "path": "scripts/capture-website-assets.mjs",
@@ -45,7 +45,7 @@
     {
       "path": "website/index.html",
       "bytes": 24909,
-      "sha256": "92b60b70ac141b6687eca5f98ebf292a7087e2c57b9c858abf8cc8881d092a08"
+      "sha256": "5bed9ac6dd54e8a3efa169d995cb429ff7e877f90415b5c17131133a7b7516e5"
     },
     {
       "path": "website/shots/en/code-dark.png",
@@ -125,14 +125,14 @@
   ],
   "raw": {
     "path": "compliance/asset-provenance/website/raw/og.png",
-    "bytes": 106717,
-    "sha256": "b495bd93a3789e54aa1ecd3a3018f7de43d583c0643956b674aa8ced00c0d812",
+    "bytes": 106666,
+    "sha256": "8c9000f8720e106a900519592dd211daeae414d1bdec3da39e4275e6e0356283",
     "width": 1262,
     "height": 624
   },
   "published": {
     "path": "website/og.png",
-    "bytes": 106717,
-    "sha256": "b495bd93a3789e54aa1ecd3a3018f7de43d583c0643956b674aa8ced00c0d812"
+    "bytes": 106666,
+    "sha256": "8c9000f8720e106a900519592dd211daeae414d1bdec3da39e4275e6e0356283"
   }
 }

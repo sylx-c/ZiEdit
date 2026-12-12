@@ -3,12 +3,14 @@
 // PM 原子节点是唯一持久数据源；渲染只是异步投影：结果只落到当前代际 / 签名的节点上；
 // 源码编辑同步映射为 PM 事务；只读面不可改；主题切换重渲；占位高度承接旧阅读面「停稳不弹」（滚动锚）。
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { markdownSchema as schema } from '../src/markdown-view/pm/schema';
 import { parseMarkdown } from '../src/markdown-view/pm/markdown-parser';
 import { renderNodeViewPlugin, type RenderNodeViewOptions } from '../src/markdown-view/pm/nodeviews/render';
-import type { RenderBlock, RenderContext, RenderResult } from '../src/markdown-view/render-service';
+import type { RenderResult } from '../src/markdown-view/render-service';
+// RenderBlock 由 render-model 定义、render-service 转用但不转出，类型引用直接指向定义处
+import type { RenderBlock } from '../src/markdown-view/render-model';
 
 const views: EditorView[] = [];
 afterEach(() => {
@@ -55,9 +57,9 @@ describe('渲染投影：加载态 → 成图 / 失败', () => {
     ]);
     await flush();
     for (const node of nodes()) {
-      expect(node.querySelector('.md-render-preview')!.dataset.renderState).toBe('ready');
+      expect(node.querySelector<HTMLElement>('.md-render-preview')!.dataset.renderState).toBe('ready');
       expect(node.querySelector('.md-render-preview svg')).not.toBeNull();
-      expect(node.querySelector('.md-render-source')!.hidden).toBe(true);
+      expect(node.querySelector<HTMLElement>('.md-render-source')!.hidden).toBe(true);
     }
     // NodeView 没有 contentDOM：文档内容不受投影影响
     expect(view.state.doc.textContent).not.toContain('<svg');

@@ -39,20 +39,22 @@ vi.mock('../src/docx-rich/view', () => ({
 }));
 
 import { shell, startShell, settle } from './shell-behavior-harness';
-import { openFile, textOpen, xlsxOpen } from '../src/common/ipc';
-import { t, tf } from '../src/common/i18n';
+import { openFile, textOpen, xlsxOpen, type OpenedInfo, type TextOpenResult } from '../src/common/ipc';
+import { tf } from '../src/common/i18n';
 import { hasViewCapability, type ViewCapability } from '../src/shell/view-capabilities';
 
 // 表格模块经真实模块图加载（替身只换 CsvView 类）：首次加载要等真实计时器，而 start() 之后是假计时器，
 // 先在任何假计时器之前预热模块缓存。
 await import('../src/csv-view/table');
 
-const openInfo = (path: string) => ({
-  path, len: 10, modifiedMs: 100, route: path.endsWith('.docx') ? 'rich' : 'text',
+const openInfo = (path: string): OpenedInfo => ({
+  path, len: 10, modifiedMs: 100, binary: false, route: path.endsWith('.docx') ? 'rich' : 'text',
   language: path.endsWith('.csv') ? 'CSV' : path.endsWith('.xlsx') ? 'Xlsx' : path.endsWith('.docx') ? 'Docx' : null,
   readonly: false,
 });
-const textOpenOk = { len: 10, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', totalLines: 1, indexReady: true };
+const textOpenOk = (path: string): TextOpenResult => ({
+  path, len: 10, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', mixed: false, totalLines: 1, indexReady: true,
+});
 const viewarea = () => document.getElementById('viewarea')!;
 
 /** 等条件成立（假计时器下只让微任务；真实计时器下每轮让出一次事件循环）。 */
@@ -71,8 +73,8 @@ beforeEach(() => {
   vi.mocked(openFile).mockImplementation(async path => openInfo(path));
 });
 afterEach(() => {
-  vi.mocked(xlsxOpen).mockReset().mockResolvedValue(null);
-  vi.mocked(textOpen).mockReset().mockResolvedValue(textOpenOk);
+  vi.mocked(xlsxOpen).mockReset().mockResolvedValue(null as never);
+  vi.mocked(textOpen).mockReset().mockImplementation(async path => textOpenOk(path));
   vi.clearAllTimers();
   vi.useRealTimers();
 });
@@ -103,7 +105,7 @@ describe('S02-1：CSV / XLSX 挂载链上的拒绝被接住', () => {
     let probeFails = true;
     vi.mocked(textOpen).mockImplementation(async target => {
       if (target === path && probeFails) throw new Error('sharing violation');
-      return textOpenOk;
+      return textOpenOk(target);
     });
     await start(path);
     await until(() => shell.flash.mock.calls.length > 0, '应提示打开失败');
@@ -181,11 +183,15 @@ describe('S02-5 / S02-6：懒加载绑定的失败处理', () => {
     vi.doMock('../src/markdown-view/mdformat', () => { throw new Error('mdformat chunk missing'); });
     vi.resetModules();
     try {
+      // resetModules 后拿到的模块实例带全新空 DICTS：先用同一实例把语种词典预载，
+      // 再导入被测模块、再用同一实例取文案——断言的是实际译文而非顶层旧实例的缓存值。
+      const i18n = await import('../src/common/i18n');
+      await i18n.preloadAllLangs();
       const fresh = await import('../src/shell/view-modules');
       await fresh.loadEdit(); // 主模块照常就位（伴生失败不阻塞挂载）
       await until(() => warn.mock.calls.length > 0, '伴生失败应记日志');
       expect(warn).toHaveBeenCalledWith(expect.stringContaining('mdformat'), expect.anything());
-      expect(shell.flash).toHaveBeenCalledWith(t('msg.editorCompanionsFailed'));
+      expect(shell.flash).toHaveBeenCalledWith(i18n.t('msg.editorCompanionsFailed'));
     } finally {
       vi.doUnmock('../src/markdown-view/mdformat');
       warn.mockRestore();
@@ -194,15 +200,16 @@ describe('S02-5 / S02-6：懒加载绑定的失败处理', () => {
 
   it.each([
     ['ensureImagehost', '../src/markdown-view/imagehost',
-      { clipboardImageOf: () => null, mimeOfPath: () => 'image/png', bytesToBase64: () => '' }, 'image/png',
-      (fresh: typeof import('../src/shell/view-modules')) => fresh.viewModules.mimeOfPath('a.png')],
+      { clipboardImageOf: () => null, mimeOfPath: () => 'image/png', bytesToBase64: () => '' },
+      (fresh: typeof import('../src/shell/view-modules'), mod: { mimeOfPath: (p: string) => string }) => fresh.viewModules.mimeOfPath('a.png') === mod.mimeOfPath('a.png') && fresh.viewModules.mimeOfPath('a.png') === 'image/png'],
     ['loadTextView', '../src/text-view/view',
-      { TextView: class TextView {} }, 'function',
-      (fresh: typeof import('../src/shell/view-modules')) => typeof fresh.viewModules.TextView],
+      { TextView: class TextView {} },
+      // 与替身导出的构造器比较身份：`typeof === 'function'` 连「漏回填、留占位」都放不过
+      (fresh: typeof import('../src/shell/view-modules'), mod: { TextView: unknown }) => fresh.viewModules.TextView === mod.TextView],
     ['loadImage', '../src/image-view/view',
-      { ImageView: class ImageView {} }, 'function',
-      (fresh: typeof import('../src/shell/view-modules')) => typeof fresh.viewModules.ImageView],
-  ] as const)('S02-6：%s 加载失败不缓存——下一次使用重试', async (loader, path, exports, expected, bound) => {
+      { ImageView: class ImageView {} },
+      (fresh: typeof import('../src/shell/view-modules'), mod: { ImageView: unknown }) => fresh.viewModules.ImageView === mod.ImageView],
+  ] as const)('S02-6：%s 加载失败不缓存——下一次使用重试', async (loader, path, exports, bound) => {
     vi.doMock(path, () => { throw new Error('chunk load failed'); });
     vi.resetModules();
     try {
@@ -212,7 +219,7 @@ describe('S02-5 / S02-6：懒加载绑定的失败处理', () => {
       vi.doMock(path, () => exports);
       // 修前：缓存的仍是那份 rejected Promise，第二次照旧失败、绑定永不回填，直到重启
       await fresh[loader]();
-      expect(bound(fresh)).toBe(expected);
+      expect(bound(fresh, exports as never)).toBe(true);
     } finally {
       vi.doUnmock(path);
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseBuildAction, computeImpactPlan, isNativeBuildInput, nativeInputsChanged } from './run-impacted.mjs';
+import { chooseBuildAction, computeImpactPlan, isNativeBuildInput, nativeInputsChanged, NAV_FAST_ENV } from './run-impacted.mjs';
 
 describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）', () => {
   it('仅修改文档或规格时不触发任何原生构建或原生门禁（带 .test.ts 后缀的文档路径也不例外）', () => {
@@ -124,8 +124,20 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     }
     expect(computeImpactPlan(['tests/gates/gate-criteria.mjs']).nativeGates.map(g => g.id)).toEqual(['smoke:navigation']);
     expect(computeImpactPlan(['tests/gates/gate-state.mjs']).nativeGates.map(g => g.id)).toEqual(['smoke:navigation']);
+    // 任何增量导航检查都带上快速采样参数，避免日常开发误跑发版级高重复采样
+    const mdPlain = computeImpactPlan(['src/markdown-view/export-ir.ts']);
+    expect(mdPlain.vitestMode).toBe('related');
+    expect(mdPlain.vitestTargets).toEqual(['src/markdown-view/export-ir.ts']);
+    expect(mdPlain.nativeGates.find(g => g.id === 'md-navigation')?.env).toEqual(NAV_FAST_ENV);
+    expect(computeImpactPlan(['src/markdown-view/export-ir.ts'], { fullUnit: true }).vitestMode).toBe('full');
+    expect(computeImpactPlan(['tests/ac-018-code-nodeview.test.ts'])).toMatchObject({ vitestMode: 'files', vitestTargets: ['tests/ac-018-code-nodeview.test.ts'] });
+    expect(computeImpactPlan(['vite.config.ts']).vitestMode).toBe('full');
+    expect(computeImpactPlan(['tests/setup.ts']).vitestMode).toBe('full');
+    expect(computeImpactPlan(['tests/gates/gate-lib.mjs']).nativeGates[0]?.env).toEqual(NAV_FAST_ENV);
+    expect(computeImpactPlan(['tests/gates/gate-md-navigation.mjs']).nativeGates[0]?.env).toEqual(NAV_FAST_ENV);
+
     const script = computeImpactPlan(['scripts/release-acceptance.mjs']);
-    expect(script).toMatchObject({ runVitest: true, runProvenanceTests: true, nativeGates: [] });
+    expect(script).toMatchObject({ runVitest: true, vitestMode: 'full', runProvenanceTests: true, nativeGates: [] });
     expect(computeImpactPlan(['package.json'])).toMatchObject({ runTypecheck: true, runVitest: true, runLicenseCheck: true });
     expect(computeImpactPlan(['package-lock.json'])).toMatchObject({ runTypecheck: true, runVitest: true, runLicenseCheck: true });
   });

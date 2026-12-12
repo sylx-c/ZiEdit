@@ -142,7 +142,7 @@ describe('PDF 远跳提速', () => {
       disconnect(): void {}
     });
     const cleanup = vi.fn();
-    const getPage = vi.fn(async () => ({
+    const getPage = vi.fn(async (_no: number) => ({
       rotate: 0,
       getViewport: ({ scale, rotation = 0 }: { scale: number; rotation?: number }) => ({
         width: 100 * scale, height: 200 * scale, scale, rotation, userUnit: 1,

@@ -5,9 +5,9 @@ import { t, tf } from '../common/i18n';
 import type { PDFDocumentProxy } from './engine';
 import type { PdfTextLayerHandle } from './text-layer';
 
-export const PDF_TEXT_CACHE_PAGES = 8;
+const PDF_TEXT_CACHE_PAGES = 8;
 export const PDF_MATCH_LIMIT = 2_000;
-export const DEFAULT_PDF_FIND_OPTIONS: FindOptions = { caseSensitive: false, wholeWord: false, regex: false };
+const DEFAULT_PDF_FIND_OPTIONS: FindOptions = { caseSensitive: false, wholeWord: false, regex: false };
 
 export interface PdfTextItemOffset {
   index: number;

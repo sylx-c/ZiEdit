@@ -95,7 +95,8 @@ describe('002 编辑面导航回归', () => {
     const { v, line } = await editor();
     const specs: TransactionSpec[] = [];
     const dispatch = v.view.dispatch.bind(v.view);
-    v.view.dispatch = (...args: Parameters<typeof dispatch>) => { specs.push(args[0] as TransactionSpec); dispatch(...args); };
+    // 记录派发规格：替身与原 dispatch 同签名（含重载），只在原调用之外留存首个规格
+    v.view.dispatch = ((...args: Parameters<typeof dispatch>) => { specs.push(args[0] as TransactionSpec); dispatch(...args); }) as typeof v.view.dispatch;
     v.goToLine(12);
     v.goToLine(20, 'top');
     expect(line()).toBe(20);
@@ -105,10 +106,15 @@ describe('002 编辑面导航回归', () => {
     expect(top.selection).toMatchObject({ anchor: v.view.state.doc.line(20).from });
     const reference = EditorView.scrollIntoView(0, { y: 'start', yMargin: 0 });
     const effects = (Array.isArray(top.effects) ? top.effects : [top.effects]) as StateEffect<never>[];
-    const effect = effects.find(item => item.type === reference.type);
+    // StateEffect 实例的效果类型标识（type）在公开类型声明里不可见，但运行时存在：in 收窄后读取，只比较标识同一性
+    const typeIdOf = (effect: object): unknown => ('type' in effect ? effect.type : undefined);
+    const effect = effects.find(item => typeIdOf(item) === typeIdOf(reference));
     expect(effect).toBeTruthy();
     // 除目标位置（range）外，滚动模式与边距须与「对齐视口顶、不留边距」一致
-    const strip = (value: object) => JSON.stringify(Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'range')));
+    const strip = (value: unknown): string => {
+      if (typeof value !== 'object' || value === null) return String(value); // 非对象读数原样比较（实际值恒为对象）
+      return JSON.stringify(Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'range')));
+    };
     expect(strip(effect!.value)).toBe(strip(reference.value));
     v.destroy();
   });
@@ -143,7 +149,7 @@ describe('Markdown 源码 Ctrl+/ 让给形态切换', () => {
     const { promise, resolve } = Promise.withResolvers<void>();
     const v = new EditView(host, {
       path: 'C:\\doc.md', language: null, encoding: 'UTF-8', initialDoc: 'alpha',
-      onStatus: () => {}, onSaveAsNeeded: () => {}, onSaved: () => {}, onReady: resolve, onToggleInstant,
+      onStatus: () => {}, onSaveAsNeeded: () => {}, onSaved: () => {}, onReady: () => resolve(), onToggleInstant,
     });
     await promise;
     v.setLanguage(language); // 壳层在构造后设置语言（见 view-router 的 ev.setLanguage）

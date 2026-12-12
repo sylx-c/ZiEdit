@@ -1,6 +1,6 @@
 export const INITIAL_COLUMN_MIN = 64;
 export const INITIAL_COLUMN_MAX = 420;
-export const RESIZED_COLUMN_MIN = 24;
+const RESIZED_COLUMN_MIN = 24;
 // 两侧各 8px padding、1px 边线，并为表头拖拽柄留余量。
 const CELL_CHROME_PX = 24;
 

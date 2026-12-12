@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { DEFAULT_DOM_FIND_OPTIONS, DomTextSearch } from '../common/dom-text-search';
 import { errorText, t } from '../common/i18n';
-import { docxLines, fileStat, type FindOptions, type TextLine } from '../common/ipc';
+import { docxLines, fileStat, type FindOptions } from '../common/ipc';
 import { summarizeLine } from '../common/rail-samples';
 import type { MinimapAbstractSample, MinimapAdapter, OverviewSample, RailScrollSurface, ScrollLayoutSnapshot } from '../common/rail-surface';
 import { FindBar, type FindRunResult } from '../text-view/findbar';
@@ -652,5 +652,3 @@ function copy(key: string, fallback: string): string {
 async function loadLegacyOutline(path: string): Promise<ProseOutline> {
   return invoke<ProseOutline>('legacy_outline', { path });
 }
-
-export type { TextLine };

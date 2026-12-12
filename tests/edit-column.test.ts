@@ -19,7 +19,6 @@ import {
   dedupeColumnBlock,
   padColumnBlock,
   type ColumnNumberingOptions,
-  type RectSpan,
 } from '../src/text-view/rect';
 
 // jsdom 无布局：CM6 测量路径偶发 rAF 异步逃逸成未捕获异常（本文件不桩则时好时坏）
@@ -30,8 +29,8 @@ if (!(Range.prototype as { getClientRects?: unknown }).getClientRects) {
 /** 构造真 EditView（草稿路径，无 IPC 依赖）；等待 CM6 挂载完成。
  *  numbering：宿主的「列编号」参数弹窗（给出参数时不弹任何输入框，返回它；给出 null 等同取消）。 */
 async function makeView(doc: string, opts: { prompt?: string; numbering?: ColumnNumberingOptions | null } = {}): Promise<EditView> {
-  let ready!: () => void;
-  const gate = new Promise<void>(r => (ready = r));
+  const { promise: gate, resolve: ready } = Promise.withResolvers<void>();
+  const { prompt, numbering } = opts; // 先取局部：窄化带进回调，读写同一份
   const view = new EditView(document.createElement('div'), {
     path: null,
     language: null,
@@ -40,11 +39,11 @@ async function makeView(doc: string, opts: { prompt?: string; numbering?: Column
     onStatus: () => {},
     onSaveAsNeeded: () => {},
     onSaved: () => {},
-    onReady: ready,
-    onPrompt: opts.prompt != null ? () => Promise.resolve(opts.prompt!) : undefined,
+    onReady: () => ready(),
+    onPrompt: prompt != null ? () => Promise.resolve(prompt) : undefined,
     onConfirm: () => Promise.resolve(true),
     onAlert: () => {},
-    onColumnNumbering: opts.numbering !== undefined ? () => Promise.resolve(opts.numbering) : undefined,
+    onColumnNumbering: numbering !== undefined ? () => Promise.resolve(numbering) : undefined,
   });
   await gate;
   return view;
@@ -445,7 +444,8 @@ describe('AC-11 EditView 实机口径：右键不清矩形', () => {
     v.applyColumnRectForTest({ fromLine: 1, toLine: 3, colStart: 0, colEnd: 2 });
     return v;
   }
-  const content = (v: EditView): HTMLElement => v.host.querySelector('.cm-content') as HTMLElement;
+  // host 是 EditView 的私有字段；.cm-content 只存在于编辑器 DOM 里，从公开的 view.dom 取同一个节点
+  const content = (v: EditView): HTMLElement => v.view.dom.querySelector('.cm-content') as HTMLElement;
   const down = (v: EditView, button: number, altKey = false): MouseEvent => {
     const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button, altKey });
     content(v).dispatchEvent(e);

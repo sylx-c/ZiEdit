@@ -63,7 +63,7 @@ export function createTabbar(ctx: TabbarCtx) {
       ctx.tabbar.innerHTML = '';
       ctx.tabbar.setAttribute('role', 'tablist');
       ctx.tabbar.classList.toggle('empty', ctx.store.tabs.length === 0);
-      ctx.store.tabs.forEach((tab: any, i: any) => {
+      ctx.store.tabs.forEach((tab, i) => {
         const t = document.createElement('div');
         t.className = 'tab' + (i === ctx.store.activeIndex ? ' active' : '');
         t.setAttribute('role', 'tab');
@@ -155,7 +155,7 @@ export function createTabbar(ctx: TabbarCtx) {
         t.addEventListener('dragend', () => {
           ctx.dragTabIndex = -1;
           t.classList.remove('dragging');
-          ctx.tabbar.querySelectorAll('.tab').forEach((x: any) => x.classList.remove('drop-before', 'drop-after'));
+          ctx.tabbar.querySelectorAll('.tab').forEach((x) => x.classList.remove('drop-before', 'drop-after'));
         });
         t.addEventListener('dragover', e => {
           e.preventDefault();
@@ -198,7 +198,7 @@ export function createTabbar(ctx: TabbarCtx) {
         e.stopPropagation();
         const r = ov.getBoundingClientRect();
         ctx.menu(
-          ctx.store.tabs.map((tab: any, i: any) => [
+          ctx.store.tabs.map((tab, i) => [
             (ctx.dirtyPaths.get(tab.path) ? '● ' : '') + (i === ctx.store.activeIndex ? '✓ ' : '') + tabShownName(tab, ctx.store.tabs),
             () => ctx.store.activate(i),
           ]) as CtxMenuItem[],
@@ -216,7 +216,7 @@ export function createTabbar(ctx: TabbarCtx) {
       if (active) active.scrollIntoView({ inline: 'nearest', block: 'nearest' });
     },
     setTabDirty: function setTabDirty(path: string, dirty: boolean): void {
-      if (!ctx.store.tabs.some((tab: any) => tab.path === path)) return;
+      if (!ctx.store.tabs.some((tab) => tab.path === path)) return;
       if (ctx.dirtyPaths.get(path) === dirty) return;
       ctx.dirtyPaths.set(path, dirty);
       ctx.renderTabs();

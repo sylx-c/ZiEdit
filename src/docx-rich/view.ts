@@ -8,8 +8,8 @@ import type { PageRailAdapter, PageRailItem, PageRailParticipant } from '../comm
 import { DocxNavigation, type DocxOutlineEntry } from './navigation';
 import { paginateDocxSections, type DocxPageRecord } from './paginator';
 
-export const DOCX_RICH_MAX_BYTES = 100 * 1024 * 1024;
-export const DOCX_RICH_RENDER_TIMEOUT_MS = 20_000;
+const DOCX_RICH_MAX_BYTES = 100 * 1024 * 1024;
+const DOCX_RICH_RENDER_TIMEOUT_MS = 20_000;
 /** 字体落定的等待上限：超时照常分页，不把渲染失败。 */
 const DOCX_RICH_FONT_WAIT_MS = 2_000;
 
@@ -141,13 +141,18 @@ export class RichDocxView implements PageRailParticipant {
       if (!this.current(generation)) return;
       const scroll = document.createElement('div');
       scroll.className = 'docx-rich-scroll';
+      // 正文区域外壳：不随正文滚动，修订抽屉的定位容器（与正文 scroller 互为兄弟）——
+      // 抽屉从后面的页打开时仍在原位可见，也不随内容滚走
+      const bodyShell = document.createElement('div');
+      bodyShell.className = 'docx-rich-body';
       const zoomHost = document.createElement('div');
       zoomHost.className = 'docx-rich-zoom';
       const pageHost = document.createElement('div');
       pageHost.className = 'docx-rich-pages';
       zoomHost.append(pageHost);
       scroll.append(zoomHost);
-      wrap.replaceChildren(scroll);
+      bodyShell.append(scroll);
+      wrap.replaceChildren(bodyShell);
       this.scroll = scroll; this.zoomHost = zoomHost; this.pageHost = pageHost;
       this.applyPaper();
       pageHost.addEventListener('click', this.onPageClick, { signal: this.events.signal });
@@ -161,6 +166,7 @@ export class RichDocxView implements PageRailParticipant {
       if (!this.current(generation)) return;
       this.clearImageFilters();
       sanitizeRenderedDom(pageHost);
+      tagThemeContrastOverrides(pageHost);
       await waitForDocumentFonts(this.host.ownerDocument);
       if (!this.current(generation)) return;
       this.pages = paginateDocxSections(pageHost, rendered);
@@ -513,12 +519,15 @@ export class RichDocxView implements PageRailParticipant {
 
   private ensureRevisionChrome(): void {
     if (this.revDrawer || !this.revisions) return;
-    const wrap = this.host.querySelector('.docx-rich');
-    if (!wrap) return;
+    // 抽屉定位容器是不随正文滚动的正文区域外壳（.docx-rich-body）：
+    // 与正文 scroller 互为兄弟——跳到后面的页抽屉仍在原位；页码条与修订栏
+    // 都在外壳之外的普通流里，窄窗口下也不会被抽屉遮挡
+    const bodyShell = this.host.querySelector('.docx-rich-body');
+    if (!bodyShell) return;
     const drawer = document.createElement('aside');
     drawer.className = 'docx-rev-drawer closed';
     drawer.setAttribute('aria-label', copy('docx.revTitle', '修订明细'));
-    wrap.append(drawer);
+    bodyShell.appendChild(drawer);
     this.revDrawer = drawer;
     this.paintDrawer();
   }
@@ -596,6 +605,7 @@ export class RichDocxView implements PageRailParticipant {
       for (const record of this.revRecords ?? []) {
         const row = document.createElement('article');
         row.className = 'docx-rev-row';
+        row.classList.add(record.kind === 'del' ? 'docx-rev-del' : 'docx-rev-ins');
         const kind = document.createElement('span');
         kind.className = 'docx-rev-kind';
         kind.textContent = record.kind === 'del'
@@ -703,6 +713,132 @@ function isSafeHref(value: string): boolean {
   const trimmed = value.trim();
   if (!HAS_SCHEME.test(trimmed)) return true;
   return EXTERNAL_PROTOCOL.test(trimmed);
+}
+
+/** 图片与矢量图形绝不参与暗色护眼改写（不做颜色覆写，更不做 filter / mix-blend-mode）。 */
+const DOCX_GRAPHIC_SELECTOR = 'img,svg,image,canvas';
+
+/** 只可能出现在图形里的元素名（可绘制媒体与 SVG 子元素）：选择器里出现任何一个，整条保守跳过。 */
+const GRAPHIC_ELEMENT =
+  /^(?:img|image|canvas|picture|video|svg|path|g|rect|circle|ellipse|line|polyline|polygon|text|tspan|textpath|use|defs|symbol|marker|pattern|clippath|mask|filter|foreignobject)$/i;
+
+/** 不透明纯黑：只有它被改写为 --docx-ink-override；彩色、近黑但非纯黑、半透明一律不动。 */
+function isOpaqueBlack(value: string): boolean {
+  const c = parseInlineColor(value);
+  return c != null && c[0] === 0 && c[1] === 0 && c[2] === 0 && c[3] === 1;
+}
+
+/** 选择器是否可能命中图形元素：按组合符与复杂选择器记号拆开保守判定——出现图形元素名或通配 * 即命中；
+ * 函数型伪类（:is/:where/:has/:not 等）内部可能命中图形，整条保守跳过。
+ * 只有类 / id / 属性的记号（如 `.shape`）从文本上分不清会不会落到图形元素上，不在这里判定：
+ * 由样式表在图形子树内把改写变量还原成原值兜底（暗色护眼纸面的变量还原规则）。 */
+function selectorTouchesGraphics(selector: string): boolean {
+  if (/:-(?:moz|webkit)-[a-z-]*\(|:(?:is|where|has|not)\(/i.test(selector)) return true;
+  for (const token of selector.split(/[\s,+>~]+/)) {
+    // 去掉类 / id / 伪类 / 属性等修饰，只留元素名（或 *）
+    const simple = token.replace(/[[.#:].*$/, '');
+    if (simple === '*' || GRAPHIC_ELEMENT.test(simple)) return true;
+  }
+  return false;
+}
+
+/** 解析内联颜色声明的常用形式（#rgb/#rrggbb/rgb()/rgba()/black/white），解析不了返回 null。
+ *  第 4 位是 alpha（缺省 1）：半透明与全透明色不是「中性近黑 / 近白」，绝不能被改成不透明替换色
+ *  （rgba(0,0,0,0) 的隐藏文字、半透明白底都靠 alpha 原样保留）。 */
+function parseInlineColor(value: string): [number, number, number, number] | null {
+  const v = value.trim().toLowerCase();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(v);
+  if (hex) {
+    const h = hex[1]!;
+    const s = h.length === 3 ? [...h].map(c => c + c).join('') : h;
+    return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16), 1];
+  }
+  const rgb = /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:[\s,]+([\d.]+))?\s*\)$/.exec(v);
+  if (rgb) return [Number(rgb[1]), Number(rgb[2]), Number(rgb[3]), rgb[4] != null ? Number(rgb[4]) : 1];
+  if (v === 'black') return [0, 0, 0, 1];
+  if (v === 'white') return [255, 255, 255, 1];
+  return null;
+}
+
+/** 中性色判定容差：通道差值超过它的「近黑 / 近白」按彩色强调处理，不改写。 */
+const NEUTRAL_SPREAD_TOLERANCE = 8;
+
+/** 中性近黑：各通道都足够暗、通道差值在容差内，且完全不透明（半透明黑不算）。 */
+function isNeutralDark([r, g, b, a]: [number, number, number, number]): boolean {
+  const hi = Math.max(r, g, b);
+  return a === 1 && hi <= 64 && hi - Math.min(r, g, b) <= NEUTRAL_SPREAD_TOLERANCE;
+}
+
+/** 中性近白：各通道都足够亮、通道差值在容差内，且完全不透明（半透明白底不算）。 */
+function isNeutralLight([r, g, b, a]: [number, number, number, number]): boolean {
+  const lo = Math.min(r, g, b);
+  return a === 1 && lo >= 240 && Math.max(r, g, b) - lo <= NEUTRAL_SPREAD_TOLERANCE;
+}
+
+/** 样式表的 CSSOM 遍历改写（含 @media / @supports 与原生嵌套规则）：声明经 rule.style 逐属性处理，
+ *  只动属性名恰为 color 的不透明纯黑，setProperty 带回原优先级（!important 不丢）；
+ *  命中图形选择器的样式块连同它嵌套的子规则一起跳过（子规则必然也落在图形里）。返回是否发生过改写。 */
+export function rewriteSheetRules(rules: CSSRuleList, insideGraphics = false): boolean {
+  let changed = false;
+  for (const rule of Array.from(rules)) {
+    const style = (rule as CSSStyleRule).style;
+    // 图形判定连同嵌套规则一起生效：父选择器命中图形时，子规则必然也落在图形里
+    if (insideGraphics || (!!style && selectorTouchesGraphics((rule as CSSStyleRule).selectorText ?? ''))) continue;
+    // 条件块（@media / @supports）没有自己的声明与选择器，只是往下走；带嵌套规则的样式块先递归内部规则
+    const nested = (rule as CSSGroupingRule).cssRules;
+    if (nested && nested.length > 0) changed = rewriteSheetRules(nested) || changed;
+    if (!style) continue;
+    for (let i = 0; i < style.length; i++) {
+      const prop = style.item(i);
+      if (prop !== 'color') continue;
+      const value = style.getPropertyValue('color');
+      if (!isOpaqueBlack(value)) continue;
+      const priority = style.getPropertyPriority('color');
+      style.setProperty('color', 'var(--docx-ink-override, #000000)', priority || undefined);
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** 把内联声明本身改写为专用变量并保留原内联优先级：暗色护眼下由变量提亮 / 压暗，
+ *  其它模式变量未定义时回落到原值，原文档样式原样恢复。 */
+function overrideInlineColor(el: HTMLElement, prop: 'color' | 'background-color', varName: string): void {
+  const original = el.style.getPropertyValue(prop);
+  const priority = el.style.getPropertyPriority(prop);
+  el.style.setProperty(prop, `var(${varName}, ${original || 'inherit'})`, priority || undefined);
+}
+
+/**
+ * 暗色护眼兜底打标（只在暗色主题 + 护眼纸面的 CSS 规则里生效，本函数只落标记与变量改写）：
+ * ① 注入 <style> 里属性名恰为 color 的显式纯黑声明改写为 var(--docx-ink-override, #000000)
+ *    ——只在暗色护眼纸面有定义，切回原样白纸回落到纯黑；命中图形选择器的规则整条跳过；
+ * ② 中性近黑内联文字改写为 var(--docx-dark-ink, 原值) 并挂 data-docx-dark-ink="1"，
+ *    纯白内联背景改写为 var(--docx-light-bg, 原值) 并挂 data-docx-light-bg="1"；
+ *    深色 / 浅色彩色强调（#400000、#000040、#fff0f0、亮红等）判定为非中性，原样保留。
+ * 图片与矢量图形（img/svg/image/canvas）整体跳过：原色是文档内容，不参与护眼改写。
+ */
+export function tagThemeContrastOverrides(root: HTMLElement): void {
+  for (const style of Array.from(root.querySelectorAll('style'))) {
+    // 图形子树内的 <style>（如 <svg><style>）整份跳过：矢量图形的颜色是文档内容
+    if (style.closest(DOCX_GRAPHIC_SELECTOR)) continue;
+    // 走样式表自身的 CSSOM：注释里的花括号、content 字符串里的 “color:” 天然不会被当成声明，
+    // 声明级改写保留优先级。sheet 只在元素挂进文档后存在——本函数在挂载后的渲染结果上调用。
+    if (style.sheet) rewriteSheetRules(style.sheet.cssRules);
+  }
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>('[style]'))) {
+    if (el.closest(DOCX_GRAPHIC_SELECTOR)) continue;
+    const fg = parseInlineColor(el.style.color ?? '');
+    if (fg && isNeutralDark(fg)) {
+      el.dataset.docxDarkInk = '1';
+      overrideInlineColor(el, 'color', '--docx-dark-ink');
+    }
+    const bg = parseInlineColor(el.style.backgroundColor ?? '');
+    if (bg && isNeutralLight(bg)) {
+      el.dataset.docxLightBg = '1';
+      overrideInlineColor(el, 'background-color', '--docx-light-bg');
+    }
+  }
 }
 
 function copy(key: string, fallback: string): string {

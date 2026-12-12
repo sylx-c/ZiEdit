@@ -2,9 +2,7 @@
 
 use serde::Serialize;
 
-use crate::commands::ooxml::{
-    self, Content, KIND_DOCX_BASE, KIND_DOCX_EXTENDED, KIND_XLSX, OoxmlRegistry,
-};
+use crate::commands::ooxml::{self, KIND_DOCX_BASE, KIND_DOCX_EXTENDED, OoxmlRegistry};
 use crate::compare::{self, detect, office::OfficeKind};
 use crate::encoding;
 use crate::error::ZiEditError;
@@ -349,9 +347,8 @@ fn office_side(
 ) -> Result<OfficeSide, ZiEditError> {
     match kind {
         OfficeKind::Docx => {
-            // 扩围变体走注册表 kind 3（独立缓存槽）：页眉脚/脚注/批注/标题前缀
             // 扩围变体走注册表扩围槽（常量口径与 office_window 一致——裸数字已收口 KIND_*）
-            let content = ooxml::load(
+            let doc = ooxml::load_docx(
                 registry,
                 path,
                 if extended {
@@ -360,9 +357,6 @@ fn office_side(
                     KIND_DOCX_BASE
                 },
             )?;
-            let Content::Docx(doc) = &*content else {
-                unreachable!()
-            };
             Ok(OfficeSide {
                 hashes: compare::office::hash_doc_lines(&doc.lines),
                 lines: doc.lines.len() as u64,
@@ -370,10 +364,7 @@ fn office_side(
             })
         }
         OfficeKind::Xlsx => {
-            let loaded = ooxml::load_keyed(registry, path, KIND_XLSX)?;
-            let Content::Xlsx(book) = &*loaded.content else {
-                unreachable!()
-            };
+            let loaded = ooxml::load_xlsx_keyed(registry, path)?;
             // 投影缓存键用加载时的 len/mtime：键与 workbook 同版本，不会错位
             let key = compare::office::ProjectionKey::new(
                 std::path::Path::new(path),
@@ -381,7 +372,7 @@ fn office_side(
                 loaded.modified,
                 formula,
             );
-            let projection = compare::office::project_xlsx_cached(book, Some(key));
+            let projection = compare::office::project_xlsx_cached(&loaded.book, Some(key));
             let lines = projection.len() as u64;
             Ok(OfficeSide {
                 hashes: compare::office::hash_doc_lines(&projection),
@@ -546,13 +537,13 @@ fn office_window(
         crate::ooxml::window(from, to).map_err(ZiEditError::Msg)?
     };
     // Arc 与 owned 都要活到切片用完（borrow checker：不能在 match 臂内释放）
-    let content: Arc<Content>;
+    let doc: std::sync::Arc<docx::Document>;
     let owned: Arc<Vec<String>>;
     let slice: &[String] = match kind {
-        // 扩围变体走注册表 kind 3（与 compare_open 同口径）：不能恒走基础
+        // 扩围变体走注册表扩围槽（与 compare_open 同口径）：不能恒走基础
         // 投影，否则扩围块坐标与取行内容错位
         OfficeKind::Docx => {
-            content = ooxml::load(
+            doc = ooxml::load_docx(
                 registry,
                 path,
                 if extended {
@@ -561,16 +552,10 @@ fn office_window(
                     KIND_DOCX_BASE
                 },
             )?;
-            let Content::Docx(doc) = &*content else {
-                unreachable!()
-            };
             &doc.lines
         }
         OfficeKind::Xlsx => {
-            let loaded = ooxml::load_keyed(registry, path, KIND_XLSX)?;
-            let Content::Xlsx(book) = &*loaded.content else {
-                unreachable!()
-            };
+            let loaded = ooxml::load_xlsx_keyed(registry, path)?;
             // 缓存投影：窗口取行不再每次全量 join；键来自加载 workbook 的同一次
             // stat（len/mtime+模式），键与 workbook 同版本（file 变化 → 两侧同时 miss 重解析）。
             let key = compare::office::ProjectionKey::new(
@@ -579,7 +564,7 @@ fn office_window(
                 loaded.modified,
                 formula,
             );
-            owned = compare::office::project_xlsx_cached(book, Some(key));
+            owned = compare::office::project_xlsx_cached(&loaded.book, Some(key));
             &owned
         }
     };
@@ -737,18 +722,13 @@ pub struct CmpSearchResult {
 /// xlsx 族现投影（注册表命中时仅 join，投影缓存命中时 O(1)）。Arc 与借用都必须活到
 /// 切片用完，故以枚举持有。
 enum Projection {
-    Docx(Arc<Content>),
+    Docx(std::sync::Arc<docx::Document>),
     Xlsx(Arc<Vec<String>>),
 }
 impl Projection {
     fn lines(&self) -> &[String] {
         match self {
-            Projection::Docx(content) => {
-                let Content::Docx(doc) = &**content else {
-                    unreachable!()
-                };
-                &doc.lines
-            }
+            Projection::Docx(doc) => &doc.lines,
             Projection::Xlsx(lines) => lines,
         }
     }
@@ -762,7 +742,7 @@ fn office_projection(
     extended: bool,
 ) -> Result<Projection, ZiEditError> {
     match kind {
-        OfficeKind::Docx => Ok(Projection::Docx(ooxml::load(
+        OfficeKind::Docx => Ok(Projection::Docx(ooxml::load_docx(
             registry,
             path,
             if extended {
@@ -772,10 +752,7 @@ fn office_projection(
             },
         )?)),
         OfficeKind::Xlsx => {
-            let loaded = ooxml::load_keyed(registry, path, KIND_XLSX)?;
-            let Content::Xlsx(book) = &*loaded.content else {
-                unreachable!()
-            };
+            let loaded = ooxml::load_xlsx_keyed(registry, path)?;
             let key = compare::office::ProjectionKey::new(
                 std::path::Path::new(path),
                 loaded.len,
@@ -783,7 +760,7 @@ fn office_projection(
                 formula,
             );
             Ok(Projection::Xlsx(compare::office::project_xlsx_cached(
-                book,
+                &loaded.book,
                 Some(key),
             )))
         }
@@ -1054,12 +1031,9 @@ pub async fn xlsx_diff(
     crate::paths::reject_device_path(&b)?;
     tauri::async_runtime::spawn_blocking(move || {
         let registry = app.state::<OoxmlRegistry>();
-        let ca = ooxml::load(&registry, &a, 1)?;
-        let cb = ooxml::load(&registry, &b, 1)?;
-        let (Content::Xlsx(ba), Content::Xlsx(bb)) = (&*ca, &*cb) else {
-            unreachable!()
-        };
-        let diffs = compare::xdiff::xlsx_diff(ba, bb, &opts).map_err(ZiEditError::Msg)?;
+        let ba = ooxml::load_xlsx_keyed(&registry, &a)?.book;
+        let bb = ooxml::load_xlsx_keyed(&registry, &b)?.book;
+        let diffs = compare::xdiff::xlsx_diff(&ba, &bb, &opts).map_err(ZiEditError::Msg)?;
         let mut groups: Vec<(String, usize)> = Vec::new();
         for d in &diffs {
             match groups.last_mut() {
@@ -1083,10 +1057,7 @@ pub async fn docx_revision_report(
     crate::paths::reject_device_path(&path)?;
     tauri::async_runtime::spawn_blocking(move || {
         let registry = app.state::<OoxmlRegistry>();
-        let content = ooxml::load(&registry, &path, 0)?;
-        let Content::Docx(doc) = &*content else {
-            unreachable!()
-        };
+        let doc = ooxml::load_docx(&registry, &path, KIND_DOCX_BASE)?;
         Ok(docx::RevisionReport {
             total: doc.revision_records.len(),
             truncated: false,
@@ -1159,10 +1130,8 @@ fn normalize_preview_impl(
             "File grew beyond the 100MB normalization limit".into(),
         ));
     }
-    let (mut text, _) = encoding::decode(&raw, &enc);
-    if opts.strip_bom {
-        text = text.trim_start_matches('\u{FEFF}').to_string();
-    }
+    let (text, _) = encoding::decode(&raw, &enc);
+    // 文件签名只在解码层消费一次：正文自身的 U+FEFF 是内容（与另存实现同口径）
     let after = compare::normalize_text(&text, opts);
     Ok(preview_summary(&text, &after))
 }
@@ -1357,10 +1326,14 @@ fn normalize_save_impl(
             "File grew beyond the 100MB normalization limit".into(),
         ));
     }
-    let (mut text, _) = encoding::decode(&raw, &enc);
-    if opts.strip_bom {
-        text = text.trim_start_matches('\u{FEFF}').to_string();
+    let (text, had_errors) = encoding::decode(&raw, &enc);
+    if had_errors {
+        // 有损解码的来源写进新文件就是丢数据：明确拒绝（与编码转换同口径）
+        return Err(ZiEditError::Msg(
+            crate::commands::misc::LOSSY_DECODE_SAVE_MESSAGE.into(),
+        ));
     }
+    // 文件签名只在解码层消费一次：decode 已剥掉文件 BOM，正文自身的 U+FEFF 是内容不删
     let before = text.len();
     let text = compare::normalize_text(&text, opts);
     let changed = (before != text.len()
@@ -1408,10 +1381,12 @@ pub fn encode_convert_impl(
             "Encoding conversion stopped: the source contains bytes that cannot be decoded".into(),
         ));
     }
-    let text = text.trim_start_matches('\u{FEFF}');
-    let mut bytes = encoding::encode(text, to_enc)
+    // 文件签名只在解码层消费一次：decode 已剥掉文件 BOM，正文自身的 U+FEFF 是内容不删
+    let mut bytes = encoding::encode(&text, to_enc)
         .map_err(|e| ZiEditError::Msg(format!("Encoding conversion failed: {e:?}")))?;
-    // 新文件没有原文件的 BOM 可沿用：UTF-16 不带 BOM 重新打开只能靠猜，纯非 ASCII 内容常被认成别的编码
+    // 新文件没有原文件的 BOM 可沿用（decode 已消费源文件签名，正文自身的 U+FEFF
+    // 是内容不是签名，不能当作「已有 BOM」跳过）：目标编码一律补上签名，
+    // 否则 UTF-16 不带 BOM 重新打开只能靠猜，纯非 ASCII 内容常被认成别的编码
     if let Some(enc) = encoding_rs::Encoding::for_label(to_enc.as_bytes())
         && (enc == encoding_rs::UTF_16LE || enc == encoding_rs::UTF_16BE)
     {
@@ -1420,9 +1395,16 @@ pub fn encode_convert_impl(
         } else {
             &[0xFE, 0xFF]
         };
-        if !bytes.starts_with(bom) {
-            bytes.splice(0..0, bom.iter().copied());
-        }
+        bytes.splice(0..0, bom.iter().copied());
+    }
+    // UTF-32 同理，且不带 BOM 时探测根本判不出端序：转存一律补上 4 字节 BOM
+    if let Some(little_endian) = encoding::utf32_byte_order(to_enc) {
+        let bom: &[u8] = if little_endian {
+            &[0xFF, 0xFE, 0x00, 0x00]
+        } else {
+            &[0x00, 0x00, 0xFE, 0xFF]
+        };
+        bytes.splice(0..0, bom.iter().copied());
     }
     crate::store::atomic_write(dst, &bytes)?;
     Ok(bytes.len() as u64)
@@ -1450,6 +1432,8 @@ pub async fn encode_convert_save(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const BOM32LE: [u8; 4] = [0xFF, 0xFE, 0x00, 0x00];
 
     // ---- Office 投影对比（docx/xlsx 分流）----
 
@@ -2541,7 +2525,9 @@ mod tests {
     /// 编码转换另存核心（同步 impl，命令薄包装）
     #[test]
     fn encode_convert_impl_gbk() {
-        let dir = std::env::temp_dir().join("ZiEdit-cmp-test");
+        // 独占目录：并行用例可能共用 temp_dir 下其他名字，本用例收尾只删自己的文件
+        let dir =
+            std::env::temp_dir().join(format!("ZiEdit-cmp-test-enc-gbk-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("enc-utf8.txt");
         std::fs::write(&src, "中文abc".as_bytes()).unwrap();
@@ -2552,6 +2538,166 @@ mod tests {
             std::fs::read(&dst).unwrap(),
             [0xD6, 0xD0, 0xCE, 0xC4, b'a', b'b', b'c']
         );
-        let _ = std::fs::remove_file(&dst);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 转存到 UTF-32：按目标端序写 4 字节码元并补上 BOM——不带 BOM 的 UTF-32 重新打开时探测判不出端序。
+    #[test]
+    fn encode_convert_impl_utf32_writes_bom() {
+        // 独占目录：本用例收尾时整目录删除，不能与并行用例共用 ZiEdit-cmp-test（会删掉别人的源文件）
+        let dir = std::env::temp_dir().join("ZiEdit-cmp-test-enc-utf32");
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("enc-src-utf8.txt");
+        std::fs::write(&src, "中文a".as_bytes()).unwrap();
+        for (name, bom) in [
+            ("UTF-32LE", [0xFFu8, 0xFE, 0x00, 0x00]),
+            ("UTF-32BE", [0x00u8, 0x00, 0xFE, 0xFF]),
+        ] {
+            let dst = dir.join(format!("enc-{}.txt", name.to_ascii_lowercase()));
+            let n = super::encode_convert_impl(&src, &dst, name).unwrap();
+            assert_eq!(n, 4 + 3 * 4, "{name}: BOM + 3 个码元");
+            let saved = std::fs::read(&dst).unwrap();
+            assert!(saved.starts_with(&bom), "{name}: 必须带 BOM");
+            assert_eq!(
+                crate::encoding::decode(&saved, name),
+                ("中文a".to_string(), false),
+                "{name}"
+            );
+            let _ = std::fs::remove_file(&dst);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 有损打开裁决：源字节解不出来（孤立代理码位 + 尾部残字节）的文件打开登记后，
+    /// 只改一行再普通保存必须被拒绝、原始字节一字不变；干净的 UTF-32 对照文件照常保存。
+    #[test]
+    fn lossy_open_blocks_in_place_save() {
+        let dir =
+            std::env::temp_dir().join(format!("ZiEdit-cmp-lossy-save-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let unit = |u: u32| u.to_le_bytes();
+        // 损坏源：BOM + 0xD800（孤立代理 → U+FFFD）+ 'a' + 2 字节残尾
+        let mut lossy = BOM32LE.to_vec();
+        lossy.extend_from_slice(&unit(0xD800));
+        lossy.extend_from_slice(&unit(b'a' as u32));
+        lossy.extend_from_slice(&[0x41, 0x00]);
+        let lossy_path = dir.join("lossy.txt");
+        std::fs::write(&lossy_path, &lossy).unwrap();
+        let (text, had_errors) = crate::encoding::decode(&lossy, "UTF-32LE");
+        assert!(had_errors, "损坏源必须报有损");
+        assert!(text.contains('\u{FFFD}'));
+        crate::encoding::register_lossy_open(&lossy_path);
+        let err = crate::commands::misc::text_save_impl(
+            lossy_path.to_str().unwrap(),
+            "只改了这一行".to_string(),
+            "UTF-32LE",
+            None,
+            None,
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with(crate::commands::misc::LOSSY_DECODE_SAVE_MESSAGE)
+        );
+        assert_eq!(
+            std::fs::read(&lossy_path).unwrap(),
+            lossy,
+            "被拒的保存不得动原始字节"
+        );
+        // 清登记（模拟另存后重开干净文件）后可以保存：对照证明拒绝来自登记裁决而非编码本身
+        crate::encoding::clear_lossy_open(&lossy_path);
+        let stat = crate::commands::misc::text_save_impl(
+            lossy_path.to_str().unwrap(),
+            "只改了这一行".to_string(),
+            "UTF-32LE",
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(stat.len, 4 + 6 * 4, "BOM + 6 个码元");
+
+        // 对照：干净 UTF-32 文件不受裁决影响
+        let clean_path = dir.join("clean.txt");
+        let mut clean = BOM32LE.to_vec();
+        clean.extend_from_slice(&unit(b'a' as u32));
+        clean.extend_from_slice(&unit(0x0A));
+        std::fs::write(&clean_path, &clean).unwrap();
+        crate::commands::misc::text_save_impl(
+            clean_path.to_str().unwrap(),
+            "b\n".to_string(),
+            "UTF-32LE",
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read(&clean_path).unwrap(),
+            clean[..4]
+                .iter()
+                .copied()
+                .chain(unit(b'b' as u32))
+                .chain(unit(0x0A))
+                .collect::<Vec<u8>>(),
+            "干净文件正常写回（保留 BOM）"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 规范化另存拒绝有损解码的来源：目标文件不得被创建。
+    #[test]
+    fn normalize_save_rejects_lossy_source() {
+        let dir =
+            std::env::temp_dir().join(format!("ZiEdit-cmp-lossy-norm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut src = BOM32LE.to_vec();
+        src.extend_from_slice(&0xD800_u32.to_le_bytes());
+        let src_path = dir.join("src.txt");
+        std::fs::write(&src_path, &src).unwrap();
+        let dst = dir.join("dst.txt");
+        let err = super::normalize_save_impl(
+            src_path.to_str().unwrap(),
+            dst.to_str().unwrap(),
+            &compare::NormalizeOpts {
+                strip_bom: false,
+                nfc: false,
+                newline: None,
+                full_to_half: false,
+            },
+            None,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .starts_with(crate::commands::misc::LOSSY_DECODE_SAVE_MESSAGE)
+        );
+        assert!(!dst.exists(), "拒绝后不得落盘");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 编码转换只消费一次文件签名：正文自身的 U+FEFF 是内容，转换后仍在
+    /// （此前 trim_start_matches 会把连续前导 U+FEFF 全部删掉）。
+    #[test]
+    fn encode_convert_keeps_body_feff() {
+        let dir = std::env::temp_dir().join(format!("ZiEdit-cmp-feff-conv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("src.txt");
+        // 原文件 = UTF-8 BOM + 正文 U+FEFF + 'A'
+        let original: Vec<u8> = b"\xEF\xBB\xBF"
+            .iter()
+            .copied()
+            .chain("\u{FEFF}A".as_bytes().iter().copied())
+            .collect();
+        std::fs::write(&src, &original).unwrap();
+        let dst = dir.join("dst.txt");
+        super::encode_convert_impl(&src, &dst, "UTF-16LE").unwrap();
+        // UTF-16LE：文件 BOM + 正文 U+FEFF + 'A'
+        assert_eq!(
+            std::fs::read(&dst).unwrap(),
+            [0xFF, 0xFE, 0xFF, 0xFE, 0x41, 0x00]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

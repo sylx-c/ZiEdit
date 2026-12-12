@@ -7,16 +7,16 @@ export const OVERSCAN_PX = 1500;
 /** 视口高度还不知道时（首次换窗前、脱离文档的宿主）按这个高度估：一屏加两倍余量。 */
 export const PROVISIONAL_VIEWPORT_PX = 800;
 /** 顶层容器的直接子块多到这个数就给它开二级窗口（大表格的行、长列表的项）。 */
-export const CHILD_WINDOW_MIN_COUNT = 48;
+const CHILD_WINDOW_MIN_COUNT = 48;
 
 /** 二级窗口的容器类型：直接子块是块的顶层节点。 */
-export const CHILD_CONTAINER_TYPES: ReadonlySet<string> = new Set([
+const CHILD_CONTAINER_TYPES: ReadonlySet<string> = new Set([
   'table', 'bullet_list', 'ordered_list', 'blockquote', 'callout', 'footnote_def', 'html_align', 'details',
 ]);
 
 /** 文档是否大到需要窗口化，三条任一成立：顶层块数过线；内容量过线；单个容器（大表格 / 长列表）的直接子块数过线。小文档整篇呈现，走原来的渲染路径。 */
-export const WINDOW_MIN_BLOCKS = 256;
-export const WINDOW_MIN_CHARS = 128 * 1024;
+const WINDOW_MIN_BLOCKS = 256;
+const WINDOW_MIN_CHARS = 128 * 1024;
 
 /**
  * 即时渲染的按需视图开关：达到窗口化门槛的文档在渲染预览与即时渲染两种形态下都按视口窗口呈现，

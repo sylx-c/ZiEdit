@@ -427,9 +427,9 @@ describe('009 源契约锁', () => {
     }
   });
 
-  it('Cargo.toml：reqwest 收口（default-features=false + rustls-tls，无原生 TLS）', () => {
+  it('Cargo.toml：reqwest 收口（default-features=false + rustls-no-provider，无原生 TLS、不自带加密 provider）', () => {
     const toml = read('../src-tauri/Cargo.toml');
-    expect(toml).toMatch(/reqwest\s*=\s*\{\s*version\s*=\s*"0\.12"\s*,\s*default-features\s*=\s*false\s*,\s*features\s*=\s*\[\s*"rustls-tls"\s*\]/);
+    expect(toml).toMatch(/reqwest\s*=\s*\{\s*version\s*=\s*"0\.13"\s*,\s*default-features\s*=\s*false\s*,\s*features\s*=\s*\[\s*"rustls-no-provider"\s*\]/);
   });
 
   it('CSP 仅 img-src 增加获批的 HTTP(S) 图片来源（006 安全例外）', () => {
@@ -496,12 +496,14 @@ describe('009 源契约锁', () => {
   });
 
   it('i18n：ctx.uploadImage 与 ih.* / set.ih* 双语键', () => {
-    const zh = read('../src/common/i18n.ts');
+    // i18n 按语种拆包：zh 键在 i18n/zh-CN.ts，en 键在 i18n/en-US.ts
+    const zh = read('../src/common/i18n/zh-CN.ts');
+    const en = read('../src/common/i18n/en-US.ts');
     expect(zh).toContain("'ctx.uploadImage': '上传图片到图床'");
     expect(zh).toContain("'ih.uploading': '上传中…'");
     expect(zh).toContain("'act.imageHost': '图床…'");
-    expect(zh).toContain("'act.imageHost': 'Image host…'");
-    expect(zh).toContain("'ctx.uploadImage': 'Upload image to image host'");
-    expect(zh).toContain("'ih.uploading': 'Uploading…'");
+    expect(en).toContain("'act.imageHost': 'Image host…'");
+    expect(en).toContain("'ctx.uploadImage': 'Upload image to image host'");
+    expect(en).toContain("'ih.uploading': 'Uploading…'");
   });
 });

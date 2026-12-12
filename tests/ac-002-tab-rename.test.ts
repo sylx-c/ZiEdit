@@ -58,7 +58,8 @@ describe('标签右键重命名', () => {
     tabEl('note.txt').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
     clickText('.ctx-menu > div', t('ctx.rename'));
     await confirmRename('same.txt');
-    expect(shell.store.active().path).toBe('C:\\work\\note.txt');
+    expect(shell.store.active()).toBeTruthy();
+    expect(shell.store.active()!.path).toBe('C:\\work\\note.txt');
     expect(shell.alert).toHaveBeenCalledWith(t('msg.nameExists'));
   });
 
@@ -70,7 +71,8 @@ describe('标签右键重命名', () => {
     tabEl('note.txt').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
     clickText('.ctx-menu > div', t('ctx.rename'));
     await confirmRename('gone.txt');
-    expect(shell.store.active().path).toBe('C:\\work\\note.txt');
+    expect(shell.store.active()).toBeTruthy();
+    expect(shell.store.active()!.path).toBe('C:\\work\\note.txt');
     expect(shell.alert).toHaveBeenCalledWith(t('err.renameMissing'));
   });
 
@@ -113,7 +115,8 @@ describe('标签右键重命名', () => {
     expect(shell.store.active()).toMatchObject({ path: 'C:\\work\\note.md', route: 'text', language: 'Markdown' });
     expect(pathsRenameRecords).toHaveBeenCalledWith('C:\\work\\note.txt', 'C:\\work\\note.md');
 
-    shell.store.active().routeLocked = true;
+    expect(shell.store.active()).toBeTruthy();
+    shell.store.active()!.routeLocked = true;
     tabEl('note.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
     clickText('.ctx-menu > div', t('ctx.rename'));
     await confirmRename('note.png');
@@ -132,7 +135,8 @@ describe('标签右键重命名', () => {
     await confirmRename('renamed.txt');
     rejectStat(new Error('NOT_FOUND'));
     await settle();
-    expect(shell.store.active().path).toBe('C:\\work\\renamed.txt');
+    expect(shell.store.active()).toBeTruthy();
+    expect(shell.store.active()!.path).toBe('C:\\work\\renamed.txt');
     expect(document.querySelector('.ext-del')).toBeNull();
   });
 

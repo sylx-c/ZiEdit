@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CsvRecordsResult } from '../src/common/ipc';
 import { CsvView, type TableFindResult, type TableRecordProvider } from '../src/csv-view/table';
 
-const csvFind = vi.fn(async () => {
+const csvFind = vi.fn(async (..._args: unknown[]) => {
   throw new Error('workbook find must not call csvFind');
 });
 

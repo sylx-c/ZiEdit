@@ -3,12 +3,11 @@
 // 每一项都落到「界面上的动作 → 文档 → 写回的 Markdown」这条链上，并保证没有改动的文档一字不差地写回。
 // 覆盖：目录、任务列表、表格（对齐 / 移动 / 增删）、提示块、脚注双向跳转、可编辑的 Front Matter、
 // 公式与图表的实时预览、输入规则、智能粘贴、安全的高格式复制、专注 / 打字机模式、字数统计弹层、往返保真。
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Node as PMNode } from 'prosemirror-model';
 import { TextSelection, type EditorState } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { createMarkdownKernel, MarkdownSurface } from '../src/markdown-view/pm/view';
-import type { MarkdownKernel } from '../src/markdown-view/pm/kernel';
 import { parseMarkdown } from '../src/markdown-view/pm/markdown-parser';
 import { serializeMarkdown } from '../src/markdown-view/pm/markdown-writer';
 import { looksLikeMarkdown, pasteClipboardText, selectionHtml } from '../src/markdown-view/pm/clipboard';
@@ -48,7 +47,8 @@ afterEach(() => {
 function mount(source: string, mode: 'md' | 'wysiwyg' = 'wysiwyg') {
   const host = document.createElement('div');
   document.body.append(host);
-  const kernel = createMarkdownKernel({ mode, source, write: () => '' });
+  // createMarkdownKernel 固定用 writeMarkdown 落盘，调用方传不传 write 都不会生效：不传，别让类型检查误以为它在被测
+  const kernel = createMarkdownKernel({ mode, source });
   const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
   mounted.push({ surface });
   const view = kernel.view!;
@@ -83,7 +83,10 @@ function type(view: EditorView, text: string): void {
   view.focus();
   for (const char of text) {
     let handled = false;
-    view.someProp('handleTextInput', handler => { handled = Boolean(handler(view, view.state.selection.from, view.state.selection.to, char)); return handled; });
+    view.someProp('handleTextInput', handler => {
+      handled = Boolean(handler(view, view.state.selection.from, view.state.selection.to, char, () => view.state.tr.insertText(char)));
+      return handled;
+    });
     if (!handled) view.dispatch(view.state.tr.insertText(char));
   }
 }
@@ -103,7 +106,6 @@ const q = <T extends Element = HTMLElement>(root: ParentNode, selector: string):
   expect(found, `应有 ${selector}`).not.toBeNull();
   return found!;
 };
-const settleAsync = async (): Promise<void> => { for (let round = 0; round < 40; round++) await Promise.resolve(); };
 
 // ── 目录 ──
 
@@ -116,7 +118,7 @@ describe('目录 [TOC]', () => {
     const links = [...toc.querySelectorAll<HTMLButtonElement>('.md-toc-link')];
     expect(links.map(link => link.textContent)).toEqual(['一', '一点一', '很深', '一点二', '二']);
     // 层级：一级标题是根列表的直接子项；二级挂在「一」之下；跳级的三级只比上一条深一级
-    expect([...toc.querySelectorAll(':scope > ul.md-toc-list > li')].map(item => item.dataset.level)).toEqual(['1', '1']);
+    expect([...toc.querySelectorAll<HTMLLIElement>(':scope > ul.md-toc-list > li')].map(item => item.dataset.level)).toEqual(['1', '1']);
     expect(links[1]!.closest('li')!.closest('ul')!.closest('li')!.querySelector(':scope > .md-toc-link')!.textContent).toBe('一');
     expect(links[2]!.closest('ul')!.closest('li')!.querySelector(':scope > .md-toc-link')!.textContent).toBe('一点一');
     expect(links[2]!.closest('li')!.dataset.level).toBe('3');
@@ -174,7 +176,7 @@ describe('任务列表', () => {
 
   it('单击复选框翻转完成状态并写回 Markdown；撤销一步复原；redo 再翻回去', () => {
     const { host, view, kernel } = mount(source);
-    const items = [...host.querySelectorAll('li.md-task-item')];
+    const items = [...host.querySelectorAll<HTMLLIElement>('li.md-task-item')];
     expect(items.map(item => item.dataset.task)).toEqual(['unchecked', 'checked']);
     const boxes = items.map(item => q<HTMLInputElement>(item, 'input.md-task-check'));
     expect(boxes.map(box => box.checked)).toEqual([false, true]);
@@ -477,7 +479,7 @@ describe('可编辑的 Front Matter', () => {
     expect(q(front, 'pre.md-front-matter-source').textContent).toBe('---\ntitle: 示例文档\ntags: [a, b]\n# 一行注释\n---');
     expect(q(front, '.md-front-matter-source').hidden).toBe(false);
     click(q(front, '.md-front-matter-source')); // 只读：点了也不进编辑
-    expect(front.querySelector('textarea.md-front-matter-input')?.hidden).not.toBe(false);
+    expect(front.querySelector<HTMLElement>('textarea.md-front-matter-input')?.hidden).not.toBe(false);
     expect(kernel.getMarkdown()).toBe(source);
   });
 
@@ -853,7 +855,9 @@ describe('复制为 HTML：给富文本目标保留格式，且永远是安全�
 
   it('「复制为 HTML」经应用的统一剪贴板通道：HTML 与纯文本回退一起交给原生通道；「复制」同样带 HTML', async () => {
     const { writeHtml, writeText } = await import('@tauri-apps/plugin-clipboard-manager');
-    (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {};
+    // 剪贴板插件探测 window.__TAURI_INTERNALS__：替身装上才走真实通道；finally 里删掉，别污染后面的用例
+    const internals = window as unknown as { __TAURI_INTERNALS__?: object };
+    internals.__TAURI_INTERNALS__ = {};
     try {
       const { surface, view } = mount(source);
       view.focus();
@@ -875,7 +879,7 @@ describe('复制为 HTML：给富文本目标保留格式，且永远是安全�
       expect(vi.mocked(writeText).mock.calls.at(-1)![0]).toBe('**粗体**');
       expect(await surface.copyAsPlainText()).toBe(true);
       expect(vi.mocked(writeText).mock.calls.at(-1)![0]).toBe('粗体');
-    } finally { delete (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__; }
+    } finally { delete internals.__TAURI_INTERNALS__; }
   });
 });
 

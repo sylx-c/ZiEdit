@@ -28,13 +28,14 @@ npm run tauri dev
 | 桌面应用开发 | `npm run tauri dev` |
 | 前端构建 | `npm run build`（tsc + vite build） |
 | 打安装包 | `npm run tauri build`（正式渠道需环境变量 `ZIEDIT_CHANNEL=release`） |
-| 前端测试 | `npm test`（vitest run） |
+| 前端测试（全量） | `npm test`（vitest run） |
+| 前端测试（仅改动关联） | `npm run test:changed`（vitest run --changed）或 `npx vitest related <文件> --run` |
 | 类型检查 | `npx tsc --noEmit` |
 | Rust 测试 | `cargo test --manifest-path src-tauri/Cargo.toml` |
 | Rust lint | `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` |
 | Rust 格式 | `cargo fmt --manifest-path src-tauri/Cargo.toml --check` |
 | 查看受影响门禁计划 | `npm run gate:plan`（按当前改动列出最小必测项，不执行） |
-| 跑增量原生门禁 | `npm run gate:changed`（只跑受本次改动影响的门禁） |
+| 跑增量原生门禁 | `npm run gate:changed`（关联单测 + 只跑受本次改动影响的轻量门禁；全量单测加 `--full-unit`） |
 | 许可来源与逐包检查 | `npm run license:check` |
 | 前端分发材料许可核对 | `npm run license:dist`（构建后执行） |
 | 公开卫生体检 | `node scripts/verify-public-hygiene.mjs`（受追踪文件中的私密路径、本机路径与内部编号残留；提交前必过） |
@@ -43,27 +44,28 @@ npm run tauri dev
 
 ## 提交前自查（与 CI 门禁一致）
 
-CI（`.github/workflows/ci.yml`）在每次 PR 与 `main` push（以及 `v*` 标签）上运行，请在本地先跑：
+CI（`.github/workflows/ci.yml`）在每次 PR 与 `main` push 上运行前端、Rust、许可与安全审计检查；三平台安装包构建在 `v*` 标签或手动触发时执行。日常开发迭代可先跑 `npm run test:changed` 与目标模块测试；准备提交前请在本地跑齐快速全量检查：
 
 ```bash
 npx tsc --noEmit                                                        # 类型检查
+npm run lint                                                            # 前端 lint
 npm test                                                                # 前端测试（vitest）
 cargo test --manifest-path src-tauri/Cargo.toml                         # Rust 测试
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo fmt --manifest-path src-tauri/Cargo.toml --check
-npm run license:check                                                   # 许可与来源门禁
+npm run license:check                                                   # 许可与来源门禁（依赖或素材变动时必跑）
 node scripts/verify-public-hygiene.mjs                                   # 公开卫生体检
 ```
 
 任一项未过，CI 会拒绝；请修到全绿再提交。
 
-涉及渲染、滚动、大小或性能的改动，先用 `npm run gate:plan` 看受影响范围，再用 `npm run gate:changed` 跑最小原生门禁集；日常功能开发与缺陷修复不需要跑全量长稳或全矩阵，正式发版的完整验收流程只在维护者明确下达发版指令后执行。
+涉及渲染、滚动、大小或性能的改动，先用 `npm run gate:plan` 看受影响范围，再用 `npm run gate:changed` 跑最小原生门禁集；日常功能开发与缺陷修复不需要跑长稳压测或完整发布矩阵，完整发布验收仅在发版封板阶段按补丁/大版本档位执行。
 
 ## 测试组织
 
-- `tests/`：vitest 用例（`ac-0XX-*.test.ts` 按功能组编号，如 ac-007 为 Markdown 即时渲染组）；共享 harness 见 `tests/shell-behavior-harness.ts`
+- `tests/`：vitest 用例（按功能组编号组织）；共享 harness 见 `tests/shell-behavior-harness.ts`
 - `src/**/*.test.ts`：模块内单测
-- `tests/gates/`：原生性能与交互门禁（Windows）——先 `node tests/gates/prepare-gate-build.mjs --build` 生成被测程序，再跑对应门禁；涉及渲染、滚动或性能的改动请跑受影响的门禁
+- `tests/gates/`：原生性能与交互门禁（Windows）——先 `node tests/gates/prepare-gate-build.mjs --build --fast-dev` 生成快检壳，再按 `npm run gate:changed` 跑受影响的门禁；专项全量审计脚本归于 `tests/gates/audit/`，长稳与容量压测归于 `tests/gates/stress/`
 
 ### Markdown 渲染/解析改动的固定检查
 

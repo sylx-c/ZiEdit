@@ -11,7 +11,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { shell, startShell, settle, tabNames } from './shell-behavior-harness';
 import { settingsLoad, settingsSave } from '../src/common/ipc';
 import { dict, setLang, t, tf } from '../src/common/i18n';
-import type { MenuDef, TitlebarState } from '../src/shell/chrome';
+import type { MenuDef } from '../src/shell/menubar-toolbar';
+import type { TitlebarState } from '../src/shell/titlebar';
 
 const read = (rel: string): string => readFileSync(path.resolve(rel), 'utf8');
 const INDEX_HTML = read('index.html');
@@ -362,7 +363,7 @@ describe('壳层：首次绘制、「视图 → 外观」与设置面板两个�
     return el!;
   };
   const openAppearance = (): HTMLElement => menubarSub(openMenubarMenu(t('menu.viewF')), t('menu.appearance'));
-  const checkStates = (): string[] => {
+  const checkStates = (): (string | null)[] => {
     const sub = openAppearance();
     return [control(sub, 'view.headerLayoutCompact'), control(sub, 'view.headerLayoutClassic')].map(el => el.getAttribute('aria-checked'));
   };
@@ -427,7 +428,7 @@ describe('壳层：首次绘制、「视图 → 外观」与设置面板两个�
     expect(groups.map(g => g.querySelector('.ma-group-label')?.textContent)).toEqual([
       t('menu.groupTheme'), t('menu.groupTitleBar'), t('menu.groupFontSize'), t('menu.groupFont'),
     ]);
-    expect(groups[0]!.querySelector('.menu-action')?.dataset.action).toBe('view.theme');
+    expect(groups[0]!.querySelector<HTMLElement>('.menu-action')?.dataset.action).toBe('view.theme');
     expect([...groups[2]!.querySelectorAll<HTMLElement>('.menu-action')].map(el => el.dataset.action))
       .toEqual(['view.zoomOut', 'view.zoomReset', 'view.zoomIn']);
     // 四项都只在组行里（主题也是「组名 + 更换按钮」的一行），标签列与另外三行对齐
@@ -636,8 +637,8 @@ describe('首帧前的头部布局引导脚本', () => {
   });
 
   it('与壳层读写同一个缓存键', () => {
-    const chromeSource = readFileSync(path.resolve('src/shell/chrome.ts'), 'utf8');
-    const key = /const HEADER_LAYOUT_CACHE = '([^']+)'/.exec(chromeSource)![1];
+    const titlebarSource = readFileSync(path.resolve('src/shell/titlebar.ts'), 'utf8');
+    const key = /const HEADER_LAYOUT_CACHE = '([^']+)'/.exec(titlebarSource)![1];
     expect(boot).toContain(`'${key}'`);
   });
 

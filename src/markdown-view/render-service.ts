@@ -319,7 +319,7 @@ export interface RenderContext {
 }
 const contextGenerations = new WeakMap<readonly RenderBlock[], { digest: string; batch: boolean }>();
 /** 渲染上下文热路径观测（测试断言用）：摘要世代计算数 / 块表物化数。 */
-export const renderContextCounters = { digestComputations: 0, materializations: 0 };
+const renderContextCounters = { digestComputations: 0, materializations: 0 };
 
 export function createRenderContext(blocks: readonly RenderBlock[], mapPos: (position: number) => number = position => position): RenderContext {
   let generation = contextGenerations.get(blocks);

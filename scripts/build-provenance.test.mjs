@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { sourceSnapshot, sameProductSource, verificationMatches, assertInside, isProductPath } from './build-provenance.mjs';
+import {
+  sourceSnapshot, sameProductSource, sameDomains, domainsForProductPath, stripManifestVersion,
+  verificationMatches, assertInside, isProductPath,
+} from './build-provenance.mjs';
 
 test('产品源码指纹的范围：src、src-tauri（不含 target）、public、进包的合规材料与根文件算产品；测试、文档、脚本、官网截图与采集记录不算；Windows 分隔符同样识别', () => {
   for (const file of ['src/a.ts', 'src-tauri/src/lib.rs', 'src-tauri/tauri.conf.json', 'src-tauri/Cargo.toml', 'public/renderers/mathjax/startup.js',
@@ -79,6 +82,68 @@ test('产品源码指纹与门禁脚本/文档改动解耦：改测试脚本不�
     const afterProdEdit = sourceSnapshot(root);
     assert.notEqual(afterProdEdit.productSha256, base.productSha256);
     assert.equal(sameProductSource(base, afterProdEdit), false);
+    // verificationMatches 按产品指纹比对：改测试脚本/文档不作废已通过的工程验证报告
+    const okReport = { status: 'passed', sourceBefore: base, sourceAfter: base, checks: [{ exitCode: 0 }] };
+    assert.equal(verificationMatches(okReport, afterGateEdit), true);
+    assert.equal(verificationMatches(okReport, afterProdEdit), false);
+  } finally {
+    fs.rmSync(root, { recursive: true });
+  }
+});
+
+test('模块域指纹：改版本号或许可只动 metadata 域，改 Markdown 不动 formats/recovery 域，未知路径默认归入 shell', () => {
+  assert.deepEqual(domainsForProductPath('src/markdown-view/pm/view.ts'), ['markdown']);
+  assert.deepEqual(domainsForProductPath('src/pdf-view/view.ts'), ['formats']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/ooxml/docx.rs'), ['formats']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/commands/recovery.rs'), ['recovery']);
+  assert.deepEqual(domainsForProductPath('THIRD-PARTY-NOTICES.md'), ['metadata']);
+  assert.deepEqual(domainsForProductPath('package.json'), ['metadata', 'shell']);
+  assert.deepEqual(domainsForProductPath('src/new-unknown-module/x.ts'), ['shell']);
+
+  assert.equal(
+    stripManifestVersion('package.json', '{"name":"ziedit","version":"1.0.1","dependencies":{"a":"1"}}'),
+    stripManifestVersion('package.json', '{"name":"ziedit","version":"1.0.2","dependencies":{"a":"1"}}'),
+  );
+  assert.notEqual(
+    stripManifestVersion('package.json', '{"name":"ziedit","version":"1.0.1","dependencies":{"a":"1"}}'),
+    stripManifestVersion('package.json', '{"name":"ziedit","version":"1.0.1","dependencies":{"a":"2"}}'),
+  );
+  assert.equal(
+    stripManifestVersion('src-tauri/Cargo.toml', '[package]\nname = "ziedit"\nversion = "1.0.1"\n[dependencies]\nzip = { version = "9" }\n'),
+    stripManifestVersion('src-tauri/Cargo.toml', '[package]\nname = "ziedit"\nversion = "1.0.2"\n[dependencies]\nzip = { version = "9" }\n'),
+  );
+
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ziedit-domains-'));
+  const git = args => execFileSync('git', args, { cwd: root, windowsHide: true, stdio: 'pipe' });
+  try {
+    git(['init']); git(['config', 'user.name', 'Test']); git(['config', 'user.email', 'test@example.invalid']);
+    fs.mkdirSync(path.join(root, 'src/markdown-view'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'src/pdf-view'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'src-tauri/src/commands'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'package.json'), '{"name":"ziedit","version":"1.0.1"}\n');
+    fs.writeFileSync(path.join(root, 'src/markdown-view/a.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(root, 'src/pdf-view/b.ts'), 'export const b = 1;\n');
+    fs.writeFileSync(path.join(root, 'src-tauri/src/commands/recovery.rs'), 'pub fn r() {}\n');
+    git(['add', '.']); git(['-c', 'commit.gpgsign=false', 'commit', '-m', 'init']);
+    const s0 = sourceSnapshot(root);
+
+    // 仅升级版本号：productSha256 变了，但业务域（markdown/formats/recovery/shell）全部保持不变
+    fs.writeFileSync(path.join(root, 'package.json'), '{"name":"ziedit","version":"1.0.2"}\n');
+    const sBump = sourceSnapshot(root);
+    assert.notEqual(sBump.productSha256, s0.productSha256);
+    assert.notEqual(sBump.domains.metadata, s0.domains.metadata);
+    assert.equal(sameDomains(s0, sBump, ['markdown', 'formats', 'recovery', 'shell']), true);
+
+    // 仅修改 Markdown 模块：markdown 域改变，但 formats / recovery / shell 域不变
+    fs.writeFileSync(path.join(root, 'src/markdown-view/a.ts'), 'export const a = 2;\n');
+    const sMd = sourceSnapshot(root);
+    assert.equal(sameDomains(sBump, sMd, ['markdown', 'shell']), false);
+    assert.equal(sameDomains(sBump, sMd, ['formats', 'shell']), true);
+    assert.equal(sameDomains(sBump, sMd, ['recovery', 'shell']), true);
+
+    // 缺少 domains 的旧快照：安全回退到 sameProductSource
+    assert.equal(sameDomains({ productSha256: 'a' }, { productSha256: 'b' }, ['formats']), false);
+    assert.equal(sameDomains({ productSha256: 'a' }, { productSha256: 'a' }, ['formats']), true);
   } finally {
     fs.rmSync(root, { recursive: true });
   }

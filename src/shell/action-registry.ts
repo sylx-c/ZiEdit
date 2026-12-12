@@ -30,7 +30,7 @@ import type { LineBatchOp, EditView as EditViewT, EditStatus } from '../text-vie
 
 import type { ImageView as ImageViewT } from '../image-view/view';
 
-import { PdfView } from '../pdf-view/view';
+import type { PdfView } from '../pdf-view/view';
 
 import type { MdFormatCmd } from '../markdown-view/mdformat';
 
@@ -133,7 +133,7 @@ export interface ActionRegistryCtx {
   sbLayoutKey: string;
   setMode: (tab: TabState, m: ViewMode) => void;
   settings: Settings;
-  settingsSave: (s?: Settings | Record<string, unknown>) => void;
+  settingsSave: (s?: Settings) => void;
   sidebarCtl: SidebarCtl;
   sidebarEl: HTMLElement;
   sidebarVisible: boolean;
@@ -661,7 +661,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     syncFsWidget();
     if (v === ctx.settings.fontSize) return;
     ctx.settings = { ...ctx.settings, fontSize: v };
-    void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+    void ctx.settingsSave(ctx.settings);
     syncFsWidget();
     applyViewFontSize(activeInstance(), v);
     syncMdFontSize();
@@ -711,7 +711,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     if (!p) return;
     if (await registerLocalFont(p)) {
       ctx.settings = { ...ctx.settings, editorFont: 'local', localFontPath: p };
-      void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+      void ctx.settingsSave(ctx.settings);
       applyEditorFontOverride();
       flash($t('font.imported'));
     }
@@ -768,7 +768,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       const streamView = activeInstance<{ hasRectSelection?: () => boolean; rectCopyText?: () => Promise<string | null> }>();
       if (typeof streamView?.hasRectSelection === 'function' && streamView.hasRectSelection() && typeof streamView.rectCopyText === 'function') {
         // 返回值可能是同步串（替身 / 旧实现），先统一成 Promise 再取结果，避免对非 Promise 调 .then
-        void Promise.resolve(streamView.rectCopyText()).then((rt: any) => {
+        void Promise.resolve(streamView.rectCopyText()).then(rt => {
           if (rt != null) void writeClipboardText(rt);
         });
         return;
@@ -984,8 +984,8 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     run: () => {
       const tab = ctx.activeTab();
       const root = tab && isRealFilePath(tab.path) ? dirOf(tab.path) : (ctx.localRoot ?? ctx.homeDirCached);
-      void ctx.ensurePanels().then((m: any) => {
-        const panel = m.findInFilesPanel(root, (p: any, l: any) => void ctx.openPath(p, l));
+      void ctx.ensurePanels().then((m) => {
+        const panel = m.findInFilesPanel(root, (p, l) => void ctx.openPath(p, l));
         document.body.appendChild(overlayDialog($t('fif.title'), panel, () => panel.dispose()));
       }).catch(err => flash($tf('err.openFail', errorText(err))));
     },
@@ -1104,7 +1104,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       ctx.settings = { ...ctx.settings, readOnlyMode };
       callMethod('setReadOnly', locked);
       ctx.currentMarkdown?.setReadOnly(locked);
-      void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+      void ctx.settingsSave(ctx.settings);
       ctx.sbLayoutKey = '\u0000readonly'; ctx.renderStatus();
       ctx.refreshViewCommands();
     },
@@ -1161,7 +1161,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     enabled: () => isTextActive() && hasMethod('setLineNumbersVisible'),
     run: () => {
       ctx.settings = { ...ctx.settings, showLineNumbers: ctx.settings.showLineNumbers === false };
-      void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+      void ctx.settingsSave(ctx.settings);
       callMethod('setLineNumbersVisible', ctx.settings.showLineNumbers !== false);
     },
   });
@@ -1171,7 +1171,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     enabled: () => isTextActive() && hasMethod('setInvisibleVisible'),
     run: () => {
       ctx.settings = { ...ctx.settings, showInvisible: ctx.settings.showInvisible !== true };
-      void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+      void ctx.settingsSave(ctx.settings);
       callMethod('setInvisibleVisible', ctx.settings.showInvisible === true);
     },
   });
@@ -1218,7 +1218,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     // 纯格式命令（runFormat）对这两项不处理，按钮会毫无反应。源码面没有这个方法，照旧走壳层源码格式化。
     if (callMethod('runFormatCommand', cmd) !== undefined) return;
     const source = activeInstance<EditViewT>();
-    if (source && typeof (source as unknown as { getContent?: unknown }).getContent === 'function') ctx.runSourceMdFormat(source, cmd);
+    if (source && typeof source.getContent === 'function') ctx.runSourceMdFormat(source, cmd);
   };
   // Markdown IR 格式钮（所见即所得式；与源码态右键/IR 右键同一 runMdFormat 实现）。
   // 图标统一：与工具栏其余按钮同口径**纯图标**（悬停 title 已含完整名称）——
@@ -1298,7 +1298,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       run: () => {
         const enabled = ctx.settings[key] !== true;
         ctx.settings = { ...ctx.settings, [key]: enabled };
-        void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+        void ctx.settingsSave(ctx.settings);
         renderedSurface(apply)?.[apply](enabled);
         ctx.refreshViewCommands();
       },
@@ -1430,7 +1430,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       if (!view) return;
       const paper = ctx.settings.docxPaper === 'white' ? 'theme' : 'white';
       ctx.settings = { ...ctx.settings, docxPaper: paper };
-      void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+      void ctx.settingsSave(ctx.settings);
       view.setPaper(paper);
       ctx.refreshViewCommands();
     },
@@ -1493,7 +1493,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     },
     run: () => {
       const t = ctx.activeTab()!;
-      void ctx.ensurePanels().then((m: any) => m.encodeConvertDialog({
+      void ctx.ensurePanels().then((m) => m.encodeConvertDialog({
         isReadOnly: () => ctx.settings.readOnlyMode === true,
         path: t.path,
         fromEnc: ctx.encodingByPath.get(t.path) ?? '',
@@ -1507,7 +1507,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     checked: () => ctx.settings.showMinimap !== false,
     run: () => {
       ctx.settings = { ...ctx.settings, showMinimap: ctx.settings.showMinimap === false };
-      void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+      void ctx.settingsSave(ctx.settings);
       // 开关只写给右轨宿主，对当前占有者（四种文本类形态）立即生效，并被后续占有采用。
       // 逐视图的显隐分支已随「视图只提供数据」删除。
       ctx.railConfigure();
@@ -1518,7 +1518,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     checked: () => ctx.settings.showRuler !== false,
     run: () => {
       ctx.settings = { ...ctx.settings, showRuler: ctx.settings.showRuler === false };
-      void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+      void ctx.settingsSave(ctx.settings);
       ctx.applyRulerVisible();
     },
   });
@@ -1527,7 +1527,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     run: () => openThemeDialog(ctx.settings.theme ?? 'paper', key => {
       applyTheme(key);
       ctx.settings = { ...ctx.settings, theme: key };
-      void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+      void ctx.settingsSave(ctx.settings);
       // CM6 即时渲染直接使用主题令牌；重挂会丢光标、滚动及撤销历史，且重复读取文件。
     }),
   });
@@ -1536,7 +1536,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     id: 'tools.fontReset', label: 'act.fontReset', group: 'tools', enabled: () => ctx.settings.editorFont === 'local',
     run: () => {
       ctx.settings = { ...ctx.settings, editorFont: 'bundled', localFontPath: undefined };
-      void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+      void ctx.settingsSave(ctx.settings);
       applyEditorFontOverride();
       flash($t('font.reset'));
     },

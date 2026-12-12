@@ -270,7 +270,7 @@ describe('工作台矩阵：旧文档阅读版式', () => {
     prose.made[0].opts.onFallback('C:\\old.doc', new Error('extract failed'));
     prose.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\old.doc#text#edit', '回退后应由源码面接管');
-    expect(shell.store.active().route).toBe('text');
+    expect(shell.store.active()?.route).toBe('text');
     expect(prose.made[0].destroy).toHaveBeenCalledTimes(1);
     expect(current()!.providers.context?.()).toEqual(textContext());
     expect(editState(current())).toEqual({ enabled: true });
@@ -440,7 +440,7 @@ describe('工作台矩阵：PDF 与图片', () => {
     await settleUntil(() => current()?.tabKey === 'C:\\doc.pdf#pdf#view', 'PDF 挂载完成后应接管');
     pdf.made[0].fallback('C:\\doc.pdf');
     await settleUntil(() => tv.made.length === 1, '回退后应挂流式查看面');
-    expect(shell.store.active().route).toBe('text');
+    expect(shell.store.active()?.route).toBe('text');
     expect(pdf.made[0].destroy).toHaveBeenCalledTimes(1);
     tv.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\doc.pdf#text#view', '流式面应接管');

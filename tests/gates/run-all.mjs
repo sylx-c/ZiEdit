@@ -15,7 +15,7 @@ import { resetGateState } from './gate-state.mjs';
 
 // 主机保护：门禁集独占本机串行锁（子门禁经环境变量直接放行）；每道门禁有墙钟上限，到点杀掉
 // 脚本及其应用进程树并如实记失败——卡死的门禁不许无限期占着开发者的机器。
-const WALL_CLOCK_MS = { writing: 45 * 60000, default: Number(process.env.ZIEDIT_GATE_TIMEOUT_MS ?? 30 * 60000) };
+const WALL_CLOCK_MS = { writing: 45 * 60000, 'writing-smoke': 10 * 60000, default: Number(process.env.ZIEDIT_GATE_TIMEOUT_MS ?? 30 * 60000) };
 // 墙钟上限必须是一个合法的毫秒数：非法值会让定时器立即到期，把每道门禁都判成超时
 for (const [id, limit] of Object.entries(WALL_CLOCK_MS)) {
   if (!Number.isFinite(limit) || limit < 60000 || limit > 2147483647) throw new Error(`墙钟上限不合法（${id}）：${process.env.ZIEDIT_GATE_TIMEOUT_MS}，须为 60000–2147483647 的毫秒数`);
@@ -35,13 +35,14 @@ const GATE_DEFS = {
   'md-navigation': { script: 'gate-md-navigation.mjs', out: 'md-navigation.json', corpus: true, defaultCorpus: 'navigation-headings.md' },
   'md-surfaces': { script: 'gate-md-surfaces.mjs', out: 'md-surfaces.json', corpus: true },
   'md-structure': { script: 'gate-md-structure.mjs', out: 'md-structure.json', corpus: false },
-  'ac36':     { script: 'native-gate-ac36.mjs',          out: 'native-gate-ac36.json',   corpus: true },
+  'ac36':     { script: 'stress/native-gate-ac36.mjs',   out: 'native-gate-ac36.json',   corpus: true },
   'arrow':    { script: 'gate-batch1-arrow.mjs',         out: 'gate-batch1-arrow.json',  corpus: true },
   'scroll':   { script: 'gate-batch1-scroll.mjs',        out: 'gate-batch1-scroll.json', corpus: true },
   'ir-scroll': { script: 'gate-ir-scroll.mjs',           out: 'gate-ir-scroll.json',     corpus: true },
   'phys-ab':  { script: 'gate-batch1-physical-ab.mjs',   out: 'gate-batch1-physical-ab.json', corpus: true },
   'walk-f':   { script: 'gate-walk-f.mjs',               out: 'gate-walk-f.json',        corpus: true },
-  'writing':  { script: 'native-writing-20min-r2.mjs',   out: 'native-writing-20min.json', corpus: false }, // 自建被测文件
+  'writing-smoke': { script: 'native-writing-20min-r2.mjs', out: 'native-writing-smoke.json', corpus: false, env: { ZIEDIT_WRITING_MINUTES: '3' } }, // 补丁版 3 分钟写作冒烟
+  'writing':  { script: 'native-writing-20min-r2.mjs',   out: 'native-writing-20min.json', corpus: false }, // 里程碑 20 分钟长稳写作
 };
 
 const argv = process.argv.slice(2);
@@ -114,7 +115,7 @@ for (const id of gateIds) {
   const t0 = Date.now();
   try {
     const code = await new Promise(resolve => {
-      const child = spawn(process.execPath, cmdArgs, { stdio: 'inherit' });
+      const child = spawn(process.execPath, cmdArgs, { stdio: 'inherit', env: def.env ? { ...process.env, ...def.env } : process.env });
       const limit = WALL_CLOCK_MS[id] ?? WALL_CLOCK_MS.default;
       const timer = setTimeout(() => {
         rec.timedOut = true;

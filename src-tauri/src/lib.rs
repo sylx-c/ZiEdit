@@ -9,8 +9,8 @@ pub mod file_engine;
 pub mod kind_detect;
 pub mod ooxml;
 pub mod paths;
+mod search_ignore;
 pub mod store;
-pub mod sysicon;
 pub mod vault;
 mod zasset;
 
@@ -188,34 +188,9 @@ fn cli_base_cwd(cwd: Option<&str>) -> std::path::PathBuf {
     }
 }
 
-/// 放行 asset 协议目录（协议 scope 自 `**` 收紧为空，运行期按打开的文件目录动态放行）。
-/// 前端在打开图片/Markdown（本地图片解析）前调用。
-#[tauri::command]
-fn allow_asset_dir(dir: String) -> Result<(), ZiEditError> {
-    zasset::zasset_allow(dir)
-}
-
-#[tauri::command]
-fn allow_asset_file(path: String) -> Result<(), ZiEditError> {
-    zasset::zasset_allow(path)
-}
-
-/// 打开日志目录：OS 日志目录（app_log_dir），缺失则先建；经系统文件管理器展示。
-/// Rust 侧直接调 opener（不经前端 capability scope——目录路径运行期才定）。
-#[tauri::command]
-fn open_log_dir(app: tauri::AppHandle<tauri::Wry>) -> Result<(), ZiEditError> {
-    let dir = app
-        .path()
-        .app_log_dir()
-        .map_err(|e| ZiEditError::Msg(format!("app_log_dir: {e}")))?;
-    std::fs::create_dir_all(&dir).map_err(|e| ZiEditError::Msg(format!("create logs dir: {e}")))?;
-    tauri_plugin_opener::open_path(dir.to_string_lossy().to_string(), None::<&str>)
-        .map_err(|e| ZiEditError::Msg(format!("open log dir: {e}")))
-}
-
 /// 用系统默认程序打开：任意用户路径走前端插件
 /// open-path 必被 capability scope 拒（只放行 $RESOURCE 随包声明），三入口均不可用；
-/// 与 open_log_dir 同一先例：Rust 侧直调，权限面保持收紧（前端不经手 open-path 权限）。
+/// Rust 侧直调，权限面保持收紧（前端不经手 open-path 权限）。
 #[tauri::command]
 fn open_with_default(path: String) -> Result<(), ZiEditError> {
     paths::validate_viewer_path(&path)?;
@@ -322,6 +297,48 @@ fn tray_language_is_zh(app: &tauri::AppHandle) -> bool {
         .is_some_and(|s| s.starts_with("zh"))
 }
 
+/// 托盘可用性：只有启动时托盘真的建成了才置位。Linux 遇到没有托盘宿主的会话（无 StatusNotifierWatcher、
+/// 无头环境）时创建失败，应用照常无托盘运行；前端据此把「最小化到托盘」从关闭行为里收掉。
+#[derive(Default)]
+struct TrayState(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn tray_available(app: tauri::AppHandle, state: tauri::State<'_, TrayState>) -> bool {
+    state.0.load(std::sync::atomic::Ordering::Relaxed) && app.tray_by_id("main").is_some()
+}
+
+/// 托盘图标建成不等于桌面上真的有地方显示它。Linux 的托盘图标库在没有宿主的会话里照样创建成功，
+/// 窗口一旦藏起来就再没有入口找回，成了退不掉的后台进程。所以 Linux 上还要求会话总线里存在
+/// StatusNotifierWatcher（常见实现用 KDE 的命名，少数用 freedesktop 的备用名）；其它平台的托盘由系统直接承载。
+#[cfg(target_os = "linux")]
+fn tray_host_available() -> bool {
+    use zbus::blocking::fdo::DBusProxy;
+    const WATCHERS: [&str; 2] = [
+        "org.kde.StatusNotifierWatcher",
+        "org.freedesktop.StatusNotifierWatcher",
+    ];
+    let Ok(conn) = zbus::blocking::Connection::session() else {
+        return false;
+    };
+    let Ok(bus) = DBusProxy::new(&conn) else {
+        return false;
+    };
+    for name in WATCHERS {
+        let Ok(name) = zbus::names::BusName::try_from(name) else {
+            continue;
+        };
+        if bus.name_has_owner(name).unwrap_or(false) {
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+fn tray_host_available() -> bool {
+    true
+}
+
 #[tauri::command]
 fn tray_set_language(app: tauri::AppHandle, language: String) -> Result<(), ZiEditError> {
     let menu = tray_menu(&app, language.starts_with("zh"))
@@ -414,7 +431,12 @@ fn harden_webview2_settings(webview: &tauri::webview::PlatformWebview) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .register_uri_scheme_protocol("zasset", |_context, request| zasset::respond(request))
+        // 异步协议：回调只把请求转交 zasset 的后台有界读盘池（同步注册会在界面线程上串行执行
+        // 每个请求的阻塞读盘，第一个大文件读取会占住后续全部资源请求）。窗口销毁后 responder
+        // 发送失败由 tauri 内部吞掉，不会 panic。
+        .register_asynchronous_uri_scheme_protocol("zasset", |_context, request, responder| {
+            zasset::schedule(request, move |response| responder.respond(response))
+        })
         .register_uri_scheme_protocol("zprint", |context, request| {
             export::pdf::respond(context.app_handle(), request)
         })
@@ -441,6 +463,7 @@ pub fn run() {
         .manage(compare::snapshot::SnapshotRegistry::default())
         .manage(dir_watch::DirWatchState::default())
         .manage(export::pdf::PrintState::default())
+        .manage(TrayState::default())
         .invoke_handler(tauri::generate_handler![
             commands::read_dir,
             commands::watch_dirs,
@@ -465,11 +488,8 @@ pub fn run() {
             commands::favorites_group_add,
             commands::favorites_group_remove,
             commands::favorites_move,
-            allow_asset_dir,
-            allow_asset_file,
             zasset::zasset_allow,
             zasset::zasset_reset,
-            open_log_dir,
             open_with_default,
             reveal_in_dir,
             cli_take_pending,
@@ -515,6 +535,7 @@ pub fn run() {
             commands::misc::settings_load,
             commands::misc::settings_save,
             tray_set_language,
+            tray_available,
             commands::compare::compare_open,
             commands::compare::compare_detail,
             commands::compare::compare_search,
@@ -546,7 +567,6 @@ pub fn run() {
             commands::misc::image_probe,
             commands::export::export_markdown_docx,
             commands::export::export_markdown_pdf,
-            sysicon::tree_file_icon,
         ])
         .manage(std::sync::Mutex::new(CliPending::default()))
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
@@ -623,13 +643,18 @@ pub fn run() {
             // 下 WebView2 子窗口不随 WM_SIZE 同步的已知类问题）——每次窗口 Resized 主动把 webview
             // 边界钉回窗口内尺寸：幂等，正常路径无副作用，失步路径下一次 Resized 即纠正。
             if let Some(ww) = app.get_webview_window("main") {
-                // WebviewWindow: AsRef<Webview> —— 取内层 webview 句柄（Manager::get_webview 需 unstable）
+                // WebviewWindow: AsRef<Webview> —— 取内层 webview 句柄（Manager::get_webview 需 unstable）。
+                // 只有下面 Windows 专用的尺寸纠正分支用得到它。
+                #[cfg(target_os = "windows")]
                 let (w2, wv2) = (ww.clone(), ww.as_ref().clone());
                 ww.on_window_event(move |e| {
                     // 主窗销毁即释放目录监听（退出流程未必会再走到 RunEvent::Exit）
                     if let tauri::WindowEvent::Destroyed = e {
                         dir_watch::stop_all();
                     }
+                    // 上面的尺寸纠正只针对 WebView2：Linux / macOS 的 webview 由各自的容器自然布局，
+                    // 手动钉边界会与容器的布局时序互相覆盖。
+                    #[cfg(target_os = "windows")]
                     if let tauri::WindowEvent::Resized(_) = e
                         && let Ok(sz) = w2.inner_size()
                     {
@@ -665,9 +690,20 @@ pub fn run() {
             commands::recovery::write_marker(app.handle());
             // 清扫上次崩溃留下的原子写临时文件（*.json.tmp）
             commands::recovery::sweep_tmp(app.handle());
-            // 系统托盘（ADR 015）：失败仅告警降级（Linux 无托盘环境不影响主流程）
-            if let Err(e) = build_tray(app.handle()) {
-                log::warn!("[ZiEdit] 托盘创建失败（降级为无托盘运行）: {e}");
+            // 系统托盘（ADR 015）：创建失败或桌面没有托盘宿主都只告警降级（不影响主流程）
+            let tray_ready = match build_tray(app.handle()) {
+                Ok(()) if tray_host_available() => true,
+                Ok(()) => {
+                    log::warn!("[ZiEdit] 桌面没有可用的托盘宿主（降级为无托盘运行）");
+                    false
+                }
+                Err(e) => {
+                    log::warn!("[ZiEdit] 托盘创建失败（降级为无托盘运行）: {e}");
+                    false
+                }
+            };
+            if tray_ready && let Some(state) = app.try_state::<TrayState>() {
+                state.0.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             // 命令行打开：ZiEdit <file...>，支持 `path:line[:col]` 尾缀（前端解析行号）。
             // 相对路径以当前进程 cwd 为基准绝对化；不存在 / 受拒设备路径的参数进 missing（前端提示）。

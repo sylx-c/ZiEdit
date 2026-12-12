@@ -26,7 +26,7 @@ const pm = vi.hoisted(() => ({
 
 vi.mock('../src/markdown-view/pm/view', () => ({
   /** 内核替身：只承载脏标与取文本（真实行为由 kernel.test.ts 覆盖）。 */
-  createMarkdownKernel: vi.fn((options: { onUpdate?(kernel: unknown): void }) => {
+  createMarkdownKernel: vi.fn((options: { onUpdate?(kernel: unknown): void; mode?: string }) => {
     const kernel = {
       dirty: false, mode: options.mode, revision: 0, editable: options.mode === 'wysiwyg',
       getMarkdown: () => pm.text,
@@ -71,10 +71,12 @@ vi.mock('../src/csv-view/table', async importOriginal => {
 });
 
 import { shell, startShell, settle, tabNames, clickText } from './shell-behavior-harness';
+import type { ShellEditDouble } from './shell-behavior-harness';
 import {
   compareSnapshotClose, compareSnapshotOpen, fileStat, openFile, recoveryDiscard, recoverySnapshot,
   textReadAll, textRefresh, textSave,
 } from '../src/common/ipc';
+import type { OpenedInfo } from '../src/common/ipc';
 import { CONFLICT_COMPARE_PREFIX, isConflictCompare, tabDisplayName } from '../src/common/tab-title';
 import { isRealFilePath, isVirtualTab } from '../src/common/paths';
 import { t } from '../src/common/i18n';
@@ -251,7 +253,7 @@ describe('冲突条：出现与不覆盖', () => {
     await settle();
     // 前台是 b：a 的冲突既不提示也不改基线
     expect(bar()).toBeNull();
-    expect(view.opts.expectedDisk.modifiedMs).toBe(original.modifiedMs);
+    expect(view.opts.expectedDisk?.modifiedMs).toBe(original.modifiedMs);
     expect(textReadAll).not.toHaveBeenCalledWith(a, 'UTF-8');
     shell.store.activate(0);
     await settle();
@@ -305,8 +307,8 @@ describe('冲突条：「重新加载磁盘版」', () => {
     button('conflict-reload').click();
     await settle();
     expect(recoverySnapshot).toHaveBeenCalledOnce();
-    expect(recoverySnapshot.mock.calls[0]?.[0]).toBe(a);
-    expect(recoverySnapshot.mock.calls[0]?.[1]).toBe(view.getContent());
+    expect(vi.mocked(recoverySnapshot).mock.calls[0]?.[0]).toBe(a);
+    expect(vi.mocked(recoverySnapshot).mock.calls[0]?.[1]).toBe(view.getContent());
     expect(textReadAll).not.toHaveBeenCalled(); // 快照未落盘前绝不读盘替换
     finish();
     await settle();
@@ -332,7 +334,7 @@ describe('冲突条：「重新加载磁盘版」', () => {
     expect(bar()).not.toBeNull();
     vi.mocked(textReadAll).mockClear(); // 冲突条展示前的可读性探测不计入后续断言
     expect(extModCell()).toBeTruthy();
-    expect(view.opts.expectedDisk.modifiedMs).toBe(original.modifiedMs);
+    expect(view.opts.expectedDisk?.modifiedMs).toBe(original.modifiedMs);
   });
 
   it('快照超限被跳过同样视为未保住：中止，不把跳过当成已恢复', async () => {
@@ -355,7 +357,9 @@ describe('冲突条：「重新加载磁盘版」', () => {
     }));
     button('conflict-reload').click();
     await settle();
-    view.opts.onDocChange({});
+    // 壳层登记的文档变更回调（view-router 的 onDocChange）忽略参数、只看会话归属：给空对象即可
+    const onDocChange = view.opts.onDocChange as ((update: object) => void) | undefined;
+    onDocChange?.({});
     finish();
     await settle();
     expect(textReadAll).not.toHaveBeenCalled();
@@ -392,13 +396,13 @@ describe('冲突条：「重新加载磁盘版」', () => {
     ['渲染预览', 'view.mdPreview'],
   ])('富文本（%s）会话：重载后内核按磁盘文本重建并转净，旧编辑只留在保留的恢复快照里', async (_label, switchAction) => {
     vi.mocked(openFile).mockImplementation(async path => ({
-      path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+      path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false,
     }));
     await start(doc);
     shell.actions.run('view.mdWysiwyg');
     await settle();
     const kernel = pm.kernel!;
-    expect(shell.getMarkdownSurface().kernel).toBe(kernel);
+    expect(shell.getMarkdownSurface()!.kernel).toBe(kernel);
     pm.text = '# edited in place';
     kernel.dirty = true;
     pm.kernelOptions!.onUpdate(kernel); // 文档变更 → 脏
@@ -417,12 +421,12 @@ describe('冲突条：「重新加载磁盘版」', () => {
 
     // 旧编辑先落恢复快照，快照保留（用户事后找回内容的唯一途径）
     expect(recoverySnapshot).toHaveBeenCalledOnce();
-    expect(recoverySnapshot.mock.calls[0]?.[1]).toBe('# edited in place');
+    expect(vi.mocked(recoverySnapshot).mock.calls[0]?.[1]).toBe('# edited in place');
     expect(recoveryDiscard).not.toHaveBeenCalled();
     // 内核销毁重建：源是磁盘文本，不带脏
     expect(kernel.destroy).toHaveBeenCalled();
     expect(pm.kernel).not.toBe(kernel);
-    expect(shell.getMarkdownSurface().kernel).toBe(pm.kernel);
+    expect(shell.getMarkdownSurface()!.kernel).toBe(pm.kernel);
     expect(pm.kernelOptions!.source).toBe('# rewritten outside');
     expect(pm.kernelOptions!.inheritedDirty).toBe(false);
     expect(bar()).toBeNull();
@@ -433,7 +437,7 @@ describe('冲突条：「重新加载磁盘版」', () => {
     await vi.advanceTimersByTimeAsync(4000);
     await settle();
     expect(bar()).toBeNull();
-    expect(shell.getMarkdownSurface().kernel).toBe(pm.kernel);
+    expect(shell.getMarkdownSurface()!.kernel).toBe(pm.kernel);
   });
 });
 
@@ -441,8 +445,8 @@ describe('冲突条：「重新加载磁盘版」', () => {
 // 只认文本/富文本缓冲时，「重新加载」不写快照直接丢单元格修改，「对比差异」静默无反应。
 describe('冲突条：CSV 表格的未保存修改', () => {
   const table = 'C:\\table.csv';
-  const openCsv = async (path: string) => ({
-    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.csv') ? 'CSV' : null, readonly: false,
+  const openCsv = async (path: string): Promise<OpenedInfo> => ({
+    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.csv') ? 'CSV' : null, readonly: false, binary: false,
   });
   /** 表格模块经真实模块图加载（替身只换 CsvView 类）；等条件成立，比固定让出几轮更稳。 */
   async function settleUntil(ready: () => boolean): Promise<void> {
@@ -495,7 +499,8 @@ describe('冲突条：CSV 表格的未保存修改', () => {
     shell.actions.run('tbcsv.source');
     await settleUntil(() => shell.edit?.filePath === table);
     shell.edit.opts.onStatus({ dirty: true, line: 1, col: 1 });
-    shell.edit.view = { state: { doc: { toString: () => 'a,b\nold,old\n' } }, scrollDOM: { scrollTop: 0 } };
+    // 壳层在这段重载判定路径只读 doc.toString()（长度门槛对源码缓冲的驻留检查不生效）：替身按实际用法给最小形状
+    shell.edit.view = { state: { doc: { toString: () => 'a,b\nold,old\n' } }, scrollDOM: { scrollTop: 0 } } as unknown as ShellEditDouble['view'];
     shell.actions.run('tbcsv.table');
     await settleUntil(() => csv.views.length > 1);
     const view = csv.views.at(-1)!;
@@ -615,7 +620,7 @@ describe('冲突条：「对比差异」', () => {
 
   it('富文本会话：冻结的是 writer 产出的当前内存文本', async () => {
     vi.mocked(openFile).mockImplementation(async path => ({
-      path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+      path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false,
     }));
     await start(doc);
     shell.actions.run('view.mdWysiwyg');
@@ -638,7 +643,7 @@ describe('冲突条：「对比差异」', () => {
       metaB: { path: doc, label: '', encoding: '', bom: '', eol: '-', lines: 0, len: 0 },
     });
     await cmp.views[0].source.open();
-    expect(compareSnapshotOpen.mock.calls[0]?.[0]).toBe('# edited in place');
+    expect(vi.mocked(compareSnapshotOpen).mock.calls[0]?.[0]).toBe('# edited in place');
     void cmp.views[0].destroy();
   });
 });

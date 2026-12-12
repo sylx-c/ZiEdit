@@ -271,11 +271,23 @@ export function audit(root) {
     for (const [file, pattern] of [
       ['README.md', new RegExp(`工程版本 ${v}。`)],
       ['README.en.md', new RegExp(`Engineering version ${v}\\.`)],
-      ['website/index.html', new RegExp(`class="version">v${v}<`)],
       ['SECURITY.md', new RegExp(`${v} 发布阶段`)],
       ['docs/CHANGELOG.md', new RegExp(`^## ${v} - \\d{4}-\\d{2}-\\d{2}$`, 'm')],
     ]) {
       if (files.includes(file) && !pattern.test(read(file))) add('E 版本号未同步', file, `公开文档未写明当前版本 ${pkg}`);
+    }
+    // 网页可能有多处 .version 节点（首屏按钮、页脚等）：逐个校验，任一处滞后或为空都不放行
+    if (files.includes('website/index.html')) {
+      const html = read('website/index.html');
+      const nodes = [...html.matchAll(/class="[^"]*\bversion\b[^"]*"[^>]*>([^<]*)</g)];
+      if (nodes.length === 0) add('E 版本号未同步', 'website/index.html', `网页没有 class 含 version 的节点，应写明 v${pkg}`);
+      for (const m of nodes) {
+        const shown = m[1].trim();
+        if (shown !== `v${pkg}`) {
+          const line = html.slice(0, m.index).split('\n').length;
+          add('E 版本号不一致', 'website/index.html', `网页 .version 显示「${shown || '（空）'}」≠ v${pkg}（第 ${line} 行）`);
+        }
+      }
     }
   }
 

@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   closeHandler: null as null | ((event: { preventDefault(): void }) => void),
   destroy: vi.fn(async () => undefined), hide: vi.fn(async () => undefined),
-  saveSession: vi.fn(), recoveryClear: vi.fn(), flash: vi.fn(),
+  saveSession: vi.fn(), recoveryClear: vi.fn(), flash: vi.fn(), trayAvailable: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/window', () => ({
@@ -22,10 +22,13 @@ vi.mock('../src/common/ipc', () => ({
   fileStat: vi.fn(), saveSession: mocks.saveSession,
   recoveryList: vi.fn(async () => ({ crashed: false, items: [] })), recoveryRead: vi.fn(),
   recoveryDiscard: vi.fn(async () => undefined), recoveryClear: mocks.recoveryClear,
+  trayAvailable: mocks.trayAvailable,
 }));
 vi.mock('../src/shell/chrome', async importOriginal => ({ ...await importOriginal<typeof import('../src/shell/chrome')>(), flash: mocks.flash }));
 
 import { createLifecycleGuard, type LifecycleGuardCtx } from '../src/shell/lifecycle-guard';
+// 仅类型导入：运行时该模块已被 vi.mock 替换，不会引入真实实现
+import type { SessionState } from '../src/common/ipc';
 import { t } from '../src/common/i18n';
 
 const flush = async (): Promise<void> => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
@@ -36,19 +39,20 @@ const clickText = (selector: string, text: string): void => {
 };
 
 let ctx: LifecycleGuardCtx;
-/** 关闭按钮行为 = 直接退出（绕开「退出还是托盘」选择框），直接走 exitNow。 */
-async function boot(blockSessionWrite = false): Promise<void> {
+/** 关闭按钮行为默认直接退出（绕开「退出还是托盘」选择框），直接走 exitNow。 */
+async function boot(blockSessionWrite = false, closeBehavior: 'exit' | 'tray' = 'exit', settle = false): Promise<void> {
   (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
   ctx = {
-    activeTab: () => null, blockSessionWrite: blockSessionWrite, captureDrafts: (s) => s, currentViewKey: '',
+    activeTab: () => null, blockSessionWrite: blockSessionWrite, captureDrafts: (s: SessionState) => s, currentViewKey: '',
     dirtyPaths: { get: () => undefined, delete: vi.fn(), clear: vi.fn() },
     editorBuffers: { delete: vi.fn() }, modeMap: new Map(), newDraft: vi.fn(), openPath: vi.fn(),
     recoveryPending: { set: vi.fn(), delete: vi.fn(), clear: vi.fn() },
     saveDirtyTab: vi.fn(async () => true), saveTimer: undefined,
-    settings: { closeBehavior: 'exit' }, settingsSave: vi.fn(),
+    settings: { closeBehavior }, settingsSave: vi.fn(),
     store: { tabs: [], session: () => ({ tabs: [], activeIndex: 0 }) },
   } as unknown as LifecycleGuardCtx;
   await createLifecycleGuard(ctx).installCloseGuard();
+  if (settle) await flush(); // 托盘可用性是启动时异步问的：需要时等它落定再点关闭
   const preventDefault = vi.fn();
   mocks.closeHandler!({ preventDefault });
   expect(preventDefault).toHaveBeenCalledOnce(); // 判决统一在守卫内，销毁只走 exitNow
@@ -58,6 +62,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.saveSession.mockResolvedValue(undefined);
   mocks.recoveryClear.mockResolvedValue(undefined);
+  mocks.trayAvailable.mockResolvedValue(true);
 });
 afterEach(() => {
   delete (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__;
@@ -127,4 +132,22 @@ it('会话不可读（blockSessionWrite）时不写会话，照常清快照并�
   expect(document.querySelector('.ov-mask')).toBeNull();
   expect(mocks.recoveryClear).toHaveBeenCalledOnce();
   expect(mocks.destroy).toHaveBeenCalledOnce();
+});
+
+it('系统托盘不可用：即使偏好「最小化到托盘」也直接退出，绝不把窗口藏起来', async () => {
+  mocks.trayAvailable.mockResolvedValue(false);
+  await boot(false, 'tray', true);
+  await flush();
+  expect(mocks.hide).not.toHaveBeenCalled();
+  expect(mocks.recoveryClear).toHaveBeenCalledOnce();
+  expect(mocks.destroy).toHaveBeenCalledOnce();
+});
+
+it('系统托盘可用：偏好「最小化到托盘」照旧隐藏窗口，不写会话不清快照', async () => {
+  await boot(false, 'tray', true);
+  await flush();
+  expect(mocks.hide).toHaveBeenCalledOnce();
+  expect(mocks.saveSession).not.toHaveBeenCalled();
+  expect(mocks.recoveryClear).not.toHaveBeenCalled();
+  expect(mocks.destroy).not.toHaveBeenCalled();
 });

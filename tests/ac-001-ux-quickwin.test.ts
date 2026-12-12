@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { shellSource, shellSources, withOptionalCtx } from './shell-sources';
+import { shellSource, shellSources } from './shell-sources';
 
 const read = (p: string): string => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
 // 壳层拆分后各归其位：工具栏/菜单装配在 app.ts，动作定义在 action-registry（肯定断言指明模块）。
@@ -15,7 +15,9 @@ const actions = shellSource('action-registry');
 const viewCaps = read('../src/shell/view-capabilities.ts');
 const css = read('../src/styles.css');
 const caps = read('../src-tauri/capabilities/default.json');
-const i18n = read('../src/common/i18n.ts');
+// i18n 按语种拆包后：zh 文案在 i18n/zh-CN.ts，en 文案在 i18n/en-US.ts
+const i18nZh = read('../src/common/i18n/zh-CN.ts');
+const i18nEn = read('../src/common/i18n/en-US.ts');
 
 describe('001 v2.17：只读入口与使用模式（只读本标签化）', () => {
   it('工具栏放本标签「编辑|只读」段，全局只读走工具菜单且保留选中态', () => {
@@ -27,15 +29,15 @@ describe('001 v2.17：只读入口与使用模式（只读本标签化）', () =
     // 010：执行落在活动实例的结构入口上（不再按具体视图类 instanceof），判决来源是活动描述的编辑提供者
     expect(actions).toContain("callMethod('setReadOnly', locked)");
     for (const src of shellSources()) expect(src).not.toContain("'view.hex'");
-    expect(i18n).toContain("'tb.tabEdit': '编辑'");
-    expect(i18n).toContain("'tb.readOnly': '只读'");
-    expect(i18n).toContain("'tb.readOnly': 'Read-only'");
+    expect(i18nZh).toContain("'tb.tabEdit': '编辑'");
+    expect(i18nZh).toContain("'tb.readOnly': '只读'");
+    expect(i18nEn).toContain("'tb.readOnly': 'Read-only'");
   });
   it('目录拖放先确认，状态栏右键复用视图动作，提示保留4秒', () => {
     expect(app).toContain("st.isDir && !await dlgConfirm($tf('msg.confirmDropFolder', p))");
     expect(app).toContain("statusbar.addEventListener('contextmenu'");
     expect(app).toContain("['view.invisible', 'view.toggleRuler', 'view.minimap']");
-    expect(read('../src/shell/chrome.ts')).toContain('}, 4000)');
+    expect(read('../src/shell/dialogs.ts')).toContain('}, 4000)');
   });
 });
 
@@ -66,8 +68,8 @@ describe('010：Markdown 中段「编辑|只读」两态；形态分段为 源�
   });
 
   it('「文字大小 ▸」子菜单 i18n 双语', () => {
-    expect(i18n).toContain("'menu.zoomGroup': '文字大小'");
-    expect(i18n).toContain("'menu.zoomGroup': 'Text Size'");
+    expect(i18nZh).toContain("'menu.zoomGroup': '文字大小'");
+    expect(i18nEn).toContain("'menu.zoomGroup': 'Text Size'");
   });
 });
 

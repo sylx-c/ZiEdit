@@ -182,62 +182,136 @@ pub fn default_image_dir(app: AppHandle) -> Result<String, ZiEditError> {
     Ok(dir.to_string_lossy().into_owned())
 }
 
-/// Rust 侧读剪贴板位图→RGBA base64——绕过 Tauri Image JS 类（WebView2 下 width/height 不可达）
+/// 读剪贴板位图→RGBA base64——绕过 Tauri Image JS 类（WebView2 下 width/height 不可达）。
+/// 解码与像素搬运放在阻塞线程池，大图不占主线程；剪贴板里没有图片内容时返回 None。
 #[tauri::command]
-pub fn clipboard_read_image() -> Result<Option<ClipboardImageData>, ZiEditError> {
-    #[cfg(windows)]
+pub async fn clipboard_read_image() -> Result<Option<ClipboardImageData>, ZiEditError> {
+    #[cfg(any(windows, target_os = "linux"))]
     {
-        use arboard::{Clipboard, ImageData};
-        let mut clip = Clipboard::new().map_err(|e| ZiEditError::Msg(format!("Clipboard: {e}")))?;
-        let img: ImageData = match clip.get_image() {
-            Ok(d) => d,
-            Err(_) => return Ok(None),
-        };
-        let (w, h) = (img.width as u32, img.height as u32);
-        if w == 0
-            || h == 0
-            || img.bytes.len() != (w * h * 4) as usize
-            || img.bytes.len() > 32 * 1024 * 1024
-        {
-            return Ok(None);
-        }
-        // base64 编码 RGBA（不用额外 crate——手写简易 base64）
-        fn b64(data: &[u8]) -> String {
-            const T: &[u8; 64] =
-                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-            for chunk in data.chunks(3) {
-                let b = [
-                    chunk[0],
-                    *chunk.get(1).unwrap_or(&0),
-                    *chunk.get(2).unwrap_or(&0),
-                ];
-                let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-                out.push(T[(n >> 18) as usize & 63] as char);
-                out.push(T[(n >> 12) as usize & 63] as char);
-                out.push(if chunk.len() > 1 {
-                    T[(n >> 6) as usize & 63] as char
-                } else {
-                    '='
-                });
-                out.push(if chunk.len() > 2 {
-                    T[n as usize & 63] as char
-                } else {
-                    '='
-                });
-            }
-            out
-        }
-        Ok(Some(ClipboardImageData {
-            width: w,
-            height: h,
-            rgba_b64: b64(&img.bytes),
-        }))
+        tauri::async_runtime::spawn_blocking(read_clipboard_image)
+            .await
+            .map_err(|_| ZiEditError::Msg("CLIPBOARD_READ_FAILED".into()))?
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Ok(None)
     }
+}
+
+/// 取得剪贴板并在同一段阻塞任务里用完。Windows 的句柄不能跨线程，每次新建、不传出线程；
+/// Linux 复用进程级常驻句柄（原因见 `with_linux_clipboard`）。没有可用的图形剪贴板后端时如实报不可用。
+#[cfg(any(windows, target_os = "linux"))]
+fn with_clipboard<T>(use_it: impl FnOnce(&mut arboard::Clipboard) -> T) -> Result<T, ZiEditError> {
+    #[cfg(windows)]
+    {
+        let mut clipboard = arboard::Clipboard::new()
+            .map_err(|e| ZiEditError::Msg(format!("CLIPBOARD_UNAVAILABLE: {e}")))?;
+        Ok(use_it(&mut clipboard))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        with_linux_clipboard(use_it)
+    }
+}
+
+/// Linux 的进程级常驻剪贴板句柄。X11 剪贴板是惰性托管的：内容归「当前拥有者」，句柄随单次写入一起
+/// drop 等于复制完立刻放弃所有权，别的程序一粘贴就是空的。句柄因此活到进程结束，读写经同一把锁串行复用。
+/// 第一次使用时才创建；没有图形会话（无 DISPLAY / WAYLAND_DISPLAY）时创建失败，如实报不可用。
+/// 句柄只在闭包内借用，锁随闭包结束释放，不跨线程、不跨 await。
+#[cfg(target_os = "linux")]
+fn with_linux_clipboard<T>(
+    use_it: impl FnOnce(&mut arboard::Clipboard) -> T,
+) -> Result<T, ZiEditError> {
+    // 句柄槽没有需要恢复的不变量：持锁线程 panic 过也不影响继续使用
+    let mut slot = linux_clipboard_slot()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let clipboard = match slot.as_mut() {
+        Some(clipboard) => clipboard,
+        None => {
+            let clipboard = arboard::Clipboard::new()
+                .map_err(|e| ZiEditError::Msg(format!("CLIPBOARD_UNAVAILABLE: {e}")))?;
+            slot.insert(clipboard)
+        }
+    };
+    Ok(use_it(clipboard))
+}
+
+/// Linux 的常驻剪贴板句柄槽：进程级唯一，读写都从这里取。
+#[cfg(target_os = "linux")]
+fn linux_clipboard_slot() -> &'static std::sync::Mutex<Option<arboard::Clipboard>> {
+    static CLIPBOARD: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+    &CLIPBOARD
+}
+
+/// 丢掉 Linux 的常驻句柄：显示服务断开或读取失败后旧句柄可能已经失效，下一次使用时重建。
+#[cfg(target_os = "linux")]
+fn forget_linux_clipboard() {
+    if let Ok(mut slot) = linux_clipboard_slot().lock() {
+        slot.take();
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn forget_linux_clipboard() {}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn read_clipboard_image() -> Result<Option<ClipboardImageData>, ZiEditError> {
+    use arboard::ImageData;
+    let image = with_clipboard(|clipboard| clipboard.get_image());
+    let img: ImageData<'_> = match image {
+        Ok(Ok(data)) => data,
+        // 剪贴板里没有图片内容：按无图处理，调用方回退文本粘贴
+        Ok(Err(arboard::Error::ContentNotAvailable)) => return Ok(None),
+        // 后端自身出了故障（显示服务断开、读取或转换失败）：如实报错，不伪装成「没有图片」
+        Ok(Err(error)) => {
+            forget_linux_clipboard();
+            return Err(ZiEditError::Msg(format!("CLIPBOARD_READ_FAILED: {error}")));
+        }
+        Err(error) => return Err(error),
+    };
+    let (w, h) = (img.width as u32, img.height as u32);
+    // 宽×高×4 逐级 checked_mul：超大尺寸不会在乘法回绕后碰巧等于缓冲长度
+    let Some(expected) = (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+    else {
+        return Ok(None);
+    };
+    if w == 0 || h == 0 || img.bytes.len() != expected || expected > 32 * 1024 * 1024 {
+        return Ok(None);
+    }
+    // base64 编码 RGBA（不用额外 crate——手写简易 base64）
+    fn b64(data: &[u8]) -> String {
+        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+        for chunk in data.chunks(3) {
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
+            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+            out.push(T[(n >> 18) as usize & 63] as char);
+            out.push(T[(n >> 12) as usize & 63] as char);
+            out.push(if chunk.len() > 1 {
+                T[(n >> 6) as usize & 63] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                T[n as usize & 63] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+    Ok(Some(ClipboardImageData {
+        width: w,
+        height: h,
+        rgba_b64: b64(&img.bytes),
+    }))
 }
 
 #[derive(Debug, Serialize)]
@@ -251,7 +325,7 @@ pub struct ClipboardImageWriteResult {
 
 /// 系统剪贴板可能被别的进程短暂占着（远程桌面下 rdpclip 刚接管时尤其常见）：单次写入会竞争失败。
 /// 短暂等待后重试，全部失败才如实报错；每次尝试之间等待 wait，最后一次失败后不再等。
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn retry_clipboard<T, E>(
     attempts: usize,
     wait: std::time::Duration,
@@ -274,28 +348,29 @@ fn retry_clipboard<T, E>(
 
 /// 将原始文件的首帧位图写入系统剪贴板；不把视图缩放/旋转/平移带入复制结果。
 /// 整幅图片的解码与像素搬运放到阻塞线程池：同步命令会让大图的解码占住主线程（界面卡住）。
-/// 剪贴板句柄在 Windows 上不能跨线程，所以在同一段阻塞任务里创建并使用，不把它传出线程。
+/// 剪贴板句柄在同一段阻塞任务里取得并使用：Windows 的句柄不能跨线程，Linux 的常驻句柄经锁串行，
+/// 都不把句柄传出这段任务。
 #[tauri::command]
 pub async fn clipboard_write_image(path: String) -> Result<ClipboardImageWriteResult, ZiEditError> {
     crate::paths::reject_device_path(&path)?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         tauri::async_runtime::spawn_blocking(move || {
-            use arboard::{Clipboard, ImageData};
+            use arboard::ImageData;
             use std::borrow::Cow;
             let decoded =
                 crate::file_engine::image_clipboard::decode_image(std::path::Path::new(&path))
                     .map_err(ZiEditError::Msg)?;
-            let mut clipboard =
-                Clipboard::new().map_err(|_| ZiEditError::Msg("CLIPBOARD_UNAVAILABLE".into()))?;
             // 剪贴板被别的进程短暂占着时写入会竞争失败：重试 3 次、间隔 50 ms，仍失败才报错
-            retry_clipboard(3, std::time::Duration::from_millis(50), || {
-                clipboard.set_image(ImageData {
-                    width: decoded.width as usize,
-                    height: decoded.height as usize,
-                    bytes: Cow::Borrowed(&decoded.rgba),
+            with_clipboard(|clipboard| {
+                retry_clipboard(3, std::time::Duration::from_millis(50), || {
+                    clipboard.set_image(ImageData {
+                        width: decoded.width as usize,
+                        height: decoded.height as usize,
+                        bytes: Cow::Borrowed(&decoded.rgba),
+                    })
                 })
-            })
+            })?
             .map_err(|_| ZiEditError::Msg("CLIPBOARD_WRITE_FAILED".into()))?;
             Ok(ClipboardImageWriteResult {
                 width: decoded.width,
@@ -307,16 +382,16 @@ pub async fn clipboard_write_image(path: String) -> Result<ClipboardImageWriteRe
         .await
         .map_err(|_| ZiEditError::Msg("CLIPBOARD_WRITE_FAILED".into()))?
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = path;
         Err(ZiEditError::Msg(
-            "CLIPBOARD_UNAVAILABLE: native bitmap clipboard is Windows-only".into(),
+            "CLIPBOARD_UNAVAILABLE: native bitmap clipboard is unavailable on this platform".into(),
         ))
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod clipboard_retry_tests {
     use super::retry_clipboard;
     use std::time::Duration;

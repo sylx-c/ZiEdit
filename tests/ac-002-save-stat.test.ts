@@ -38,7 +38,7 @@ it('保存回调同步刷新状态栏及轮询基线，不等待异步 stat 回�
   // 保存后不再做异步 stat 回填：基线只由保存回执推进；下面的 stat 是 2 秒轮询发出的，先挂起。
   let release!: (stat: { len: number; modifiedMs: number; isDir: boolean }) => void;
   vi.mocked(fileStat).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
-  view.opts.onSaved('C:\\a.txt', { len: 20, modifiedMs: 200 }, true);
+  view.opts.onSaved?.('C:\\a.txt', { len: 20, modifiedMs: 200 }, true);
   expect(document.getElementById('statusbar')?.textContent).toContain('20 B');
   vi.mocked(fileStat).mockResolvedValueOnce({ len: 20, modifiedMs: 200, isDir: false });
   await vi.advanceTimersByTimeAsync(2000); await settle();

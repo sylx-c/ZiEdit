@@ -7,6 +7,8 @@
 export interface MathMetrics { em: number; ex: number; containerWidth: number; scale: number; family: string }
 export interface MetricsSnapshot { version: number; inline: MathMetrics; display: MathMetrics; texts: Record<string, number> }
 export interface TextRef { text: string; variant: string }
+/** 一条待排公式：源码与行内 / 行间显示模式。客户端与预排规则共用，定义在这个无依赖的叶子模块里，两边都只向下依赖。 */
+export interface MathItem { source: string; display: boolean }
 
 export interface MathJaxLike {
   startup: { promise: Promise<void>; document?: { outputJax?: OutputJaxLike } };

@@ -4,18 +4,14 @@
 // 超过一页的大块再按页取行、按页渲染：DOM 与取数只随视口走，不随块的大小增长。
 // 性能红线：内容只在可视窗口按块拉取，永不整文件进前端。布局判决在 layout.ts（纯函数，可单测）。
 import {
-  docxRevisionReport,
-  xlsxOpen,
-  xlsxRecords,
-  xlsxDiff,
   type CmpDetailLine,
   type CmpOpenResult,
   type CmpSearchOpts,
   type CmpSearchResult,
   type CmpSpanCat,
-  type DocxRevisionRecord,
-  type XlsxDiffEntry,
 } from '../common/ipc';
+import { DiffListPanel } from './diff-list-panel';
+import { DuoPanel } from './duo-panel';
 import { pathCompareSource, type CompareSource, type SourceBlock } from './source';
 import { normalizeSaveDialog, encodeConvertDialog } from '../shell/panels';
 import { openContextMenu } from '../shell/context-menu';
@@ -40,8 +36,8 @@ import {
   lineParts,
   stepIndex,
   toViewBlocks,
-  maxContentUnits,
   totalHeight,
+  CMP_BASE_FS,
   type DisplayBlock,
   type ViewBlock,
   ROW_H,
@@ -55,7 +51,32 @@ import {
 const PAGE_CACHE_LIMIT = 48;
 
 /** 双击文本行是否跳转。改为 false 即恢复系统选词。 */
-export const JUMP_ON_DOUBLE_CLICK = true;
+const JUMP_ON_DOUBLE_CLICK = true;
+
+/** 横滚偏移按自身最大行程钳制（浏览器滚动条的原生语义；纯函数便于在无布局的测试里验证）。 */
+export function clampHScroll(value: number, scrollWidth: number, clientWidth: number): number {
+  const max = Math.max(0, scrollWidth - clientWidth);
+  return Math.min(max, Math.max(0, value));
+}
+
+/** 单栏内容宽（px）：最大行宽换算 + 文本格左右内边距（8px × 2），并保底可视最小宽。
+ *  后端行宽单位是 1/100 em：必须按当前文本格的实际字号换算（fontPx 缺省为出厂基准字号），
+ *  不能写死每单位 8px——字号可调，窄字计 60 单位时按 8px 只给 4.8px 会裁掉行尾。
+ *  哑元宽与此同式：滚到最右端时文本（含内边距）完整进入裁剪区。 */
+export function panePixelWidth(units: number, fontPx = cmpFontPx(CMP_BASE_FS)): number {
+  return Math.max(160, Math.ceil((units / 100) * fontPx) + 16);
+}
+
+/** 逐值求最大行宽单位（不用参数展开：几十万行的宽度记录不会触发引擎参数上限）。 */
+function maxUnitsOf(blocks: ViewBlock[], side: 'a' | 'b'): number {
+  let max = 0;
+  for (const b of blocks) {
+    const arr = side === 'a' ? b.aw : b.bw;
+    if (!arr) continue;
+    for (const u of arr) if (u > max) max = u;
+  }
+  return max;
+}
 
 function mk<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -145,33 +166,15 @@ export class CompareView {
   private formulaMode = false;
   /** docx 扩围模式：true 投影附加页眉脚/脚注/批注段与标题前缀 */
   private extendedMode = false;
-  /** 结构差异清单：xlsx 对的单元格级清单面板 */
-  private listPanel: HTMLDivElement | null = null;
+  /** 结构差异清单 / 修订报告面板：清单内容与停靠宽度回写在面板模块，视图只留开合与让位入口 */
+  private readonly diffList: DiffListPanel;
   /** 头部「差异清单」按钮：面板开合后同步它的按下态 */
   private diffListBtn: HTMLButtonElement | null = null;
   /** 双表对照面板：A/B 同名 sheet 并排，同步滚动 + 差异高亮 + 点击定位 */
-  private duoPanel: HTMLDivElement | null = null;
-  private duoSheet: string | null = null;
-  private duoGen = 0;
-  private duoCacheA = new Map<number, string[]>();
-  private duoCacheB = new Map<number, string[]>();
-  private duoTotalA = 0;
-  private duoTotalB = 0;
-  private duoCols = 0;
-  /** 各侧当前 sheet 索引与在途取数标记（窗口补取用） */
-  private duoIdxA = 0;
-  private duoIdxB = 0;
-  /** 在途取数标记按代登记：旧代请求的 finally 不得清掉新代标记 */
-  private duoFetchGenA: number | null = null;
-  private duoFetchGenB: number | null = null;
-  /** 差异索引（fillDiffList 顺带产出）：sheet → row → 变更列集合（cell 级） */
-  private diffIndex = new Map<string, Map<number, Set<number>>>();
-  private duoRowH = 24;
-  private sheetLineOffsets: Map<string, number> = new Map();
-  private keyColumn = 0;
-  private degraded = false;
+  private readonly duo: DuoPanel;
   /** 当前差异序号（1-based；0=未定位/无差异） */
   private curDiff = 0;
+  private degraded = false;
   private totalH = 1;
   private dragging = false;
   private destroyed = false;
@@ -187,6 +190,24 @@ export class CompareView {
   private onWinMove?: (e: MouseEvent) => void;
   private onWinUp?: () => void;
   private onWinResize?: () => void;
+  /** 并排非折行双栏独立横滚（SideBySideHScrollState）：底部横滚条元素与两侧偏移 */
+  private hscrollA: HTMLDivElement | null = null;
+  private hscrollB: HTMLDivElement | null = null;
+  private scrollXA = 0;
+  private scrollXB = 0;
+  /** 横向同步意图锁：只有用户直接操作的一侧可驱动另一侧（程序化回声不反推） */
+  private sxDriver: 'a' | 'b' | null = null;
+  /** 行宽估算的两侧最大单位（1/100 em）与它所属的块列表：块列表换过才重求，窗口缩放不重扫几十万条记录 */
+  private unitsOf: ViewBlock[] | null = null;
+  private unitsA = 0;
+  private unitsB = 0;
+  /** 已渲染行实测出的单栏内容宽（px，含文本格左右内边距；按侧）。相等块 / 超预算块可能没有行宽记录，
+   *  估算偏低的行也靠它补足：行程与画布取「估算与实测的较大值」，窗口缩放不会把实测出的行程缩回估算值。
+   *  字号变化后旧实测失效（清零后对已渲染行重新实测）。 */
+  private measuredA = 0;
+  private measuredB = 0;
+  /** 滚动区尺寸观察：宿主自己变宽变窄（收起 / 展开侧栏）不触发窗口 resize，靠它走同一套位置同步 */
+  private boxObserver?: ResizeObserver;
 
   constructor(
     private host: HTMLElement,
@@ -213,6 +234,30 @@ export class CompareView {
     this.formulaMode = formula;
     this.extendedMode = extended;
     this.source = source ?? pathCompareSource({ pathA: a, pathB: b, formula, extended });
+    this.diffList = new DiffListPanel({
+      host,
+      pathA: a,
+      pathB: b,
+      destroyed: () => this.destroyed,
+      officeA: () => this.officeA,
+      officeB: () => this.officeB,
+      scrollToProjectedLine: line => this.scrollToProjectedLine(line),
+      applyDock: () => this.applyDock(),
+      onOpenChange: () => this.syncDiffListButton(),
+      duo: {
+        isOpen: () => this.duo.isOpen(),
+        toggle: () => this.duo.toggleDuo(),
+        locate: (sheet, row, col) => this.duo.duoLocate(sheet, row, col),
+      },
+    });
+    this.duo = new DuoPanel({
+      host,
+      pathA: a,
+      pathB: b,
+      destroyed: () => this.destroyed,
+      diffIndex: () => this.diffList.diffIndex,
+      sheetChoice: () => this.sheetChoice,
+    });
     void this.init();
   }
 
@@ -281,8 +326,26 @@ export class CompareView {
       this.measureTop();
       this.updateOvView();
       this.applyDock();
+      this.applyHScrolls(); // 窗宽变化改变横滚行程：原生条位置、偏移字段与变量重新对齐
+      // 折行行的实测高度是按旧宽度量的：停靠清单开合、侧栏收展、窗口缩放之后，变窄时后半行被裁掉、
+      // 变宽时留着多余的空白。实测只在回填时补，这里作废它并重排一帧，下一次回填按新宽度重量。
+      if (this.wrap && this.measuredRows.size) {
+        this.measuredRows.clear();
+        this.relayout();
+        this.scheduleRender();
+      }
     };
     window.addEventListener('resize', this.onWinResize);
+    // 宿主自己变宽变窄（收起 / 展开侧栏）不触发窗口 resize：滚动区尺寸一变就走窗口缩放的同一套对齐
+    // （头部高度、横滚行程与偏移、纵滚条占位）——否则原生条已被浏览器按新行程钳制，正文仍按旧偏移平移
+    if (typeof ResizeObserver === 'function') {
+      this.boxObserver = new ResizeObserver(() => {
+        if (this.destroyed) return;
+        // 对齐会改滚动区自身的高度（--cmp-top）：挪到下一帧，避免同一帧里改了被观察元素的尺寸
+        requestAnimationFrame(() => { if (!this.destroyed) this.onWinResize?.(); });
+      });
+      this.boxObserver.observe(this.scroller);
+    }
     this.opts.onStatus({
       aName: this.metaA?.label || (this.metaA?.path ?? '').split(/[\\/]/).pop() || '',
       bName: this.metaB?.label || (this.metaB?.path ?? '').split(/[\\/]/).pop() || '',
@@ -335,6 +398,7 @@ export class CompareView {
     this.ovCur.style.display = 'none';
     this.overview.append(this.ovView, this.ovCur);
     this.host.append(this.head, this.cols, this.scroller, this.overview);
+    this.buildHScrolls();
     // 概览条：点击/拖动定位（mousemove/up 挂 window，destroy 时卸载）
     this.overview.addEventListener('mousedown', e => {
       this.dragging = true;
@@ -357,6 +421,152 @@ export class CompareView {
   private measureTop(): void {
     const top = this.head.offsetHeight + this.cols.offsetHeight;
     if (top > 0) this.host.style.setProperty('--cmp-top', `${top}px`);
+  }
+
+  /** 底部双横滚条（并排非折行专用）：与 5 列网格同列宽对齐，A/B 各占自己的文本列。
+   *  横向同步走意图锁——只有用户直接操作的一侧（wheel/pointerdown/touchstart/keydown）
+   *  有资格驱动另一侧，被动侧程序化赋值产生的回声事件不反推；各自按自身最大行程独立钳制。 */
+  private buildHScrolls(): void {
+    const box = mk('div', 'cmp-hscrolls');
+    const mkBar = (side: 'a' | 'b'): HTMLDivElement => {
+      const bar = mk('div', `cmp-hscroll ${side}`);
+      const dummy = mk('div', 'cmp-hscroll-dummy');
+      bar.appendChild(dummy);
+      for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const) {
+        bar.addEventListener(type, () => { this.sxDriver = side; }, { passive: true });
+      }
+      bar.addEventListener('scroll', () => {
+        // 入口守卫：销毁后与非活动态（折行 / 统一视图）的滚动事件一律拒绝——
+        // 销毁重建与模式切换途中的排队回声不得把旧偏移写回宿主
+        if (this.destroyed || !(this.layoutMode === 'side' && !this.wrap)) return;
+        // 只有当前驱动侧的滚动事件被接受：没有驱动意图的迟到回声（程序化赋值、
+        // 切折行途中排队的旧事件）一律拒绝，不能从旧滚动条读数恢复旧偏移
+        if (this.sxDriver !== side) return;
+        const v = clampHScroll(bar.scrollLeft, bar.scrollWidth, bar.clientWidth);
+        if (side === 'a') this.scrollXA = v; else this.scrollXB = v;
+        this.host.style.setProperty(side === 'a' ? '--cmp-sx-a' : '--cmp-sx-b', `${v}px`);
+        const other = side === 'a' ? this.hscrollB : this.hscrollA;
+        if (other) {
+          // 被动侧按自身最大行程独立钳制：变量与其偏移读数记钳制值（浏览器不发被钳同值事件）
+          const vo = clampHScroll(bar.scrollLeft, other.scrollWidth, other.clientWidth);
+          if (Math.abs(other.scrollLeft - vo) >= 1) other.scrollLeft = vo;
+          if (side === 'a') this.scrollXB = vo; else this.scrollXA = vo;
+          this.host.style.setProperty(side === 'a' ? '--cmp-sx-b' : '--cmp-sx-a', `${vo}px`);
+        }
+      });
+      return bar;
+    };
+    this.hscrollA = mkBar('a');
+    this.hscrollB = mkBar('b');
+    box.append(this.hscrollA, this.hscrollB);
+    this.host.appendChild(box);
+  }
+
+  /** 双横滚条启停与位置对齐：只在并排非折行态启用，折行与统一视图保持原有滚动语义（折行无横滚；
+   *  统一视图单栏走 .cmp-sizer 横向）。
+   *  三处状态（原生条位置、偏移字段、CSS 变量）以字段为唯一权威，每次进出都重新对齐：
+   *  退出活动态时原生条实际位置、字段、变量与驱动意图一并归零（不清零会在快速切折行再切回后，
+   *  让迟到的回声从旧读数恢复旧偏移）；进入活动态时先按滚动条当前最大行程钳制字段（哑元宽、
+   *  窗口宽度都会改变行程），再让原生条位置向字段归位。 */
+  private applyHScrolls(): void {
+    const active = this.layoutMode === 'side' && !this.wrap;
+    this.host.classList.toggle('cmp-hs-on', active);
+    if (active) {
+      this.applyCanvasWidths(this.textFontPx());
+      this.scrollXA = clampHScroll(this.scrollXA, this.hscrollA?.scrollWidth ?? 0, this.hscrollA?.clientWidth ?? 0);
+      this.scrollXB = clampHScroll(this.scrollXB, this.hscrollB?.scrollWidth ?? 0, this.hscrollB?.clientWidth ?? 0);
+      if (this.hscrollA && this.hscrollA.scrollLeft !== this.scrollXA) this.hscrollA.scrollLeft = this.scrollXA;
+      if (this.hscrollB && this.hscrollB.scrollLeft !== this.scrollXB) this.hscrollB.scrollLeft = this.scrollXB;
+      // 旧活动期的驱动意图不带入：没有当前驱动意图的回声一律拒绝
+      this.sxDriver = null;
+    } else {
+      for (const bar of [this.hscrollA, this.hscrollB]) if (bar) bar.scrollLeft = 0;
+      this.scrollXA = 0;
+      this.scrollXB = 0;
+      this.sxDriver = null;
+    }
+    // 偏移始终写回：销毁重建后的新实例从零开始，不得沿用宿主上的旧变量
+    this.host.style.setProperty('--cmp-sx-a', `${this.scrollXA}px`);
+    this.host.style.setProperty('--cmp-sx-b', `${this.scrollXB}px`);
+    this.syncGutter();
+  }
+
+  /** 当前文本格字号（px）：行宽换算用；量不到时退回按设置派生的字号。 */
+  private textFontPx(): number {
+    const px = Number.parseFloat(getComputedStyle(this.scroller).fontSize);
+    return Number.isFinite(px) && px > 0 ? px : cmpFontPx(this.fontSize);
+  }
+
+  /** 某侧的单栏内容宽（px，含文本格左右内边距）：行宽估算（按当前字号换算）与已渲染行实测宽取较大值 */
+  private travel(side: 'a' | 'b', fontPx: number): number {
+    const units = side === 'a' ? this.unitsA : this.unitsB;
+    const measured = side === 'a' ? this.measuredA : this.measuredB;
+    return Math.max(panePixelWidth(units, fontPx), measured);
+  }
+
+  /** 把当前行宽落到布局上：统一非折行写整幅内容宽画布（两栏同宽，取两侧的较大值），并排非折行把
+   *  两侧行程写进底部哑元（比可视窗窄的侧没有横滚行程，天然实现两侧独立钳制）。 */
+  private applyCanvasWidths(fontPx: number): void {
+    if (this.wrap) return;
+    if (this.layoutMode === 'side') {
+      const dummyA = this.hscrollA?.firstElementChild as HTMLElement | undefined;
+      const dummyB = this.hscrollB?.firstElementChild as HTMLElement | undefined;
+      if (dummyA) dummyA.style.width = `${this.travel('a', fontPx)}px`;
+      if (dummyB) dummyB.style.width = `${this.travel('b', fontPx)}px`;
+    } else {
+      const pane = Math.max(this.travel('a', fontPx), this.travel('b', fontPx));
+      this.sizer.style.width = `${48 + pane + 30 + 48 + pane}px`;
+    }
+  }
+
+  /** 文本格的内容宽（px，不含内边距）：并排行有平移层，取其 scrollWidth；统一视图行没有平移层，
+   *  按文字节点的实际排版宽度量。 */
+  private cellContentWidth(cell: HTMLElement): number {
+    const layer = cell.firstElementChild;
+    if (layer?.classList.contains('cmp-tx-in')) return (layer as HTMLElement).scrollWidth;
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const width = range.getBoundingClientRect().width;
+    range.detach();
+    return width;
+  }
+
+  /** 用已渲染行的真实内容宽补足行宽估算（相等块、超预算块可能没有 aw/bw，只有保底宽；估算偏低的行
+   *  也在回填时被修正）：按侧记下实测最大值，随回填持续放大行程与画布——滚到底能看到最后一个字符。 */
+  private correctHScrollTravel(el: HTMLElement): void {
+    if (this.wrap) return;
+    let grew = false;
+    for (const [cls, side] of [['cmp-a', 'a'], ['cmp-b', 'b']] as const) {
+      let widest = 0;
+      for (const cell of el.querySelectorAll<HTMLElement>(`.cmp-tx.${cls}`)) {
+        const w = this.cellContentWidth(cell);
+        if (w > widest) widest = w;
+      }
+      if (widest <= 0) continue;
+      const needed = widest + 16;
+      if (side === 'a' ? needed > this.measuredA : needed > this.measuredB) {
+        if (side === 'a') this.measuredA = needed; else this.measuredB = needed;
+        grew = true;
+      }
+    }
+    if (grew) this.applyCanvasWidths(this.textFontPx());
+  }
+
+  /** 字号变化后旧实测失效：清零后对仍在页面上的行立即重新实测（行节点不重建，量到的就是新字号下的宽度） */
+  private remeasureTravel(): void {
+    this.measuredA = 0;
+    this.measuredB = 0;
+    if (this.wrap) return;
+    for (const block of this.sizer.querySelectorAll<HTMLElement>('.cmp-block')) this.correctHScrollTravel(block);
+  }
+
+  /** 原生纵向滚动条占的宽度（覆盖式滚动条为 0）：列头与底部双横滚条不在滚动容器里，看不到这条占位——
+   *  不补上的话正文两条文本轨道比它们各窄出半个滚动条宽，逐列对不齐。写进 --cmp-gutter 由样式补齐。 */
+  private syncGutter(): void {
+    const next = `${Math.max(0, this.scroller.offsetWidth - this.scroller.clientWidth)}px`;
+    if (this.host.style.getPropertyValue('--cmp-gutter') !== next) {
+      this.host.style.setProperty('--cmp-gutter', next);
+    }
   }
 
   /** 视图内只保留壳层工具栏没有的两个动作（规范化另存 / 编码转换另存）；并排 / 统一 / 折行 / 仅看差异 /
@@ -499,9 +709,9 @@ export class CompareView {
       acts.appendChild(fbtn);
       // 结构差异清单：xlsx 对的单元格级清单（Sheet2!C5: 100→200），
       // 点击定位到投影行；键列输入按列号对齐行（插入行不错位）
-      const listBtn = mk('button', 'cmp-btn' + (this.listPanel ? ' on' : ''), t('cmp.diffList'));
+      const listBtn = mk('button', 'cmp-btn' + (this.diffList.isOpen() ? ' on' : ''), t('cmp.diffList'));
       listBtn.title = t('cmp.diffListTitle');
-      listBtn.addEventListener('click', () => this.toggleDiffList());
+      listBtn.addEventListener('click', () => this.diffList.toggle());
       this.diffListBtn = listBtn;
       acts.appendChild(listBtn);
     }
@@ -519,7 +729,7 @@ export class CompareView {
       if (this.revisions) {
         const rbtn = mk('button', 'cmp-btn', t('cmp.revisionMode'));
         rbtn.title = t('cmp.revisionModeTitle');
-        rbtn.addEventListener('click', () => void this.showRevisionReport());
+        rbtn.addEventListener('click', () => void this.diffList.showRevisionReport());
         acts.appendChild(rbtn);
       }
     }
@@ -595,15 +805,28 @@ export class CompareView {
     const top = totalHeight(this.display);
     this.totalH = Math.max(top, this.scroller.clientHeight || 0, 1);
     this.sizer.style.height = `${top}px`;
+    if (this.unitsOf !== this.blocks) {
+      // 行宽单位只随块列表重求：窗口缩放、折行与布局切换都不改变它
+      this.unitsA = maxUnitsOf(this.blocks, 'a');
+      this.unitsB = maxUnitsOf(this.blocks, 'b');
+      this.unitsOf = this.blocks;
+    }
     if (this.wrap) {
       this.sizer.style.width = '';
       this.host.classList.remove('cmp-nowrap');
     } else {
-      const units = maxContentUnits(this.blocks);
-      const pane = Math.max(160, units / 100 * 8);
-      this.sizer.style.width = `${48 + pane + 30 + 48 + pane}px`;
+      if (this.layoutMode === 'side') {
+        // 并排非折行：正文网格取滚动区的实际可视宽（块级自适应宽度：占宽的原生纵向滚动条、
+        // 窗口缩放都自动跟随），内容宽只写进底部 A/B 两条哑元——整幅内容宽画布会把远宽的一侧
+        // 推出视口且无法拖回；正文五列、列头、底部双横滚条同用这一宽度的网格列，横坐标对齐
+        this.sizer.style.width = '';
+      }
       this.host.classList.add('cmp-nowrap');
+      // 统一非折行在这里写出整幅内容宽画布（走 .cmp-scroller 原生横向滚动）；并排态只落两条哑元
+      this.applyCanvasWidths(this.textFontPx());
     }
+    // 双横滚条随布局/折行开关启停（并排非折行专用）
+    this.applyHScrolls();
     this.buildOverview();
   }
 
@@ -671,9 +894,14 @@ export class CompareView {
     const denom = Math.max(1, this.totalH - this.scroller.clientHeight);
     const ratio = this.scroller.scrollTop / denom;
     this.scroller.style.fontSize = `${cmpFontPx(v)}px`;
+    // 旧字号下的实测宽失效：先按新字号重排（画布 / 哑元回到估算值），渲染后对已渲染行重新实测
+    this.measuredA = 0;
+    this.measuredB = 0;
     this.relayout();
     this.scroller.scrollTop = ratio * Math.max(0, this.totalH - this.scroller.clientHeight);
     this.render();
+    this.remeasureTravel();
+    this.applyHScrolls();
     this.updateOvView();
   }
 
@@ -830,7 +1058,6 @@ export class CompareView {
     this.relayout();
     this.render();
     this.updateOvView();
-    this.updateOvView();
     this.updateNav();
     this.opts.onStateChanged?.();
   }
@@ -869,23 +1096,15 @@ export class CompareView {
     if (this.reloaded) { this.reloaded.showSheet(index); return; }
     this.sheet = index;
     this.sheetChoice = index;
-    if (this.duoPanel) void this.duoShowIndex(index);
+    if (this.duo.isOpen()) void this.duo.showIndex(index);
   }
 
-  private async duoShowIndex(index: number): Promise<void> {
-    const [left, right] = await Promise.all([
-      xlsxOpen(this.pathA).catch(() => null),
-      xlsxOpen(this.pathB).catch(() => null),
-    ]);
-    const names = [...new Set([...(left?.sheets ?? []), ...(right?.sheets ?? [])].map(sheet => sheet.name))];
-    const name = names[index];
-    if (name) await this.duoShow(name);
-  }
-
+  /** 差异清单面板是否打开（头部按钮按下态与 setDiffListDocked 判决只经这一个最小接口） */
   setDiffListDocked(on: boolean): void {
     if (this.reloaded) { this.reloaded.setDiffListDocked(on); return; }
-    this.diffDocked = on;
-    if (on !== !!this.listPanel) this.toggleDiffList();
+    // 开：确保差异清单在场（修订报告在场时换成清单）；关：收起当前面板（不论哪一种）
+    if (on) { if (this.diffList.kind() !== 'list') this.diffList.toggle(); }
+    else this.diffList.close();
     const dock = this.host.querySelector<HTMLElement>('.cmp-dock');
     if (dock && dock.tabIndex < 0) dock.tabIndex = 0;
   }
@@ -1035,7 +1254,12 @@ export class CompareView {
     const row = mk('div', 'cmp-row');
     row.style.height = `${this.rowH}px`; // 行内覆盖（随字号派生）
     const mkLn = (no: number | null): HTMLSpanElement => mk('span', 'cmp-ln', no != null ? String(no) : '');
-    const mkTx = (cls: string): HTMLSpanElement => mk('span', `cmp-tx ${cls}${eq ? ' cmp-eq' : ''}`);
+    // 文本格内嵌单层平移层：并排非折行时由 --cmp-sx-a/b 驱动横向平移（折行/统一视图变量为 0）
+    const mkTx = (cls: string): HTMLSpanElement => {
+      const cell = mk('span', `cmp-tx ${cls}${eq ? ' cmp-eq' : ''}`);
+      cell.appendChild(mk('span', 'cmp-tx-in'));
+      return cell;
+    };
     row.append(
       mkLn(aNo),
       mkTx('cmp-a'),
@@ -1169,6 +1393,7 @@ export class CompareView {
       const cached = whole ? this.equalCache.get(d.idx) : this.equalPages.get(key);
       if (cached) {
         this.fillText(el, cached);
+        this.correctHScrollTravel(el);
         return;
       }
       try {
@@ -1183,6 +1408,7 @@ export class CompareView {
         if (layout !== this.layoutGeneration) return;
         const cur = this.blockEl(d, first);
         if (cur) this.fillText(cur, texts);
+        this.correctHScrollTravel(cur ?? el);
       } catch (err) {
         if (this.destroyed) return;
         // 读取失败不能留成一片「看起来正常」的空行：与变更块同口径显示错误（瞬态错误下一次渲染会重试）
@@ -1196,6 +1422,7 @@ export class CompareView {
     if (cached) {
       this.fillDetail(el, cached[0] ?? [], cached[1] ?? []);
       this.correctMeasured(el, d, first);
+      this.correctHScrollTravel(el);
       return;
     }
     try {
@@ -1208,6 +1435,7 @@ export class CompareView {
       const cur = this.blockEl(d, first);
       if (cur) this.fillDetail(cur, pair[0], pair[1]);
       this.correctMeasured(cur ?? el, d, first);
+      this.correctHScrollTravel(cur ?? el);
     } catch (err) {
       const firstCell = el.querySelector('.cmp-tx');
       if (firstCell) firstCell.textContent = tf('cmp.detailFail', errorText(err));
@@ -1248,8 +1476,8 @@ export class CompareView {
     const rows = el.querySelectorAll(':scope > .cmp-row');
     rows.forEach((row, i) => {
       const text = texts[i] ?? '';
-      const ta = row.querySelector('.cmp-tx.cmp-a');
-      const tb = row.querySelector('.cmp-tx.cmp-b');
+      const ta = row.querySelector('.cmp-tx.cmp-a .cmp-tx-in');
+      const tb = row.querySelector('.cmp-tx.cmp-b .cmp-tx-in');
       if (ta) ta.textContent = text;
       if (tb) tb.textContent = text;
     });
@@ -1307,12 +1535,14 @@ export class CompareView {
   /** 全行分段渲染（等值段纯文本；变更段按类别着色，被过滤的类别降级为普通文本）。
    *  分段判决在 layout.lineParts（含「空 spans 回退整行文本」——单侧行不空白），此处只落 DOM。 */
   private renderSpans(target: HTMLElement, line: CmpDetailLine, side: 'a' | 'b'): void {
-    target.textContent = '';
+    // 文本落平移层（.cmp-tx-in）：统一视图行没有内嵌层时退回格子本身
+    const layer = target.querySelector(':scope > .cmp-tx-in') ?? target;
+    layer.textContent = '';
     for (const p of lineParts(line, side)) {
       if (!p.cat || this.hiddenCats.has(p.cat)) {
-        target.appendChild(document.createTextNode(p.text));
+        layer.appendChild(document.createTextNode(p.text));
       } else {
-        target.appendChild(mk('span', 'cmp-cat cat-' + p.cat, p.text));
+        layer.appendChild(mk('span', 'cmp-cat cat-' + p.cat, p.text));
       }
     }
   }
@@ -1344,443 +1574,24 @@ export class CompareView {
 
   // ---- 结构差异清单 / 修订报告面板 ----
 
-  /** 投影行定位：sheet 行偏移（头行 1 + 数据行），A 侧工作簿序 */
-  private async ensureSheetOffsets(): Promise<void> {
-    if (this.sheetLineOffsets.size > 0) return;
-    try {
-      const wb = this.officeA ? await xlsxOpen(this.pathA) : await xlsxOpen(this.pathB);
-      let off = 1;
-      for (const s of wb.sheets) {
-        this.sheetLineOffsets.set(s.name, off);
-        off += 1 + s.rows;
-      }
-    } catch { /* 打开失败时清单点击退化为无跳转 */ }
-  }
-
-  private toggleDiffList(): void {
-    if (this.listPanel) {
-      this.listPanel.remove();
-      this.listPanel = null;
-      this.diffListBtn?.classList.remove('on');
-      this.applyDock();
-      return;
-    }
-    const panel = mk('div', 'cmp-list cmp-dock');
-    panel.tabIndex = 0;
-    panel.appendChild(mk('div', 'cmp-list-head', t('cmp.diffList')));
-    this.host.appendChild(panel);
-    this.listPanel = panel;
-    this.diffListBtn?.classList.add('on');
-    this.applyDock();
-    void this.fillDiffList();
+  /** 头部「差异清单」按钮的按下态：面板（清单或修订报告）开着就点亮——面板内关闭、外部切换都经这里同步 */
+  private syncDiffListButton(): void {
+    this.diffListBtn?.classList.toggle('on', this.diffList.isOpen());
   }
 
   private applyDock(): void {
-    const width = this.host.clientWidth;
-    const dock = !!this.listPanel && (width === 0 || width - 360 >= 480);
-    this.host.style.setProperty('--cmp-dock', dock ? '360px' : '0px');
-    this.listPanel?.classList.toggle('cmp-dock', dock);
-  }
-
-  private async fillDiffList(): Promise<void> {
-    const panel = this.listPanel;
-    if (!panel || this.destroyed) return;
-    panel.appendChild(mk('div', 'cmp-list-loading', t('common.loading')));
-    try {
-      await this.ensureSheetOffsets();
-      const res = await xlsxDiff(this.pathA, this.pathB, this.keyColumn || undefined);
-      if (this.destroyed || panel !== this.listPanel) return;
-      // 差异索引（双表对照高亮用）：sheet → row → 变更列集合
-      this.diffIndex.clear();
-      for (const d of res.diffs) {
-        if (d.kind !== 'cell') continue;
-        let rows = this.diffIndex.get(d.sheet);
-        if (!rows) this.diffIndex.set(d.sheet, (rows = new Map()));
-        let cols = rows.get(d.row);
-        if (!cols) rows.set(d.row, (cols = new Set()));
-        cols.add(d.col);
-      }
-      panel.textContent = '';
-      const head = mk('div', 'cmp-list-head');
-      head.appendChild(mk('span', '', t('cmp.diffList')));
-      // 键列输入（1 基；0/空 = 行号对齐）
-      const keyWrap = mk('span', 'cmp-list-key');
-      keyWrap.appendChild(mk('span', '', t('cmp.keyColumn')));
-      const keyInput = document.createElement('input');
-      keyInput.type = 'number';
-      keyInput.min = '0';
-      keyInput.value = String(this.keyColumn || '');
-      keyInput.title = t('cmp.keyColumnTitle');
-      keyInput.addEventListener('change', () => {
-        this.keyColumn = Math.max(0, Math.floor(Number(keyInput.value) || 0));
-        panel.textContent = '';
-        panel.appendChild(mk('div', 'cmp-list-loading', t('common.loading')));
-        void this.fillDiffList();
-      });
-      keyWrap.appendChild(keyInput);
-      head.appendChild(keyWrap);
-      // 双表对照：A/B 同名 sheet 并排联动，点击清单条目定位到单元格
-      const duoBtn = mk('button', 'cmp-btn' + (this.duoPanel ? ' on' : ''), t('cmp.duo'));
-      duoBtn.title = t('cmp.duoTitle');
-      duoBtn.addEventListener('click', () => this.toggleDuo());
-      head.appendChild(duoBtn);
-      panel.appendChild(head);
-      if (!res.diffs.length) {
-        panel.appendChild(mk('div', 'cmp-list-empty', t('cmp.diffListEmpty')));
-        return;
-      }
-      // 按 sheet 分组折叠；条目点击 → 定位投影行（sheet 头 + 行号）
-      const body = mk('div', 'cmp-list-body');
-      let curSheet = null as string | null;
-      let group: HTMLDivElement | null = null;
-      let entries: HTMLDivElement | null = null;
-      for (const d of res.diffs) {
-        if (d.sheet !== curSheet) {
-          curSheet = d.sheet;
-          const count = res.groups.find(([n]) => n === d.sheet)?.[1] ?? 0;
-          group = mk('div', 'cmp-list-group');
-          const gbtn = mk('button', 'cmp-list-sheet', `${d.sheet} (${count})`);
-          gbtn.addEventListener('click', () => entries?.classList.toggle('collapsed'));
-          group.appendChild(gbtn);
-          entries = mk('div', 'cmp-list-entries');
-          group.appendChild(entries);
-          body.appendChild(group);
-        }
-        entries!.appendChild(this.renderDiffEntry(d));
-      }
-      panel.appendChild(body);
-    } catch (err) {
-      if (this.destroyed || panel !== this.listPanel) return;
-      panel.textContent = '';
-      panel.appendChild(mk('div', 'cmp-list-empty', tf('cmp.detailFail', errorText(err))));
-    }
-  }
-
-  private renderDiffEntry(d: XlsxDiffEntry): HTMLDivElement {
-    const row = mk('div', 'cmp-list-row');
-    const colName = (c: number): string => {
-      let n = c + 1, s = '';
-      while (n > 0) { n--; s = String.fromCharCode(65 + n % 26) + s; n = Math.floor(n / 26); }
-      return s;
-    };
-    let ref: string;
-    let before = d.before;
-    let after = d.after;
-    if (d.kind === 'cell') ref = `${d.sheet}!${colName(d.col)}${d.row}`;
-    else if (d.kind === 'rowAdd') ref = tf('cmp.rowAddRef', d.row);
-    else if (d.kind === 'rowDel') ref = tf('cmp.rowDelRef', d.row);
-    else if (d.kind === 'sheetAdd') ref = tf('cmp.sheetAddRef', d.rows);
-    else ref = tf('cmp.sheetDelRef', d.rows);
-    row.appendChild(mk('span', 'cmp-list-ref', ref));
-    row.appendChild(mk('span', 'cmp-list-val before', before || '∅'));
-    row.appendChild(mk('span', 'cmp-list-arrow', '→'));
-    row.appendChild(mk('span', 'cmp-list-val after', after || '∅'));
-    // 定位：投影行 = sheet 偏移 + 行号（sheetAdd/Del 定位到 sheet 头）
-    if (d.kind !== 'sheetAdd' && d.kind !== 'sheetDel') {
-      row.classList.add('cmp-jump');
-      row.tabIndex = 0;
-      row.setAttribute('role', 'button');
-      const activate = (): void => {
-        // 双表对照打开时优先定位双表（sheet/行/格）；关闭时定位对比视图投影行
-        if (this.duoPanel) {
-          void this.duoLocate(d.sheet, d.row, d.kind === 'cell' ? d.col : -1);
-          return;
-        }
-        const base = this.sheetLineOffsets.get(d.sheet);
-        if (base == null) return;
-        const line = base + (d.kind === 'cell' || d.kind === 'rowAdd' || d.kind === 'rowDel' ? d.row : 0);
-        this.scrollToProjectedLine(line);
-      };
-      row.addEventListener('click', activate);
-      row.addEventListener('keydown', event => {
-        if (event.key !== 'Enter' && event.key !== ' ') return;
-        event.preventDefault();
-        activate();
-      });
-    }
-    return row;
-  }
-
-  // ---- 双表对照（A/B 同名 sheet 并排联动）----
-
-  private toggleDuo(): void {
-    if (this.duoPanel) {
-      this.duoPanel.remove();
-      this.duoPanel = null;
-      this.duoSheet = null;
-      ++this.duoGen;
-      return;
-    }
-    const panel = mk('div', 'cmp-duo');
-    const head = mk('div', 'cmp-duo-head');
-    const title = mk('span', '', t('cmp.duo'));
-    head.appendChild(title);
-    const closeBtn = mk('button', 'cmp-btn', t('common.close'));
-    closeBtn.addEventListener('click', () => this.toggleDuo());
-    head.appendChild(closeBtn);
-    const body = mk('div', 'cmp-duo-body');
-    const left = this.duoSide('A');
-    const right = this.duoSide('B');
-    body.append(left.wrap, right.wrap);
-    panel.append(head, body);
-    this.host.appendChild(panel);
-    this.duoPanel = panel;
-    // 同步滚动：A/B 行高一致，scrollTop 互推。回写回声与「短侧钳制回推」分开处理：
-    // ① 程序化赋值产生的回声：值相同直接短路；
-    // ② 短侧滚到上限后把长侧拉回（否则长表尾部不可达）——用「用户意图驱动侧」
-    //    判定，只有用户直接操作的一侧有资格驱动另一侧（wheel/pointerdown/touchstart/
-    //    keydown 标记）。不能用事件次数计数抑制：程序化赋值被钳制为同值时
-    //    浏览器不发 scroll 事件，计数泄漏会吞掉用户下一次真实滚动；改为意图标记后
-    //    无计数可泄漏（程序化滚动的回声永远不是驱动侧）。
-    let driver: HTMLDivElement | null = null;
-    const markDriver = (scroller: HTMLDivElement): void => {
-      for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const) {
-        scroller.addEventListener(type, () => { driver = scroller; }, { passive: true });
-      }
-    };
-    const link = (from: HTMLDivElement, to: HTMLDivElement): void => {
-      markDriver(from);
-      from.addEventListener('scroll', () => {
-        if (driver && driver !== from) return; // 非驱动侧事件（程序化回声/钳制回推）不反推
-        if (Math.abs(to.scrollTop - from.scrollTop) >= 1) to.scrollTop = from.scrollTop;
-        if (Math.abs(to.scrollLeft - from.scrollLeft) >= 1) to.scrollLeft = from.scrollLeft;
-      });
-    };
-    link(left.scroller, right.scroller);
-    link(right.scroller, left.scroller);
-    // 打开时定位到首个有差异的 sheet（无差异用 A 侧第一个 sheet）
-    const firstDiffSheet = this.diffIndex.keys().next().value ?? null;
-    if (this.sheetChoice != null) void this.duoShowIndex(this.sheetChoice);
-    else void this.duoShow(firstDiffSheet ?? '');
-  }
-
-  private duoSide(side: 'A' | 'B'): { wrap: HTMLDivElement; scroller: HTMLDivElement; body: HTMLDivElement; head: HTMLDivElement } {
-    const wrap = mk('div', 'cmp-duo-side');
-    const head = mk('div', 'cmp-duo-colhead');
-    const scroller = mk('div', 'cmp-duo-scroll');
-    const body = mk('div', 'cmp-duo-rows');
-    scroller.appendChild(body);
-    wrap.append(head, scroller);
-    void side;
-    return { wrap, scroller, body, head };
-  }
-
-  /** 展示指定 sheet（空串 = 各自第一个）；重置缓存，首屏窗口取数后渲染 */
-  private async duoShow(sheet: string): Promise<void> {
-    const panel = this.duoPanel;
-    if (!panel || this.destroyed) return;
-    const gen = ++this.duoGen;
-    this.duoCacheA.clear();
-    this.duoCacheB.clear();
-    this.duoCols = 0;
-    this.duoTotalA = 0;
-    this.duoTotalB = 0;
-    this.duoFetchGenA = null;
-    this.duoFetchGenB = null;
-    const [wa, wb] = await Promise.all([
-      xlsxOpen(this.pathA).catch(() => null),
-      xlsxOpen(this.pathB).catch(() => null),
-    ]);
-    if (gen !== this.duoGen || this.destroyed) return;
-    const idxA = sheet ? Math.max(0, (wa?.sheets ?? []).findIndex(s => s.name === sheet)) : 0;
-    const idxB = sheet ? Math.max(0, (wb?.sheets ?? []).findIndex(s => s.name === sheet)) : 0;
-    this.duoIdxA = idxA;
-    this.duoIdxB = idxB;
-    this.duoSheet = sheet || wa?.sheets?.[0]?.name || wb?.sheets?.[0]?.name || '';
-    // 标题栏刷新 sheet 名
-    const headEl = panel.querySelector('.cmp-duo-head');
-    if (headEl) {
-      headEl.querySelectorAll('.cmp-duo-sheet').forEach(el => el.remove());
-      const names = [...new Set([...(wa?.sheets ?? []), ...(wb?.sheets ?? [])].map(s => s.name))];
-      for (const name of names) {
-        const count = this.diffIndex.get(name)?.size ?? 0;
-        const button = mk('button', 'cmp-btn cmp-duo-sheet' + (name === this.duoSheet ? ' on' : ''), name);
-        button.append(mk('span', 'cmp-duo-badge', String(count)));
-        button.addEventListener('click', () => void this.duoShow(name));
-        headEl.append(button);
-      }
-    }
-    const sides = panel.querySelectorAll<HTMLDivElement>('.cmp-duo-side');
-    if (sides.length !== 2) return;
-    const left = sides[0]!, right = sides[1]!;
-    const scrollers = [left.querySelector('.cmp-duo-scroll') as HTMLDivElement, right.querySelector('.cmp-duo-scroll') as HTMLDivElement];
-    scrollers.forEach(s => { s.scrollTop = 0; });
-    const onScroll = (): void => this.duoRender(gen);
-    scrollers.forEach(s => { s.onscroll = onScroll; });
-    // 首屏窗口取数（不能固定预取前 200 行且永不补取——第 201 行起
-    // 恒空白、清单定位到 200 行外两侧全空；改按可视窗口滚动补取）
-    await Promise.all([
-      this.duoEnsure('A', 1, 60, gen),
-      this.duoEnsure('B', 1, 60, gen),
-    ]);
-    if (gen !== this.duoGen || this.destroyed) return;
-    this.duoRender(gen);
-  }
-
-  /** 窗口补取：可视范围内有未缓存行则整窗取数。每侧一个在途标记防滚动风暴
-   * 重复请求；到达后 gen 校验再重绘。缓存 2 万行封顶防长会话无界增长。 */
-  private async duoEnsure(side: 'A' | 'B', from: number, to: number, gen: number): Promise<void> {
-    if (gen !== this.duoGen || this.destroyed) return;
-    const cache = side === 'A' ? this.duoCacheA : this.duoCacheB;
-    const total = side === 'A' ? this.duoTotalA : this.duoTotalB;
-    const path = side === 'A' ? this.pathA : this.pathB;
-    const sheetIndex = side === 'A' ? this.duoIdxA : this.duoIdxB;
-    const hi = total > 0 ? Math.min(to, total) : to;
-    let missing = false;
-    for (let n = Math.max(1, from); n <= hi; n++) {
-      if (!cache.has(n)) { missing = true; break; }
-    }
-    if (!missing) return;
-    const inFlight = side === 'A' ? this.duoFetchGenA : this.duoFetchGenB;
-    if (inFlight === gen) return;
-    if (side === 'A') this.duoFetchGenA = gen; else this.duoFetchGenB = gen;
-    try {
-      const res = await xlsxRecords(path, sheetIndex, from, to);
-      if (gen !== this.duoGen || this.destroyed) return;
-      if (cache.size > 20_000) cache.clear();
-      for (const r of res.records) {
-        cache.set(r.no, r.cells);
-        if (r.cells.length > this.duoCols) this.duoCols = r.cells.length;
-      }
-      if (side === 'A') this.duoTotalA = res.total; else this.duoTotalB = res.total;
-      this.duoRender(gen);
-    } catch { /* 打开失败侧保持空（如实呈现为空表） */ }
-    finally {
-      // 只清自己这一代：迟到的旧代响应不得解除新代在途状态（代际竞态）
-      if (side === 'A') { if (this.duoFetchGenA === gen) this.duoFetchGenA = null; }
-      else { if (this.duoFetchGenB === gen) this.duoFetchGenB = null; }
-    }
-  }
-
-  /** 窗口渲染（虚拟滚动：可视区 ±缓冲，行 DOM 整窗重建——每侧 ≤ ~70 行，重建成本可忽略） */
-  private duoRender(gen: number): void {
-    const panel = this.duoPanel;
-    if (!panel || gen !== this.duoGen || this.destroyed) return;
-    const sides = panel.querySelectorAll<HTMLDivElement>('.cmp-duo-side');
-    if (sides.length !== 2) return;
-    const sheetDiffs = this.diffIndex.get(this.duoSheet ?? '');
-    const colName = (c: number): string => {
-      let n = c + 1, s = '';
-      while (n > 0) { n--; s = String.fromCharCode(65 + n % 26) + s; n = Math.floor(n / 26); }
-      return s;
-    };
-    for (const [i, sideEl] of [sides[0]!, sides[1]!].entries()) {
-      const cache = i === 0 ? this.duoCacheA : this.duoCacheB;
-      const total = i === 0 ? this.duoTotalA : this.duoTotalB;
-      const scroller = sideEl.querySelector('.cmp-duo-scroll') as HTMLDivElement;
-      const body = sideEl.querySelector('.cmp-duo-rows') as HTMLDivElement;
-      const head = sideEl.querySelector('.cmp-duo-colhead') as HTMLDivElement;
-      const rowH = this.duoRowH;
-      const from = Math.max(1, Math.floor(scroller.scrollTop / rowH) + 1);
-      const visible = Math.ceil(scroller.clientHeight / rowH) + 6;
-      const to = Math.min(total, from + visible);
-      // 滚动到未缓存窗口则补取：先按缓存渲染（未到行暂空），数据到达后重绘
-      void this.duoEnsure(i === 0 ? 'A' : 'B', from, to, gen);
-      body.style.transform = `translateY(${(from - 1) * rowH}px)`;
-      // 列头：行号角 + 列字母
-      head.replaceChildren(mk('span', 'cmp-duo-corner', ''));
-      for (let c = 0; c < this.duoCols; c++) head.appendChild(mk('span', 'cmp-duo-col', colName(c)));
-      const frag = document.createDocumentFragment();
-      for (let n = from; n <= to; n++) {
-        const cells = cache.get(n);
-        const row = mk('div', 'cmp-duo-row');
-        row.style.top = `${(n - from) * rowH}px`;
-        row.style.height = `${rowH}px`;
-        row.appendChild(mk('span', 'cmp-duo-no', String(n)));
-        const cols = sheetDiffs?.get(n);
-        if (cols) row.classList.add('cmp-duo-diff');
-        for (let c = 0; c < this.duoCols; c++) {
-          const cell = mk('span', 'cmp-duo-cell', cells?.[c] ?? '');
-          if (cols?.has(c)) cell.classList.add('cmp-duo-cell-diff');
-          row.appendChild(cell);
-        }
-        frag.appendChild(row);
-      }
-      body.replaceChildren(frag);
-    }
-  }
-
-  /** 清单条目点击 → 双表定位（sheet 切换 + 滚动到行 + 闪烁该格） */
-  private async duoLocate(sheet: string, row: number, col: number): Promise<void> {
-    if (sheet !== this.duoSheet) await this.duoShow(sheet);
-    const panel = this.duoPanel;
-    if (!panel) return;
-    const gen = this.duoGen;
-    const y = Math.max(0, (row - 1) * this.duoRowH - 40);
-    panel.querySelectorAll<HTMLDivElement>('.cmp-duo-scroll').forEach(s => { s.scrollTop = y; });
-    // 目标行数据就位后再渲染+闪烁（远行首访的窗口取数是异步的，直接渲染会
-    // 因 duoCols=0 没有格 DOM 可闪）
-    await Promise.all([
-      this.duoEnsure('A', row, row + 60, gen),
-      this.duoEnsure('B', row, row + 60, gen),
-    ]);
-    if (gen !== this.duoGen || this.destroyed) return;
-    this.duoRender(gen);
-    // 闪烁定位格（两侧同坐标）
-    panel.querySelectorAll('.cmp-duo-row').forEach(r => {
-      if ((r.querySelector('.cmp-duo-no')?.textContent ?? '') === String(row)) {
-        const cell = r.children[1 + col] as HTMLElement | undefined;
-        if (cell) {
-          const x = Math.max(0, cell.offsetLeft - 48);
-          panel.querySelectorAll<HTMLDivElement>('.cmp-duo-scroll').forEach(s => { s.scrollLeft = x; });
-          cell.classList.add('cmp-duo-cell-hit');
-          setTimeout(() => cell.classList.remove('cmp-duo-cell-hit'), 1200);
-        }
-      }
-    });
-  }
-
-  /** 按修订对比：修订记录直接读成差异清单（审阅语义） */
-  private async showRevisionReport(): Promise<void> {
-    if (this.listPanel) {
-      this.listPanel.remove();
-      this.listPanel = null;
-    }
-    const panel = mk('div', 'cmp-list');
-    panel.appendChild(mk('div', 'cmp-list-head', t('cmp.revisionMode')));
-    panel.appendChild(mk('div', 'cmp-list-loading', t('common.loading')));
-    this.host.appendChild(panel);
-    this.listPanel = panel;
-    const target = this.officeA === 'docx' ? this.pathA : this.pathB;
-    const other = target === this.pathA ? this.pathB : this.pathA;
-    try {
-      let report = await docxRevisionReport(target);
-      // 双侧均 docx 且仅另一侧含修订：首取为空回取另一侧（不能恒读 A 侧，
-      // 否则「无修订记录」与「任一侧含修订」点亮的徽标/按钮自相矛盾）
-      if (!report.records.length && this.officeA === 'docx' && this.officeB === 'docx' && other !== target) {
-        const alt = await docxRevisionReport(other);
-        if (this.destroyed || panel !== this.listPanel) return;
-        if (alt.records.length) report = alt;
-      }
-      if (this.destroyed || panel !== this.listPanel) return;
-      panel.textContent = '';
-      panel.appendChild(mk('div', 'cmp-list-head', t('cmp.revisionMode')));
-      if (!report.records.length) {
-        panel.appendChild(mk('div', 'cmp-list-empty', t('cmp.revisionEmpty')));
-        return;
-      }
-      const body = mk('div', 'cmp-list-body');
-      for (const r of report.records as DocxRevisionRecord[]) {
-        const row = mk('div', `cmp-list-row rev-${r.kind}`);
-        row.appendChild(mk('span', 'cmp-list-ref', r.kind === 'ins' ? t('cmp.revIns') : t('cmp.revDel')));
-        row.appendChild(mk('span', 'cmp-list-val', r.author || '-'));
-        row.appendChild(mk('span', 'cmp-list-val', (r.date || '').replace('T', ' ').slice(0, 19)));
-        row.appendChild(mk('span', 'cmp-list-val rev-text', r.text || '∅'));
-        body.appendChild(row);
-      }
-      panel.appendChild(body);
-    } catch (err) {
-      if (this.destroyed || panel !== this.listPanel) return;
-      panel.textContent = '';
-      panel.appendChild(mk('div', 'cmp-list-empty', tf('cmp.detailFail', errorText(err))));
-    }
+    this.diffDocked = this.diffList.applyDock();
+    this.applyHScrolls(); // 停靠开合改变滚动区宽度：横滚行程与位置随之重新对齐
   }
 
   destroy(): void {
     this.reloaded?.destroy();
     this.reloaded = undefined;
     ++this.generation;
-    ++this.duoGen; // 双表迟到渲染一并作废
+    this.duo.destroy(); // 双表迟到渲染一并作废
+    this.diffList.destroy(); // 清单/报告面板、停靠尺寸观察与让位变量一并归零
+    this.boxObserver?.disconnect();
+    this.boxObserver = undefined;
     clearInterval(this.poll);
     this.destroyed = true;
     // 释放服务端冻结会话；幂等，重复 destroy 不会二次关闭。
@@ -1793,5 +1604,10 @@ export class CompareView {
     this.onWinResize = undefined;
     this.host.innerHTML = '';
     this.host.style.removeProperty('--cmp-top');
+    // 双横滚变量一并移除：同一宿主上的新实例不得沿用旧实例的偏移
+    this.host.style.removeProperty('--cmp-sx-a');
+    this.host.style.removeProperty('--cmp-sx-b');
+    this.host.style.removeProperty('--cmp-gutter');
+    this.host.classList.remove('cmp-nowrap', 'cmp-hs-on'); // 布局态类不留给同一宿主上的新实例
   }
 }

@@ -38,6 +38,8 @@ crc32fast = "1"
 trash = "5"
 quick-xml = "0.42"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# PDF 纯文本投影解压标准压缩流。后端选 zlib-rs；它已是锁定文件里的传递依赖，显式声明不引入新 crate
+flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] }
 tauri-plugin-dialog = "2"
 # 剪贴板：桌面经插件读剪贴板，避免 WebView2 的浏览器权限弹窗；前端封装见 src/common/clipboard.ts
 tauri-plugin-clipboard-manager = "2"
@@ -53,9 +55,11 @@ imagesize = "0.13"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 arboard = "3"
 # 图床网络例外（ADR 016）：唯一出网通道 s3_put_object / s3_get_image 的 HTTP 载体。
-# default-features 关闭（不带默认 TLS/压缩/gzip），rustls-tls 供 https；客户端禁重定向、
-# 禁代理（例外边界：只访问用户配置地址，见 src/commands/s3.rs）
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+# default-features 关闭（不带默认 TLS/压缩/gzip）；TLS 交由显式锁定的 rustls（ring 后端，
+# 规避 aws-lc-sys 的 C 构建链与许可坑），运行期在 guarded_client 内以 Once 幂等安装 provider。
+# 客户端禁重定向、禁代理（例外边界：只访问用户配置地址，见 src/commands/s3.rs）
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 calamine = "0.39.0"
 ooxml-numfmt = "0.2.3"
 rwml = { version = "0.1.5", default-features = false }
@@ -81,13 +85,20 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 core-foundation = "0.10.1"
 
 # Linux：凭据保险库走系统 Secret Service（zbus 已由 tauri 插件锁定）、离线 PDF 打印走 WebKitGTK PrintOperation
-#（webkit2gtk / gtk 为 tauri → wry 的传递依赖），均按锁定版本显式声明，不引入新 crate。
+#（webkit2gtk / gtk 为 tauri → wry 的传递依赖），均按锁定版本显式声明；位图剪贴板为既有 arboard 增启 Wayland
+# data-control 后端（带入 wl-clipboard-rs 及其 Wayland 协议绑定，仅 Linux 目标）。
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5.19.0"
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 gtk = "0.18.2"
+arboard = { version = "3", features = ["wayland-data-control"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.test.package."*"]
+# 仅优化第三方依赖（zip / flate2 / quick-xml / serde_json / similar / calamine 等），
+# 不改变本仓库自身测试代码的增量编译耗时，避免大边界单测在无优化下耗时数分钟。
+opt-level = 2
+
 [profile.release]
 codegen-units = 1
 lto = true

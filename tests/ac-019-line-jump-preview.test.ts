@@ -23,7 +23,7 @@ async function mountWholeDocument(): Promise<{ surface: MarkdownSurface; scrolle
   const source = '# 手册\n\n' + Array.from({ length: 40 }, (_, i) => `row ${i + 1}\n\n`).join('');
   const host = document.createElement('div');
   document.body.append(host);
-  const kernel = createMarkdownKernel({ mode: 'md', source, write: () => '' });
+  const kernel = createMarkdownKernel({ mode: 'md', source });
   const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
   mounted.push(surface);
   await flush();

@@ -12,6 +12,7 @@
 import { flash } from './chrome';
 import { t as $t } from '../common/i18n';
 import type { MdFormatCmd } from '../markdown-view/md-commands';
+import type { EditorState } from '@codemirror/state';
 type TextViewModule = typeof import('../text-view/view');
 type EditModule = typeof import('../text-view/edit');
 type ImageViewModule = typeof import('../image-view/view');
@@ -22,6 +23,7 @@ type RichDocxModule = typeof import('../docx-rich/view');
 type PptxViewModule = typeof import('../pptx-view/view');
 type ProseViewModule = typeof import('../prose-view/view');
 type CompareModule = typeof import('../compare-view/view');
+type PdfModule = typeof import('../pdf-view/view');
 const notLoaded = (name: string): never => {
   throw new Error(`view module not loaded: ${name}`);
 };
@@ -34,6 +36,8 @@ let RichDocxView: RichDocxModule['RichDocxView'] = class {} as unknown as RichDo
 let PptxView: PptxViewModule['PptxView'] = class {} as unknown as PptxViewModule['PptxView'];
 let ProseView: ProseViewModule['ProseView'] = class {} as unknown as ProseViewModule['ProseView'];
 let EDIT_LIMIT = 10 * 1024 * 1024;
+/** 停靠缓冲快照（随懒编辑模块伴生就位）：editor-buffer 已拆出 CodeMirror 依赖，壳层不得静态引入 */
+let snapshotEditorBufferState: EditModule['snapshotEditorBufferState'] = (): EditorState => notLoaded('edit');
 let HIGHLIGHT_LANGS: readonly string[] = [
   'JSON', 'JavaScript', 'TypeScript', 'Markdown', 'YAML', 'XML', 'HTML', 'CSS',
   'C', 'C++', 'Python', 'Rust', 'Java', 'SQL', 'Log', 'Go', 'Shell', 'Batch', 'PowerShell', 'Config',
@@ -90,6 +94,7 @@ export const loadEdit = (): Promise<EditModule> =>
   (editPromise ??= resetOnFailure(import('../text-view/edit').then(m => {
     EditView = m.EditView;
     EDIT_LIMIT = m.EDIT_LIMIT;
+    snapshotEditorBufferState = m.snapshotEditorBufferState;
     // 伴生模块（highlight/mdformat/commands/imagehost）均为 edit 的静态依赖——
     // 主模块就位时其模块体已求值，下列 import 只取缓存引用（微任务级），后台补绑定即可：
     // 菜单/撤销深度/滚动定位/粘贴入稿都发生在挂载完成之后，不存在同挂载链的同步依赖
@@ -158,6 +163,10 @@ export const loadProse = (): Promise<ProseViewModule> =>
     ProseView = m.ProseView;
     return m;
   }), () => { prosePromise = null; }));
+let pdfPromise: Promise<PdfModule> | null = null;
+/** PDF 视图懒加载：PdfView 不再被壳层静态导入，pdfjs-dist 不进首屏闭包 */
+export const loadPdf = (): Promise<PdfModule> =>
+  (pdfPromise ??= resetOnFailure(import('../pdf-view/view'), () => { pdfPromise = null; }));
 type PanelsModule = typeof import('./panels');
 let panelsPromise: Promise<PanelsModule> | null = null;
 export const ensurePanels = (): Promise<PanelsModule> =>
@@ -182,6 +191,7 @@ export const viewModules = {
   set ProseView(value: ProseViewModule['ProseView']) { ProseView = value; },
   get EDIT_LIMIT() { return EDIT_LIMIT; },
   set EDIT_LIMIT(value: number) { EDIT_LIMIT = value; },
+  get snapshotEditorBufferState() { return snapshotEditorBufferState; },
   get HIGHLIGHT_LANGS() { return HIGHLIGHT_LANGS; },
   set HIGHLIGHT_LANGS(value: readonly string[]) { HIGHLIGHT_LANGS = value; },
   get undoDepth() { return undoDepth; },

@@ -3,8 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { history, undoDepth } from 'prosemirror-history';
-import { markdownSchema as schema } from '../src/markdown-view/pm/schema';
+import { undoDepth } from 'prosemirror-history';
 import { markdownInputPlugins } from '../src/markdown-view/pm/input-rules';
 import { parseMarkdown } from '../src/markdown-view/pm/markdown-parser';
 import { writeMarkdown } from '../src/markdown-view/pm/markdown-writer';

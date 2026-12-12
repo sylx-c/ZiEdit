@@ -25,7 +25,7 @@ vi.mock('../src/markdown-view/pm/markdown-parser', async importOriginal => {
   };
 });
 
-import { shell, startShell, settle } from './shell-behavior-harness';
+import { MODULE_LOAD_WAIT_MS, shell, startShell, settle } from './shell-behavior-harness';
 import { openFile, textReadAll } from '../src/common/ipc';
 import type { MarkdownSurface } from '../src/markdown-view/pm/view';
 
@@ -38,18 +38,18 @@ it('md ↔ wysiwyg 连续切换 10 次：同一 PM 实例、同一文档对象�
   vi.useFakeTimers();
   await startShell();
   vi.mocked(openFile).mockImplementation(async path => ({
-    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+    path, len: 10, modifiedMs: 100, route: 'text', binary: false, language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
   }));
   vi.mocked(textReadAll).mockResolvedValue(source);
   shell.cli([doc]);
   await settle();
   shell.actions.run('view.mdWysiwyg');
   const surfaceOf = shell.getMarkdownSurface as (() => MarkdownSurface | undefined) | undefined;
-  await vi.waitFor(() => expect(surfaceOf?.()?.path).toBe(doc));
+  await vi.waitFor(() => expect(surfaceOf?.()?.path).toBe(doc), { timeout: MODULE_LOAD_WAIT_MS });
   const surface = surfaceOf!()!;
   await settle();
   const view = surface.kernel.view!;
-  await vi.waitFor(() => expect(view.dom.querySelector('.md-code-node')).not.toBeNull());
+  await vi.waitFor(() => expect(view.dom.querySelector('.md-code-node')).not.toBeNull(), { timeout: MODULE_LOAD_WAIT_MS });
   const stateDoc = surface.kernel.state.doc;
   const host = view.dom.parentElement!;
   const body = view.dom.firstChild;
@@ -86,14 +86,14 @@ it('切换不丢未保存状态与撤销历史；只读面下不改文档', asyn
   vi.useFakeTimers();
   await startShell();
   vi.mocked(openFile).mockImplementation(async path => ({
-    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+    path, len: 10, modifiedMs: 100, route: 'text', binary: false, language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
   }));
   vi.mocked(textReadAll).mockResolvedValue(source);
   shell.cli([doc]);
   await settle();
   shell.actions.run('view.mdWysiwyg');
   const surfaceOf = shell.getMarkdownSurface as (() => MarkdownSurface | undefined) | undefined;
-  await vi.waitFor(() => expect(surfaceOf?.()?.path).toBe(doc));
+  await vi.waitFor(() => expect(surfaceOf?.()?.path).toBe(doc), { timeout: MODULE_LOAD_WAIT_MS });
   const surface = surfaceOf!()!;
   await settle();
   surface.kernel.view!.dispatch(surface.kernel.state.tr.insertText(' edited', 3));

@@ -1,9 +1,6 @@
-// 20 分钟原生连续写作实测：CDP 合成按键持续输入，周期性保存，
-// 结束校验：内容完整有序（序号单调）、保存字节一致、撤销可用、进程资源无失控增长。
-// 由本地审计脚本 native-writing-20min-r2.mjs 固化而来（只读源）。整备：① exe/port/清理改用 ./gate-lib.mjs
-// 约定（ZIEDIT_GATE_EXE/RUN_DIR），被测文件落 RUN_DIR/files/，结果 JSON 落 <out.json>（可省，默认
-// RUN_DIR/results/native-writing-20min.json）；② 原两处 taskkill /F /PID（无 /T，漏杀 WebView2 子进程）
-// 统一改 killChild；③ 结束时汇总 out.verdict（序号完整有序 + 保存字节一致 + redo 恢复），退出码随之。
+// 原生连续写作实测（默认 20 分钟；可通过 ZIEDIT_WRITING_MINUTES=3 跑补丁版轻量冒烟）：
+// CDP 合成按键持续输入，周期性保存，
+// 结束校验：内容完整有序（序号单调）、保存字节一致、撤销/重做可用、进程资源无失控增长。
 // 用法: node tests/gates/native-writing-20min-r2.mjs [out.json]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,11 +10,12 @@ const run = promisify(execFile);
 import { RUN_DIR, EXE, killChild, connectCDP, waitTargets, waitFor, dismissOverlay, switchMdMode, setNativeWindowSize } from './gate-lib.mjs';
 const dir = path.join(RUN_DIR, 'files');
 fs.mkdirSync(dir, { recursive: true });
-const file = path.join(dir, 'writing-20min.md');
-const DURATION_MS = 20 * 60 * 1000;
-const outFile = path.resolve(process.argv[2] || path.join(RUN_DIR, 'results', 'native-writing-20min.json'));
+const MINUTES = Math.max(1, Number(process.env.ZIEDIT_WRITING_MINUTES) || 20);
+const DURATION_MS = MINUTES * 60 * 1000;
+const file = path.join(dir, `writing-${MINUTES}min.md`);
+const outFile = path.resolve(process.argv[2] || path.join(RUN_DIR, 'results', MINUTES === 20 ? 'native-writing-20min.json' : `native-writing-${MINUTES}min.json`));
 fs.mkdirSync(path.dirname(outFile), { recursive: true });
-const out = { started: new Date().toISOString(), build: { exe: EXE, file, durationMs: DURATION_MS, machine: { platform: process.platform, node: process.version } }, samples: [], checks: {} };
+const out = { started: new Date().toISOString(), build: { exe: EXE, file, durationMinutes: MINUTES, durationMs: DURATION_MS, machine: { platform: process.platform, node: process.version } }, samples: [], checks: {} };
 const save = () => fs.writeFileSync(outFile, JSON.stringify(out, null, 2));
 
 fs.writeFileSync(file, '# 连续写作测试\n\n');

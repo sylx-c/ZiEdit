@@ -18,6 +18,7 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: ipc.invoke }));
 
 import type { RailParticipant } from '../src/common/rail-surface';
 import { TabStore } from '../src/common/state';
+import type { ViewRoute } from '../src/common/ipc';
 import { ProseView } from '../src/prose-view/view';
 import { createRailHost } from '../src/shell/rail-host';
 
@@ -162,7 +163,8 @@ const frames: FrameRequestCallback[] = [];
 function flushFrames(): void { while (frames.length) frames.shift()!(0); }
 /** 让顺序等待的异步批次跑完 */
 async function settleMicrotasks(): Promise<void> { for (let i = 0; i < 400; i++) await Promise.resolve(); }
-const FAKE_TIMERS = { toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] as const };
+/** 用 vitest 自身的假计时器选项类型收口（去掉 as const 的只读字面量数组，避免与 FakeMethod[] 不兼容）。 */
+const FAKE_TIMERS: NonNullable<Parameters<typeof vi.useFakeTimers>[0]> = { toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] };
 
 beforeEach(() => {
   frames.length = 0;
@@ -502,7 +504,9 @@ describe('旧版阅读版式', () => {
     const store = new TabStore();
     store.restore({ tabs: [{ path: PATH, route: 'prose', language: 'Docx', scroll: 0, bookmarks: [] }], activeIndex: 0 });
     expect(store.tabs[0]?.route).toBe('prose');
-    store.restore({ tabs: [{ path: PATH, route: 'unknown-route', language: null, scroll: 0, bookmarks: [] }], activeIndex: 0 });
+    // 恢复锁：会话文件可能带着已失效的 route 值，restore 必须兜底成 text；这里注入的是
+    // 故意的非法输入，字面量不在 ViewRoute 联合内，按替身入参方向收窄类型。
+    store.restore({ tabs: [{ path: PATH, route: 'unknown-route' as unknown as ViewRoute, language: null, scroll: 0, bookmarks: [] }], activeIndex: 0 });
     expect(store.tabs[0]?.route).toBe('text');
   });
 });

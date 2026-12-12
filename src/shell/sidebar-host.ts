@@ -21,7 +21,7 @@ import type { EditView as EditViewT } from '../text-view/edit';
 import type { CsvView as CsvViewT } from '../csv-view/table';
 import type { CompareView as CompareViewT } from '../compare-view/view';
 import type { ImageView as ImageViewT } from '../image-view/view';
-import { PdfView } from '../pdf-view/view';
+import type { PdfView } from '../pdf-view/view';
 import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
 import type { ViewMode } from '../common/mode';
 import { TabStore } from '../common/state';

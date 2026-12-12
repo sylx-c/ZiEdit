@@ -3,7 +3,7 @@
 // 待输入态再按一次同一格式取消该格式；已生效格式内叠加；末尾按格式键退出该格式；全部取消后输入为纯文本。
 import { afterEach, describe, expect, it } from 'vitest';
 import { TextSelection } from 'prosemirror-state';
-import { markdownSchema as schema } from '../src/markdown-view/pm/schema';
+import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { markdownInputPlugins } from '../src/markdown-view/pm/input-rules';
 import { parseMarkdown } from '../src/markdown-view/pm/markdown-parser';
 import { writeMarkdown } from '../src/markdown-view/pm/markdown-writer';
@@ -30,7 +30,7 @@ const type = (view: MarkdownKernel['view'], text: string): void => view!.dispatc
  *  空源文本 = 全新草稿：序列化按通用文本惯例带末尾换行（末尾换行保持契约），故 mount('') 的用例期望值以 \n 结尾。 */
 const md = (kernel: MarkdownKernel): string => kernel.getMarkdown();
 /** 结构摘要：逐文本节点的「文字 + 标记名（排序）」——标记在节点上的存储顺序不影响语义。 */
-const shape = (doc: Parameters<typeof parseMarkdown>[0] | ReturnType<typeof parseMarkdown>): unknown[] => {
+const shape = (doc: ProseMirrorNode): unknown[] => {
   const out: unknown[] = [];
   doc.descendants(node => { if (node.isText) out.push([node.text, node.marks.map(mark => mark.type.name).sort()]); return true; });
   return out;

@@ -1,7 +1,7 @@
 import type { FindOptions } from './ipc';
 import { findAllIn } from './findall';
 
-export const DEFAULT_DOM_TEXT_MATCH_LIMIT = 2_000;
+const DEFAULT_DOM_TEXT_MATCH_LIMIT = 2_000;
 export const DEFAULT_DOM_FIND_OPTIONS: FindOptions = { caseSensitive: false, wholeWord: false, regex: false };
 
 export interface DomTextOffset {

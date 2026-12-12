@@ -19,8 +19,9 @@ vi.mock('../src/markdown-view/pm/view', async importOriginal => {
 });
 
 import { shell, startShell, settle } from './shell-behavior-harness';
-import { openFile, settingsLoad, textReadAll } from '../src/common/ipc';
+import { openFile, settingsLoad, textReadAll, type OpenedInfo } from '../src/common/ipc';
 import type { MarkdownKernel } from '../src/markdown-view/pm/kernel';
+import type { EditorView } from '@codemirror/view';
 
 // jsdom 没有布局：CodeMirror 与渲染面的滚动测量会调用 Range.getClientRects，缺失时抛未捕获异常
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
@@ -63,8 +64,8 @@ async function start(bytes: number): Promise<string> {
   await startShell();
   // 真实内核模块体量大，首次加载是真实的磁盘 I/O（不是定时器）：预先加载好，下面的切换才只靠微任务完成
   await import('../src/markdown-view/pm/view');
-  vi.mocked(openFile).mockImplementation(async path => ({
-    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+  vi.mocked(openFile).mockImplementation(async (path): Promise<OpenedInfo> => ({
+    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false,
   }));
   const text = sampleDocument(bytes);
   vi.mocked(textReadAll).mockResolvedValue(text);
@@ -96,7 +97,7 @@ async function switchTo(mode: 'edit' | 'md' | 'wysiwyg', initialLargeParse = fal
   await until(ready);
 }
 
-beforeEach(() => { shell.realToolbar = false; shell.realMenubar = false; shell.EditViewImpl = null; shell.edit = null; });
+beforeEach(() => { shell.realToolbar = false; shell.realMenubar = false; shell.EditViewImpl = null; shell.edit = null as never; });
 afterEach(() => { shell.edit?.destroy?.(); vi.clearAllTimers(); vi.useRealTimers(); });
 
 // 整组都真实挂载三形态并解析整篇文档：共享 runner 上并行负载会把单个用例拖过默认 15 秒
@@ -137,7 +138,7 @@ describe('三模式切换：未改动的往返不重新解析', { timeout: 60_00
     const firstDestroy = vi.spyOn(first, 'destroy');
     await switchTo('edit');
     expect(shell.markdownKernels.size).toBe(1);
-    shell.edit!.view.dispatch({ changes: { from: 0, insert: '改' } });
+    (shell.edit!.view as unknown as EditorView).dispatch({ changes: { from: 0, insert: '改' } });
     await settle();
     expect(shell.edit!.getContent().startsWith('改# 基准文档')).toBe(true);
     await switchTo('md');
@@ -152,7 +153,6 @@ describe('三模式切换：未改动的往返不重新解析', { timeout: 60_00
     await start(1024);
     await switchTo('wysiwyg');
     const kernel = surface()!.kernel;
-    const { TextSelection } = await import('prosemirror-state');
     const view = kernel.view!;
     view.focus();
     view.dispatch(view.state.tr.insertText('即时渲染里加的一句话', 1));
@@ -169,7 +169,7 @@ describe('三模式切换：未改动的往返不重新解析', { timeout: 60_00
     expect(kernel.dirty).toBe(true);
     // 源码里再改一个字：寄存的内核作废，渲染面按新文本重建
     await switchTo('edit');
-    shell.edit!.view.dispatch({ changes: { from: 0, insert: '再' } });
+    (shell.edit!.view as unknown as EditorView).dispatch({ changes: { from: 0, insert: '再' } });
     await settle();
     await switchTo('wysiwyg');
     expect(created.kernels).toHaveLength(2);

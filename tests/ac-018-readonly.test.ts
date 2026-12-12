@@ -3,7 +3,8 @@
 // 渲染预览（md）与被锁的即时渲染下：键盘/粘贴/拖放/任务/代码语言/格式命令/壳层保存 一切写路径被拒，
 // 文档与未保存状态不变；选择、查找、复制仍可用。真实 PM 内核走壳层全链路。
 import { afterEach, expect, it, vi } from 'vitest';
-import { shell, startShell, settle } from './shell-behavior-harness';
+import { TextSelection } from 'prosemirror-state';
+import { MODULE_LOAD_WAIT_MS, shell, startShell, settle } from './shell-behavior-harness';
 import { openFile, textReadAll, textSave } from '../src/common/ipc';
 import type { MarkdownSurface } from '../src/markdown-view/pm/view';
 
@@ -33,14 +34,14 @@ async function openSurface(mode: 'view.mdPreview' | 'view.mdWysiwyg'): Promise<M
   vi.useFakeTimers();
   await startShell();
   vi.mocked(openFile).mockImplementation(async path => ({
-    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+    path, len: 10, modifiedMs: 100, route: 'text', binary: false, language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
   }));
   vi.mocked(textReadAll).mockResolvedValue(source);
   shell.cli([doc]);
   await settle();
   shell.actions.run(mode);
   const surfaceOf = shell.getMarkdownSurface as (() => MarkdownSurface | undefined) | undefined;
-  await vi.waitFor(() => expect(surfaceOf?.()?.path).toBe(doc));
+  await vi.waitFor(() => expect(surfaceOf?.()?.path).toBe(doc), { timeout: MODULE_LOAD_WAIT_MS });
   const surface = surfaceOf!()!;
   await settle();
   return surface;
@@ -53,10 +54,11 @@ async function expectEveryWriteRejected(surface: MarkdownSurface): Promise<void>
   const textBefore = surface.kernel.getMarkdown();
   vi.mocked(textSave).mockClear();
   view.pasteText('pasted');
-  view.pasteHTML('<p>pasted</p>', true); // 壳层粘贴处理器的 HTML 通道（按 schema 解析后仍须被事务过滤拒绝）
+  view.pasteHTML('<p>pasted</p>', true as unknown as ClipboardEvent); // 壳层粘贴处理器的 HTML 通道（按 schema 解析后仍须被事务过滤拒绝）
   view.dispatch(view.state.tr.insertText('typed', 2));
   view.dispatch(view.state.tr.setNodeMarkup(0, undefined, { level: 3 })); // 把标题改成三级
-  for (const command of ['bold', 'italic', 'heading1', 'code'] as const) {
+  // 用真实的命令名（MdFormatCmd 里的 h1 / inlineCode）：只读面按 !view.editable 一律拒绝
+  for (const command of ['bold', 'italic', 'h1', 'inlineCode'] as const) {
     expect(surface.runFormat(command), command).toBe(false);
   }
   shell.actions.run('edit.paste');
@@ -88,7 +90,7 @@ it('渲染预览（md）：键盘、粘贴、格式命令、任务、代码语�
   await expectEveryWriteRejected(surface);
   // 只读仍保留：选区与查找可用、代码块可一键复制（静态呈现，不挂 CM）
   const view = surface.kernel.view!;
-  view.dispatch(view.state.tr.setSelection(surface.kernel.state.selection.constructor.create(view.state.doc, 10, 12)));
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10, 12)));
   expect(view.state.selection.from).toBe(10);
   expect(surface.kernel.revision).toBe(0);
   view.dom.querySelector<HTMLElement>('.md-code-editor-host')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));

@@ -115,6 +115,9 @@ pub struct S3CredentialStatus {
     pub masked_access_key: Option<String>,
     pub target_matched: bool,
     pub corrupted: bool,
+    /// 系统钥匙串处于锁定状态（目前只有 Linux Secret Service 会出现）：凭据还在、只是读不到，
+    /// 界面须提示解锁钥匙串，而不是误报「未配置」或「已损坏」
+    pub locked: bool,
 }
 
 #[derive(Debug)]
@@ -125,6 +128,11 @@ pub enum VaultError {
     Unavailable(String),
     Io(String),
     Store(String),
+    /// 钥匙串服务连得上、但这次操作没有做成（对象消失、权限、协议错误、删除后仍有残留）：
+    /// 不降级到内存，也不当作成功
+    Backend(String),
+    /// 钥匙串锁定：解锁前读写都做不了。不降级为 memory-only，原样报告
+    Locked,
 }
 
 impl fmt::Display for VaultError {
@@ -134,6 +142,8 @@ impl fmt::Display for VaultError {
             Self::Unavailable(reason) => write!(f, "vault-unavailable:{reason}"),
             Self::Io(reason) => write!(f, "vault-io:{reason}"),
             Self::Store(reason) => write!(f, "vault-store:{reason}"),
+            Self::Backend(reason) => write!(f, "vault-backend:{reason}"),
+            Self::Locked => f.write_str("vault-locked"),
         }
     }
 }
@@ -304,7 +314,10 @@ impl Vault {
             return Ok(());
         }
         memory_set(None);
-        MEMORY_ONLY.store(false, Ordering::Relaxed);
+        // 记下调用前是否已降级到 memory-only，再清掉降级态：Linux 收尾时据此判断钥匙串连不上算不算已清干净
+        let was_memory_only = MEMORY_ONLY.swap(false, Ordering::Relaxed);
+        #[cfg(not(target_os = "linux"))]
+        let _ = was_memory_only;
         #[cfg(windows)]
         {
             match std::fs::remove_file(&self.file) {
@@ -316,37 +329,14 @@ impl Vault {
         #[cfg(target_os = "macos")]
         return self.clear_keychain();
         #[cfg(target_os = "linux")]
-        return self.clear_secret_service();
+        return self.clear_secret_service(was_memory_only);
         #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
         Ok(())
     }
 
     /// 只读状态：绝不返回明文 Secret。
     pub fn status(&self, current_fingerprint: &str) -> S3CredentialStatus {
-        match self.load() {
-            Ok(Some(record)) => S3CredentialStatus {
-                configured: !record.access_key_id.is_empty()
-                    && !record.secret_access_key.is_empty(),
-                storage_mode: self.active_mode(),
-                masked_access_key: Some(mask_access_key(record.access_key_id.expose())),
-                target_matched: record.target_fingerprint == current_fingerprint,
-                corrupted: false,
-            },
-            Ok(None) => S3CredentialStatus {
-                configured: false,
-                storage_mode: self.active_mode(),
-                masked_access_key: None,
-                target_matched: false,
-                corrupted: false,
-            },
-            Err(_) => S3CredentialStatus {
-                configured: false,
-                storage_mode: self.active_mode(),
-                masked_access_key: None,
-                target_matched: false,
-                corrupted: true,
-            },
-        }
+        status_from_load(self.load(), self.active_mode(), current_fingerprint)
     }
 
     #[cfg(windows)]
@@ -459,10 +449,16 @@ impl Vault {
                 parsed.map(Some).map_err(|_| VaultError::Corrupted)
             }
             Ok(None) => Ok(None),
-            Err(_) => {
+            // 钥匙串锁定：凭据还在、只是读不了。原样上抛提示解锁，不降级为 memory-only——降级会把
+            // 「锁定」显示成「未配置」，之后的保存还会落进内存、重启即丢
+            Err(VaultError::Locked) => Err(VaultError::Locked),
+            // 只有服务够不着才降级为 memory-only：别的读失败不等于没有钥匙串，
+            // 不能把「读不出来」伪装成内存态的「未配置」
+            Err(VaultError::Unavailable(_)) => {
                 MEMORY_ONLY.store(true, Ordering::Relaxed);
                 Ok(memory_get())
             }
+            Err(other) => Err(other),
         }
     }
 
@@ -478,23 +474,112 @@ impl Vault {
                 memory_set(None);
                 Ok(())
             }
-            Err(_) => {
+            // 钥匙串锁定：这次保存没有落到任何持久位置，原样报错让界面提示解锁；不悄悄存进内存
+            Err(VaultError::Locked) => Err(VaultError::Locked),
+            // 服务够不着（含没有默认钥匙环）：退到内存并标记降级，界面会提示重启后需重填
+            Err(VaultError::Unavailable(_)) => {
                 memory_set(Some(record.clone()));
                 MEMORY_ONLY.store(true, Ordering::Relaxed);
                 Ok(())
             }
+            Err(other) => Err(other),
         }
     }
 
     #[cfg(target_os = "linux")]
-    fn clear_secret_service(&self) -> Result<(), VaultError> {
-        match secret_service_delete() {
-            Ok(()) => Ok(()),
-            Err(e) => Err(e),
+    fn clear_secret_service(&self, was_memory_only: bool) -> Result<(), VaultError> {
+        let deleted = secret_service_delete();
+        // 调用前已因服务够不着而降级、这次仍然够不着：入口处清掉的降级态要恢复——钥匙串里没有本次
+        // 会话写入的东西，内存凭据已清空，维持 memory-only 并按成功处理
+        if was_memory_only && matches!(deleted, Err(VaultError::Unavailable(_))) {
+            MEMORY_ONLY.store(true, Ordering::Relaxed);
         }
+        clear_verdict(deleted, was_memory_only)
     }
 }
 
+/// 把一次读取的结果变成前端状态：有凭据 → 已配置；钥匙串锁定 → 报「锁定」（不是未配置，也不是损坏）；
+/// 其它读失败 → 报「已损坏」，密文保留不覆盖。
+fn status_from_load(
+    loaded: Result<Option<VaultRecord>, VaultError>,
+    storage_mode: VaultStorageMode,
+    current_fingerprint: &str,
+) -> S3CredentialStatus {
+    match loaded {
+        Ok(Some(record)) => S3CredentialStatus {
+            configured: !record.access_key_id.is_empty() && !record.secret_access_key.is_empty(),
+            storage_mode,
+            masked_access_key: Some(mask_access_key(record.access_key_id.expose())),
+            target_matched: record.target_fingerprint == current_fingerprint,
+            corrupted: false,
+            locked: false,
+        },
+        Ok(None) => S3CredentialStatus {
+            configured: false,
+            storage_mode,
+            masked_access_key: None,
+            target_matched: false,
+            corrupted: false,
+            locked: false,
+        },
+        Err(VaultError::Locked) => S3CredentialStatus {
+            configured: false,
+            storage_mode,
+            masked_access_key: None,
+            target_matched: false,
+            corrupted: false,
+            locked: true,
+        },
+        Err(_) => S3CredentialStatus {
+            configured: false,
+            storage_mode,
+            masked_access_key: None,
+            target_matched: false,
+            corrupted: true,
+            locked: false,
+        },
+    }
+}
+
+/// Secret Service 调用失败的三种去向。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+enum ErrorClass {
+    /// 集合锁定：凭据还在、只是读不了——报「锁定」，提示解锁，不降级
+    Locked,
+    /// 服务够不着：未安装、未启动、自动激活失败、无应答或连接层面出错——唯一允许降级到内存的情形
+    Unreachable,
+    /// 其余失败：对象消失、权限、协议错误、调用被拒——原样报出，既不降级也不当作成功
+    Other,
+}
+
+/// 按 D-Bus 错误名归类一次 Secret Service 调用的失败；没有错误名的是连接层面的失败。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn classify_dbus_error(name: Option<&str>) -> ErrorClass {
+    const BUS: &str = "org.freedesktop.DBus.Error.";
+    match name {
+        Some("org.freedesktop.Secret.Error.IsLocked") => ErrorClass::Locked,
+        None => ErrorClass::Unreachable,
+        Some(name) => match name.strip_prefix(BUS) {
+            Some("ServiceUnknown" | "NameHasNoOwner" | "NoReply" | "Timeout" | "Disconnected") => {
+                ErrorClass::Unreachable
+            }
+            Some(rest) if rest.starts_with("Spawn") => ErrorClass::Unreachable,
+            _ => ErrorClass::Other,
+        },
+    }
+}
+
+/// 清除凭据的收尾裁决：删除系统钥匙串里的条目失败时，只有「调用前已降级到 memory-only 且原因是
+/// 服务连不上」才算已经清干净——本次会话没往钥匙串写过，内存也已清空；钥匙串锁定或其它失败
+/// 原样报出，绝不把仍可能读回的凭据报成已清除。
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn clear_verdict(deleted: Result<(), VaultError>, was_memory_only: bool) -> Result<(), VaultError> {
+    match deleted {
+        Err(VaultError::Unavailable(_)) if was_memory_only => Ok(()),
+        other => other,
+    }
+}
 fn platform_mode() -> VaultStorageMode {
     #[cfg(windows)]
     {
@@ -796,12 +881,13 @@ fn keychain_delete() -> Result<(), VaultError> {
 
 #[cfg(target_os = "linux")]
 mod linux_secrets {
-    use super::{VaultError, secure_zero};
+    use super::{ErrorClass, VaultError, classify_dbus_error, secure_zero};
     use std::collections::HashMap;
     use zbus::blocking::Connection;
     use zbus::zvariant::{OwnedObjectPath, OwnedValue, Type, Value};
 
     pub(super) const APP: &str = "dev.ziedit.app";
+    const APP_DEV: &str = "dev.ziedit.app-dev";
     pub(super) const SLOT: &str = "s3-default";
     const LABEL: &str = "ZiEdit S3 Image Host";
 
@@ -866,9 +952,14 @@ mod linux_secrets {
         fn delete(&self) -> zbus::Result<OwnedObjectPath>;
     }
 
+    /// 属性 `app`：调试构建带 `-dev` 后缀，与正式版的凭据条目隔开——两种构建装在同一台机器上时互不读写。
+    fn app_attr() -> &'static str {
+        if cfg!(debug_assertions) { APP_DEV } else { APP }
+    }
+
     fn attributes() -> HashMap<String, String> {
         HashMap::from([
-            ("app".to_string(), APP.to_string()),
+            ("app".to_string(), app_attr().to_string()),
             ("slot".to_string(), SLOT.to_string()),
         ])
     }
@@ -881,125 +972,183 @@ mod linux_secrets {
         Connection::session().map_err(|e| VaultError::Unavailable(e.to_string()))
     }
 
-    fn open_session(service: &ServiceProxyBlocking<'_>) -> Result<OwnedObjectPath, VaultError> {
-        let input = Value::from("");
-        let (_, session) = service
-            .open_session("plain", &input)
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?;
-        Ok(session)
+    #[zbus::proxy(
+        interface = "org.freedesktop.Secret.Session",
+        default_service = "org.freedesktop.secrets"
+    )]
+    trait Session {
+        fn close(&self) -> zbus::Result<()>;
     }
 
-    /// 返回可读条目的候选路径（解锁不需要交互时优先 unlocked）。
-    fn item_paths(service: &ServiceProxyBlocking<'_>) -> Result<Vec<OwnedObjectPath>, VaultError> {
-        let (unlocked, locked) = service
-            .search_items(attributes())
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?;
+    /// 已打开的会话：离开作用域即向服务端 `Close()`，不等连接断开才由服务端回收。
+    struct SessionGuard<'a> {
+        proxy: SessionProxyBlocking<'a>,
+        path: OwnedObjectPath,
+    }
+
+    impl<'a> SessionGuard<'a> {
+        fn open(
+            conn: &'a Connection,
+            service: &ServiceProxyBlocking<'_>,
+        ) -> Result<Self, VaultError> {
+            let input = Value::from("");
+            let (_, path) = service.open_session("plain", &input).map_err(call_error)?;
+            let proxy = SessionProxyBlocking::builder(conn)
+                .path(path.clone())
+                .map_err(call_error)?
+                .build()
+                .map_err(call_error)?;
+            Ok(Self { proxy, path })
+        }
+
+        fn path(&self) -> &OwnedObjectPath {
+            &self.path
+        }
+    }
+
+    impl Drop for SessionGuard<'_> {
+        fn drop(&mut self) {
+            let _ = self.proxy.close();
+        }
+    }
+
+    /// 一次调用失败的归类：锁定 / 服务够不着 / 其它，错误名的判决见模块级的 `classify_dbus_error`。
+    fn call_error(error: zbus::Error) -> VaultError {
+        use zbus::Error;
+        let class = match &error {
+            Error::MethodError(name, _, _) => classify_dbus_error(Some(&name.to_string())),
+            // 连接层面的失败：会话总线连不上、套接字读写出错、握手或地址解析失败
+            Error::InputOutput(_)
+            | Error::Address(_)
+            | Error::Handshake(_)
+            | Error::InvalidReply => ErrorClass::Unreachable,
+            Error::FDO(fdo) => match &**fdo {
+                zbus::fdo::Error::ServiceUnknown(_)
+                | zbus::fdo::Error::NameHasNoOwner(_)
+                | zbus::fdo::Error::NoReply(_)
+                | zbus::fdo::Error::Timeout(_)
+                | zbus::fdo::Error::Disconnected(_)
+                | zbus::fdo::Error::IOError(_) => ErrorClass::Unreachable,
+                _ => ErrorClass::Other,
+            },
+            _ => ErrorClass::Other,
+        };
+        match class {
+            ErrorClass::Locked => VaultError::Locked,
+            ErrorClass::Unreachable => VaultError::Unavailable(error.to_string()),
+            ErrorClass::Other => VaultError::Backend(error.to_string()),
+        }
+    }
+
+    /// 按属性搜到的条目：能直接读的、根本没有条目、或者在锁定的集合里。
+    enum Found {
+        Readable(Vec<OwnedObjectPath>),
+        Missing,
+        Locked,
+    }
+
+    /// 返回可读条目的候选路径（不需要交互就能解锁的优先 unlocked）。
+    fn item_paths(service: &ServiceProxyBlocking<'_>) -> Result<Found, VaultError> {
+        let (unlocked, locked) = service.search_items(attributes()).map_err(call_error)?;
         if !unlocked.is_empty() {
-            return Ok(unlocked);
+            return Ok(Found::Readable(unlocked));
         }
         if locked.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Found::Missing);
         }
-        let (mut opened, prompt) = service
-            .unlock(locked)
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?;
-        if is_prompt(&prompt) {
-            return Ok(Vec::new());
-        }
+        let (mut opened, _prompt) = service.unlock(locked).map_err(call_error)?;
         opened.retain(|path| !path.as_str().is_empty());
-        Ok(opened)
+        // 服务端可能一次只解锁一部分：能读的条目先用来读，还要交互的那部分不阻塞
+        if !opened.is_empty() {
+            return Ok(Found::Readable(opened));
+        }
+        // 解锁要用户在钥匙串界面输入口令：报「锁定」，不是「没有凭据」
+        Ok(Found::Locked)
     }
 
     pub(super) fn read() -> Result<Option<Vec<u8>>, VaultError> {
         let conn = connect()?;
-        let service =
-            ServiceProxyBlocking::new(&conn).map_err(|e| VaultError::Unavailable(e.to_string()))?;
-        let session = open_session(&service)?;
-        let paths = item_paths(&service)?;
-        let Some(path) = paths.into_iter().next() else {
+        let service = ServiceProxyBlocking::new(&conn).map_err(call_error)?;
+        let session = SessionGuard::open(&conn, &service)?;
+        let Some(path) = (match item_paths(&service)? {
+            Found::Readable(paths) => paths.into_iter().next(),
+            Found::Missing => None,
+            Found::Locked => return Err(VaultError::Locked),
+        }) else {
             return Ok(None);
         };
         let item = ItemProxyBlocking::builder(&conn)
             .path(path)
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?
+            .map_err(call_error)?
             .build()
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?;
-        let mut secret = item
-            .get_secret(&session)
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?;
-        let value = std::mem::take(&mut secret.value);
-        let mut parameters = std::mem::take(&mut secret.parameters);
-        secure_zero(&mut parameters);
-        let mut copied = value.clone();
-        secure_zero(&mut copied);
-        Ok(Some(value))
+            .map_err(call_error)?;
+        // 明文只留一份：值挪出来，其余字段随 `Secret` 析构清零
+        let mut secret = item.get_secret(session.path()).map_err(call_error)?;
+        Ok(Some(std::mem::take(&mut secret.value)))
     }
 
     pub(super) fn write(plaintext: &[u8]) -> Result<(), VaultError> {
         let conn = connect()?;
-        let service =
-            ServiceProxyBlocking::new(&conn).map_err(|e| VaultError::Unavailable(e.to_string()))?;
-        let session = open_session(&service)?;
-        let collection_path = service
-            .read_alias("default")
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?;
+        let service = ServiceProxyBlocking::new(&conn).map_err(call_error)?;
+        let session = SessionGuard::open(&conn, &service)?;
+        let collection_path = service.read_alias("default").map_err(call_error)?;
         if collection_path.as_str() == "/" {
+            // 默认钥匙环不存在（从没登录过桌面会话，或被用户删了）：服务在，却没有可写的钥匙环。
+            // 这与「没有可用钥匙串」同义，按不可用处理，由调用方降级到内存。
             return Err(VaultError::Unavailable("no-default-collection".into()));
         }
         let collection = CollectionProxyBlocking::builder(&conn)
             .path(collection_path)
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?
+            .map_err(call_error)?
             .build()
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?;
+            .map_err(call_error)?;
         let mut properties: HashMap<String, OwnedValue> = HashMap::new();
         properties.insert(
             "org.freedesktop.Secret.Item.Label".to_string(),
             OwnedValue::try_from(Value::from(LABEL))
-                .map_err(|e| VaultError::Unavailable(e.to_string()))?,
+                .map_err(|e| VaultError::Store(e.to_string()))?,
         );
         properties.insert(
             "org.freedesktop.Secret.Item.Attributes".to_string(),
             OwnedValue::try_from(Value::from(attributes()))
-                .map_err(|e| VaultError::Unavailable(e.to_string()))?,
+                .map_err(|e| VaultError::Store(e.to_string()))?,
         );
         let secret = Secret {
-            session: session.clone(),
+            session: session.path().clone(),
             parameters: Vec::new(),
             value: plaintext.to_vec(),
             content_type: "application/json".to_string(),
         };
+        // 锁定的集合不收新条目：服务端要么回一个提示对象，要么直接报 IsLocked
         let (_, prompt) = collection
             .create_item(properties, secret, true)
-            .map_err(|e| VaultError::Unavailable(e.to_string()))?;
+            .map_err(call_error)?;
         if is_prompt(&prompt) {
-            return Err(VaultError::Unavailable("collection-locked".into()));
+            return Err(VaultError::Locked);
         }
         Ok(())
     }
 
     pub(super) fn delete() -> Result<(), VaultError> {
         let conn = connect()?;
-        let service =
-            ServiceProxyBlocking::new(&conn).map_err(|e| VaultError::Unavailable(e.to_string()))?;
+        let service = ServiceProxyBlocking::new(&conn).map_err(call_error)?;
         let search = |service: &ServiceProxyBlocking<'_>| {
-            service
-                .search_items(attributes())
-                .map_err(|e| VaultError::Unavailable(e.to_string()))
+            service.search_items(attributes()).map_err(call_error)
         };
         let (unlocked, locked) = search(&service)?;
         let mut failure: Option<VaultError> = None;
         for path in unlocked.into_iter().chain(locked) {
             let item = ItemProxyBlocking::builder(&conn)
                 .path(path)
-                .map_err(|e| VaultError::Unavailable(e.to_string()))?
+                .map_err(call_error)?
                 .build()
-                .map_err(|e| VaultError::Unavailable(e.to_string()))?;
+                .map_err(call_error)?;
             // 删除返回提示对象路径："/" = 已即时删除；非 "/" = 需要交互（集合锁定），条目仍在钥匙环。
             match item.delete() {
                 Ok(prompt) if is_prompt(&prompt) => {
-                    failure = Some(VaultError::Unavailable("collection-locked".into()));
+                    failure = Some(VaultError::Locked);
                 }
-                Err(e) => failure = Some(VaultError::Unavailable(format!("delete item: {e}"))),
+                Err(e) => failure = Some(call_error(e)),
                 Ok(_) => {}
             }
         }
@@ -1007,7 +1156,7 @@ mod linux_secrets {
         // 报告成功。单条删除报错但条目确已不在（并发清理）视为已清理，clear 保持幂等。
         let (unlocked, locked) = search(&service)?;
         if !unlocked.is_empty() || !locked.is_empty() {
-            return Err(failure.unwrap_or_else(|| VaultError::Unavailable("items-remain".into())));
+            return Err(failure.unwrap_or_else(|| VaultError::Backend("items-remain".into())));
         }
         Ok(())
     }
@@ -1120,6 +1269,7 @@ mod tests {
             masked_access_key: Some("AKID…0001".to_string()),
             target_matched: false,
             corrupted: true,
+            locked: false,
         };
         let json = serde_json::to_value(&status).unwrap();
         assert_eq!(json["configured"], true);
@@ -1134,6 +1284,95 @@ mod tests {
             (VaultStorageMode::None, "none"),
         ] {
             assert_eq!(serde_json::to_value(mode.0).unwrap(), mode.1);
+        }
+    }
+
+    /// 钥匙串锁定时状态报「锁定」：既不是未配置，也不是损坏。
+    #[test]
+    fn locked_keyring_is_reported_as_locked_not_corrupted() {
+        let status = status_from_load(
+            Err(VaultError::Locked),
+            VaultStorageMode::OsSecretService,
+            "fp",
+        );
+        assert!(status.locked);
+        assert!(!status.corrupted);
+        assert!(!status.configured);
+        assert_eq!(status.storage_mode, VaultStorageMode::OsSecretService);
+        assert_eq!(serde_json::to_value(&status).unwrap()["locked"], true);
+        // 没有凭据、读失败、有凭据三种情况都不带「锁定」
+        for loaded in [
+            Ok(None),
+            Err(VaultError::Corrupted),
+            Ok(Some(sample_record("fp"))),
+        ] {
+            assert!(!status_from_load(loaded, VaultStorageMode::OsSecretService, "fp").locked);
+        }
+    }
+
+    /// 清除凭据的收尾：只有「调用前已降级到 memory-only 且服务连不上」时，删除失败才算已经清干净。
+    #[test]
+    fn clear_tolerates_an_unreachable_service_only_after_memory_only_downgrade() {
+        assert!(matches!(clear_verdict(Ok(()), false), Ok(())));
+        assert!(matches!(
+            clear_verdict(Err(VaultError::Unavailable("no bus".into())), true),
+            Ok(())
+        ));
+        // 没降级过就说连不上：钥匙串里可能还留着条目，不能报成功
+        assert!(matches!(
+            clear_verdict(Err(VaultError::Unavailable("no bus".into())), false),
+            Err(VaultError::Unavailable(_))
+        ));
+        // 锁定的钥匙串删不掉，条目仍在：任何情况都不算清干净
+        for was_memory_only in [true, false] {
+            assert!(matches!(
+                clear_verdict(Err(VaultError::Locked), was_memory_only),
+                Err(VaultError::Locked)
+            ));
+        }
+    }
+
+    /// D-Bus 错误名归类：只有「服务够不着」才允许降级；锁定与其它失败都不能被当成可降级。
+    #[test]
+    fn dbus_failures_split_into_locked_unreachable_and_other() {
+        assert_eq!(
+            classify_dbus_error(Some("org.freedesktop.Secret.Error.IsLocked")),
+            ErrorClass::Locked
+        );
+        for name in [
+            "org.freedesktop.DBus.Error.ServiceUnknown",
+            "org.freedesktop.DBus.Error.NameHasNoOwner",
+            "org.freedesktop.DBus.Error.NoReply",
+            "org.freedesktop.DBus.Error.Timeout",
+            "org.freedesktop.DBus.Error.Spawn.Failed",
+        ] {
+            assert_eq!(
+                classify_dbus_error(Some(name)),
+                ErrorClass::Unreachable,
+                "{name}"
+            );
+        }
+        assert_eq!(classify_dbus_error(None), ErrorClass::Unreachable);
+        for name in [
+            "org.freedesktop.Secret.Error.NoSuchObject",
+            "org.freedesktop.DBus.Error.AccessDenied",
+            "org.freedesktop.DBus.Error.UnknownObject",
+        ] {
+            assert_eq!(classify_dbus_error(Some(name)), ErrorClass::Other, "{name}");
+        }
+    }
+
+    /// 服务够得着时清除失败一律不报成功：残留条目不因「调用前是 memory-only」而被放行。
+    #[test]
+    fn clear_never_reports_success_for_reachable_service_failures() {
+        for was_memory_only in [true, false] {
+            assert!(matches!(
+                clear_verdict(
+                    Err(VaultError::Backend("items-remain".into())),
+                    was_memory_only
+                ),
+                Err(VaultError::Backend(_))
+            ));
         }
     }
 

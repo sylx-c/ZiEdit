@@ -7,7 +7,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { history, undo } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
-import { snapshotEditorBufferState } from '../src/common/editor-buffer';
+import { snapshotEditorBufferState } from '../src/common/cm-editor-buffer';
 import { EditView, type EditStatus } from '../src/text-view/edit';
 import { TextView, renderLineHtml, LINE_HEIGHT } from '../src/text-view/view';
 import { visibleRectRows, virtualColumnSpan } from '../src/text-view/column-decor';
@@ -757,7 +757,7 @@ describe('结构化列编号', () => {
   });
 
   it('未传参数时交给宿主弹窗：返回参数即生效，取消或没有弹窗则不动作', async () => {
-    const asked = vi.fn(async () => ({ start: 7, step: 0, minDigits: 2, radix: 10, prefix: 'n', suffix: '' } as ColumnNumberingOptions));
+    const asked = vi.fn(async (): Promise<ColumnNumberingOptions | null> => ({ start: 7, step: 0, minDigits: 2, radix: 10, prefix: 'n', suffix: '' }));
     const { view } = await makeView('a\nb', { onColumnNumbering: asked });
     view.applyColumnRectForTest({ fromLine: 1, toLine: 2, colStart: 0, colEnd: 1 });
     await view.cmdNumbering();
@@ -780,7 +780,7 @@ describe('结构化列编号', () => {
 
 describe('只读保护：列命令立即返回，不动文档也不破坏选区', () => {
   it('改写类列命令在只读下一律不动作、不弹窗', async () => {
-    const asked = vi.fn(async () => ({ start: 1, step: 1, minDigits: 1, radix: 10, prefix: '', suffix: '' }));
+    const asked = vi.fn(async (): Promise<ColumnNumberingOptions | null> => ({ start: 1, step: 1, minDigits: 1, radix: 10, prefix: '', suffix: '' }));
     const { view, prompt } = await makeView('abcd\nx', { readOnly: true, onColumnNumbering: asked });
     view.applyColumnRectForTest({ fromLine: 1, toLine: 2, colStart: 1, colEnd: 3 });
     const before = doc(view);
@@ -947,7 +947,8 @@ describe('首帧行定位（initialLine）', () => {
   const geometry = (): void => {
     vi.spyOn(EditorView.prototype, 'lineBlockAt').mockImplementation(function (this: EditorView, pos) {
       const index = Math.floor(pos / 10);
-      return { from: index * 10, to: index * 10 + 10, height: 20, top: index * 20, bottom: index * 20 + 20, type: 1, blockWidget: null } as ReturnType<EditorView['lineBlockAt']>;
+      // lineBlockAt 的替身只造得出 BlockInfo 的几何字段：经 unknown 送进真实的返回类型槽
+      return { from: index * 10, to: index * 10 + 10, height: 20, top: index * 20, bottom: index * 20 + 20, type: 1, blockWidget: null } as unknown as ReturnType<EditorView['lineBlockAt']>;
     });
     vi.spyOn(EditorView.prototype, 'documentTop', 'get').mockReturnValue(100);
   };

@@ -13,7 +13,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { WYSIWYG_LIMIT, type ViewMode } from '../common/mode';
 import { csvClose, xlsxOpen, zassetAllow, textOpen, textReadAll, type CsvRecordPatch, type TabState, type SessionState, type Settings } from '../common/ipc';
 import type { EditView as EditViewT, EditStatus } from '../text-view/edit';
-import { PdfView } from '../pdf-view/view';
+import type { PdfView } from '../pdf-view/view';
 import { snapshotCompareSource } from '../compare-view/source';
 import { TailBoard, type TailStatus } from '../text-view/tailboard';
 import { dlgAlert, dlgConfirm, dlgPrompt, flash, type CtxMenuItem } from './chrome';
@@ -23,7 +23,7 @@ import { joinRelPath } from '../markdown-view/local-image';
 import { dirOf } from '../common/paths';
 import { yieldToBrowser } from '../common/yield';
 import type { ScrollAnchor } from '../common/scroll-anchor';
-import { snapshotEditorBufferState, type DiskBaseline } from '../common/editor-buffer';
+import type { DiskBaseline } from '../common/editor-buffer';
 import { ViewHostRegistry, ViewParking, ViewActivity } from './view-lifecycle';
 import { compareContext, csvContext, imageContext, markdownContext, pdfContext, proseContext, slidesContext, richDocxContext, textContext, xlsxContext, type ViewZoomProvider, type WorkbenchViewContract, type WorkbenchViewProviders } from './view-capabilities';
 import type { TextView as TextViewT, TextViewStatus } from '../text-view/view';
@@ -40,6 +40,7 @@ import { MarkdownKernelCache } from './markdown-kernel-cache';
 import type { ColumnNumberingOptions } from '../text-view/rect';
 import { MountEpoch } from './mount-epoch';
 import type { Node as MarkdownNode } from 'prosemirror-model';
+import type { ViewUpdate } from '@codemirror/view';
 import { SidebarCtl } from './sidebar';
 import { TabStore } from '../common/state';
 import { isOwnedImageHostUrl } from '../markdown-view/s3-presets';
@@ -104,6 +105,10 @@ export interface MountViewCtx {
   insertMarkdownTable: () => Promise<{ rows: number; cols: number } | null>;
   isMarkdownRenderMode: (mode: ViewMode) => boolean;
   loadCompare: typeof import('./view-modules').loadCompare;
+  /** PDF 视图懒加载：pdfjs-dist 不进首屏静态闭包，挂载分支按需取模块 */
+  loadPdf: typeof import('./view-modules').loadPdf;
+  /** 停靠缓冲快照：随 loadEdit() 伴生就位（cm-editor-buffer 经 edit.ts 再出口），壳层不得静态引入 */
+  snapshotEditorBufferState: typeof import('../common/cm-editor-buffer').snapshotEditorBufferState;
   loadCsv: typeof import('./view-modules').loadCsv;
   loadEdit: typeof import('./view-modules').loadEdit;
   loadImage: typeof import('./view-modules').loadImage;
@@ -356,7 +361,7 @@ export function createMountView(ctx: MountViewCtx) {
         const cv = new ctx.CompareView(cmpHost, '', diskPath, {
           isReadOnly: () => ctx.settings.readOnlyMode === true || ctx.tabLock.has(tab.path),
           onClose: () => ctx.store.close(ctx.store.activeIndex),
-          onStatus: (s: any) => {
+          onStatus: (s: CompareStatus) => {
             ctx.cmpStatus = s;
             ctx.scheduleStatusRender();
           },
@@ -401,7 +406,7 @@ export function createMountView(ctx: MountViewCtx) {
         const cv = new ctx.CompareView(cmpHost, decodeURIComponent(ea), decodeURIComponent(eb), {
           isReadOnly: () => ctx.settings.readOnlyMode === true || ctx.tabLock.has(tab.path),
           onClose: () => ctx.store.close(ctx.store.activeIndex),
-          onStatus: (s: any) => {
+          onStatus: (s: CompareStatus) => {
             ctx.cmpStatus = s;
             ctx.scheduleStatusRender();
           },
@@ -431,7 +436,7 @@ export function createMountView(ctx: MountViewCtx) {
             // renamePath → emit() → render() 已按新键拆旧挂新；这里再显式挂一次就是双重挂载
             ctx.store.renamePath(tab.path, swapped, true);
           },
-          onJump: (path: any, line: any) => {
+          onJump: (path: string, line: number) => {
             void (async () => {
               const existing = ctx.store.tabs.find(item => item.path === path);
               if (existing && existing.route !== 'text') ctx.store.setRoute(path, 'text', { lock: true });
@@ -500,6 +505,8 @@ export function createMountView(ctx: MountViewCtx) {
         try {
           await zassetAllow(tab.path);
           if (stale()) return;
+          const { PdfView } = await ctx.loadPdf();
+          if (stale()) return; // 模块解析期间已有新挂载意图——迟到续体不得构造视图
           const pdfHost = document.createElement('div'); pdfHost.style.cssText = 'height:100%';
           ctx.viewarea.appendChild(pdfHost);
           const pv = new PdfView(pdfHost, tab.path, path => ctx.store.setRoute(path, 'text'));
@@ -542,12 +549,12 @@ export function createMountView(ctx: MountViewCtx) {
           const rv = new mod.RichDocxView(
             richHost,
             tab.path,
-            (path: any, reason: any) => {
+            (path: string, reason: string) => {
               // 回退 = 路由切文本投影（重建挂载）+ 如实提示原因
               ctx.store.setRoute(path, 'text');
               flash($tf('docxRich.fallback', reason));
             },
-            (msg: any) => flash(msg),
+            (msg: string) => flash(msg),
             // 文档内的 http(s) / mailto 外链交系统浏览器（与渲染面同一安全通道）；页内书签留在视图里定位
             (url: string) => ctx.openExternalUrl(url),
           );
@@ -676,7 +683,7 @@ export function createMountView(ctx: MountViewCtx) {
           imgHost.style.cssText = 'height:100%'; // .img-view 高度按宿主百分比
           ctx.viewarea.appendChild(imgHost);
           const iv = new ctx.ImageView(imgHost, tab.path);
-          iv.onContextMenu = (event: any) => ctx.menu([[$t('img.copy'), () => { void iv.copyImage(); }]], event.clientX, event.clientY);
+          iv.onContextMenu = (event: MouseEvent) => ctx.menu([[$t('img.copy'), () => { void iv.copyImage(); }]], event.clientX, event.clientY);
           // 实例一创建就登记所有权；挂载完成且代次仍有效才接管壳层。
           // 图片保留自己的图像动作（适配 / 原始 / 缩放 / 旋转），不是字号偏好；无右轨、无列标尺。
           imageActivity = ctx.activity.open({
@@ -772,7 +779,7 @@ export function createMountView(ctx: MountViewCtx) {
           initialLine: anchor === undefined ? undefined : Math.max(1, Math.round(anchor)),
           // 行尾基线随内核带过来：编辑器不必为取它再读一次盘，构造期间没有任何异步等待
           fileMeta: fromMarkdown && profile ? { newline: profile.newline ?? null, mixed: profile.mixed === true } : undefined,
-          onDocChange: (_update: any) => { if (!ctx.documents.isCurrent(documentSession)) return; ctx.documents.changed(documentSession); },
+          onDocChange: (_update: ViewUpdate) => { if (!ctx.documents.isCurrent(documentSession)) return; ctx.documents.changed(documentSession); },
           readOnly: ctx.settings.readOnlyMode === true || ctx.tabLock.has(tab.path) || tab.oversizedDraft === true,
           wrap: ctx.wrapMap.get(tab.path) === true,
           columnMode: ctx.settings.columnMode === true,
@@ -785,8 +792,8 @@ export function createMountView(ctx: MountViewCtx) {
           selectionHl: ctx.settings.selectionHl !== false,
           invisibleOn: ctx.settings.showInvisible === true,
           restoreBookmarks: tab.bookmarks,
-          onBookmarksChange: (p: any, bm: any) => ctx.store.setBookmarks(p, bm),
-          onStatus: (s: any) => {
+          onBookmarksChange: (p: string, bm: number[]) => ctx.store.setBookmarks(p, bm),
+          onStatus: (s: EditStatus) => {
             if (!ctx.documents.isCurrent(documentSession)) return;
             if (self && ctx.currentView !== self) { // 暂存中的视图：只记标签脏标，不写当前视图的全局状态
               ctx.setTabDirty(tab.path, s.dirty);
@@ -803,8 +810,8 @@ export function createMountView(ctx: MountViewCtx) {
             ctx.scheduleViewCommandsRefresh?.();
             ctx.updateOutlineCur(s.line);
           },
-          onFlash: (msg: any) => flash(msg),
-          onSaveAsNeeded: (content: any) => {
+          onFlash: (msg: string) => flash(msg),
+          onSaveAsNeeded: (content: string) => {
             // 草稿走 saveDraftAs：成功后标签关联新文件；真文件另存为仅落盘副本（标签保持原文件）
             if (tab.path.startsWith('draft://')) void ctx.saveDraftAs(content, tab.path);
             else void ctx.saveTextAs(content, tab.path.split(/[\\/]/).pop() ?? 'untitled.txt', 'UTF-8', tab.path);
@@ -812,11 +819,11 @@ export function createMountView(ctx: MountViewCtx) {
           onAlert: dlgAlert,
           onConfirm: dlgConfirm,
           onPrompt: dlgPrompt,
-          onContextMenu: (x: any, y: any) => ctx.editViewMenu(tab, x, y),
+          onContextMenu: (x: number, y: number) => ctx.editViewMenu(tab, x, y),
           onColumnNumbering: () => ctx.columnNumberingDialog(columnSource),
           fontSize: ctx.settings.fontSize ?? 12,
-          onFontSize: (n: any) => ctx.applyFontSize(n),
-          onSaved: (p: any, stat: any, clean: any) => ctx.noteSaved(p, stat, clean, documentSession),
+          onFontSize: (n: number) => ctx.applyFontSize(n),
+          onSaved: (p: string, stat?: { len: number; modifiedMs: number }, clean?: boolean) => ctx.noteSaved(p, stat, clean, documentSession),
           // 挂载完成回调：编辑器内核就绪后对账右轨——源码编辑面只提供数据，缩略图组件由壳层的右轨宿主创建。
           onReady: () => {
             // 编辑面列标尺：视图就绪后重建（构造期 view 尚未创建，早调会拿不到滚动容器）。
@@ -1018,7 +1025,7 @@ export function createMountView(ctx: MountViewCtx) {
       }
       if (mode === 'csv') {
         // Pass 1：表格模块加载与工作簿/编码探测并行；加载失败走既有打开失败提示
-        const csvReady = ctx.loadCsv().catch((err: any) => err as unknown as Error);
+        const csvReady = ctx.loadCsv().catch((err: unknown) => (err instanceof Error ? err : new Error(errorText(err))));
         let workbook: Awaited<ReturnType<typeof xlsxOpen>> | null = null;
         let enc = '';
         try {
@@ -1125,23 +1132,23 @@ export function createMountView(ctx: MountViewCtx) {
       tvHost.style.cssText = 'height:100%';
       ctx.viewarea.appendChild(tvHost);
       const tv = new ctx.TextView(tvHost, tab.path, {
-        onStatus: (s: any) => {
+        onStatus: (s: TextViewStatus) => {
           ctx.viewStatus = s;
           if (s.encoding) ctx.encodingByPath.set(tab.path, s.encoding);
           ctx.scheduleStatusRender();
           ctx.updateOutlineCur(s.visibleLine);
         },
-        onScrollPersist: (p: any, sc: any) => ctx.store.setScroll(p, sc),
-        onBookmarksChange: (p: any, bm: any) => ctx.store.setBookmarks(p, bm),
-        onContextMenu: (x: any, y: any) => ctx.textViewMenu(tab, x, y),
+        onScrollPersist: (p: string, sc: number) => ctx.store.setScroll(p, sc),
+        onBookmarksChange: (p: string, bm: number[]) => ctx.store.setBookmarks(p, bm),
+        onContextMenu: (x: number, y: number) => ctx.textViewMenu(tab, x, y),
         restoreScroll: tab.scroll,
         restoreBookmarks: tab.bookmarks ?? [],
         language: tab.language,
         onRailSync: () => ctx.syncRail(), // 滚动与填充完成 → 请求右轨同步
         showLineNumbers: ctx.settings.showLineNumbers !== false,
         fontSize: ctx.settings.fontSize ?? 12,
-        onFontSize: (n: any) => ctx.applyFontSize(n),
-        onNotice: (msg: any) => flash(msg),
+        onFontSize: (n: number) => ctx.applyFontSize(n),
+        onNotice: (msg: string) => flash(msg),
       });
       // 实例一创建就登记所有权——挂载期间切标签由 destroyView 经登记表释放，迟到的续体只释放自身。
       // 流式面是右轨参与者；它是等宽文本，列标尺的目标是查看面的滚动容器（宿主据此显示标尺整行）。
@@ -1183,7 +1190,7 @@ export function createMountView(ctx: MountViewCtx) {
           const dirty = ctx.dirtyPaths.get(path) === true;
           const doc = live.view.state.doc.toString();
           ctx.editorBuffers.set(path, {
-            state: snapshotEditorBufferState(live.view.state), dirty,
+            state: ctx.snapshotEditorBufferState(live.view.state), dirty,
             scrollTop: live.view.scrollDOM.scrollTop, anchor: live.captureScrollAnchor(), markdownNewline: live.primaryNewline,
             markdownMixed: live.newlineIsMixed,
           });
@@ -1428,7 +1435,7 @@ export function createMountView(ctx: MountViewCtx) {
         const scrollTop = ctx.currentView.view.scrollDOM.scrollTop;
         const anchor = ctx.currentView.captureScrollAnchor();
         const doc = ctx.currentView.view.state.doc.toString();
-        ctx.editorBuffers.set(path, { state: snapshotEditorBufferState(ctx.currentView.view.state), dirty, scrollTop, anchor, markdownNewline: ctx.currentView.primaryNewline, markdownMixed: ctx.currentView.newlineIsMixed });
+        ctx.editorBuffers.set(path, { state: ctx.snapshotEditorBufferState(ctx.currentView.view.state), dirty, scrollTop, anchor, markdownNewline: ctx.currentView.primaryNewline, markdownMixed: ctx.currentView.newlineIsMixed });
         if (path.startsWith('draft://')) {
           ctx.draftContent.set(path, doc); // 重挂 initialDoc 的依据；EditView onStatus 会在就绪后继续同步
           const dt = ctx.store.tabs.find(t => t.path === path);

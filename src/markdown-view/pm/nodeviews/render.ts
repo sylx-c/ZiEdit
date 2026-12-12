@@ -75,7 +75,7 @@ const QUIET_POLL_MS = 60;
 /**
  * 编辑源码时的实时预览防抖（ms）：每敲一键源码就同步进文档，预览不必每一版都排——公式排版快、图表慢，各取一档。
  */
-export const LIVE_RENDER_DELAY_MS: Readonly<Record<'math' | 'mermaid', number>> = { math: 150, mermaid: 250 };
+const LIVE_RENDER_DELAY_MS: Readonly<Record<'math' | 'mermaid', number>> = { math: 150, mermaid: 250 };
 
 /**
  * 视口惰性渲染：渲染请求只在节点接近视口时才发出。render-service 的公式队列按「队列里只有可见公式」设计；

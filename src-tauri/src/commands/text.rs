@@ -199,8 +199,8 @@ fn open_text_file(
 
 /// 登记入口的手动编码名归一：UTF-32（无 encoding_rs 身份）按大小写不敏感归一为规范名放行，
 /// 其余交给 encoding_rs 校验。放行的依据：探测（BOM）与解码（encoding::decode → decode_utf32）
-/// 均支持 UTF-32，仅此前的 for_label 预检把整读挡在打开之前）；写回仍由
-/// encoding::encode 显式拒绝（Unsupported），文件按原样保留、不会被悄悄转码。
+/// 均支持 UTF-32，仅此前的 for_label 预检把整读挡在打开之前）；写回由 `encoding::encode`
+/// 按标量值以 4 字节码元落盘，BOM 随原文件保留。
 fn normalize_preferred_encoding(name: &str) -> Result<&'static str, ZiEditError> {
     if let Some(le) = encoding::utf32_byte_order(name) {
         return Ok(if le {
@@ -1111,7 +1111,7 @@ mod tests {
 
     /// UTF-32 回归锁：UTF-32LE/BE（带 BOM 与不带 BOM 四变体）经登记入口打开后
     /// 能建行索引（4 字节码元）、跳转与窗口读取落在真实行首、整读解出全文；
-    /// 同步索引与后台独立扫描同判；写回按既有设计显式拒绝（文件不被悄悄转码）。
+    /// 同步索引与后台独立扫描同判；写回按原编码与原 BOM 逐字节还原。
     #[test]
     fn utf32_registers_and_reads_full_text() {
         let text = "u32-first\n中文 second\nneedle-third\n";
@@ -1178,13 +1178,13 @@ mod tests {
                 assert_eq!(standalone.total_lines, index.total_lines, "{display}");
                 assert_eq!(standalone.unit, index.unit, "{display}");
 
-                // 写回不受支持：encode 显式拒绝（Unsupported），文件按原样保留不转码
-                let encode_err = format!("{:?}", encoding::encode(text, name));
-                assert!(
-                    encode_err.contains("Unsupported"),
-                    "{display}: {encode_err}"
+                // 写回按原编码：带 BOM 的保留 4 字节 BOM，逐字节还原；不带 BOM 的写回也不添 BOM
+                let written = encoding::encode_preserving_bom(text, name, &raw).unwrap();
+                assert_eq!(written, raw, "{display}: 写回逐字节还原");
+                assert_eq!(
+                    encoding::encode(text, name).unwrap(),
+                    raw[if with_bom { 4 } else { 0 }..]
                 );
-                assert_eq!(std::fs::read(&p).unwrap(), raw, "{display}: 文件未被改写");
             }
         }
     }

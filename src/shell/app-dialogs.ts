@@ -7,7 +7,7 @@
  *   配置与凭据严格串行保存（先 settingsSave 落盘，再 s3CredentialsSave），上传与取图零密钥透传。
  * 依赖方向：app → app-dialogs → shell/settings、shell/chrome、common/ipc；不 import 其它壳层模块。状态一律经 ctx 注入的活绑定。
  */
-import { openSettingsDialog, type SettingsFormDraft, type SettingsGroupId } from './settings';
+import { openSettingsDialog, type SettingsDialogContext, type SettingsFormDraft, type SettingsGroupId } from './settings';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import {
   backupEnsureDir, backupStats, logOpenDir, logStats,
@@ -17,7 +17,7 @@ import {
 import { writeClipboardText } from '../common/clipboard';
 import { findPreset, S3_PROVIDER_PRESETS } from '../markdown-view/s3-presets';
 import { brandSvg, closeTopOverlay, flash, overlayDialog, type OverlayMask } from './chrome';
-import { errorText, t as $t, tf as $tf, getLang, setLang, type Lang } from '../common/i18n';
+import { ensureLang, errorText, t as $t, tf as $tf, getLang, setLang, type Lang } from '../common/i18n';
 import { isRealFilePath } from '../common/paths';
 import { fmtSize } from '../common/format';
 import type { TextView as TextViewT } from '../text-view/view';
@@ -25,7 +25,7 @@ import type { EditView as EditViewT } from '../text-view/edit';
 import type { CsvView as CsvViewT } from '../csv-view/table';
 import type { CompareView as CompareViewT } from '../compare-view/view';
 import type { ImageView as ImageViewT } from '../image-view/view';
-import { PdfView } from '../pdf-view/view';
+import type { PdfView } from '../pdf-view/view';
 import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
 import { SidebarCtl } from './sidebar';
 import { FileTree } from '../file-tree/tree';
@@ -68,6 +68,10 @@ export interface AppDialogsCtx {
 export function createAppDialogs(ctx: AppDialogsCtx) {
   /** 设置面板开着时切换语言：重建后重新打开，不把用户扔出设置 */
   let reopenSettings = false;
+  // 语言请求代次与在途目标：switchLanguage 用代次令作废过期分片，pendingLangTarget 供设置面板
+  // 判断「最后请求的语言」（在途请求没落地前，再次选择同一目标也要照常发起，不能按当前语言忽略）
+  let langRequestSeq = 0;
+  let pendingLangTarget: Lang | undefined;
   /** 切语言前序列化的设置表单草稿：重建对话框时恢复未保存值与原分组。 */
   let pendingSettingsDraft: SettingsFormDraft | undefined;
 
@@ -184,28 +188,62 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     if (!tab || !isRealFilePath(tab.path)) return;
     void ctx.ensurePanels().then((m: typeof import('./panels')) => m.normalizeSaveDialog({ path: tab.path, title: $tf('st.normSaveTitle', tab.path), flash, isReadOnly: () => ctx.settings.readOnlyMode === true }));
   }
-  /** 界面语言切换：就地重建 chrome（菜单/工具栏）、侧栏与视图（无页面重载） */
-  function switchLanguage(lang: Lang): void {
-    const reopen = reopenSettings;
-    reopenSettings = false;
-    setLang(lang);
-    if ('__TAURI_INTERNALS__' in window) void traySetLanguage(lang).catch(err => console.warn('tray_set_language', String(err)));
-    closeTopOverlay();
-    ctx.mountChrome();
-    ctx.mountSidebar();
-    void ctx.rebuildTree();
-    void ctx.refreshRecents(); // 重灌最近/收藏：侧栏重建后需要重新填充
-    if (ctx.sidebarCtl.isOutlineShown()) void ctx.renderOutlineInto(ctx.sidebarCtl.outlineHostEl);
-    ctx.sbLayoutKey = '\u0000'; // 哨兵：状态栏布局键不含语言，重置以强制按新语言重建
-    // 即时渲染面有未保存内容时不重挂视图（沿用旧口径：避免打断编辑态），仅 chrome/侧栏换语言
-    if (ctx.currentMarkdown?.isDirty) {
-      flash($t('msg.langChanged'));
-      ctx.render();
-    } else {
-      ctx.currentViewKey = '\u0000lang'; // 哨兵：强制重挂当前视图，使视图内文案按新语言重建
-      ctx.render();
-    }
-    if (reopen) openSettings();
+  /** 界面语言切换：词典分片就位并成功后才提交（就地重建 chrome（菜单/工具栏）、侧栏与视图，无页面重载）。
+   *  慢分片保护：以「最后请求的语言」为准——期间又发起的语言请求会作废本请求，只有最新请求可以
+   *  提交设置、关闭弹层与重建界面（过期分片晚到不得覆盖用户最后一次选择）。
+   *  请求绑定发起它的面板实例（requirePanel）：面板关闭（取消 / Esc / 换弹层）后晚到的分片被作废，
+   *  不得关闭别的弹层、不得用旧草稿重开设置。
+   *  加载失败：不切界面、不重开设置面板；设置面板经 onSettled 恢复下拉。原设置原样保留（语言只在
+   *  成功提交点落盘），提示失败但不切界面。 */
+  interface LangSwitchRequest {
+    /** 成功提交点：语言落盘、草稿暂存等只在这里发生（失败路径不触碰任何持久状态） */
+    onReady?: () => void;
+    /** 发起面板仍挂载才可提交：返回 false 时静默作废请求 */
+    requirePanel?: () => boolean;
+    /** 成功重建前再采集当前草稿（以面板此刻的表单为准，不用发起切换那一刻的旧快照） */
+    takeDraft?: () => SettingsFormDraft;
+    /** 落定回调（成功或失败；作废不回调）：设置面板用它恢复语言下拉 */
+    onSettled?: (ok: boolean) => void;
+  }
+  function switchLanguage(lang: Lang, request: LangSwitchRequest = {}): void {
+    const seq = ++langRequestSeq;
+    pendingLangTarget = lang;
+    void ensureLang(lang).then(() => {
+      if (seq !== langRequestSeq) return; // 已有更新的语言请求：过期分片不得提交任何状态
+      if (request.requirePanel && !request.requirePanel()) {
+        pendingLangTarget = undefined;
+        return; // 发起它的面板已关闭：作废请求，不提交、不重建、不重开任何弹层
+      }
+      pendingLangTarget = undefined;
+      request.onReady?.();
+      const reopen = reopenSettings;
+      reopenSettings = false;
+      setLang(lang);
+      if ('__TAURI_INTERNALS__' in window) void traySetLanguage(lang).catch(err => console.warn('tray_set_language', String(err)));
+      closeTopOverlay();
+      ctx.mountChrome();
+      ctx.mountSidebar();
+      void ctx.rebuildTree();
+      void ctx.refreshRecents(); // 重灌最近/收藏：侧栏重建后需要重新填充
+      if (ctx.sidebarCtl.isOutlineShown()) void ctx.renderOutlineInto(ctx.sidebarCtl.outlineHostEl);
+      ctx.sbLayoutKey = '\u0000'; // 哨兵：状态栏布局键不含语言，重置以强制按新语言重建
+      // 即时渲染面有未保存内容时不重挂视图（沿用旧口径：避免打断编辑态），仅 chrome/侧栏换语言
+      if (ctx.currentMarkdown?.isDirty) {
+        flash($t('msg.langChanged'));
+        ctx.render();
+      } else {
+        ctx.currentViewKey = '\u0000lang'; // 哨兵：强制重挂当前视图，使视图内文案按新语言重建
+        ctx.render();
+      }
+      if (reopen) openSettings();
+      request.onSettled?.(true);
+    }).catch((error: unknown) => {
+      if (seq !== langRequestSeq) return;
+      pendingLangTarget = undefined;
+      if (request.requirePanel && !request.requirePanel()) return; // 面板已关闭：静默作废
+      flash(errorText(error));
+      request.onSettled?.(false);
+    });
   }
   function openBackupDirectory(): void {
     void backupStats().then(stats => {
@@ -310,7 +348,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     ]);
     ihPasteSel.className = 'ih-paste';
 
-    // 凭据只读状态：仅「已安全保存（脱敏 AK）」或内存降级 / 端点解绑 / 密文损坏提示，绝不回显明文。
+    // 凭据只读状态：仅「已安全保存（脱敏 AK）」或钥匙串锁定 / 内存降级 / 端点解绑 / 密文损坏提示，绝不回显明文。
     const ihStatus = document.createElement('span');
     ihStatus.className = 'ih-status';
     const rowStatus = row($t('set.ihCredStatus'), ihStatus);
@@ -318,6 +356,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       try {
         const st = await s3CredentialsStatus();
         ihStatus.textContent = st.corrupted ? $t('set.ihCorrupt')
+          : st.locked ? $t('set.ihLocked')
           : !st.configured ? $t('set.ihNoCreds')
           : st.storageMode === 'memory-only' ? $t('set.ihMemOnly')
           : !st.targetMatched ? $t('set.ihUnbound')
@@ -517,7 +556,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     // 草稿只在同一次「切语言 → 重建」之间传递：本次打开即消费，取消/Esc 后自然丢弃。
     const draft = pendingSettingsDraft;
     pendingSettingsDraft = undefined;
-    openSettingsDialog({
+    const dialogCtx: SettingsDialogContext = {
       group: options?.group,
       focus: options?.focus,
       draft,
@@ -534,17 +573,29 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
         ctx.settings = { ...ctx.settings, rememberedCloseAction: undefined };
         void ctx.settingsSave(ctx.settings as Record<string, unknown>);
       },
-      switchLanguage: (picked, nextDraft) => {
-        ctx.settings = { ...ctx.settings, language: picked };
-        void ctx.settingsSave(ctx.settings as Record<string, unknown>);
-        pendingSettingsDraft = nextDraft;
-        reopenSettings = true;
-        switchLanguage(picked);
+      pendingLanguage: () => pendingLangTarget,
+      switchLanguage: (picked, draftFromPanel) => {
+        // 词典分片就位才提交（onReady 是唯一成功提交点）。请求绑定本面板实例：面板取消 / 关闭后
+        // 晚到的分片被作废——不关闭别的弹层、不用发起切换那一刻的旧草稿重开设置。
+        switchLanguage(picked, {
+          requirePanel: () => panelMask.isConnected,
+          takeDraft: draftFromPanel,
+          onSettled: ok => dialogCtx.onLanguageSettled?.(ok),
+          onReady: () => {
+            ctx.settings = { ...ctx.settings, language: picked };
+            void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+            pendingSettingsDraft = draftFromPanel(); // 成功重建前再采集当前草稿
+            reopenSettings = true;
+          },
+        });
       },
       save: next => {
         const locked = next.readOnlyMode === true || ctx.tabLock.has(ctx.activeTab()?.path ?? '');
         // applyFontSize compares against the previous value before updating every active view.
-        ctx.settings = { ...next, fontSize: ctx.settings.fontSize };
+        // 语言切换与下拉路径共用同一个成功提交点：分片未就位时新语言不落盘，失败时原设置原样保留
+        //（不再「先写新语言再回滚」）；其余字段照常立即生效并写盘。
+        const picked = next.language && next.language !== getLang() ? next.language : undefined;
+        ctx.settings = { ...next, fontSize: ctx.settings.fontSize, ...(picked ? { language: getLang() } : {}) };
         if (ctx.currentView instanceof ctx.EditView) ctx.currentView.setReadOnly(locked);
         // 即时渲染面的可编辑性由内核的只读标志决定：设置面板保存时要和「只读」动作一样同步过去
         ctx.currentMarkdown?.setReadOnly(locked);
@@ -557,10 +608,19 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
         if (ctx.RichDocxView && ctx.currentView instanceof ctx.RichDocxView) ctx.currentView.setPaper(ctx.settings.docxPaper === 'white' ? 'white' : 'theme');
         ctx.updateMarkers();
         ctx.applyFontSize(next.fontSize ?? 12);
-        if (next.language && next.language !== getLang()) switchLanguage(next.language);
+        if (picked) {
+          switchLanguage(picked, {
+            onSettled: ok => dialogCtx.onLanguageSettled?.(ok),
+            onReady: () => {
+              ctx.settings = { ...ctx.settings, language: picked };
+              void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+            },
+          });
+        }
         ctx.refreshViewCommands();
       },
-    });
+    };
+    const panelMask = openSettingsDialog(dialogCtx);
   }
 
   return {

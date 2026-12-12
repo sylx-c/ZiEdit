@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // 渲染预览查找栏与编辑面的统一（2026-10 用户反馈）：统一 PM 面复用统一 FindBar（MarkdownFind），
 // ▸ 展开替换 = 带当前查找词切源码形态并展开替换行（与源码同一查找体验）。渲染预览下 find.replace 由统一权限包装禁用。
 import { readFileSync } from 'node:fs';

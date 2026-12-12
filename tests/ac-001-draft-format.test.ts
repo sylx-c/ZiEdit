@@ -3,13 +3,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { shell, startShell, settle } from './shell-behavior-harness';
 import { t, tf, setLang } from '../src/common/i18n';
 
+/** 断言动作已登记再取出：壳层启动期应注册全部内置动作，未登记说明测试环境破缺，不应静默续跑。 */
+function mustAction(id: string) {
+  const def = shell.actions.get(id);
+  expect(def, `动作 ${id} 应已登记`).toBeTruthy();
+  return def!;
+}
+
 describe('草稿格式与标签编辑锁', () => {
   it('Markdown 草稿切换即时渲染，并按 md 扩展名另存', async () => {
     await startShell();
     shell.actions.run('file.newDraft');
     await settle();
     await vi.waitFor(() => expect(shell.edit).not.toBeNull(), { timeout: 10000 });
-    const path = shell.store.active().path;
+    expect(shell.store.active()).toBeTruthy();
+    const path = shell.store.active()!.path;
     shell.actions.run('view.tabLock');
     expect(shell.tabLock.has(path)).toBe(true);
     expect(shell.edit.setReadOnly).toHaveBeenCalledWith(true);
@@ -51,7 +59,7 @@ describe('草稿格式与标签编辑锁', () => {
     await vi.waitFor(() => expect(shell.actions.isEnabled('file.saveAs')).toBe(true), { timeout: 10000 });
     await shell.actions.run('file.saveAs'); // Ctrl+Shift+S 路径（草稿与 Ctrl+S 同一收口）
     await settle();
-    expect(shell.actions.get('file.saveAs').enabled()).toBe(true);
+    expect(mustAction('file.saveAs').enabled!()).toBe(true);
     expect(shell.saveDialog).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: expect.stringContaining(`${tf('draft.saveName', path.slice(8))}.md`) }));
   }, 15000);
 
@@ -81,50 +89,50 @@ describe('草稿格式与标签编辑锁', () => {
     await settle();
     // 空白草稿切成 Markdown = 即时渲染，是可编辑形态 = 编辑亮
     expect(shell.getMode()).toBe('wysiwyg');
-    expect(shell.actions.get('view.tabEdit').checked!()).toBe(true);
-    expect(shell.actions.get('view.tabLock').checked!()).toBe(false);
+    expect(mustAction('view.tabEdit').checked!()).toBe(true);
+    expect(mustAction('view.tabLock').checked!()).toBe(false);
     // 源码视图同样是编辑面
     shell.actions.run('view.mdSource');
     await settle();
     expect(shell.getMode()).toBe('edit');
-    expect(shell.actions.get('view.tabEdit').checked!()).toBe(true);
+    expect(mustAction('view.tabEdit').checked!()).toBe(true);
     shell.actions.run('view.mdWysiwyg');
     await settle();
     expect(shell.getMode()).toBe('wysiwyg');
-    expect(shell.actions.get('view.tabEdit').checked!()).toBe(true);
+    expect(mustAction('view.tabEdit').checked!()).toBe(true);
     // 切渲染预览 → 只读亮（隐藏源承载 EditView 不得点亮「编辑」）
     shell.actions.run('view.mdPreview');
     await settle();
     expect(shell.getMode()).toBe('md');
-    expect(shell.actions.get('view.tabEdit').checked!()).toBe(false);
-    expect(shell.actions.get('view.tabLock').checked!()).toBe(true);
+    expect(mustAction('view.tabEdit').checked!()).toBe(false);
+    expect(mustAction('view.tabLock').checked!()).toBe(true);
     // 点「编辑」→ 源码视图，编辑亮
     shell.actions.run('view.tabEdit');
     await settle();
     expect(shell.getMode()).toBe('edit');
-    expect(shell.actions.get('view.tabEdit').checked!()).toBe(true);
-    expect(shell.actions.get('view.tabLock').checked!()).toBe(false);
+    expect(mustAction('view.tabEdit').checked!()).toBe(true);
+    expect(mustAction('view.tabLock').checked!()).toBe(false);
     // 点「只读」→ 切回渲染预览（不再原地加锁不动）
     shell.actions.run('view.tabLock');
     await settle();
     expect(shell.getMode()).toBe('md');
-    expect(shell.actions.get('view.tabLock').checked!()).toBe(true);
+    expect(mustAction('view.tabLock').checked!()).toBe(true);
   });
 
   it('纯文本（非 Markdown）点「只读」仍为会话级锁，不切形态', async () => {
     await startShell();
     shell.actions.run('file.newDraft');
     await settle();
-    expect(shell.actions.get('view.tabEdit').checked!()).toBe(true);
+    expect(mustAction('view.tabEdit').checked!()).toBe(true);
     shell.actions.run('view.tabLock');
     await settle();
     expect(shell.tabLock.has(shell.store.active()!.path)).toBe(true);
     expect(shell.getMode()).toBe('edit'); // 形态不变，锁编辑
-    expect(shell.actions.get('view.tabLock').checked!()).toBe(true);
+    expect(mustAction('view.tabLock').checked!()).toBe(true);
     shell.actions.run('view.tabEdit');
     await settle();
     expect(shell.tabLock.has(shell.store.active()!.path)).toBe(false);
-    expect(shell.actions.get('view.tabEdit').checked!()).toBe(true);
+    expect(mustAction('view.tabEdit').checked!()).toBe(true);
   });
 
   it('纯文本草稿另存为默认「文本N.txt」（序号与标签同号）', async () => {

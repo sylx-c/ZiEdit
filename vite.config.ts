@@ -1,16 +1,11 @@
 import { defineConfig } from "vite";
-// @ts-expect-error type error without @types/node package
+import os from "node:os";
 import process from "node:process";
-// @ts-expect-error type error without @types/node package
 import { execSync } from "node:child_process";
 import tauriConf from "./src-tauri/tauri.conf.json" with { type: "json" };
-// @ts-expect-error 本项目未安装 Node 类型，脚本由 Vite 的 Node 环境执行。
 import { syncPdfjsAssets } from "./scripts/sync-pdfjs-assets.mjs";
-// @ts-expect-error 构建插件由 Vite 的 Node 环境执行。
 import { syncMathFont } from "./scripts/sync-math-font.mjs";
-// @ts-expect-error 构建插件由 Vite 的 Node 环境执行。
 import { codeMirrorParserBudget } from "./scripts/codemirror-parser-budget.mjs";
-// @ts-expect-error Build-time legal provenance plugin uses Node APIs.
 import { licenseBuildInventory } from "./scripts/license-build-inventory.mjs";
 const host = process.env.TAURI_DEV_HOST;
 
@@ -28,7 +23,8 @@ function gitSha(): string {
 // https://vite.dev/config/
 export default defineConfig(() => ({
   // (2026-10-29 ac-011) dev/build 均从同源 public 目录供应 PDF 解码资产。
-  plugins: [licenseBuildInventory(process.cwd()), codeMirrorParserBudget(), { name: 'sync-offline-assets', buildStart() { syncPdfjsAssets(); syncMathFont(); execSync('node scripts/verify-font-licenses.mjs', { stdio: 'inherit' }); if (process.env.ZIEDIT_CHANNEL === 'release') execSync('node scripts/verify-license-compliance.mjs', { stdio: 'inherit' }); } }],
+  // Vitest 单元测试不打包离线资产，跳过重复同步与字体许可子进程扫描（许可门禁由独立脚本与构建流程把关）。
+  plugins: [licenseBuildInventory(process.cwd()), codeMirrorParserBudget(), { name: 'sync-offline-assets', buildStart() { if (process.env.VITEST) return; syncPdfjsAssets(); syncMathFont(); execSync('node scripts/verify-font-licenses.mjs', { stdio: 'inherit' }); if (process.env.ZIEDIT_CHANNEL === 'release') execSync('node scripts/verify-license-compliance.mjs', { stdio: 'inherit' }); } }],
   // 开发态也经过同一预算补丁，不能由依赖预打包绕开 transform。
   optimizeDeps: {
     entries: ['index.html'],
@@ -49,26 +45,46 @@ export default defineConfig(() => ({
     __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
     __BUILD_CHANNEL__: JSON.stringify(process.env.ZIEDIT_CHANNEL === "release" ? "release" : "dev"),
   },
-  // 验收测试按子 PRD 的 AC 编号命名放 tests/（目录契约）
+  // 验收测试按功能组命名放 tests/
   test: {
-    maxWorkers: 4,
+    maxWorkers: process.env.CI ? 4 : Math.max(4, Math.min(8, os.availableParallelism() - 2)),
     // 重型 JSDOM / ProseMirror 套件在并行运行或较慢机器上会超过 5s 默认超时被误杀；
     // 统一放宽到 15s（用例自身的挂起仍会失败，只是不再被默认值提前掐断）。
     // 云端 CI 的 runner 核少且与其它作业并行，同一批重型用例比本机慢 3–5 倍，15 秒会把真实工作量当成挂起掐断；
     // 只在 CI 把上限放宽到 60 秒——真正的挂起照样会失败，用例的断言一条不变
     testTimeout: process.env.CI ? 60_000 : 15000,
-    include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
     setupFiles: ["tests/setup.ts"],
     // 仅放行 styles.css 的 ?raw 原文读取（spacing-contract 契约绑定测试）；
     // 其余 CSS 导入仍按默认置空，不影响既有测试。
     css: { include: [/styles\.css\?raw/] },
+    // 绝大部分套件走 vmThreads 复用 VM 上下文（把 200+ 文件 JSDOM 冷启从 ~300s 压到 ~5s）；
+    // 动态 import('pdfjs-dist/legacy/build/pdf.mjs') + vi.mock 的 2 个 PDF 套件保留 threads 测试池以保证 mock 语义一致。
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "unit",
+          pool: "vmThreads",
+          include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
+          exclude: ["tests/ac-011-pdf-pager.test.ts", "tests/ac-018-pdf-textlayer.test.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "pdf-dynamic-mock",
+          pool: "threads",
+          include: ["tests/ac-011-pdf-pager.test.ts", "tests/ac-018-pdf-textlayer.test.ts"],
+        },
+      },
+    ],
   },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
-  worker: { format: 'es' },
+  worker: { format: 'es' as const },
   build: {
     // 代码分割：把大体积第三方依赖拆为独立 chunk，避免单 chunk 超阈值警告、改善缓存与首屏
     // 注意：本项目 Vite 8 底层为 rolldown，manualChunks 须为函数形式
@@ -80,6 +96,9 @@ export default defineConfig(() => ({
       output: {
         manualChunks(id: string) {
           if (id.includes('node_modules/@codemirror/lang-')) return undefined;
+          // ProseMirror 子包聚合：内核拆得很碎，放任自动拆块会碎片化成一堆小 chunk，
+          // 聚合成单块既改善缓存也便于首屏预算核算（PM 整体只在渲染面动态入口出现）
+          if (id.includes('node_modules/prosemirror')) return 'prosemirror';
           const lezer = /node_modules\/@lezer\/([^/]+)/.exec(id);
           if (lezer && !['common', 'lr', 'highlight'].includes(lezer[1]!)) return undefined;
           if (id.includes('node_modules/@codemirror') || id.includes('node_modules/@lezer')) {

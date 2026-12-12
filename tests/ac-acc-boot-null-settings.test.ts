@@ -4,7 +4,6 @@
 // 验收缺陷 D2 回归：render() 编辑分支必须兜底 currentEncoding 失败（文件被删后的
 // 会话恢复/标签切换曾产生未处理 Promise 拒绝"无法确定原编码"）。
 import { expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { shell, startShell, settle } from './shell-behavior-harness';
 import { EditorState } from '@codemirror/state';
 import { DEFAULT_SETTINGS, settingsLoad } from '../src/common/ipc';
@@ -62,10 +61,12 @@ it('非 Markdown 文本切标签后向重挂编辑面恢复选区与滚动（暂
   shell.tabLock.add(path); // 影响视图构造的设置在暂存期间变化 → 暂存作废，按缓冲重挂
   shell.store.activate(shell.store.tabs.findIndex((tab: { path: string }) => tab.path === path));
   await settle();
-  expect(shell.edit.opts.buffer.state).toBe(state);
-  expect(shell.edit.opts.buffer.state.selection.main.anchor).toBe(2);
-  expect(shell.edit.opts.buffer.state.selection.main.head).toBe(9);
-  expect(shell.edit.opts.buffer.scrollTop).toBe(237);
+  // 暂存失效后按缓冲重挂：view-router 组装的缓冲记录携带整个 CM 状态与滚动值（替身 opts 里按 unknown 传递，这里恢复它的形状）
+  const buffer = shell.edit.opts.buffer as { state: EditorState; scrollTop: number };
+  expect(buffer.state).toBe(state);
+  expect(buffer.state.selection.main.anchor).toBe(2);
+  expect(buffer.state.selection.main.head).toBe(9);
+  expect(buffer.scrollTop).toBe(237);
 });
 
 it('重载/切码哨兵换挂不得把旧缓冲写回恢复挂起（D3+F1 回归）', () => {

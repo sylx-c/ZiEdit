@@ -7,8 +7,9 @@
    （正文列随容器收缩并允许断词，宽表格、长代码、公式与图片各自在卡片内横向滚动）。
    ::-webkit-scrollbar 规则只作旧引擎回退，与 .cm-scroller 同一写法。
    滚动容器本身、position:relative、overflow:auto 都不变：链接卡、表格工具条与行内公式的编辑卡都绝对定位在它上面。 */
-.md-pm-scroll{flex:1;min-height:0;overflow:auto;user-select:text;overscroll-behavior:contain;scrollbar-width:none}
+.md-pm-scroll{flex:1;min-height:0;overflow:auto;user-select:text;overscroll-behavior:contain;scrollbar-width:none;position:relative}
 .md-pm-scroll::-webkit-scrollbar{width:0;height:10px}
+.md-pm-scroll::-webkit-scrollbar:vertical{width:0;display:none}
 .md-pm-scroll::-webkit-scrollbar-corner{background:transparent}
 .md-pm-scroll::-webkit-scrollbar-thumb:horizontal{
   background:var(--scrollbar);border-radius:5px;
@@ -21,11 +22,16 @@
   /* 代码块双态（静态 <pre> 与内嵌 CM）共用的排版令牌：字号随正文联动，行高锁整像素，
      内边距与底栏高度也只从这里取——两态不再各自写死数值。 */
   --md-code-fs:calc(var(--md-fs-pm,15px) * 13 / 15);
-  --md-code-lh:round(nearest,calc(var(--md-code-fs) * 1.6),1px);
+  --md-code-lh:calc(var(--md-code-fs) * 1.6);
   --md-code-py:14px;
   --md-code-px:16px;
   --md-code-pr:68px;
   --md-code-footer-h:24px}
+/* 行高锁整像素要用到较新的 CSS 数学函数 round()：不支持它的渲染内核里，写进自定义属性的 round() 会在代入时
+   失效，所以上一条规则先给回退值，只有确认支持时才换成整像素锁定。 */
+@supports (height:round(nearest,1px,1px)){
+  .md-prose{--md-code-lh:round(nearest,calc(var(--md-code-fs) * 1.6),1px)}
+}
 .md-prose > :first-child{margin-top:0}
 .md-prose p{margin:0.6em 0}
 .md-prose :is(h1,h2,h3,h4,h5,h6){font-weight:600;line-height:1.3;margin:1.4em 0 0.6em}
@@ -36,13 +42,12 @@
 .md-prose ul,.md-prose ol{padding-left:1.6em;margin:0.5em 0}
 .md-prose li{margin:0.2em 0}
 .md-prose li > :is(ul,ol){margin:0.1em 0}
-.md-prose blockquote{margin:0.8em 0;padding:2px 0 2px 14px;border-left:3.5px solid var(--accent);color:var(--muted)}
+.md-prose blockquote{margin:0.8em 0;padding:2px 0 2px 14px;border-left:3.5px solid var(--accent);color:var(--muted);background:transparent;background:color-mix(in srgb,var(--accent) 3%,transparent);border-radius:0 4px 4px 0}
 .md-prose blockquote > :first-child{margin-top:0}
 .md-prose blockquote > :last-child{margin-bottom:0}
-.md-prose blockquote{background:color-mix(in srgb,var(--accent) 3%,transparent);border-radius:0 4px 4px 0}
 /* ── 提示块：左侧强调色条 + 独立的标题行（几何图标 + 彩色类型名）+ 正文区，正文不与标题重叠 ── */
 .md-prose [data-callout]{--callout-color:var(--c-blue);margin:14px 0;padding:2px 16px 2px 14px;border-left:3.5px solid var(--callout-color);
-  border-radius:0 6px 6px 0;background:color-mix(in srgb,var(--callout-color) 8%,var(--bg));color:var(--fg);position:relative}
+  border-radius:0 6px 6px 0;background:var(--bg);background:color-mix(in srgb,var(--callout-color) 8%,var(--bg));color:var(--fg);position:relative}
 .md-prose .md-callout-title{display:flex;align-items:center;gap:7px;margin:8px 0 0;color:var(--callout-color);font-size:12px;font-weight:600;line-height:1.6}
 .md-prose .md-callout-icon{display:inline-flex;flex:none;width:15px;height:15px}
 .md-prose .md-callout-icon svg{display:block;width:15px;height:15px}
@@ -77,7 +82,7 @@
 .md-prose [data-footnote-ref]:hover{text-decoration:underline}
 .md-prose .md-footnote-back{position:absolute;right:6px;bottom:4px;width:22px;height:22px;padding:0;border:0;border-radius:4px;background:transparent;
   color:var(--accent);font-size:14px;line-height:22px;cursor:pointer;opacity:.75}
-.md-prose .md-footnote-back:is(:hover,:focus-visible){opacity:1;background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.md-prose .md-footnote-back:is(:hover,:focus-visible){opacity:1;background:var(--hover);background:color-mix(in srgb,var(--accent) 12%,transparent)}
 .md-prose :is([data-footnote-ref],.md-footnote-back):focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 /* ── 目录（[TOC]）：层级列表，条目可点跳转；标题很多时限高、在目录内滚动 ── */
 .md-prose .md-toc{max-height:50vh;margin:14px 0;padding:8px 4px 8px 0;overflow:auto;font-size:.95em}
@@ -94,7 +99,10 @@
 .md-prose .md-task-item{position:relative}
 .md-prose .md-task-check{position:absolute;left:-1.5em;top:calc(.85em - 7px);box-sizing:border-box;width:14px;height:14px;margin:0;padding:0;
   appearance:none;-webkit-appearance:none;display:inline-grid;place-content:center;border:1.5px solid var(--border-strong);border-radius:3px;background:var(--bg);cursor:pointer}
-.md-prose .md-task-check::before{content:'';width:7px;height:4px;border-style:solid;border-color:var(--bg);border-width:0 0 2px 2px;transform:translate(1px,-1px) rotate(-45deg);opacity:0}
+/* 对勾用矢量 SVG mask 上色：125% 等分数缩放下不再有 rotate 边框的半像素抖动 */
+.md-prose .md-task-check::before{content:'';width:10px;height:10px;background-color:var(--accent-fg);opacity:0;
+  -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.6 5.4 4.2 8 8.6 2.2' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px 10px no-repeat;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.6 5.4 4.2 8 8.6 2.2' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 10px 10px no-repeat}
 .md-prose .md-task-check:checked{border-color:var(--accent);background:var(--accent)}
 .md-prose .md-task-check:checked::before{opacity:1}
 .md-prose .md-task-check:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -139,16 +147,15 @@
 .md-prose th{background:var(--md-table-head-bg);font-weight:600;text-align:left}
 /* 奇数行温和分层；表头行由 th 规则单独铺底。 */
 .md-prose tbody tr:nth-child(odd) > td{background:var(--md-table-stripe-bg)}
-.md-table-head-dark .md-prose th{background:color-mix(in srgb,var(--fg) 8%,var(--md-table-head-dark));color:color-mix(in srgb,var(--md-table-head-ink) 90%,var(--bg))}
+.md-table-head-dark .md-prose th{background:var(--md-table-head-dark);background:color-mix(in srgb,var(--fg) 8%,var(--md-table-head-dark));color:var(--md-table-head-ink);color:color-mix(in srgb,var(--md-table-head-ink) 90%,var(--bg))}
 .md-prose :is(th,td) > :first-child{margin-top:0}
 .md-prose :is(th,td) > :last-child{margin-bottom:0}
 .md-prose :is(th,td) p{margin:0.2em 0}
-.md-prose .selectedCell:after{content:'';position:absolute;inset:0;background:color-mix(in srgb,var(--accent) 14%,transparent);pointer-events:none}
+.md-prose .selectedCell:after{content:'';position:absolute;inset:0;background:var(--accent-soft);background:color-mix(in srgb,var(--accent) 14%,transparent);pointer-events:none}
 .md-prose .tableWrapper{overflow-x:auto}
 .md-prose[data-editable="false"] table{cursor:text}
 
 /* 零位移悬浮工具条：绝对定位覆盖在滚动容器上，不占文档流；按下不夺焦 */
-.md-pm-scroll{position:relative}
 .md-table-toolbar{position:absolute;z-index:4;display:flex;align-items:center;gap:2px;padding:3px 4px;border:1px solid var(--border);
   border-radius:6px;background:var(--chrome);box-shadow:0 2px 8px oklch(0 0 0 / 0.14);user-select:none}
 .md-table-toolbar[hidden]{display:none}
@@ -157,7 +164,7 @@
   color:var(--fg);cursor:pointer;font-family:inherit;font-size:11px;line-height:20px;white-space:nowrap}
 .md-table-btn:hover{border-color:var(--border);background:var(--surface-2);color:var(--accent)}
 /* 当前列的对齐：三向对齐里与之一致的那一枚点亮；复制表格的结果短暂标在按钮上 */
-.md-table-btn.is-active{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.md-table-btn.is-active{border-color:var(--accent);background:var(--accent-soft);background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
 .md-table-btn[data-copy-state="copied"]{color:var(--c-green);border-color:var(--c-green)}
 .md-table-btn[data-copy-state="error"]{color:var(--c-red);border-color:var(--c-red)}
 
@@ -171,7 +178,7 @@
 .md-render-source{display:block;box-sizing:border-box;width:min(100%,800px);min-height:3.5em;padding:7px 9px;border:1px solid var(--border);border-radius:5px;background:var(--surface-2);color:var(--fg);font:12px/1.5 var(--mono)}
 .md-render-source[hidden]{display:none}
 .md-render-error{display:block;color:var(--c-red);font-size:12px}
-.md-render-node .md-render-issue{display:block;margin-top:4px;padding:3px 8px;border-radius:4px;background:color-mix(in srgb,var(--c-red) 10%,transparent);color:var(--c-red);font-size:12px;line-height:1.5}
+.md-render-node .md-render-issue{display:block;margin-top:4px;padding:3px 8px;border-radius:4px;background:transparent;background:color-mix(in srgb,var(--c-red) 10%,transparent);color:var(--c-red);font-size:12px;line-height:1.5}
 .md-render-node .md-render-issue[hidden]{display:none}
 /* 行内公式的编辑卡：锚定在公式下方的浮动小卡，不占行内排版，段落行高不变 */
 .md-math-card{position:absolute;left:0;top:calc(100% + 4px);z-index:5;display:flex;flex-direction:column;box-sizing:border-box;width:min(340px,80vw);padding:6px;
@@ -180,7 +187,7 @@
 .md-math-card .md-render-source{width:100%;min-height:2.2em;max-height:9em;padding:4px 6px;resize:none;background:var(--bg)}
 .md-math-card .md-render-issue{margin-top:0}
 .md-image-node{display:inline-block;position:relative;max-width:100%;vertical-align:middle;border:1px solid transparent;border-radius:4px}
-.md-image-node.ProseMirror-selectednode{border-color:var(--accent);outline:2px solid color-mix(in srgb,var(--accent) 24%,transparent)}
+.md-image-node.ProseMirror-selectednode{border-color:var(--accent);outline:2px solid var(--accent);outline:2px solid color-mix(in srgb,var(--accent) 24%,transparent)}
 .md-image{display:block;max-width:100%;height:auto;object-fit:contain}
 .md-image-status{display:block;color:var(--muted);font-size:11px}
 /* 按本征尺寸占位的加载态（nodeviews/image.ts syncSize）：加载提示覆盖在占位盒上、不占版面——占位盒就是出图后的高度，迟到出图不挪动其下正文 */

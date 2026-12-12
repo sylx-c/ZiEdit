@@ -19,7 +19,7 @@ import { sameDiskBaseline, type ExternalChangeCoordinator } from './external-cha
 import { serializeBufferedSave, type DiskBaseline } from '../common/editor-buffer';
 import { dlgAlert, dlgConfirm, dlgPrompt, flash, overlayDialog, type OverlayMask } from './chrome';
 import { closeActionFor } from './autosave';
-import { errorText, t as $t, tf as $tf } from '../common/i18n';
+import { errorText, t as $t, tf as $tf, getLang } from '../common/i18n';
 import { normLocal, dirOf, isRealFilePath, joinPath } from '../common/paths';
 import { resolveNewDocSaveDir } from '../common/save-location';
 import type { MarkdownSurface as MarkdownSurfaceT } from '../markdown-view/pm/view';
@@ -28,7 +28,7 @@ import type { EditView as EditViewT, EditStatus } from '../text-view/edit';
 import type { CsvView as CsvViewT, CsvView } from '../csv-view/table';
 import type { CompareView as CompareViewT } from '../compare-view/view';
 import type { ImageView as ImageViewT } from '../image-view/view';
-import { PdfView } from '../pdf-view/view';
+import type { PdfView } from '../pdf-view/view';
 import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
 import { type SessionField, DocumentSessionStore, type SourceBuffers, type SessionFlag, type DocumentSession } from './document-session';
 import type { MarkdownKernel } from '../markdown-view/pm/kernel';
@@ -38,8 +38,8 @@ import { ViewParking } from './view-lifecycle';
 import type { ParkedView } from './view-router';
 import { TabStore } from '../common/state';
 import { viewModules as vm } from './view-modules';
-import { buildExportIr, ExportIrTooLargeError } from '../markdown-view/export-ir';
-import { createExportFigureRenderer, rasterizeIrForDocx } from '../markdown-view/export-figures';
+// 导出 IR 与图片提取渲染器按需动态加载（见 exportMarkdown）：两者拖带 markdown-it / 图片解码链路，
+// 不得进入首屏静态闭包。
 // ---- ctx 类型（依据 app.ts 的注入字面量生成，成员随拆分自动更新；改名/收窄请改 app.ts 的绑定）----
 export interface FileOpsCtx {
   CsvView: import('./view-modules').ViewModules['CsvView'];
@@ -269,12 +269,25 @@ export function createFileOps(ctx: FileOpsCtx) {
       if (!target)
         return false; // 取消：静默返回，不产生任何文件
       flash($t('export.preparing'));
+      // 按需加载导出链路：ExportIrTooLargeError 经已加载模块取用，catch 里不重复发起网络/磁盘外的加载
+      const mods = await Promise.all([
+        import('../markdown-view/export-ir'),
+        import('../markdown-view/export-figures'),
+      ]).catch(error => {
+        dlgAlert($tf('export.fail', errorText(error)), $t('export.failTitle'));
+        return null;
+      });
+      if (!mods) return false;
+      const [irMod, figMod] = mods;
       try {
-        // 最新正文：活动源码编辑面优先（切到源码后 PM 内核不再跟随编辑），其次渲染面内核；
-        // 都没有时（如超限 Markdown 的流式查看面）按标签编码从磁盘整读，读不到就失败——绝不按空文档导出。
+        // 最新正文按文档会话取，与标签是否仍在前台无关（等分片期间用户可以切走标签）：活动源码编辑面 →
+        // 会话里的源码缓冲 → 渲染面内核；都没有时（如超限 Markdown 的流式查看面）按标签编码从磁盘整读，
+        // 读不到就失败——绝不按空文档导出，也不拿磁盘旧版顶替内存里的新正文。
         const live = ctx.activeTab()?.path === tab.path && ctx.currentView instanceof ctx.EditView ? ctx.currentView.getContent() : undefined;
-        const rich = ctx.documents.getMarkdownContent(tab.path);
-        let source = live ?? (rich?.kind === 'rich' ? rich.kernel.getMarkdown() : undefined);
+        const content = ctx.documents.getMarkdownContent(tab.path);
+        let source = live
+          ?? (content?.kind === 'source' ? content.buffer.state.sliceDoc() : undefined)
+          ?? (content?.kind === 'rich' ? content.kernel.getMarkdown() : undefined);
         if (source === undefined) {
           if (!real) {
             dlgAlert($tf('export.fail', tab.path), $t('export.failTitle'));
@@ -288,14 +301,16 @@ export function createFileOps(ctx: FileOpsCtx) {
             return false;
           }
         }
-        let ir = await buildExportIr(source, { title: stem, docPath: real ? tab.path : null, renderFigures: createExportFigureRenderer() });
-        if (kind === 'docx') ir = await rasterizeIrForDocx(ir);
+        let ir = await irMod.buildExportIr(source, { title: stem, docPath: real ? tab.path : null, renderFigures: figMod.createExportFigureRenderer() });
+        if (kind === 'docx') ir = await figMod.rasterizeIrForDocx(ir);
+        // 提示块标题等导出文案随界面语言输出；后端缺省时按已保存设置兜底
+        ir.language = getLang();
         const result = await (kind === 'docx' ? exportMarkdownDocx : exportMarkdownPdf)(ir, target);
         exportDoneDialog(target, result);
         return true;
       }
       catch (err) {
-        dlgAlert(err instanceof ExportIrTooLargeError ? $t('export.tooLarge') : $tf('export.fail', errorText(err)), $t('export.failTitle'));
+        dlgAlert(err instanceof irMod.ExportIrTooLargeError ? $t('export.tooLarge') : $tf('export.fail', errorText(err)), $t('export.failTitle'));
         return false;
       }
     },

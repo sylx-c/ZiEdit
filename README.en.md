@@ -41,7 +41,7 @@ Everything runs locally with no account required and no telemetry. Network acces
 | CSV / TSV | Table edit / Source | In-place cell editing up to 10 MiB, switchable delimiters, rectangular selection, and in-table search; larger files open read-only |
 | Images | Read-only | Zoom, rotate, and original-file copy for PNG, JPG, GIF, WebP, BMP, and SVG |
 | PDF | Read-only | Continuous full-page rendering, selectable text layer, full-text search, bookmark outlines, zoom, rotation, and page thumbnails |
-| Office documents | Read-only | Word (`.docx`, etc.) layout pagination & revision details; Excel (`.xlsx`, etc.) sheet tabs & frozen headers; Presentations (`.pptx`, etc.) slide cards; plus legacy & open formats (`.doc`, `.xls`, `.ppt`, etc.) |
+| Office documents | Read-only | Word (`.docx`, etc.) layout pagination & revision details; Excel (`.xlsx`, etc.) sheet tabs & frozen headers; Presentations (`.pptx`, etc.) slide cards; plus legacy & open formats (`.doc`, `.xls`, etc.) |
 
 For keyboard shortcuts, credential storage details, encoding rules, and full walkthroughs, see the [User Guide](docs/USER-GUIDE.md#ziedit-user-guide).
 

@@ -21,9 +21,10 @@ use std::time::{Duration, Instant};
 pub const MAX_WATCHED_DIRS: usize = 16;
 /// 尾部防抖窗口：静默该时长后才推送合并后的变更目录
 pub const WATCH_DEBOUNCE_MS: u64 = 300;
-/// 非 Windows 轮询周期（事件驱动不可用时以浅层签名差分兜底）
+/// 非 Windows 轮询周期（事件驱动不可用时以浅层签名差分兜底）。取 500ms：加上 300ms 防抖窗口，
+/// 终端里的增、删、改名 1 秒内就能同步到文件树；每轮只读各目录的一层目录项，开销可以忽略。
 #[cfg(not(windows))]
-const POLL_INTERVAL_MS: u64 = 2500;
+const POLL_INTERVAL_MS: u64 = 500;
 
 /// 已通过设备路径 / 符号链接 / 目录校验的规范路径集合（长度 <= [`MAX_WATCHED_DIRS`]）
 pub struct WatchedDirSet {
@@ -257,9 +258,10 @@ fn is_link_like(meta: &std::fs::Metadata) -> bool {
     meta.file_type().is_symlink()
 }
 
-/// 浅层签名条目：`(名称, 是否目录, 修改时间毫秒, 长度)`
+/// 浅层签名条目：`(名称, 是否目录)`。修改时间与长度不进签名：保存已有文件只改内容，
+/// 目录里没有增、删、改名，不该让轮询把它当成外部变更去刷新整棵文件树。
 #[cfg(any(not(windows), test))]
-type ShallowEntry = (std::ffi::OsString, bool, u64, u64);
+type ShallowEntry = (std::ffi::OsString, bool);
 
 /// 非递归浅层签名：仅直接子项，跳过符号链接子项；按名称排序保证可比。
 #[cfg(any(not(windows), test))]
@@ -275,13 +277,7 @@ fn shallow_signature(dir: &Path) -> Vec<ShallowEntry> {
         if is_link_like(&meta) {
             continue;
         }
-        let modified_ms = meta
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|elapsed| elapsed.as_millis() as u64)
-            .unwrap_or(0);
-        out.push((entry.file_name(), meta.is_dir(), modified_ms, meta.len()));
+        out.push((entry.file_name(), meta.is_dir()));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
@@ -709,6 +705,15 @@ mod tests {
 
         std::fs::remove_file(root.join("b.txt")).unwrap();
         assert_eq!(shallow_signature(&root), baseline, "删除后回到基线签名");
+        // 保存正文：只改内容（长度与修改时间都会变），签名不变
+        std::fs::write(root.join("c.txt"), b"first").unwrap();
+        let saved = shallow_signature(&root);
+        std::fs::write(root.join("c.txt"), b"a much longer second version").unwrap();
+        assert_eq!(shallow_signature(&root), saved, "保存已有文件不改变签名");
+        // 同名条目由文件变成目录：类型变了，签名必须变
+        std::fs::remove_file(root.join("c.txt")).unwrap();
+        std::fs::create_dir(root.join("c.txt")).unwrap();
+        assert_ne!(shallow_signature(&root), saved, "文件变目录必须改变签名");
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -28,7 +28,7 @@ describe('001 文件树并发重建竞态', () => {
     const a = tree.render();   // A：挂起于 listDir（同构 boot 479 的 void rebuildTree）
     const b = tree.refresh();  // B：清 allRows 重渲（同构 boot 5242 的 await rebuildTree）
     await Promise.all([a, b]);
-    const rows = [...host.querySelectorAll('.tr')];
+    const rows = [...host.querySelectorAll<HTMLElement>('.tr')];
     expect(rows.length).toBe(3); // 根 + a.txt + sub（无重复、无游离）
     tree.setActive('E:\\t\\a.txt', { reveal: true });
     const aRow = rows.find(r => r.title === 'E:\\t\\a.txt');

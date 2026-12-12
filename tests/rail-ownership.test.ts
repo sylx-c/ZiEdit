@@ -28,7 +28,7 @@ vi.mock('../src/markdown-view/pm/view', () => ({
   MarkdownSurface: pm.MarkdownSurface,
 }));
 
-import { shell, startShell, settle } from './shell-behavior-harness';
+import { shell, startShell, settle, type ShellEditDouble } from './shell-behavior-harness';
 import { openFile, settingsLoad } from '../src/common/ipc';
 import { Minimap } from '../src/text-view/minimap';
 
@@ -48,7 +48,7 @@ beforeEach(() => {
   shell.deferReady = false;
   shell.pendingReady.length = 0;
   shell.EditViewImpl = null;
-  shell.edit = null;
+  shell.edit = null as unknown as ShellEditDouble; // 用例间隔离：清掉最近登记的编辑面替身（与夹具自身的初值同法）
   pm.surface = null;
   pm.scroll.top = 0; pm.scroll.height = 2000; pm.scroll.viewport = 600;
   pm.MarkdownSurface.mockReset();
@@ -81,7 +81,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 /** 载入含右轨的骨架并打开一个 Markdown 文件（外壳默认把语言设为 null，这里按扩展名识别）。 */
 async function openMarkdown(): Promise<void> {
   await startShell({ rail: true });
-  vi.mocked(openFile).mockImplementation(async path => ({ path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false }));
+  vi.mocked(openFile).mockImplementation(async path => ({ path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false }));
   shell.cli(['C:\\doc.md']);
   await settle();
 }
@@ -276,7 +276,7 @@ describe('US3 缩略图开关在所有文本类形态下一致生效', () => {
     await settle(); flushFrames();
     expect(mapOf().style.display).toBe('none');
     expect(trackOf().style.display).toBe('');
-    expect(shell.actions.get('view.minimap').checked?.()).toBe(true);
+    expect(shell.actions.get('view.minimap')!.checked?.()).toBe(true);
     // 内容溢出后地图恢复显示
     pm.scroll.height = 2000;
     pm.surface!.onScroll(); flushFrames();

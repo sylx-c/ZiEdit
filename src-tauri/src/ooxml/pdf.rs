@@ -1,6 +1,10 @@
 //! Minimal offline PDF text-object reader; deliberately not a layout/font engine.
 use super::{PackageReader, Result, TEXT_LIMIT, WINDOW_BYTES, docx::Document};
-use std::io::{BufRead, BufReader, Read};
+use flate2::read::ZlibDecoder;
+use std::io::{BufRead, BufReader, Cursor, Read};
+
+/// 单个流的原始压缩字节上限：超过即在读入之前拒绝
+const MAX_COMPRESSED_STREAM: usize = 20 * 1024 * 1024;
 
 fn byte(r: &mut impl Read) -> Result<Option<u8>> {
     let mut b = [0];
@@ -145,20 +149,386 @@ fn decode(bytes: &[u8]) -> Result<String> {
         Ok(bytes.iter().map(|&b| char::from(b)).collect())
     }
 }
+
+/// 一个内容流的抽取状态：文本对象开关、待显示的字符串与累计正文。
+/// 未压缩的流直接从文件读记号，解压后的流从内存读记号，共用同一套算子处理
+#[derive(Default)]
+struct Content {
+    text: bool,
+    pending: String,
+    output: String,
+}
+impl Content {
+    /// 显示用字符串（`(...)` 或 `<...>`）：只在文本对象里累积，直到显示算子把它写进正文
+    fn push_text(&mut self, bytes: &[u8]) -> Result<()> {
+        if self.text {
+            self.pending.push_str(&decode(bytes)?);
+        }
+        Ok(())
+    }
+    /// 内容流里的一个词元
+    fn operator(&mut self, w: &[u8]) {
+        match w {
+            b"BT" => {
+                self.text = true;
+                self.pending.clear();
+            }
+            b"ET" if self.text => {
+                self.text = false;
+                self.pending.clear();
+                if !self.output.ends_with('\n') {
+                    self.output.push('\n');
+                }
+            }
+            b"Tj" | b"TJ" if self.text => {
+                self.output.push_str(&self.pending);
+                self.pending.clear();
+            }
+            // 引用形式的文本显示算子：' = 换行后显示，" = 设字/词间距后显示（间距值不参与文本）
+            b"'" if self.text => {
+                if !self.output.is_empty() && !self.output.ends_with('\n') {
+                    self.output.push('\n');
+                }
+                self.output.push_str(&self.pending);
+                self.pending.clear();
+            }
+            b"\"" if self.text => {
+                self.output.push_str(&self.pending);
+                self.pending.clear();
+            }
+            b"Td" | b"TD" | b"T*" if self.text => {
+                self.pending.clear();
+                if !self.output.ends_with('\n') {
+                    self.output.push('\n');
+                }
+            }
+            b"[" | b"]" => {}
+            // 文本对象里的其它非数值词元（字体名、图形状态算子）不是待显示的文本
+            _ if self.text
+                && std::str::from_utf8(w)
+                    .ok()
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .is_none() =>
+            {
+                self.pending.clear();
+            }
+            _ => {}
+        }
+    }
+    /// 正文与待显示文本的合计不超过文本上限
+    fn check_limit(&self) -> Result<()> {
+        if self.output.len() + self.pending.len() > TEXT_LIMIT {
+            return Err("PDF_TEXT_LIMIT:10MiB".into());
+        }
+        Ok(())
+    }
+    /// 解压后的内容流从头到尾的记号；文本对象必须在流内闭合
+    fn read_deflated(&mut self, plain: &[u8]) -> Result<()> {
+        let mut r = Cursor::new(plain);
+        while let Some(t) = token(&mut r)? {
+            match t {
+                Token::Text(b) => self.push_text(&b)?,
+                Token::Word(w) => self.operator(&w),
+            }
+            self.check_limit()?;
+        }
+        if self.text {
+            return Err("PDF_UNTERMINATED_TEXT".into());
+        }
+        Ok(())
+    }
+}
+
+/// 流的类型裁决
+#[derive(PartialEq)]
+enum StreamKind {
+    /// 不含正文的流（图片、交叉引用表、对象流、字体程序、色彩描述文件等）：跳过字节，不解析
+    Opaque,
+    /// 没有过滤器（或只有恒等过滤器）：字节本身就是内容流
+    Plain,
+    /// 标准压缩（zlib）的内容流
+    Deflated,
+    /// 其它过滤器或过滤器链：解不开，如实拒绝
+    Unsupported,
+}
+
+/// 字典某一层级里的条目值：键与紧随其后的值记号
+fn entry<'a>(dictionary: &'a [(usize, Vec<u8>)], depth: usize, key: &[u8]) -> Option<&'a [u8]> {
+    dictionary.windows(2).find_map(|p| {
+        (p[0].0 == depth && p[1].0 == depth && p[0].1 == key).then_some(p[1].1.as_slice())
+    })
+}
+fn stream_kind(dictionary: &[(usize, Vec<u8>)]) -> StreamKind {
+    let opaque_types: [&[u8]; 5] = [
+        b"/XRef",
+        b"/ObjStm",
+        b"/Metadata",
+        b"/FontDescriptor",
+        b"/EmbeddedFile",
+    ];
+    // 表单对象（/Subtype /Form）里是内容流，其余带子类型的流都不是正文
+    let body_less_subtype = entry(dictionary, 1, b"/Subtype").is_some_and(|s| s != b"/Form");
+    let font_program = [b"/Length1" as &[u8], b"/Length2", b"/Length3", b"/N"]
+        .iter()
+        .any(|key| entry(dictionary, 1, key).is_some());
+    if body_less_subtype
+        || font_program
+        || opaque_types.contains(&entry(dictionary, 1, b"/Type").unwrap_or(b""))
+    {
+        return StreamKind::Opaque;
+    }
+    let Some(mut i) = dictionary
+        .iter()
+        .position(|(depth, w)| *depth == 1 && w == b"/Filter")
+    else {
+        return StreamKind::Plain;
+    };
+    i += 1;
+    let at = |k: usize| {
+        dictionary
+            .get(k)
+            .filter(|(d, _)| *d == 1)
+            .map(|(_, w)| w.as_slice())
+    };
+    // 过滤器可以写成单个名字，也可以写成单元素数组
+    if at(i) == Some(b"[") {
+        if at(i + 2) == Some(b"]") {
+            i += 1;
+        } else {
+            return StreamKind::Unsupported;
+        }
+    }
+    match at(i) {
+        Some(b"/FlateDecode") | Some(b"/Fl") => StreamKind::Deflated,
+        Some(b"/Identity") | Some(b"null") | None => StreamKind::Plain,
+        _ => StreamKind::Unsupported,
+    }
+}
+/// `/DecodeParms` 的裁决结果：无参数按预测器 1 处理；直接给出的参数解析出预测器；
+/// 间接引用（`12 0 R`）等无法就地解析的值必须显式拒绝——装作没有参数会把预测流解出错误正文
+#[derive(Debug, PartialEq, Eq)]
+enum DecodeParms {
+    Default,
+    Predictor(usize),
+    Unresolved,
+}
+
+/// 从 `/DecodeParms` 之后的词元里解析预测器。词元表里 `<<` / `>>` 不入表，
+/// 因此嵌套字典的成员层级更深：只在紧跟其后的更深层级词元里找 `/Predictor`，
+/// 碰回本层级即参数字典结束（数组形式 `[ << … >> ]` 同理）
+fn parse_predictor(tokens: &[(usize, Vec<u8>)]) -> DecodeParms {
+    let mut i = 0;
+    while i < tokens.len() {
+        if tokens[i].1 == b"/Predictor" {
+            return match tokens.get(i + 1) {
+                Some((depth, value)) if *depth == tokens[i].0 => std::str::from_utf8(value)
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .map(DecodeParms::Predictor)
+                    .unwrap_or(DecodeParms::Unresolved),
+                _ => DecodeParms::Unresolved,
+            };
+        }
+        i += 1;
+    }
+    // 参数字典里没有 /Predictor：预测器默认 1，其余键（/Columns 等）不影响按行解析
+    DecodeParms::Predictor(1)
+}
+
+fn decode_parms(dictionary: &[(usize, Vec<u8>)]) -> DecodeParms {
+    let Some(i) = dictionary
+        .iter()
+        .position(|(depth, w)| *depth == 1 && w == b"/DecodeParms")
+    else {
+        return DecodeParms::Default;
+    };
+    let rest = &dictionary[i + 1..];
+    let Some((depth, first)) = rest.first() else {
+        return DecodeParms::Default;
+    };
+    // 本层级词元：`null` 表示无参数；间接引用 `12 0 R` 或其它无法就地解读的值显式拒绝
+    if *depth == 1 {
+        return match first.as_slice() {
+            b"null" => DecodeParms::Default,
+            b"[" => {
+                // 数组形式：取其内部更深层级的字典词元；引用数组无法就地解析
+                let inner = &rest[1..];
+                let nested_end = inner
+                    .iter()
+                    .position(|(d, _)| *d == 1)
+                    .unwrap_or(inner.len());
+                if nested_end == 0 {
+                    DecodeParms::Unresolved
+                } else {
+                    parse_predictor(&inner[..nested_end])
+                }
+            }
+            _ => DecodeParms::Unresolved,
+        };
+    }
+    // 直接字典：只在更深层级的词元里解析，回到本层级即参数字典结束
+    let nested_end = rest.iter().position(|(d, _)| *d == 1).unwrap_or(rest.len());
+    parse_predictor(&rest[..nested_end])
+}
+/// `/Length` 直接给出的长度；间接引用（`12 0 R`）与无法解析的值返回 `None`
+fn direct_length(dictionary: &[(usize, Vec<u8>)]) -> Option<usize> {
+    let i = dictionary
+        .iter()
+        .position(|(depth, w)| *depth == 1 && w == b"/Length")?;
+    let at = |k: usize| {
+        dictionary
+            .get(i + k)
+            .filter(|(d, _)| *d == 1)
+            .map(|(_, w)| w.as_slice())
+    };
+    if at(3) == Some(b"R") {
+        return None;
+    }
+    std::str::from_utf8(at(1)?).ok()?.parse().ok()
+}
+
+/// `stream` 关键字之后、流数据之前的行结束符（CRLF 或 LF）不属于流数据
+fn skip_stream_eol(r: &mut impl BufRead) -> Result<()> {
+    if peek(r)? == Some(b'\r') {
+        byte(r)?;
+    }
+    if peek(r)? == Some(b'\n') {
+        byte(r)?;
+    }
+    Ok(())
+}
+/// 扫描到 `endstream` 标记为止并丢弃字节（图片等不解析的流）
+fn skip_stream(r: &mut impl BufRead) -> Result<()> {
+    let marker = b"endstream";
+    let mut window = [0u8; 9];
+    loop {
+        let b = byte(r)?.ok_or("PDF_UNTERMINATED_STREAM")?;
+        window.rotate_left(1);
+        window[8] = b;
+        if &window == marker {
+            return Ok(());
+        }
+    }
+}
+/// 读满一个流后要求紧随 `endstream` 标记：`/Length` 给出的长度若与实际边界不符，
+/// 说明该流被截断或字典撒了谎，按未终结流拒绝
+fn expect_endstream(r: &mut impl BufRead) -> Result<()> {
+    skip_stream_eol(r)?;
+    let mut marker = [0u8; 9];
+    r.read_exact(&mut marker)
+        .map_err(|_| "PDF_UNTERMINATED_STREAM")?;
+    if &marker != b"endstream" {
+        return Err("PDF_UNTERMINATED_STREAM".into());
+    }
+    Ok(())
+}
+
+/// 恰好剥掉流数据与 `endstream` 之间的一个行结束符（CRLF 或单个 CR / LF）。
+/// 最多只剥两字节：解压数据的校验尾恰好是 0x0A / 0x0D 时，贪心剥光会把载荷剥坏
+fn strip_stream_eol(raw: &mut Vec<u8>) {
+    if raw.ends_with(b"\r\n") {
+        raw.truncate(raw.len() - 2);
+    } else if matches!(raw.last(), Some(b'\n' | b'\r')) {
+        raw.pop();
+    }
+}
+
+/// 压缩内容流的原始字节。`/Length` 直接给出长度时按它精确读取并校验 `endstream`；
+/// 间接引用或缺失时扫描到 `endstream`，行结束符与标记不计入流长——20 MiB 单流上限
+/// 只约束载荷本身，临界长度的合法流不因分隔符被拒。两种走法超限即拒绝
+fn read_deflated_stream(r: &mut impl BufRead, dictionary: &[(usize, Vec<u8>)]) -> Result<Vec<u8>> {
+    const MARKER: &[u8] = b"endstream";
+    if let Some(length) = direct_length(dictionary) {
+        if length > MAX_COMPRESSED_STREAM {
+            return Err("PDF_STREAM_LIMIT:20MiB".into());
+        }
+        let mut raw = Vec::with_capacity(length.min(1 << 20));
+        r.take(length as u64)
+            .read_to_end(&mut raw)
+            .map_err(|e| e.to_string())?;
+        if raw.len() != length {
+            return Err("PDF_TRUNCATED".into());
+        }
+        expect_endstream(r)?;
+        return Ok(raw);
+    }
+    let mut window = [0u8; 9];
+    let mut raw = Vec::new();
+    loop {
+        let b = byte(r)?.ok_or("PDF_UNTERMINATED_STREAM")?;
+        window.rotate_left(1);
+        window[8] = b;
+        if window == *MARKER {
+            // 窗口已匹配到标记：此前推入的 8 字节是标记的前缀，一并退掉
+            raw.truncate(raw.len() - (MARKER.len() - 1));
+            break;
+        }
+        raw.push(b);
+        // 载荷本身以单流上限为界；先留出行结束符与标记的余量，剥除后复查
+        if raw.len() > MAX_COMPRESSED_STREAM + MARKER.len() + 2 {
+            return Err("PDF_STREAM_LIMIT:20MiB".into());
+        }
+    }
+    strip_stream_eol(&mut raw);
+    if raw.len() > MAX_COMPRESSED_STREAM {
+        return Err("PDF_STREAM_LIMIT:20MiB".into());
+    }
+    Ok(raw)
+}
+
+/// 有界解压：只解到剩余预算为止，多出一个字节即判定超限——特制的高压缩比流不会耗尽内存
+fn inflate(raw: &[u8], remaining: usize) -> Result<Vec<u8>> {
+    let mut plain = Vec::new();
+    ZlibDecoder::new(raw)
+        .take(remaining as u64 + 1)
+        .read_to_end(&mut plain)
+        .map_err(|_| {
+            "PDF_UNSUPPORTED:corrupted compressed stream; use system viewer".to_string()
+        })?;
+    if plain.len() > remaining {
+        return Err("PDF_TEXT_LIMIT:10MiB".into());
+    }
+    Ok(plain)
+}
+
+/// 流尾部行结束符与载荷无法从字节本身区分（zlib 校验尾恰为 CR / LF 字节时尤甚）：
+/// 依次尝试剥除行结束符与不剥两个候选，以 zlib 校验和裁决——剥错会解压失败，
+/// 而校验和让误判概率可忽略。超过剩余预算的解压结果立即判超限，不做候选回退
+fn inflate_stream(raw: &[u8], remaining: usize) -> Result<Vec<u8>> {
+    let mut stripped = raw.to_vec();
+    strip_stream_eol(&mut stripped);
+    let candidates: [&[u8]; 2] = if stripped.len() == raw.len() {
+        [raw, raw]
+    } else {
+        [&stripped, raw]
+    };
+    let mut last = None;
+    for candidate in candidates {
+        match inflate(candidate, remaining) {
+            Ok(plain) => return Ok(plain),
+            Err(e) if e.contains("PDF_TEXT_LIMIT") => return Err(e),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last
+        .unwrap_or_else(|| "PDF_UNSUPPORTED:corrupted compressed stream; use system viewer".into()))
+}
+
 fn extract(mut r: impl BufRead) -> Result<Document> {
     let mut header = [0; 5];
     r.read_exact(&mut header).map_err(|e| e.to_string())?;
     if &header != b"%PDF-" {
         return Err("PDF_INVALID_HEADER".into());
     }
-    let (mut stream, mut text) = (false, false);
+    let (mut content, mut stream) = (Content::default(), false);
     let mut depth = 0usize;
-    let mut dictionary = Vec::new();
-    let mut pending = String::new();
-    let mut output = String::new();
+    // 当前对象里 `<< … >>` 之内的词元，按出现顺序记下（所在层级, 词元）
+    let mut dictionary: Vec<(usize, Vec<u8>)> = Vec::new();
+    // 全部流累计解压后的字节：与正文共用同一个文本上限
+    let mut decoded = 0usize;
     while let Some(t) = token(&mut r)? {
         match t {
-            Token::Text(b) if text => pending.push_str(&decode(&b)?),
+            Token::Text(b) if stream => content.push_text(&b)?,
             Token::Word(w) => {
                 if w == b"<<" {
                     if depth == 0 {
@@ -167,11 +537,11 @@ fn extract(mut r: impl BufRead) -> Result<Document> {
                     depth += 1;
                 } else if w == b">>" {
                     depth = depth.saturating_sub(1);
-                } else if depth == 1 {
+                } else if depth >= 1 {
                     if dictionary.len() >= 4096 {
                         return Err("PDF_DICTIONARY_LIMIT".into());
                     }
-                    dictionary.push(w.clone());
+                    dictionary.push((depth, w.clone()));
                 }
                 match w.as_slice() {
                     b"/Encrypt" => {
@@ -180,94 +550,53 @@ fn extract(mut r: impl BufRead) -> Result<Document> {
                         );
                     }
                     b"stream" => {
-                        let image = dictionary
-                            .windows(2)
-                            .any(|p| p[0] == b"/Subtype" && p[1] == b"/Image");
-                        let filtered = dictionary
-                            .windows(2)
-                            .any(|p| p[0] == b"/Filter" && p[1] != b"/Identity" && p[1] != b"null");
-                        if image {
-                            // Binary image bytes are not PDF tokens. Skip without allocating the stream.
-                            let marker = b"endstream";
-                            let mut window = [0u8; 9];
-                            loop {
-                                let b = byte(&mut r)?.ok_or("PDF_UNTERMINATED_STREAM")?;
-                                window.rotate_left(1);
-                                window[8] = b;
-                                if &window == marker {
-                                    break;
-                                }
+                        skip_stream_eol(&mut r)?;
+                        match stream_kind(&dictionary) {
+                            StreamKind::Opaque => skip_stream(&mut r)?,
+                            StreamKind::Unsupported => {
+                                return Err(
+                                    "PDF_UNSUPPORTED:compressed text stream; use system viewer"
+                                        .into(),
+                                );
                             }
-                        } else if filtered {
-                            return Err(
-                                "PDF_UNSUPPORTED:compressed text stream; use system viewer".into(),
-                            );
-                        } else {
-                            stream = true;
+                            StreamKind::Plain => stream = true,
+                            StreamKind::Deflated => {
+                                match decode_parms(&dictionary) {
+                                    DecodeParms::Default | DecodeParms::Predictor(1) => {}
+                                    _ => {
+                                        return Err(
+                                            "PDF_UNSUPPORTED:predicted text stream; use system viewer"
+                                                .into(),
+                                        );
+                                    }
+                                }
+                                let raw = read_deflated_stream(&mut r, &dictionary)?;
+                                let plain = inflate_stream(&raw, TEXT_LIMIT - decoded)?;
+                                decoded += plain.len();
+                                content.read_deflated(&plain)?;
+                            }
                         }
                         dictionary.clear();
                     }
                     b"obj" | b"endobj" => dictionary.clear(),
                     b"endstream" => {
-                        if text {
+                        if content.text {
                             return Err("PDF_UNTERMINATED_TEXT".into());
                         }
                         stream = false;
                     }
-                    b"BT" if stream => {
-                        text = true;
-                        pending.clear();
-                    }
-                    b"ET" if text => {
-                        text = false;
-                        pending.clear();
-                        if !output.ends_with('\n') {
-                            output.push('\n');
-                        }
-                    }
-                    b"Tj" | b"TJ" if text => {
-                        output.push_str(&pending);
-                        pending.clear();
-                    }
-                    // 引用形式的文本显示算子：' = 换行后显示，" = 设字/词间距后显示（间距值不参与文本）
-                    b"'" if text => {
-                        if !output.is_empty() && !output.ends_with('\n') {
-                            output.push('\n');
-                        }
-                        output.push_str(&pending);
-                        pending.clear();
-                    }
-                    b"\"" if text => {
-                        output.push_str(&pending);
-                        pending.clear();
-                    }
-                    b"Td" | b"TD" | b"T*" if text => {
-                        pending.clear();
-                        if !output.ends_with('\n') {
-                            output.push('\n');
-                        }
-                    }
-                    b"[" | b"]" => {}
-                    _ if text
-                        && std::str::from_utf8(&w)
-                            .ok()
-                            .and_then(|s| s.parse::<f64>().ok())
-                            .is_none() =>
-                    {
-                        pending.clear();
-                    }
+                    _ if stream => content.operator(&w),
                     _ => {}
                 }
             }
             _ => {}
         }
-        if output.len() + pending.len() > TEXT_LIMIT {
-            return Err("PDF_TEXT_LIMIT:10MiB".into());
-        }
+        content.check_limit()?;
     }
-    if stream || text {
+    if stream || content.text {
         return Err("PDF_UNTERMINATED_STREAM".into());
     }
+    let output = content.output;
     if output.trim().is_empty() {
         return Err("PDF_NO_TEXT:scanned or unsupported PDF".into());
     }
@@ -371,5 +700,235 @@ mod tests {
                 .contains("PACKAGE_LIMIT")
         );
         std::fs::remove_file(path).unwrap();
+    }
+
+    /// zlib 压缩（标准压缩流的封装格式）
+    fn zlib(data: &[u8]) -> Vec<u8> {
+        use flate2::write::ZlibEncoder;
+        use std::io::Write;
+        let mut encoder = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        encoder.write_all(data).unwrap();
+        encoder.finish().unwrap()
+    }
+    /// 一个流对象：`1 0 obj << … >> stream` + 原始字节 + `endstream`；字典里的 `{length}` 换成实际长度
+    fn stream_with_raw(dictionary: &str, raw: &[u8]) -> Vec<u8> {
+        let mut bytes = format!("%PDF-1.4\n1 0 obj {dictionary} stream\n")
+            .replace("{length}", &raw.len().to_string())
+            .into_bytes();
+        bytes.extend_from_slice(raw);
+        bytes.extend_from_slice(b"\nendstream\nendobj\n");
+        bytes
+    }
+    fn deflated(dictionary: &str, plain: &[u8]) -> Vec<u8> {
+        stream_with_raw(dictionary, &zlib(plain))
+    }
+
+    #[test]
+    fn deflated_text_streams_are_extracted() {
+        let text = b"BT (Hello compressed) Tj T* <FEFF4E2D6587> Tj ET\n";
+        let expected = ["Hello compressed", "中文"];
+        // /Length 直接给出长度
+        let bytes = deflated("<< /Length {length} /Filter /FlateDecode >>", text);
+        assert_eq!(extract(bytes.as_slice()).unwrap().lines, expected);
+        // 过滤器写成单元素数组
+        let bytes = deflated("<< /Filter [/FlateDecode] /Length {length} >>", text);
+        assert_eq!(extract(bytes.as_slice()).unwrap().lines, expected);
+        // 没有 /Length，或 /Length 是间接引用（`12 0 R`）：有界扫描到 endstream
+        for dictionary in [
+            "<< /Filter /FlateDecode >>",
+            "<< /Length 12 0 R /Filter /FlateDecode >>",
+        ] {
+            let bytes = deflated(dictionary, text);
+            assert_eq!(extract(bytes.as_slice()).unwrap().lines, expected);
+        }
+        // 解压后的流与未压缩的流混排：正文按对象顺序衔接
+        let mut bytes = deflated("<< /Length {length} /Filter /FlateDecode >>", text);
+        bytes.extend_from_slice(
+            b"2 0 obj << /Length 28 >> stream\nBT (Plain tail) Tj ET\nendstream\nendobj\n",
+        );
+        assert_eq!(
+            extract(bytes.as_slice()).unwrap().lines,
+            ["Hello compressed", "中文", "Plain tail"]
+        );
+    }
+    #[test]
+    fn streams_without_body_text_are_skipped_not_decoded() {
+        // 对象流、交叉引用流、字体程序、色彩描述文件：不是正文，跳过且不占解压额度；
+        // 其中的字节不会被当成内容流算子，过滤器认不出也不影响后面的正文
+        for dictionary in [
+            "<< /Type /ObjStm /Length {length} /Filter /FlateDecode >>",
+            "<< /Type /XRef /Length {length} /Filter /FlateDecode >>",
+            "<< /Length1 99 /Length {length} /Filter /FlateDecode >>",
+            "<< /Subtype /CIDFontType0C /Length {length} /Filter /FlateDecode >>",
+            "<< /N 4 /Length {length} /Filter /FlateDecode >>",
+            "<< /Type /ObjStm /Filter /LZWDecode >>",
+        ] {
+            let mut bytes = deflated(dictionary, b"BT (must not appear) Tj ET");
+            bytes.extend_from_slice(
+                b"2 0 obj << /Length 28 >> stream\nBT (Visible) Tj ET\nendstream\nendobj\n",
+            );
+            assert_eq!(
+                extract(bytes.as_slice()).unwrap().lines,
+                ["Visible"],
+                "{dictionary}"
+            );
+        }
+    }
+    #[test]
+    fn unresolved_decode_parms_are_rejected_not_defaulted() {
+        // 间接引用的 /DecodeParms 无法就地解析：必须显式拒绝，
+        // 不得按预测器 1 继续把预测流解成错误正文
+        let text = b"BT (misread body) Tj ET\n";
+        let reason = "PDF_UNSUPPORTED:predicted text stream; use system viewer";
+        for dictionary in [
+            "<< /Length {length} /Filter /FlateDecode /DecodeParms 2 0 R >>",
+            "<< /Length {length} /Filter /FlateDecode /DecodeParms [2 0 R] >>",
+            "<< /Filter /FlateDecode /DecodeParms 9 0 R >>",
+        ] {
+            let bytes = deflated(dictionary, text);
+            assert_eq!(
+                extract(bytes.as_slice()).err().unwrap(),
+                reason,
+                "{dictionary}"
+            );
+        }
+        // 直接给出的参数不受影响：预测器 1（或省略）照常解压
+        let text = b"BT (direct params) Tj ET\n";
+        for dictionary in [
+            "<< /Length {length} /Filter /FlateDecode >>",
+            "<< /Length {length} /Filter /FlateDecode /DecodeParms << /Predictor 1 >> >>",
+            "<< /Length {length} /Filter /FlateDecode /DecodeParms null >>",
+            "<< /Length {length} /Filter /FlateDecode /DecodeParms [<< /Columns 8 >>] >>",
+        ] {
+            let bytes = deflated(dictionary, text);
+            assert_eq!(
+                extract(bytes.as_slice()).unwrap().lines,
+                ["direct params"],
+                "{dictionary}"
+            );
+        }
+    }
+
+    #[test]
+    fn direct_length_streams_must_end_with_endstream() {
+        // /Length 与实际边界一致：正常解出
+        let text = b"BT (exact length) Tj ET\n";
+        let bytes = deflated("<< /Length {length} /Filter /FlateDecode >>", text);
+        assert_eq!(extract(bytes.as_slice()).unwrap().lines, ["exact length"]);
+        // /Length 声称的长度越过真实流边界（把 endstream 也读进去）：
+        // 读满后应发现紧随的不是流数据，按未终结流拒绝
+        let raw = zlib(text);
+        let bogus = raw.len() + 12;
+        let mut bytes =
+            format!("%PDF-1.4\n1 0 obj << /Length {bogus} /Filter /FlateDecode >> stream\n")
+                .into_bytes();
+        bytes.extend_from_slice(&raw);
+        bytes.extend_from_slice(b"\nendstream\nendobj\n");
+        assert_eq!(
+            extract(bytes.as_slice()).err().unwrap(),
+            "PDF_UNTERMINATED_STREAM"
+        );
+    }
+
+    #[test]
+    fn separator_eol_is_not_charged_against_the_stream_limit() {
+        // 无 /Length 的临界流：压缩载荷恰好占满单流上限，紧随的行结束符不得计入限额
+        // （计入的话会以 STREAM_LIMIT 拒绝；正确实现会读出完整载荷，因内容不是合法
+        // zlib 而以解压失败拒绝——错误码本身区分了两种走法）
+        let mut bytes = b"%PDF-1.4\n1 0 obj << /Filter /FlateDecode >> stream\n".to_vec();
+        bytes.extend(std::iter::repeat_n(0x78, MAX_COMPRESSED_STREAM));
+        bytes.extend_from_slice(b"\r\nendstream\nendobj\n");
+        assert_eq!(
+            extract(bytes.as_slice()).err().unwrap(),
+            "PDF_UNSUPPORTED:corrupted compressed stream; use system viewer"
+        );
+        // 载荷真正超限一字节仍要拒绝
+        let mut bytes = b"%PDF-1.4\n1 0 obj << /Filter /FlateDecode >> stream\n".to_vec();
+        bytes.extend(std::iter::repeat_n(0xff, MAX_COMPRESSED_STREAM + 1));
+        bytes.extend_from_slice(b"\nendstream");
+        assert_eq!(
+            extract(bytes.as_slice()).err().unwrap(),
+            "PDF_STREAM_LIMIT:20MiB"
+        );
+    }
+
+    #[test]
+    fn checksum_tail_ending_in_eol_bytes_survives_eol_stripping() {
+        // zlib 校验尾恰好是 0x0A、流尾另有一个行结束符：只剥行结束符，
+        // 不得把载荷末尾的校验尾字节当行结束符剥掉（贪心剥光会解压失败）
+        let mut payload = b"BT (checksum tail) Tj ET\n".to_vec();
+        let mut compressed = zlib(&payload);
+        while compressed.last() != Some(&0x0A) {
+            payload.push(b' ');
+            compressed = zlib(&payload);
+        }
+        let mut bytes = b"%PDF-1.4\n1 0 obj << /Filter /FlateDecode >> stream\n".to_vec();
+        bytes.extend_from_slice(&compressed);
+        bytes.extend_from_slice(b"\nendstream\nendobj\n");
+        let document = extract(bytes.as_slice()).unwrap();
+        assert!(
+            document.lines.join("\n").contains("checksum tail"),
+            "payload must decode intact: {:?}",
+            document.lines
+        );
+    }
+
+    #[test]
+    fn predicted_and_unsupported_filters_are_explicit() {
+        let text = b"BT (Hello) Tj ET\n";
+        for (dictionary, reason) in [
+            (
+                "<< /Length {length} /Filter /FlateDecode /DecodeParms << /Predictor 12 /Colors 1 /Columns 8 >> >>",
+                "PDF_UNSUPPORTED:predicted text stream; use system viewer",
+            ),
+            (
+                "<< /Length {length} /Filter [/ASCII85Decode /FlateDecode] >>",
+                "PDF_UNSUPPORTED:compressed text stream; use system viewer",
+            ),
+            (
+                "<< /Length {length} /Filter /LZWDecode >>",
+                "PDF_UNSUPPORTED:compressed text stream; use system viewer",
+            ),
+        ] {
+            let bytes = deflated(dictionary, text);
+            assert_eq!(
+                extract(bytes.as_slice()).err().unwrap(),
+                reason,
+                "{dictionary}"
+            );
+        }
+    }
+    #[test]
+    fn compressed_bombs_are_cut_off_at_the_budget() {
+        let dictionary = "<< /Length {length} /Filter /FlateDecode >>";
+        // 单流：解压后超过文本上限，只解到上限加一字节就停
+        let bomb = zlib(&vec![b' '; TEXT_LIMIT + 1]);
+        let bytes = stream_with_raw(dictionary, &bomb);
+        assert_eq!(
+            extract(bytes.as_slice()).err().unwrap(),
+            "PDF_TEXT_LIMIT:10MiB"
+        );
+        // 整篇累计：两个各自合法的流加起来超过上限，第二个流按剩余额度被截停
+        let half = zlib(&vec![b' '; TEXT_LIMIT / 2 + 1]);
+        let mut bytes = stream_with_raw(dictionary, &half);
+        bytes.extend_from_slice(&stream_with_raw(dictionary, &half));
+        assert_eq!(
+            extract(bytes.as_slice()).err().unwrap(),
+            "PDF_TEXT_LIMIT:10MiB"
+        );
+        // 压缩字节本身超过单流上限：读入之前即拒绝，不看它实际能不能解压
+        let bytes = stream_with_raw("<< /Filter /FlateDecode /Length 21000000 >>", &[]);
+        assert_eq!(
+            extract(bytes.as_slice()).err().unwrap(),
+            "PDF_STREAM_LIMIT:20MiB"
+        );
+        // 没有 /Length 时扫描同样有界
+        let mut bytes = b"%PDF-1.4\n1 0 obj << /Filter /FlateDecode >> stream\n".to_vec();
+        bytes.extend(std::iter::repeat_n(0xff, MAX_COMPRESSED_STREAM + 1));
+        bytes.extend_from_slice(b"\nendstream");
+        assert_eq!(
+            extract(bytes.as_slice()).err().unwrap(),
+            "PDF_STREAM_LIMIT:20MiB"
+        );
     }
 }

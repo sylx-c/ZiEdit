@@ -152,7 +152,7 @@ describe('F001-04 草稿另存后关联文件', () => {
     let finish!: (stat: { len: number; modifiedMs: number }) => void;
     vi.mocked(textSave).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     await view.save(); await settle();
-    view.opts.onDocChange({});
+    (view.opts.onDocChange as (doc: unknown) => void)({});
     finish({ len: 20, modifiedMs: 200 }); await settle();
     expect(tabNames()).toEqual(previous);
     expect(shell.edit).toBe(view);
@@ -184,7 +184,7 @@ describe('F001-04 草稿另存后关联文件', () => {
     shell.cli(['C:\\saved.txt']); await settle();
     shell.edit.opts.onStatus({ dirty: true, line: 1, col: 1 });
     vi.mocked(recoveryDiscard).mockClear();
-    old.opts.onSaved('C:\\saved.txt', { len: 999, modifiedMs: 999 }, true);
+    old.opts.onSaved?.('C:\\saved.txt', { len: 999, modifiedMs: 999 }, true);
     old.opts.onStatus({ dirty: false, line: 1, col: 1 }); await settle();
     expect(document.querySelector('.tab .tab-dot')).not.toBeNull();
     expect(recoveryDiscard).not.toHaveBeenCalled();

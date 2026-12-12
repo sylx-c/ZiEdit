@@ -649,7 +649,7 @@ describe('007/010 工具栏：真实挂载的 DOM 契约', () => {
     const checkHead = (): void => {
       const head = document.querySelector<HTMLElement>('#sidebar .panel-head');
       expect(head, '缺侧栏头部').not.toBeNull();
-      const kids = [...head!.children];
+      const kids = [...head!.children] as HTMLElement[];
       expect(kids, '头部直接子元素应恰为四个').toHaveLength(4);
       expect(kids[0]!.classList.contains('panel-title'), '第一个应为标题').toBe(true);
       expect(kids.slice(1).every(el => el.tagName === 'BUTTON'), '其余三个应为按钮').toBe(true);
@@ -682,7 +682,7 @@ describe('007/010 工具栏：真实挂载的 DOM 契约', () => {
     expect(upBtn.title).toBe(t('sidebar.closeRoot'));
 
     // 从打开的文件夹进入子目录（树/路径框通道）：↑ 仍先返回上级，不关闭
-    shell.tree.opts.onOpenPath('E:\\ws\\sub', true);
+    (shell.tree.opts.onOpenPath as (path: string, viaPathBox: boolean) => void)('E:\\ws\\sub', true);
     await settleUntil(() => bridge.getTreeRoot().root === 'E:\\ws\\sub', '应把根换到子目录');
     expect(upBtn.title).toBe(t('sidebar.upRoot'));
     upBtn.click();

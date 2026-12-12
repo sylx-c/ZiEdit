@@ -2,15 +2,351 @@
   "schemaVersion": 1,
   "currentDependencyStatus": {
     "inputSHA256": {
-      "package-lock.json": "20ac20693825fa6d0c19637a9223edc3e13617116c04cb8e0f0574d5653fba70",
-      "src-tauri/Cargo.lock": "1ce3680400969337e58110448b7dad38ddba8afbe9a2d29db7a685750bec6d95"
+      "package-lock.json": "7d24239932badb6a3d5f4e06385cd5503e2a21faae789d2bca04f9e4c1c28dcf",
+      "src-tauri/Cargo.lock": "38523480aaad330e8c860d29320550f71bcff724bd9765d23efe8e4984ba17a5"
     },
     "meaning": "Membership is exact ecosystem/name/version against current lockfiles, independent of historical evidence collection status. Historical entries and review findings remain preserved, but are not current dependency evidence or unresolved runtime items.",
-    "activePackages": 53,
-    "historicalPackages": 2
+    "activePackages": 59,
+    "historicalPackages": 3
   },
   "method": "Exact npm archive integrity checked against package-lock; exact crates.io archive SHA256 checked against Cargo.lock. Repository files pinned by npm registry gitHead, archive .cargo_vcs_info.json, or official npm SLSA provenance with subject digest matched to the verified archive. Official attestation signatures/transparency proofs are retained but not independently cryptographically verified. No guessed SPDX templates; ancestor LICENSE copies identified explicitly. Nonstandard AUTHORS grants and explicitly source-linked official standard license supplements are manually identified by evidenceRole and manualEvidence. Source responses and linkage metadata retained; full archives hashed but not retained.",
   "packages": [
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-darwin-arm64",
+      "version": "2.6.10",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "documents": [
+        {
+          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "35365b6285e1f8cac61549f321befdbbe6139bf1e3d7ef6ccf1f1294ab015202",
+          "bytes": 1174,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a",
+          "bytes": 1091,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        }
+      ],
+      "provenanceDocuments": [
+        {
+          "path": "provenance/packages/npm/_biomejs_cli-darwin-arm64-2.6.10/registry-metadata.json",
+          "originalPath": "registry-metadata.json",
+          "sha256": "6f5f746e3e2d5da28a17dba754c9f5fd4e551ccd55cb15dff6d8d72fc41dc2e1",
+          "bytes": 1994,
+          "sourceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10"
+        },
+        {
+          "path": "provenance/packages/npm/_biomejs_cli-darwin-arm64-2.6.10/archive-package.json",
+          "originalPath": "archive-package.json",
+          "sha256": "3da3923b699fe9272bd03fdd5b78ebab8d6ec3c04f798d5a8659fca0689b9210",
+          "bytes": 375,
+          "sourceURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA=="
+        },
+        {
+          "path": "provenance/packages/npm/_biomejs_cli-darwin-arm64-2.6.10/source-tree.json",
+          "originalPath": "source-tree.json",
+          "sha256": "8de7fe6e2b8d963f6d32d5769e31e82dc2854cae42ef14b8219e761a03126780",
+          "bytes": 12142390,
+          "sourceURL": "https://api.github.com/repos/biomejs/biome/git/trees/2bd04a2562b4930613dfdf6e394454fb67619f7a?recursive=1",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a"
+        }
+      ],
+      "review": [],
+      "evidenceStatus": "UPSTREAM_TEXT_COLLECTED",
+      "archive": {
+        "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+        "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+        "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+        "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA=="
+      },
+      "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+      "sourceRepositoryURL": "https://github.com/biomejs/biome",
+      "packagePathInRepository": "packages/@biomejs/biome",
+      "dependencyStatus": "CURRENT_LOCKED_DEPENDENCY"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-linux-x64",
+      "version": "2.6.10",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "documents": [
+        {
+          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "35365b6285e1f8cac61549f321befdbbe6139bf1e3d7ef6ccf1f1294ab015202",
+          "bytes": 1174,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a",
+          "bytes": 1091,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        }
+      ],
+      "provenanceDocuments": [
+        {
+          "path": "provenance/packages/npm/_biomejs_cli-linux-x64-2.6.10/registry-metadata.json",
+          "originalPath": "registry-metadata.json",
+          "sha256": "8040b9e31e5b9b34ee8ff2d1fa40b6b7c2a5cb00ba83dbc5e5e572e5f68d06b8",
+          "bytes": 1990,
+          "sourceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10"
+        },
+        {
+          "path": "provenance/packages/npm/_biomejs_cli-linux-x64-2.6.10/archive-package.json",
+          "originalPath": "archive-package.json",
+          "sha256": "e6ce90dc80d2fb305cee247c252a226f2c966e2f57e22d3c30f20a3f0537ac97",
+          "bytes": 398,
+          "sourceURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA=="
+        },
+        {
+          "path": "provenance/packages/npm/_biomejs_cli-linux-x64-2.6.10/source-tree.json",
+          "originalPath": "source-tree.json",
+          "sha256": "8de7fe6e2b8d963f6d32d5769e31e82dc2854cae42ef14b8219e761a03126780",
+          "bytes": 12142390,
+          "sourceURL": "https://api.github.com/repos/biomejs/biome/git/trees/2bd04a2562b4930613dfdf6e394454fb67619f7a?recursive=1",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a"
+        }
+      ],
+      "review": [],
+      "evidenceStatus": "UPSTREAM_TEXT_COLLECTED",
+      "archive": {
+        "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+        "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+        "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+        "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA=="
+      },
+      "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+      "sourceRepositoryURL": "https://github.com/biomejs/biome",
+      "packagePathInRepository": "packages/@biomejs/biome",
+      "dependencyStatus": "CURRENT_LOCKED_DEPENDENCY"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-win32-x64",
+      "version": "2.6.10",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "documents": [
+        {
+          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "35365b6285e1f8cac61549f321befdbbe6139bf1e3d7ef6ccf1f1294ab015202",
+          "bytes": 1174,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a",
+          "bytes": 1091,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        }
+      ],
+      "provenanceDocuments": [
+        {
+          "path": "provenance/packages/npm/_biomejs_cli-win32-x64-2.6.10/registry-metadata.json",
+          "originalPath": "registry-metadata.json",
+          "sha256": "48f43953c157c65f86534bfdd08535c3d4d6f017f1cc1589c31b53456febb4c3",
+          "bytes": 1974,
+          "sourceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10"
+        },
+        {
+          "path": "provenance/packages/npm/_biomejs_cli-win32-x64-2.6.10/archive-package.json",
+          "originalPath": "archive-package.json",
+          "sha256": "603ab15b8ab241942badedb557cb306f0aedbc3282bb65c8243f2830bd56951d",
+          "bytes": 369,
+          "sourceURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA=="
+        },
+        {
+          "path": "provenance/packages/npm/_biomejs_cli-win32-x64-2.6.10/source-tree.json",
+          "originalPath": "source-tree.json",
+          "sha256": "8de7fe6e2b8d963f6d32d5769e31e82dc2854cae42ef14b8219e761a03126780",
+          "bytes": 12142390,
+          "sourceURL": "https://api.github.com/repos/biomejs/biome/git/trees/2bd04a2562b4930613dfdf6e394454fb67619f7a?recursive=1",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a"
+        }
+      ],
+      "review": [],
+      "evidenceStatus": "UPSTREAM_TEXT_COLLECTED",
+      "archive": {
+        "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+        "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+        "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+        "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA=="
+      },
+      "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+      "sourceRepositoryURL": "https://github.com/biomejs/biome",
+      "packagePathInRepository": "packages/@biomejs/biome",
+      "dependencyStatus": "CURRENT_LOCKED_DEPENDENCY"
+    },
     {
       "ecosystem": "npm",
       "name": "@napi-rs/canvas-darwin-arm64",
@@ -1279,19 +1615,19 @@
     {
       "ecosystem": "cargo",
       "name": "clipboard-win",
-      "version": "5.4.1",
+      "version": "5.5.0",
       "declaredLicense": "BSL-1.0",
       "documents": [
         {
-          "path": "texts/cargo/clipboard-win-5.4.1/upstream/LICENSE",
+          "path": "texts/cargo/clipboard-win-5.5.0/upstream/LICENSE",
           "originalPath": "upstream/LICENSE",
           "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
           "bytes": 1338,
-          "sourceURL": "https://raw.githubusercontent.com/DoumanAsh/clipboard-win/3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342/LICENSE",
-          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
-          "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
-          "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
-          "sourceRevision": "3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342",
+          "sourceURL": "https://raw.githubusercontent.com/DoumanAsh/clipboard-win/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE",
+          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.5.0.crate",
+          "sourceArchiveSHA256": "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f",
+          "sourceIntegrity": "sha256-9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f",
+          "sourceRevision": "a71229f8eab05000491982a0e6b4b3e66b3e0c6c",
           "sourceRepositoryURL": "https://github.com/DoumanAsh/clipboard-win",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license"
@@ -1299,42 +1635,42 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/cargo/clipboard-win-5.4.1/archive-Cargo.toml",
+          "path": "provenance/packages/cargo/clipboard-win-5.5.0/archive-Cargo.toml",
           "originalPath": "archive-Cargo.toml",
-          "sha256": "0eca1d8c3cbdea6bacfbc993751d7cff18e841416d35ceae48d061991e68df0a",
-          "bytes": 1606,
-          "sourceURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
-          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
-          "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
-          "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
+          "sha256": "6d70377cdd53b4c31b306655939ebe4f2ce117ef6efcb1a8c56e972aa07e20bf",
+          "bytes": 1669,
+          "sourceURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.5.0.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.5.0.crate",
+          "sourceArchiveSHA256": "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f",
+          "sourceIntegrity": "sha256-9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f"
         },
         {
-          "path": "provenance/packages/cargo/clipboard-win-5.4.1/archive-cargo-vcs-info.json",
+          "path": "provenance/packages/cargo/clipboard-win-5.5.0/archive-cargo-vcs-info.json",
           "originalPath": "archive-cargo-vcs-info.json",
-          "sha256": "9ac15b717bdd816895d817d4f08b3acc55a0d2cf8fad4e4b30027f6ceec880bb",
+          "sha256": "51a668309f33973b023fed4ff661d331d5b552e4cad0291affbed3869276f8a8",
           "bytes": 94,
-          "sourceURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
-          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
-          "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
-          "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
+          "sourceURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.5.0.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.5.0.crate",
+          "sourceArchiveSHA256": "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f",
+          "sourceIntegrity": "sha256-9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f"
         },
         {
-          "path": "provenance/packages/cargo/clipboard-win-5.4.1/source-tree.json",
+          "path": "provenance/packages/cargo/clipboard-win-5.5.0/source-tree.json",
           "originalPath": "source-tree.json",
-          "sha256": "0b6097c58415f2c78356711b3c3e3bf91c86903af10ab62563e886d9cad3a84a",
-          "bytes": 5366,
-          "sourceURL": "https://api.github.com/repos/DoumanAsh/clipboard-win/git/trees/3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342?recursive=1",
-          "sourceRevision": "3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342"
+          "sha256": "93b64c27667e6298ee66ce670b6384794719a4b8416dad231498342423ea32ed",
+          "bytes": 5602,
+          "sourceURL": "https://api.github.com/repos/DoumanAsh/clipboard-win/git/trees/a71229f8eab05000491982a0e6b4b3e66b3e0c6c?recursive=1",
+          "sourceRevision": "a71229f8eab05000491982a0e6b4b3e66b3e0c6c"
         }
       ],
       "review": [],
       "evidenceStatus": "UPSTREAM_TEXT_COLLECTED",
       "archive": {
-        "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
-        "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
-        "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
+        "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.5.0.crate",
+        "sourceArchiveSHA256": "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f",
+        "sourceIntegrity": "sha256-9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f"
       },
-      "sourceRevision": "3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342",
+      "sourceRevision": "a71229f8eab05000491982a0e6b4b3e66b3e0c6c",
       "sourceRepositoryURL": "https://github.com/DoumanAsh/clipboard-win",
       "packagePathInRepository": "",
       "dependencyStatus": "CURRENT_LOCKED_DEPENDENCY"
@@ -1607,6 +1943,83 @@
     },
     {
       "ecosystem": "cargo",
+      "name": "jni-macros",
+      "version": "0.22.4",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "documents": [
+        {
+          "path": "texts/cargo/jni-macros-0.22.4/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "bytes": 10847,
+          "sourceURL": "https://raw.githubusercontent.com/jni-rs/jni-rs/33045a124105c939d1e2cbdcb5a39e5d868ffa03/LICENSE-APACHE",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+          "sourceArchiveSHA256": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceIntegrity": "sha256-a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceRevision": "33045a124105c939d1e2cbdcb5a39e5d868ffa03",
+          "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/cargo/jni-macros-0.22.4/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960",
+          "bytes": 1104,
+          "sourceURL": "https://raw.githubusercontent.com/jni-rs/jni-rs/33045a124105c939d1e2cbdcb5a39e5d868ffa03/LICENSE-MIT",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+          "sourceArchiveSHA256": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceIntegrity": "sha256-a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceRevision": "33045a124105c939d1e2cbdcb5a39e5d868ffa03",
+          "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        }
+      ],
+      "provenanceDocuments": [
+        {
+          "path": "provenance/packages/cargo/jni-macros-0.22.4/archive-Cargo.toml",
+          "originalPath": "archive-Cargo.toml",
+          "sha256": "c473e169667d41adddd70480939538b814cbd45006f942ba33e2c83558402719",
+          "bytes": 1517,
+          "sourceURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+          "sourceArchiveSHA256": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceIntegrity": "sha256-a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
+        },
+        {
+          "path": "provenance/packages/cargo/jni-macros-0.22.4/archive-cargo-vcs-info.json",
+          "originalPath": "archive-cargo-vcs-info.json",
+          "sha256": "5b271175fb5d736bf6e71f696a8829f37c6c00391065111526d7e43fdeb537e1",
+          "bytes": 111,
+          "sourceURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+          "sourceArchiveSHA256": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceIntegrity": "sha256-a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
+        },
+        {
+          "path": "provenance/packages/cargo/jni-macros-0.22.4/source-tree.json",
+          "originalPath": "source-tree.json",
+          "sha256": "d4948f6e7ee6801e69784e0f09917ab0c9119773da810ad4c52c901a85964090",
+          "bytes": 76038,
+          "sourceURL": "https://api.github.com/repos/jni-rs/jni-rs/git/trees/33045a124105c939d1e2cbdcb5a39e5d868ffa03?recursive=1",
+          "sourceRevision": "33045a124105c939d1e2cbdcb5a39e5d868ffa03"
+        }
+      ],
+      "review": [],
+      "evidenceStatus": "UPSTREAM_TEXT_COLLECTED",
+      "archive": {
+        "sourceArchiveURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+        "sourceArchiveSHA256": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+        "sourceIntegrity": "sha256-a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
+      },
+      "sourceRevision": "33045a124105c939d1e2cbdcb5a39e5d868ffa03",
+      "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+      "packagePathInRepository": "crates/jni-macros",
+      "dependencyStatus": "CURRENT_LOCKED_DEPENDENCY"
+    },
+    {
+      "ecosystem": "cargo",
       "name": "jni-sys-macros",
       "version": "0.4.1",
       "declaredLicense": "MIT OR Apache-2.0",
@@ -1680,6 +2093,83 @@
       "sourceRevision": "64d77b7a5f119d7b55b4e2c169a4668067ff59e6",
       "sourceRepositoryURL": "https://github.com/jni-rs/jni-sys",
       "packagePathInRepository": "jni-sys-macros",
+      "dependencyStatus": "CURRENT_LOCKED_DEPENDENCY"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "jni",
+      "version": "0.22.4",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "documents": [
+        {
+          "path": "texts/cargo/jni-0.22.4/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "bytes": 10847,
+          "sourceURL": "https://raw.githubusercontent.com/jni-rs/jni-rs/5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7/LICENSE-APACHE",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+          "sourceArchiveSHA256": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceIntegrity": "sha256-5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceRevision": "5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7",
+          "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/cargo/jni-0.22.4/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960",
+          "bytes": 1104,
+          "sourceURL": "https://raw.githubusercontent.com/jni-rs/jni-rs/5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7/LICENSE-MIT",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+          "sourceArchiveSHA256": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceIntegrity": "sha256-5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceRevision": "5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7",
+          "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        }
+      ],
+      "provenanceDocuments": [
+        {
+          "path": "provenance/packages/cargo/jni-0.22.4/archive-Cargo.toml",
+          "originalPath": "archive-Cargo.toml",
+          "sha256": "c49920826559d3b55b635c743ca9b2a463db421541782c6896aad28d43599640",
+          "bytes": 2402,
+          "sourceURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+          "sourceArchiveSHA256": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceIntegrity": "sha256-5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
+        },
+        {
+          "path": "provenance/packages/cargo/jni-0.22.4/archive-cargo-vcs-info.json",
+          "originalPath": "archive-cargo-vcs-info.json",
+          "sha256": "0619bb2725fac7b26a1935d1379d5eea7427eb987731a982500389de5efd5b8b",
+          "bytes": 104,
+          "sourceURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+          "sourceArchiveSHA256": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceIntegrity": "sha256-5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
+        },
+        {
+          "path": "provenance/packages/cargo/jni-0.22.4/source-tree.json",
+          "originalPath": "source-tree.json",
+          "sha256": "f57cf738e7af0948368fec3f1e057cde5b76b981475903726321f7466004ad99",
+          "bytes": 76038,
+          "sourceURL": "https://api.github.com/repos/jni-rs/jni-rs/git/trees/5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7?recursive=1",
+          "sourceRevision": "5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7"
+        }
+      ],
+      "review": [],
+      "evidenceStatus": "UPSTREAM_TEXT_COLLECTED",
+      "archive": {
+        "sourceArchiveURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+        "sourceArchiveSHA256": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+        "sourceIntegrity": "sha256-5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
+      },
+      "sourceRevision": "5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7",
+      "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+      "packagePathInRepository": "crates/jni",
       "dependencyStatus": "CURRENT_LOCKED_DEPENDENCY"
     },
     {
@@ -3140,6 +3630,111 @@
     },
     {
       "ecosystem": "cargo",
+      "name": "rustls-platform-verifier-android",
+      "version": "0.2.0",
+      "declaredLicense": "MIT OR Apache-2.0",
+      "documents": [
+        {
+          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "bytes": 11357,
+          "sourceURL": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-APACHE",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+          "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c",
+          "bytes": 1066,
+          "sourceURL": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-MIT",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+          "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/android-release-support/LICENSE-APACHE",
+          "originalPath": "upstream/android-release-support/LICENSE-APACHE",
+          "sha256": "154397a08d0cb342110281129971868cd562542d0780b0d10722788cd11a1399",
+          "bytes": 17,
+          "sourceURL": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/android-release-support/LICENSE-APACHE",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+          "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
+          "sourcePath": "android-release-support/LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license"
+        },
+        {
+          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/android-release-support/LICENSE-MIT",
+          "originalPath": "upstream/android-release-support/LICENSE-MIT",
+          "sha256": "72af89a828df52a9dcc42512ed64663b3b8d7961dd7a5586d44478eede82bc7a",
+          "bytes": 14,
+          "sourceURL": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/android-release-support/LICENSE-MIT",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+          "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
+          "sourcePath": "android-release-support/LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license"
+        }
+      ],
+      "provenanceDocuments": [
+        {
+          "path": "provenance/packages/cargo/rustls-platform-verifier-android-0.2.0/archive-Cargo.toml",
+          "originalPath": "archive-Cargo.toml",
+          "sha256": "f90c3a720b42da0c59e4b2e52bb6281ea304e000585ed2ed61731a9b5f68f23c",
+          "bytes": 1262,
+          "sourceURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
+        },
+        {
+          "path": "provenance/packages/cargo/rustls-platform-verifier-android-0.2.0/archive-cargo-vcs-info.json",
+          "originalPath": "archive-cargo-vcs-info.json",
+          "sha256": "f9de66ae77438abeb19e82916812a0266cfdbcd6a8b1ca0404f5f167daf0a43e",
+          "bytes": 117,
+          "sourceURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
+        },
+        {
+          "path": "provenance/packages/cargo/rustls-platform-verifier-android-0.2.0/source-tree.json",
+          "originalPath": "source-tree.json",
+          "sha256": "7c86ffd9fbec55a43c98845a63c1bf409f949c16d3fdace9487577fff32f56d4",
+          "bytes": 33600,
+          "sourceURL": "https://api.github.com/repos/rustls/rustls-platform-verifier/git/trees/252e25161a91af476cbea620e29d277592d27ec7?recursive=1",
+          "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7"
+        }
+      ],
+      "review": [],
+      "evidenceStatus": "UPSTREAM_TEXT_COLLECTED",
+      "archive": {
+        "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+        "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+        "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
+      },
+      "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+      "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
+      "packagePathInRepository": "android-release-support",
+      "dependencyStatus": "CURRENT_LOCKED_DEPENDENCY"
+    },
+    {
+      "ecosystem": "cargo",
       "name": "selectors",
       "version": "0.38.0",
       "declaredLicense": "MPL-2.0",
@@ -3793,6 +4388,69 @@
       },
       "selectedLicense": "Apache-2.0",
       "dependencyStatus": "CURRENT_LOCKED_DEPENDENCY"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "clipboard-win",
+      "version": "5.4.1",
+      "declaredLicense": "BSL-1.0",
+      "documents": [
+        {
+          "path": "texts/cargo/clipboard-win-5.4.1/upstream/LICENSE",
+          "originalPath": "upstream/LICENSE",
+          "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+          "bytes": 1338,
+          "sourceURL": "https://raw.githubusercontent.com/DoumanAsh/clipboard-win/3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342/LICENSE",
+          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
+          "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
+          "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
+          "sourceRevision": "3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342",
+          "sourceRepositoryURL": "https://github.com/DoumanAsh/clipboard-win",
+          "sourcePath": "LICENSE",
+          "inheritance": "package-or-ancestor-license"
+        }
+      ],
+      "provenanceDocuments": [
+        {
+          "path": "provenance/packages/cargo/clipboard-win-5.4.1/archive-Cargo.toml",
+          "originalPath": "archive-Cargo.toml",
+          "sha256": "0eca1d8c3cbdea6bacfbc993751d7cff18e841416d35ceae48d061991e68df0a",
+          "bytes": 1606,
+          "sourceURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
+          "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
+          "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
+        },
+        {
+          "path": "provenance/packages/cargo/clipboard-win-5.4.1/archive-cargo-vcs-info.json",
+          "originalPath": "archive-cargo-vcs-info.json",
+          "sha256": "9ac15b717bdd816895d817d4f08b3acc55a0d2cf8fad4e4b30027f6ceec880bb",
+          "bytes": 94,
+          "sourceURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
+          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
+          "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
+          "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
+        },
+        {
+          "path": "provenance/packages/cargo/clipboard-win-5.4.1/source-tree.json",
+          "originalPath": "source-tree.json",
+          "sha256": "0b6097c58415f2c78356711b3c3e3bf91c86903af10ab62563e886d9cad3a84a",
+          "bytes": 5366,
+          "sourceURL": "https://api.github.com/repos/DoumanAsh/clipboard-win/git/trees/3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342?recursive=1",
+          "sourceRevision": "3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342"
+        }
+      ],
+      "review": [],
+      "evidenceStatus": "UPSTREAM_TEXT_COLLECTED",
+      "archive": {
+        "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
+        "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
+        "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
+      },
+      "sourceRevision": "3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342",
+      "sourceRepositoryURL": "https://github.com/DoumanAsh/clipboard-win",
+      "packagePathInRepository": "",
+      "dependencyStatus": "HISTORICAL_NOT_IN_CURRENT_LOCKFILES"
     },
     {
       "ecosystem": "npm",

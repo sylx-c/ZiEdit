@@ -319,11 +319,7 @@ pub async fn xlsx_find(
     crate::paths::reject_device_path(&path)?;
     tauri::async_runtime::spawn_blocking(move || {
         let registry = app.state::<crate::commands::ooxml::OoxmlRegistry>();
-        let book =
-            crate::commands::ooxml::load(&registry, &path, crate::commands::ooxml::KIND_XLSX)?;
-        let crate::commands::ooxml::Content::Xlsx(book) = &*book else {
-            unreachable!()
-        };
+        let book = crate::commands::ooxml::load_xlsx_keyed(&registry, &path)?.book;
         let target = book
             .sheets
             .get(sheet)

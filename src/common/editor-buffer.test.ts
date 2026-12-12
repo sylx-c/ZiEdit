@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { EditorSelection, EditorState, type Transaction } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { history, historyField, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
-import { bufferHistory, snapshotEditorBufferState } from './editor-buffer';
+import { bufferHistory, snapshotEditorBufferState } from './cm-editor-buffer';
 
 describe('snapshotEditorBufferState', () => {
   it('keeps document, multiple selections, and undo history without view extensions', () => {

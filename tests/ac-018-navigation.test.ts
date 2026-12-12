@@ -14,7 +14,7 @@ const pm = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/markdown-view/pm/view', () => ({
-  createMarkdownKernel: vi.fn((options: { onUpdate?(kernel: unknown): void }) => {
+  createMarkdownKernel: vi.fn((options: { onUpdate?(kernel: unknown): void; mode?: string }) => {
     const kernel = { dirty: false, mode: options.mode, revision: 0, editable: options.mode === 'wysiwyg',
       getMarkdown: () => '# 标题\n\n正文', destroy: vi.fn(), setMode: vi.fn(), setReadOnly: vi.fn() };
     pm.kernel = kernel;
@@ -65,7 +65,7 @@ async function startMarkdown() {
   vi.mocked(settingsLoad).mockResolvedValue(SOURCE_MODE_SETTINGS);
   await startShell();
   vi.mocked(openFile).mockImplementation(async path => ({
-    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false,
   }));
   shell.cli([doc]);
   await settle();
@@ -89,7 +89,7 @@ describe('PM 阅读面大纲', () => {
     shell.actions.run('view.outline');
     await settle();
     expect(outlineNames()).toEqual(['安装', 'Windows', '使用']);
-    expect([...document.querySelectorAll('.sym-item')].map(el => el.style.paddingLeft)).toEqual(['8px', '20px', '8px']);
+    expect([...document.querySelectorAll<HTMLElement>('.sym-item')].map(el => el.style.paddingLeft)).toEqual(['8px', '20px', '8px']);
     expect(document.querySelector('.sym-item .sym-ln')).toBeNull(); // Markdown 大纲不显示行号
     const rows = [...document.querySelectorAll<HTMLElement>('.sym-item')];
     rows[1]!.click();
@@ -176,7 +176,7 @@ describe('跨模式位置延续（标题桥）', () => {
     vi.useFakeTimers();
     await startShell();
     vi.mocked(openFile).mockImplementation(async path => ({
-      path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+      path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false,
     }));
     shell.setSettings({ ...shell.getSettings(), mdDefaultMode: 'preview' });
     shell.cli([`${doc}:30`]);

@@ -103,7 +103,7 @@ describe('标题停靠点', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const source = ['# 一', '', '> ## 引用内', '', '### 三', '', '- #### 列表内', ''].join('\n');
-    const kernel = createMarkdownKernel({ mode: 'md', source, write: () => '' });
+    const kernel = createMarkdownKernel({ mode: 'md', source });
     const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
     mounted.push(surface);
     const view = kernel.view!;
@@ -124,7 +124,7 @@ describe('标题停靠点', () => {
     document.body.append(host);
     const count = 400;
     const source = Array.from({ length: count }, (_, i) => `## 第 ${i} 节\n\n正文 ${i}。`).join('\n\n');
-    const kernel = createMarkdownKernel({ mode: 'md', source, write: () => '' });
+    const kernel = createMarkdownKernel({ mode: 'md', source });
     const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
     mounted.push(surface);
     const view = kernel.view!;

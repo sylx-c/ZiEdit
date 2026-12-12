@@ -2,15 +2,16 @@
 // 全量审计缺陷修复回归：状态栏编码格、Markdown 字数文案、源码编辑面列参考线。
 import { describe, expect, it, vi } from 'vitest';
 import { shell, startShell, settle } from './shell-behavior-harness';
-import { ENC_TARGETS, openFile, type TabState } from '../src/common/ipc';
+import { ENC_TARGETS, encodeConvertSave, openFile, type TabState } from '../src/common/ipc';
 import { setLang, t, tf } from '../src/common/i18n';
 import { TabStore } from '../src/common/state';
 import { createTabbar, type TabbarCtx } from '../src/shell/tabbar';
 import type { CtxMenuItem } from '../src/shell/chrome';
+import { encodeConvertDialog } from '../src/shell/panels';
 
 describe('状态栏编码格：任意可编辑文本视图都能切换编码', () => {
   it('源码编辑面点击编码格弹出与「转换编码另存」同一张常用编码表，选择后按新编码重读', async () => {
-    vi.mocked(openFile).mockImplementation(async path => ({ path, len: 10, modifiedMs: 100, route: 'text', language: null, readonly: false }));
+    vi.mocked(openFile).mockImplementation(async (path: string) => ({ path, len: 10, modifiedMs: 100, route: 'text', language: null, readonly: false, binary: false }));
     await startShell();
     shell.cli(['C:\\notes.txt']);
     await settle();
@@ -27,6 +28,22 @@ describe('状态栏编码格：任意可编辑文本视图都能切换编码', (
     await vi.waitFor(() => expect(shell.edit).not.toBe(before));
     expect(shell.edit.opts.encoding).toBe('GBK');
   }, 15000);
+
+  it('「转换编码另存」的目标下拉与编码表一致：含 UTF-32LE / UTF-32BE 两个四字节目标，另存时按所选目标名交给后端', async () => {
+    const body = encodeConvertDialog({ path: 'C:\\notes\\a.txt', fromEnc: 'GBK', title: '转换编码另存', flash: vi.fn() });
+    const sel = body.querySelector<HTMLSelectElement>('select')!;
+    const options = [...sel.options].map(o => o.value);
+    expect(options).toEqual([...ENC_TARGETS]);
+    expect(options).toEqual(expect.arrayContaining(['UTF-32LE', 'UTF-32BE']));
+    sel.value = 'UTF-32BE';
+    shell.saveDialog.mockReset();
+    shell.saveDialog.mockResolvedValueOnce('D:\\out\\a.utf32be');
+    vi.mocked(encodeConvertSave).mockReset();
+    vi.mocked(encodeConvertSave).mockResolvedValueOnce(12);
+    [...body.querySelectorAll('button')].find(b => b.textContent === t('cmp.saveAsNew'))!.click();
+    await vi.waitFor(() => expect(encodeConvertSave).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(encodeConvertSave).mock.calls[0]).toEqual(['C:\\notes\\a.txt', 'D:\\out\\a.utf32be', 'UTF-32BE']);
+  });
 });
 
 describe('Markdown 状态栏字数文案与实际统计维度一致', () => {
@@ -106,7 +123,7 @@ describe('标签右键菜单与批量关闭', () => {
   });
 
   it('关闭右侧只涉及右侧标签，关闭其他保留当前标签', async () => {
-    const guarded = vi.fn(async () => true);
+    const guarded = vi.fn(async (_index: number) => true);
     const r = rig(guarded, ['C:\\a.txt', 'C:\\b.txt', 'C:\\c.txt']);
     r.open('C:\\b.txt', 1);
     r.click(t('ctx.closeRight'));

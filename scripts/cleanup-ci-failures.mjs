@@ -67,6 +67,20 @@ function ghCli(...args) {
   return result.stdout;
 }
 
+/** matching-refs 的查询端点。ref 是 URL 路径：分支名里的 / 是路径分隔符，原样保留；
+ *  其余字符（#、%、空格、中文等）逐段百分号编码，否则会被当成 URL 语法或被接口拒绝。
+ *  返回的是不编码的原 ref 名，调用方照常按全名比对。 */
+export function matchingRefsEndpoint(slug, kind, ref) {
+  return `repos/${slug}/git/matching-refs/${kind}/${ref.split('/').map(encodeURIComponent).join('/')}`;
+}
+
+/** 分支或标签是否还在远端。api 与 main 里同签名：(method, endpoint) → 解析后的 JSON。 */
+export function makeRefExists(api, slug) {
+  // matching-refs 是前缀匹配，必须逐条比对全名，否则 main 会把 main2 也算成存在
+  return ref => ['heads', 'tags'].some(kind =>
+    api('GET', matchingRefsEndpoint(slug, kind, ref)).flat().some(item => item.ref === `refs/${kind}/${ref}`));
+}
+
 /** 仓库取 gh 在当前目录解析到的那个。返回 { code, plan } 或 { code, message }：0 = 无残留；1 = 有仍红 / 未结束的运行，未清理；2 = 用法错误。 */
 export function main(flags, { gh = ghCli } = {}) {
   if (flags.some(flag => flag !== '--apply')) return { code: 2, message: '用法: node scripts/cleanup-ci-failures.mjs [--apply]' };
@@ -76,8 +90,7 @@ export function main(flags, { gh = ghCli } = {}) {
     const out = gh('api', ...(method === 'GET' ? ['--paginate', '--slurp'] : ['-X', method]), endpoint);
     return out.trim() ? JSON.parse(out) : [];
   };
-  // matching-refs 是前缀匹配，必须逐条比对全名，否则 main 会把 main2 也算成存在
-  const refExists = branch => ['heads', 'tags'].some(kind => api('GET', `repos/${slug}/git/matching-refs/${kind}/${branch}`).flat().some(ref => ref.ref === `refs/${kind}/${branch}`));
+  const refExists = makeRefExists(api, slug);
   const plan = cleanupPlan(
     api('GET', `repos/${slug}/actions/runs`).flatMap(page => page.workflow_runs),
     // 通知箱 = 已读 + 未读、尚未标记完成的线程；默认参数只回未读，会漏掉看过但没清的

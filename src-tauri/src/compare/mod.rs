@@ -51,48 +51,304 @@ pub fn hash_of<T: Hash + ?Sized>(v: &T) -> u64 {
     h.finish()
 }
 
-enum CappedLine {
+/// 行片段读取结果（[`PieceReader`]）
+enum Piece {
+    /// `raw` 是一整行：以 `\n` / `\r\n` / lone `\r` 收尾，或是文件尾不带行界的末行
     Line,
+    /// 文件尾，`raw` 为空
     Eof,
+    /// 单行超过上限：`raw` 已清空，调用方按超限处理
     TooLong,
 }
 
-/// 读到换行或文件尾。单行超过 `cap` 时不再把剩余字节放进 `raw`。
-fn read_line_capped(
-    r: &mut impl BufRead,
-    raw: &mut Vec<u8>,
-    cap: usize,
-) -> std::io::Result<CappedLine> {
-    raw.clear();
-    loop {
-        let buf = r.fill_buf()?;
-        if buf.is_empty() {
-            return Ok(if raw.is_empty() {
-                CappedLine::Eof
-            } else {
-                CappedLine::Line
-            });
-        }
-        if let Some(i) = buf.iter().position(|&b| b == b'\n') {
-            let take = i + 1;
-            if raw.len().saturating_add(take) > cap {
-                r.consume(take);
-                raw.clear();
-                return Ok(CappedLine::TooLong);
+/// 行界判决（不解码，只做模式匹配）：`buf` 在下标 `i` 处是不是一个行界的开头，是则给出它的字节长度。
+/// 字节路径：`\n`（1 字节）、`\r\n`（2 字节）、lone `\r`（1 字节）；UTF-16：偶数偏移上的换行码元（2 字节）、
+/// 回车 + 换行两个码元（4 字节）、lone 回车码元（2 字节）。回车之后看不到后续字节（批尾）时区分不了
+/// CRLF 与 lone `\r`：返回 [`Hit::Pending`]，由调用方留到下一批再判。落单的半个码元不是行界。
+enum Hit {
+    No,
+    Len(usize),
+    Pending,
+}
+
+/// UTF-16 码元的数值（按端序）
+fn utf16_unit(bytes: [u8; 2], big_endian: bool) -> u16 {
+    if big_endian {
+        u16::from_be_bytes(bytes)
+    } else {
+        u16::from_le_bytes(bytes)
+    }
+}
+
+/// `buf`（首字节全局偏移 `g`）在下标 `i` 处的行界判决，见 [`Hit`]
+fn terminator_at(codec: LineCodec, buf: &[u8], i: usize, g: u64) -> Hit {
+    match codec {
+        LineCodec::Byte => match buf[i] {
+            b'\n' => Hit::Len(1),
+            b'\r' => match buf.get(i + 1) {
+                Some(b'\n') => Hit::Len(2),
+                Some(_) => Hit::Len(1),
+                None => Hit::Pending,
+            },
+            _ => Hit::No,
+        },
+        LineCodec::Utf16 { big_endian } => {
+            if !(g + i as u64).is_multiple_of(2) || buf.len() - i < 2 {
+                return Hit::No;
             }
-            raw.extend_from_slice(&buf[..take]);
-            r.consume(take);
-            return Ok(CappedLine::Line);
+            match utf16_unit([buf[i], buf[i + 1]], big_endian) {
+                0x0A => Hit::Len(2),
+                0x0D => match buf.get(i + 3) {
+                    // 回车后能看到完整码元（下标 i+3 存在）即可判定；差一个字节才是批尾悬垂
+                    Some(_) if utf16_unit([buf[i + 2], buf[i + 3]], big_endian) == 0x0A => {
+                        Hit::Len(4)
+                    }
+                    Some(_) => Hit::Len(2),
+                    None => Hit::Pending,
+                },
+                _ => Hit::No,
+            }
         }
-        if raw.len().saturating_add(buf.len()) > cap {
-            let n = buf.len();
-            r.consume(n);
+    }
+}
+
+/// 已经取出、但属于下一片的内容
+enum Preread {
+    /// 回车之后多看的一个码元
+    Unit([u8; 2]),
+    /// 上一批尾部悬垂的半个码元（文件以它收尾时归末行）
+    Half(u8),
+}
+
+/// 行片段读取器（[`LineScanner`] 的字节来源）：读到行界或文件尾；单行超过 `cap` 时不再把剩余字节
+/// 放进 `raw`。行界 = `\n`、`\r\n` 或 lone `\r`。回车落在批尾时看不到它后面是不是 `\n`：读下一批的
+/// 首字节（码元）再定——是 `\n` 并进行尾成 CRLF，不是则回车自成行界、后面的字节属于下一行。
+/// 字节路径逐字节判行界；UTF-16 按 2 字节码元顺序推进（含 0x0A / 0x0D 字节的汉字不会被劈开），
+/// 批尾悬垂的半码元留给下一批拼齐。
+struct PieceReader<R> {
+    reader: R,
+    codec: LineCodec,
+    preread: Option<Preread>,
+}
+
+impl<R: BufRead> PieceReader<R> {
+    fn new(reader: R, codec: LineCodec) -> Self {
+        Self {
+            reader,
+            codec,
+            preread: None,
+        }
+    }
+
+    /// 跨批补入行界字节的统一预算入口：与批内取内容同一 `cap` 口径，超限即清空并报超限。
+    /// 返回 Some(Piece::TooLong) 表示超限。
+    fn push_capped(raw: &mut Vec<u8>, cap: usize, bytes: &[u8]) -> Option<Piece> {
+        if raw.len().saturating_add(bytes.len()) > cap {
             raw.clear();
-            return Ok(CappedLine::TooLong);
+            Some(Piece::TooLong)
+        } else {
+            raw.extend_from_slice(bytes);
+            None
         }
-        let n = buf.len();
-        raw.extend_from_slice(buf);
-        r.consume(n);
+    }
+
+    fn read_piece(&mut self, raw: &mut Vec<u8>, cap: usize) -> std::io::Result<Piece> {
+        raw.clear();
+        match self.codec {
+            LineCodec::Byte => self.read_byte_piece(raw, cap),
+            LineCodec::Utf16 { big_endian } => self.read_utf16_piece(raw, cap, big_endian),
+        }
+    }
+
+    /// 字节路径：批内一次扫描定位 `\n` / `\r`
+    fn read_byte_piece(&mut self, raw: &mut Vec<u8>, cap: usize) -> std::io::Result<Piece> {
+        loop {
+            let buf = self.reader.fill_buf()?;
+            if buf.is_empty() {
+                return Ok(if raw.is_empty() {
+                    Piece::Eof
+                } else {
+                    Piece::Line
+                });
+            }
+            let Some(i) = buf.iter().position(|&b| b == b'\n' || b == b'\r') else {
+                let n = buf.len();
+                if raw.len().saturating_add(n) > cap {
+                    raw.clear();
+                    return Ok(Piece::TooLong);
+                }
+                raw.extend_from_slice(buf);
+                self.reader.consume(n);
+                continue;
+            };
+            let crlf = buf[i] == b'\r' && buf.get(i + 1) == Some(&b'\n');
+            let n = i + 1 + usize::from(crlf);
+            if raw.len().saturating_add(n) > cap {
+                raw.clear();
+                return Ok(Piece::TooLong);
+            }
+            // 批尾的回车看不到后一个字节：下一批首字节是 `\n` 才并进行尾
+            let cr_at_end = buf[i] == b'\r' && i + 1 == buf.len();
+            raw.extend_from_slice(&buf[..n]);
+            self.reader.consume(n);
+            if cr_at_end && self.reader.fill_buf()?.first() == Some(&b'\n') {
+                if let Some(too_long) = Self::push_capped(raw, cap, b"\n") {
+                    return Ok(too_long);
+                }
+                self.reader.consume(1);
+            }
+            return Ok(Piece::Line);
+        }
+    }
+
+    /// UTF-16：取出下一个码元。批尾落单的字节记为半个码元，等下一批拼齐；文件尾仍只有它则交出残字节；
+    /// 什么都没有返回 `None`。
+    fn pull_unit(&mut self) -> std::io::Result<Option<Preread>> {
+        loop {
+            let buf = self.reader.fill_buf()?;
+            match self.preread.take() {
+                None if buf.is_empty() => return Ok(None),
+                None if buf.len() >= 2 => {
+                    let unit = [buf[0], buf[1]];
+                    self.reader.consume(2);
+                    return Ok(Some(Preread::Unit(unit)));
+                }
+                None => {
+                    self.preread = Some(Preread::Half(buf[0]));
+                    self.reader.consume(1);
+                }
+                Some(Preread::Half(half)) if buf.is_empty() => {
+                    return Ok(Some(Preread::Half(half)));
+                }
+                Some(Preread::Half(half)) => {
+                    let next = buf[0];
+                    self.reader.consume(1);
+                    return Ok(Some(Preread::Unit([half, next])));
+                }
+                Some(unit @ Preread::Unit(_)) => return Ok(Some(unit)),
+            }
+        }
+    }
+
+    /// 回车码元已收进 `raw`、它的后续不在当前批内：跨批再看一个码元——是换行就并进 `raw` 成 CRLF；
+    /// 否则回车自成行界，多看的内容留给下一行
+    fn settle_cr(
+        &mut self,
+        raw: &mut Vec<u8>,
+        cap: usize,
+        big_endian: bool,
+    ) -> std::io::Result<Piece> {
+        match self.pull_unit()? {
+            Some(Preread::Unit(next)) if utf16_unit(next, big_endian) == 0x0A => {
+                if let Some(too_long) = Self::push_capped(raw, cap, &next) {
+                    return Ok(too_long);
+                }
+            }
+            other => self.preread = other,
+        }
+        Ok(Piece::Line)
+    }
+
+    /// UTF-16 路径：批内按码元扫切片；回车之后批内看不到下一个码元、批尾悬垂半个码元时跨批拼齐
+    fn read_utf16_piece(
+        &mut self,
+        raw: &mut Vec<u8>,
+        cap: usize,
+        big_endian: bool,
+    ) -> std::io::Result<Piece> {
+        macro_rules! take {
+            ($bytes:expr) => {{
+                let bytes: &[u8] = $bytes;
+                if raw.len().saturating_add(bytes.len()) > cap {
+                    raw.clear();
+                    return Ok(Piece::TooLong);
+                }
+                raw.extend_from_slice(bytes);
+            }};
+        }
+        loop {
+            // 上一片留下的内容先行：回车之后多看的码元，或悬垂半个码元与本批首字节拼成的码元
+            if let Some(lead) = self.preread.take() {
+                let unit = match lead {
+                    Preread::Half(half) => {
+                        let buf = self.reader.fill_buf()?;
+                        if buf.is_empty() {
+                            // 文件以半个码元收尾：残字节归末行
+                            take!(&[half]);
+                            return Ok(Piece::Line);
+                        }
+                        let next = buf[0];
+                        self.reader.consume(1);
+                        [half, next]
+                    }
+                    Preread::Unit(unit) => unit,
+                };
+                match utf16_unit(unit, big_endian) {
+                    0x0A => {
+                        take!(&unit);
+                        return Ok(Piece::Line);
+                    }
+                    0x0D => {
+                        take!(&unit);
+                        return self.settle_cr(raw, cap, big_endian);
+                    }
+                    _ => take!(&unit),
+                }
+            }
+            let buf = self.reader.fill_buf()?;
+            if buf.is_empty() {
+                return Ok(if raw.is_empty() {
+                    Piece::Eof
+                } else {
+                    Piece::Line
+                });
+            }
+            let mut i = 0usize;
+            while i + 2 <= buf.len() {
+                match utf16_unit([buf[i], buf[i + 1]], big_endian) {
+                    0x0A => {
+                        take!(&buf[..i + 2]);
+                        self.reader.consume(i + 2);
+                        return Ok(Piece::Line);
+                    }
+                    0x0D => {
+                        // 回车之后：批内看得见下一个码元就当场定 CRLF / lone CR，看不见的跨批再看
+                        if i + 4 <= buf.len() {
+                            let crlf = utf16_unit([buf[i + 2], buf[i + 3]], big_endian) == 0x0A;
+                            let end = if crlf { i + 4 } else { i + 2 };
+                            take!(&buf[..end]);
+                            self.reader.consume(end);
+                            return Ok(Piece::Line);
+                        }
+                        take!(&buf[..i + 2]);
+                        self.reader.consume(i + 2);
+                        return self.settle_cr(raw, cap, big_endian);
+                    }
+                    _ => i += 2,
+                }
+            }
+            // 这一批没有行界：整批归当前行，批尾落单的字节留给下一批
+            take!(&buf[..i]);
+            let dangling = (i < buf.len()).then(|| buf[i]);
+            self.reader.consume(i + usize::from(dangling.is_some()));
+            if let Some(half) = dangling {
+                self.preread = Some(Preread::Half(half));
+            }
+        }
+    }
+
+    /// `raw` 是否以行界收尾（不以行界收尾的只可能是文件尾的末行，或落单的半个码元）
+    fn terminated(&self, raw: &[u8]) -> bool {
+        match self.codec {
+            LineCodec::Byte => matches!(raw.last(), Some(b'\n' | b'\r')),
+            LineCodec::Utf16 { big_endian } => {
+                raw.len() >= 2
+                    && matches!(
+                        utf16_unit([raw[raw.len() - 2], raw[raw.len() - 1]], big_endian),
+                        0x0A | 0x0D
+                    )
+            }
+        }
     }
 }
 
@@ -105,11 +361,12 @@ fn trim_newline(mut s: &str) -> &str {
 
 // ---- 编码感知行界（compare 口径的唯一行界判决）----
 
-/// 行界判定方式。字节路径：`0x0A` 字节即换行——UTF-8 与全部面向字节的编码（GBK / GB18030 /
-/// Shift_JIS / Big5 / EUC-KR / Latin-1 …）的续字节不可能是 0x0A/0x0D，换行只以单字节出现，
-/// 原始字节扫描与逐行解码都不必改动。UTF-16：换行是码元 U+000A（LE `0A 00` / BE `00 0A`）；
-/// 「上」U+4E0A、「不」U+4E0D 等常用字的码元含 0x0A/0x0D 字节，按字节切会把字符劈开、行数
-/// 虚增、逐行解码错位，必须由跨片段持久的解码器在解码文本流上切行。
+/// 行界判定方式。行界 = `\n`、`\r\n`（只算一个）或 lone `\r`（旧式单回车行尾，与通用文本查看同口径）。
+/// 字节路径：UTF-8 与全部面向字节的编码（GBK / GB18030 / Shift_JIS / Big5 / EUC-KR / Latin-1 …）
+/// 的续字节不可能是 0x0A/0x0D，换行与回车只以单字节出现，原始字节扫描与逐行解码都不必改动。
+/// UTF-16：换行是码元 U+000A（LE `0A 00` / BE `00 0A`），回车是码元 U+000D；「上」U+4E0A、
+/// 「不」U+4E0D 等常用字的码元含 0x0A/0x0D 字节，按字节切会把字符劈开、行数虚增、逐行解码错位，
+/// 必须按码元（偶数偏移）判行界。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LineCodec {
     Byte,
@@ -162,27 +419,17 @@ pub struct LineRef<'a> {
     pub raw: &'a [u8],
 }
 
-/// 行扫描器（hash_lines / 锚点索引 / read_lines_raw 的 UTF-16 路径 / DecodedLines 共用）。
-/// 按 `0x0A` 字节读取片段（[`read_line_capped`]，单片段受 [`MAX_COMPARE_LINE_BYTES`] 约束），
-/// 解码器跨片段持久，在解码文本流上按 `\n` 切行：
-/// - 字节路径：每个片段恰是一行，直接借用片段的解码输出与原始字节（零拷贝，与逐行解码同成本）；
-/// - UTF-16 BE：换行码元 `00 0A` 在片段末尾，解码输出以 `\n` 结尾即完成，原始行 = 累计片段；
-///   UTF-16 LE：换行码元 `0A 00` 被片段界劈开（`00` 落在下一片段首字节），解码输出以 `\n`
-///   开头即完成，该首字节归完成行；码元含 0x0A 的字符由解码器拼回，不产生行界。
+/// 行扫描器（hash_lines / DecodedLines 共用）：逐行交出解码文本与原始行字节。
+/// 字节来源是 [`PieceReader`]——每一片恰是一整行（含行尾 `\n` / `\r\n` / lone `\r`，或文件尾不带
+/// 行界的末行），UTF-16 行按码元切，原始行是码元对齐的精确行字节（首行含 BOM）。解码器跨行持久，
+/// 只有文件尾不带行界的末行按 `last=true` 冲刷残缺序列。
 pub struct LineScanner<R> {
-    reader: R,
-    codec: LineCodec,
+    reader: PieceReader<R>,
     decoder: encoding_rs::Decoder,
     raw: Vec<u8>,
     decoded: String,
-    line_text: String,
-    line_raw: Vec<u8>,
-    done_text: String,
-    done_raw: Vec<u8>,
     no: u64,
     finished: bool,
-    /// 解码器已按 `last=true` 冲刷（文件尾），不得再调用
-    decoder_done: bool,
 }
 
 impl<R: BufRead> LineScanner<R> {
@@ -190,20 +437,13 @@ impl<R: BufRead> LineScanner<R> {
     pub fn new(reader: R, enc_name: &str) -> Self {
         let enc =
             encoding_rs::Encoding::for_label(enc_name.as_bytes()).unwrap_or(encoding_rs::UTF_8);
-        let decoder = enc.new_decoder_with_bom_removal();
         Self {
-            reader,
-            codec: line_codec_of(enc_name),
-            decoder,
+            reader: PieceReader::new(reader, line_codec_of(enc_name)),
+            decoder: enc.new_decoder_with_bom_removal(),
             raw: Vec::with_capacity(512),
             decoded: String::with_capacity(1024),
-            line_text: String::new(),
-            line_raw: Vec::new(),
-            done_text: String::new(),
-            done_raw: Vec::new(),
             no: 0,
             finished: false,
-            decoder_done: false,
         }
     }
 
@@ -228,97 +468,32 @@ impl<R: BufRead> LineScanner<R> {
         }
     }
 
-    /// 完成行从累计缓冲移入 done 缓冲（缓冲互换保留容量），返回去一个前置回车的文本长度
-    fn flush_done(&mut self) -> usize {
-        std::mem::swap(&mut self.done_text, &mut self.line_text);
-        std::mem::swap(&mut self.done_raw, &mut self.line_raw);
-        self.line_text.clear();
-        self.line_raw.clear();
-        self.done_text
-            .strip_suffix('\r')
-            .map_or(self.done_text.len(), str::len)
-    }
-
     /// 推进到下一个完整行（含文件尾无换行的末行）；`None` = 结束。
     pub fn next_line(&mut self) -> Result<Option<LineRef<'_>>, SearchError> {
         if self.finished {
             return Ok(None);
         }
-        loop {
-            match read_line_capped(&mut self.reader, &mut self.raw, MAX_COMPARE_LINE_BYTES)? {
-                CappedLine::TooLong => {
-                    self.finished = true;
-                    return Err(SearchError::LineLimit);
-                }
-                CappedLine::Eof => {
-                    self.finished = true;
-                    self.raw.clear();
-                    self.decoded.clear();
-                    if !self.decoder_done {
-                        self.decoder_done = true;
-                        self.decode_piece(true);
-                    }
-                    self.line_text.push_str(&self.decoded);
-                    if self.line_text.is_empty() && self.line_raw.is_empty() {
-                        return Ok(None);
-                    }
-                    self.no += 1;
-                    let n = self.flush_done();
-                    return Ok(Some(LineRef {
-                        no: self.no,
-                        text: &self.done_text[..n],
-                        raw: &self.done_raw,
-                    }));
-                }
-                CappedLine::Line => {}
+        match self
+            .reader
+            .read_piece(&mut self.raw, MAX_COMPARE_LINE_BYTES)?
+        {
+            Piece::TooLong => {
+                self.finished = true;
+                Err(SearchError::LineLimit)
             }
-            match self.codec {
-                LineCodec::Byte => {
-                    // 片段即行：无尾 0x0A 的是文件尾末行，按 last 解码冲刷残缺序列
-                    let last = self.raw.last() != Some(&b'\n');
-                    self.decoder_done = last;
-                    self.decode_piece(last);
-                    self.no += 1;
-                    return Ok(Some(LineRef {
-                        no: self.no,
-                        text: trim_newline(&self.decoded),
-                        raw: &self.raw,
-                    }));
-                }
-                LineCodec::Utf16 { big_endian } => {
-                    self.decode_piece(false);
-                    let completes = if big_endian {
-                        self.decoded.ends_with('\n')
-                    } else {
-                        self.decoded.starts_with('\n')
-                    };
-                    if completes {
-                        if big_endian {
-                            self.line_text
-                                .push_str(self.decoded.strip_suffix('\n').unwrap_or(&self.decoded));
-                            self.line_raw.extend_from_slice(&self.raw);
-                        } else {
-                            self.line_raw.extend_from_slice(&self.raw[..1]);
-                        }
-                        self.no += 1;
-                        let n = self.flush_done();
-                        if !big_endian {
-                            self.line_text.push_str(&self.decoded[1..]);
-                            self.line_raw.extend_from_slice(&self.raw[1..]);
-                        }
-                        return Ok(Some(LineRef {
-                            no: self.no,
-                            text: &self.done_text[..n],
-                            raw: &self.done_raw,
-                        }));
-                    }
-                    self.line_text.push_str(&self.decoded);
-                    self.line_raw.extend_from_slice(&self.raw);
-                    if self.line_raw.len() > MAX_COMPARE_LINE_BYTES {
-                        self.finished = true;
-                        return Err(SearchError::LineLimit);
-                    }
-                }
+            Piece::Eof => {
+                self.finished = true;
+                Ok(None)
+            }
+            Piece::Line => {
+                // 不以行界收尾的是文件尾末行：按 last 解码冲刷残缺序列
+                self.decode_piece(!self.reader.terminated(&self.raw));
+                self.no += 1;
+                Ok(Some(LineRef {
+                    no: self.no,
+                    text: trim_newline(&self.decoded),
+                    raw: &self.raw,
+                }))
             }
         }
     }
@@ -359,7 +534,7 @@ pub fn hash_lines(path: &Path, enc_name: &str, cap: u64) -> std::io::Result<(Vec
 pub type WindowHashLines = (Vec<LineHash>, Vec<(u64, u64)>);
 
 /// 降级路径：按 4KB 窗口哈希（字节/文本），块级对比。
-/// 同时返回每窗口的**行号区间** `(首行, 末行)`（1 基，与该窗口字节区间相交的行）——
+/// 同时返回每个窗口的**行号区间** `(首行, 末行)`（1 基，与该窗口字节区间相交的行）——
 /// 降级块的 a/b 坐标是窗口号，而前端契约（textLines/compareDetail 按行号拉取）需要行号，
 /// 调用方用 [`window_blocks_to_lines`] 做块→行映射（不能把块号当行号应答；
 /// 采样降级路径行数极大，映射必须精确）。
@@ -369,37 +544,51 @@ pub fn hash_windows(path: &Path, enc_name: &str) -> std::io::Result<WindowHashLi
     let f = File::open(path)?;
     let mut r = BufReader::with_capacity(64 * 1024, f);
     let codec = line_codec_of(enc_name);
-    let wide = codec.unit() == 2;
     let mut out = Vec::new();
     let mut lines = Vec::new();
     let mut buf = vec![0u8; 4096];
     let mut nl_before: u64 = 0;
     let mut pos: u64 = 0;
+    // 上一窗窗尾的回车：本窗以换行起头则它与回车是同一个行界（CRLF），不另计
+    let mut pending_cr = false;
     loop {
         let n = read_full(&mut r, &mut buf)?;
         if n == 0 {
             break;
         }
         let chunk = &buf[..n];
-        // 字节路径保持逐字节单比较（成本不变）；仅 UTF-16 走码元模式匹配
-        let nl_starts: Vec<usize> = if wide {
-            (0..n)
-                .filter(|&i| newline_at(codec, &chunk[i..], pos + i as u64).is_some())
-                .collect()
-        } else {
-            chunk
-                .iter()
-                .enumerate()
-                .filter(|(_, b)| **b == b'\n')
-                .map(|(i, _)| i)
-                .collect()
-        };
-        let nl_inside = nl_starts.len() as u64;
-        let first = nl_before + 1;
-        // 窗口内最后一个换行之后仍有字节（或整窗无换行）：这些字节属于一条延伸到
-        // 下一窗口的行，该行也与此窗口相交 → 末行 +1；窗口恰以换行结尾则不加。
-        let trailing = match nl_starts.last() {
-            Some(&p) => p + codec.unit() < n,
+        // 本窗行界的（起点, 长度）：`\n`、`\r\n`、lone `\r`；窗尾回车的长度未定，按一个码元计
+        let mut spans: Vec<(usize, usize)> = Vec::new();
+        let mut cr_tail = false;
+        let mut i = 0usize;
+        if pending_cr {
+            pending_cr = false;
+            if let Some(unit) = newline_at(codec, chunk, pos) {
+                i = unit;
+                cr_tail = true;
+            }
+        }
+        while i < chunk.len() {
+            match terminator_at(codec, chunk, i, pos) {
+                Hit::Len(k) => {
+                    spans.push((i, k));
+                    i += k;
+                }
+                Hit::Pending => {
+                    spans.push((i, codec.unit()));
+                    pending_cr = true;
+                    break;
+                }
+                Hit::No => i += 1,
+            }
+        }
+        let nl_inside = spans.len() as u64;
+        // 窗口以 CRLF 的换行半边起头：那个行界收掉的上一行也落在本窗里
+        let first = nl_before + u64::from(!cr_tail);
+        // 窗口内最后一个行界之后仍有字节（或整窗无行界）：这些字节属于一条延伸到
+        // 下一窗口的行，该行也与此窗口相交 → 末行 +1；窗口恰以行界结尾则不加。
+        let trailing = match spans.last() {
+            Some(&(p, k)) => p + k < n,
             None => true,
         };
         let last = nl_before + nl_inside + u64::from(trailing);
@@ -712,8 +901,8 @@ pub fn detail_line_cat(
     )
 }
 
-/// 行锚点（compare 语义：按 [`LineCodec`] 切行，lone `\r` 不是行界——与 file_engine 的
-/// build_index（`\r` 也是行界）不同，故独立维护）。
+/// 行锚点（compare 语义：按 [`LineCodec`] 切行，`\n` / `\r\n` / lone `\r` 都是行界；与通用文本查看
+/// 的行界一致，但 UTF-16 按码元对齐、锚点需落在码元边界，故独立维护）。
 #[derive(Debug, Clone, Copy)]
 struct NlAnchor {
     /// 该行起始的字节偏移（UTF-16 下恒在码元边界）
@@ -744,7 +933,7 @@ fn newline_at(codec: LineCodec, buf: &[u8], g: u64) -> Option<usize> {
 }
 
 /// 顺序扫描构建行锚点（每 4KB 至多一个，首次 detail 调用 O(file) 一次）。原始字节模式扫描，
-/// 不解码；UTF-16 按 2 字节码元对齐匹配换行码元，锚点落在码元边界（无悬垂字节，可从锚点
+/// 不解码；UTF-16 按 2 字节码元对齐匹配行界，锚点落在码元边界（无悬垂字节，可从锚点
 /// 用全新解码器续扫）。
 fn build_nl_index(path: &Path, codec: LineCodec) -> std::io::Result<NlIndex> {
     let f = File::open(path)?;
@@ -753,34 +942,48 @@ fn build_nl_index(path: &Path, codec: LineCodec) -> std::io::Result<NlIndex> {
     let mut lines: u64 = 0;
     let mut pos: u64 = 0;
     let mut next_anchor: u64 = 0;
-    let wide = codec.unit() == 2;
+    // 上一批批尾的回车：是 CRLF 还是 lone `\r`，看下一批的首字节（码元）
+    let mut pending_cr = false;
     loop {
         let buf = r.fill_buf()?;
         if buf.is_empty() {
             break;
         }
-        // UTF-16 码元可能跨缓冲边界：末尾悬垂的半码元留给下一轮（缓冲按 1MiB 填满时长度恒为偶数）
         let mut i = 0usize;
+        if pending_cr {
+            pending_cr = false;
+            lines += 1;
+            // 回车之后紧跟换行：行界多占这一处；否则那一行到回车为止
+            i = newline_at(codec, buf, pos).unwrap_or(0);
+            let line_start = pos + i as u64;
+            if line_start >= next_anchor {
+                anchors.push(NlAnchor {
+                    offset: line_start,
+                    line: lines,
+                });
+                next_anchor = line_start + ANCHOR_STRIDE;
+            }
+        }
         while i < buf.len() {
-            // 字节路径保持逐字节单比较（成本不变）；仅 UTF-16 走码元模式匹配
-            let hit = if wide {
-                newline_at(codec, &buf[i..], pos + i as u64)
-            } else {
-                (buf[i] == b'\n').then_some(1)
-            };
-            if let Some(n) = hit {
-                lines += 1;
-                let line_start = pos + i as u64 + n as u64;
-                if line_start >= next_anchor {
-                    anchors.push(NlAnchor {
-                        offset: line_start,
-                        line: lines,
-                    });
-                    next_anchor = line_start + ANCHOR_STRIDE;
+            match terminator_at(codec, buf, i, pos) {
+                Hit::Len(n) => {
+                    lines += 1;
+                    let line_start = pos + i as u64 + n as u64;
+                    if line_start >= next_anchor {
+                        anchors.push(NlAnchor {
+                            offset: line_start,
+                            line: lines,
+                        });
+                        next_anchor = line_start + ANCHOR_STRIDE;
+                    }
+                    i += n;
                 }
-                i += n;
-            } else {
-                i += 1;
+                // 批尾的回车：连它一起留给下一批判定
+                Hit::Pending => {
+                    i += codec.unit();
+                    pending_cr = true;
+                }
+                Hit::No => i += 1,
             }
         }
         let consumed = if codec.unit() == 2 && buf.len() % 2 == 1 && buf.len() > 1 {
@@ -839,8 +1042,8 @@ impl std::fmt::Display for ReadLinesError {
     }
 }
 
-/// 取指定行区间 [from,to]（1 基含端点）的原始行（含行尾字节 / 码元，与旧 read_until(b'\n')
-/// 口径一致；UTF-16 为码元对齐的精确行字节，首行含 BOM）。走锚点缓存 + file_engine 64KiB 块缓存：
+/// 取指定行区间 [from,to]（1 基含端点）的原始行（含行尾字节 / 码元：`\n`、`\r\n` 或 lone `\r`；
+/// UTF-16 为码元对齐的精确行字节，首行含 BOM）。走锚点缓存 + file_engine 64KiB 块缓存：
 /// 滚动详情不再每屏 O(file) 头部重扫；原始字节模式扫描，不解码。单行超过
 /// [`MAX_COMPARE_LINE_BYTES`] 返回 [`ReadLinesError::LineLimit`]；窗口之前的超限行只跳过不缓冲。
 /// 窗口内累计行字节达 [`DETAIL_BYTE_BUDGET`] 即停止，返回短窗口（调用方对缺失行按缺失语义处理）。
@@ -852,7 +1055,6 @@ pub fn read_lines_raw(
 ) -> Result<Vec<Vec<u8>>, ReadLinesError> {
     use crate::file_engine::{CHUNK, ChunkCache};
     let codec = line_codec_of(enc_name);
-    let wide = codec.unit() == 2;
     let index = nl_index_cached(path, codec)?;
     let mut cache = ChunkCache::open(path)?;
     // 空侧 / 反向窗口（insert / delete 块缺省侧的 0/0 坐标）就是空窗口：钳到第 1 行再读会多出一行，
@@ -888,45 +1090,72 @@ pub fn read_lines_raw(
     let mut budget = 0usize;
     // 窗口之前的行不缓冲（超限行也只跳过）；窗口内的行超过上限显式报错
     let mut discarding = false;
+    // 上一块块尾的回车：是 CRLF 还是 lone `\r`，看下一块的首字节（码元）
+    let mut pending_cr = false;
+    // 一行到齐：窗口内收行，窗口前丢弃后接着数。返回 false 表示扫描到此为止（行数够了，或预算耗尽）
+    let close_line = |out: &mut Vec<Vec<u8>>,
+                      cur: &mut Vec<u8>,
+                      budget: &mut usize,
+                      line: &mut u64,
+                      discarding: &mut bool|
+     -> Result<bool, ReadLinesError> {
+        if *line + 1 >= from {
+            if cur.len() > MAX_COMPARE_LINE_BYTES {
+                return Err(ReadLinesError::LineLimit);
+            }
+            // 窗口内单行超限仍按 LineLimit 报错；预算耗尽则收下当前行后停止（短窗口）
+            if *budget + cur.len() > DETAIL_BYTE_BUDGET {
+                return Ok(false);
+            }
+            *budget += cur.len();
+            out.push(std::mem::take(cur));
+            if out.len() as u64 >= want {
+                return Ok(false);
+            }
+        } else {
+            cur.clear();
+            *discarding = false;
+        }
+        *line += 1;
+        Ok(true)
+    };
     'scan: while pos < len && out.len() < want as usize {
         let idx = pos / CHUNK as u64;
         let chunk = cache.read_chunk(idx)?;
         let base = idx * CHUNK as u64;
         let mut i = (pos - base) as usize;
+        // 上一块块尾的回车：紧跟换行则并进这一行的行尾，否则那一行到回车为止
+        if pending_cr {
+            pending_cr = false;
+            let tail = newline_at(codec, &chunk[i..], base + i as u64).unwrap_or(0);
+            if !discarding {
+                cur.extend_from_slice(&chunk[i..i + tail]);
+            }
+            i += tail;
+            if !close_line(&mut out, &mut cur, &mut budget, &mut line, &mut discarding)? {
+                break 'scan;
+            }
+        }
         while i < chunk.len() {
-            let g = base + i as u64;
-            // 字节路径逐字节单比较（成本不变）；仅 UTF-16 走码元模式匹配
-            let hit = if wide {
-                newline_at(codec, &chunk[i..], g)
-            } else {
-                (chunk[i] == b'\n').then_some(1)
+            let hit = match terminator_at(codec, &chunk, i, base) {
+                Hit::Len(n) => Some(n),
+                // 块尾的回车：先收下，换行半边留到下一块定，这一行暂不收
+                Hit::Pending => {
+                    pending_cr = true;
+                    Some(codec.unit())
+                }
+                Hit::No => None,
             };
             let n = hit.unwrap_or(1);
             if !discarding {
                 cur.extend_from_slice(&chunk[i..i + n]);
             }
             i += n;
-            if hit.is_some() {
-                // 命中换行：窗口内 → 收行；窗口前 → 清空继续
-                if line + 1 >= from {
-                    if cur.len() > MAX_COMPARE_LINE_BYTES {
-                        return Err(ReadLinesError::LineLimit);
-                    }
-                    // 窗口内单行超限仍按 LineLimit 报错；预算耗尽则收下当前行后停止（短窗口）
-                    if budget + cur.len() > DETAIL_BYTE_BUDGET {
-                        break 'scan;
-                    }
-                    budget += cur.len();
-                    out.push(std::mem::take(&mut cur));
-                    if out.len() as u64 >= want {
-                        break 'scan;
-                    }
-                } else {
-                    cur.clear();
-                    discarding = false;
+            if hit.is_some() && !pending_cr {
+                if !close_line(&mut out, &mut cur, &mut budget, &mut line, &mut discarding)? {
+                    break 'scan;
                 }
-                line += 1;
-            } else if !discarding && cur.len() > MAX_COMPARE_LINE_BYTES {
+            } else if hit.is_none() && !discarding && cur.len() > MAX_COMPARE_LINE_BYTES {
                 if line + 1 >= from {
                     return Err(ReadLinesError::LineLimit);
                 }
@@ -937,7 +1166,7 @@ pub fn read_lines_raw(
         }
         pos = base + i as u64;
     }
-    // 末行无换行且落在区间内
+    // 末行无行界（或以块尾的 lone `\r` 收尾）且落在区间内
     if out.len() < want as usize && !cur.is_empty() && line + 1 >= from {
         if cur.len() > MAX_COMPARE_LINE_BYTES {
             return Err(ReadLinesError::LineLimit);
@@ -1645,12 +1874,12 @@ mod tests {
         assert_eq!(tail, vec![b"tail-no-newline".to_vec()]);
         // from 超界 → 空
         assert!(read_lines_raw(&p, 99, 100, "UTF-8").unwrap().is_empty());
-        // lone \r 不是 compare 行界（\n 才是）——口径锁定
+        // lone \r 也是行界（与通用文本查看同口径）；CRLF 只算一个
         let p2 = dir.join("cr.txt");
-        std::fs::write(&p2, b"aa\rbb\ncc").unwrap();
+        std::fs::write(&p2, b"aa\rbb\r\ncc").unwrap();
         assert_eq!(
             read_lines_raw(&p2, 1, 10, "UTF-8").unwrap(),
-            vec![b"aa\rbb\n".to_vec(), b"cc".to_vec()]
+            vec![b"aa\r".to_vec(), b"bb\r\n".to_vec(), b"cc".to_vec()]
         );
         // 窗口上限：DETAIL_WINDOW 钳制（生成足够多行）
         let mut big = Vec::new();
@@ -1883,7 +2112,7 @@ mod tests {
                 "{enc}"
             );
         }
-        // lone \r 不是行界（compare 口径）；空行保留行号；末行无换行仍计一行
+        // lone \r 也是行界；空行保留行号；末行无换行仍计一行
         let p = dir.join("cr.txt");
         std::fs::write(&p, b"first\rsecond\n\nlast").unwrap();
         let lines: Vec<(u64, String)> = DecodedLines::new(&p, "UTF-8")
@@ -1893,9 +2122,10 @@ mod tests {
         assert_eq!(
             lines,
             vec![
-                (1, "first\rsecond".into()),
-                (2, "".into()),
-                (3, "last".into())
+                (1, "first".into()),
+                (2, "second".into()),
+                (3, "".into()),
+                (4, "last".into())
             ]
         );
         // 行数与 hash_lines 的 compare 行号口径一致
@@ -2140,5 +2370,362 @@ mod tests {
             Some(Err(SearchError::LineLimit))
         ));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 用指定容量的读缓冲逐行扫描（行号、解码文本、原始行字节）
+    fn scan_with_capacity(path: &Path, enc: &str, capacity: usize) -> Vec<(u64, String, Vec<u8>)> {
+        let mut sc = LineScanner::new(
+            BufReader::with_capacity(capacity, File::open(path).unwrap()),
+            enc,
+        );
+        let mut out = Vec::new();
+        while let Some(line) = sc.next_line().unwrap() {
+            out.push((line.no, line.text.to_string(), line.raw.to_vec()));
+        }
+        out
+    }
+
+    /// 旧式单回车行尾：lone `\r` 与 `\r\n`、`\n` 同为行界（CRLF 只算一个），行界旁的汉字码元含
+    /// 0x0D / 0x0A 字节也不受影响；行级哈希、解码行源、窗口取行、降级窗口的行号口径一致。
+    /// 读缓冲取 1–7 字节逐个试：回车落在批尾、CRLF 被批边界分开、半个码元跨批都不改变结果。
+    #[test]
+    fn lone_carriage_return_is_a_line_boundary() {
+        let dir = std::env::temp_dir().join(format!("ZiEdit-cmp-cr-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // 行与行尾：CRLF、lone CR、LF、只有一个回车的空行、以 lone CR 收尾的文件
+        let pieces = ["一\r\n", "二不\r", "三上\n", "\r", "四\r"];
+        let texts = ["一", "二不", "三上", "", "四"];
+        for (name, enc) in [
+            ("cr-utf8.txt", "UTF-8"),
+            ("cr-le.txt", "UTF-16LE"),
+            ("cr-be.txt", "UTF-16BE"),
+        ] {
+            let utf16 = enc != "UTF-8";
+            let big_endian = enc == "UTF-16BE";
+            let mut raws: Vec<Vec<u8>> = Vec::new();
+            for (k, piece) in pieces.iter().enumerate() {
+                let mut raw = Vec::new();
+                if k == 0 && utf16 {
+                    raw.extend_from_slice(if big_endian {
+                        &[0xFE, 0xFF]
+                    } else {
+                        &[0xFF, 0xFE]
+                    });
+                }
+                if utf16 {
+                    raw.extend(piece.encode_utf16().flat_map(|u| {
+                        if big_endian {
+                            u.to_be_bytes()
+                        } else {
+                            u.to_le_bytes()
+                        }
+                    }));
+                } else {
+                    raw.extend_from_slice(piece.as_bytes());
+                }
+                raws.push(raw);
+            }
+            let p = dir.join(name);
+            std::fs::write(&p, raws.concat()).unwrap();
+            let (_, total) = hash_lines(&p, enc, LINE_LIMIT).unwrap();
+            assert_eq!(total, texts.len() as u64, "{enc}: 行数");
+            let decoded: Vec<(u64, String)> = DecodedLines::new(&p, enc)
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            let expected: Vec<(u64, String)> = texts
+                .iter()
+                .enumerate()
+                .map(|(k, text)| (k as u64 + 1, text.to_string()))
+                .collect();
+            assert_eq!(decoded, expected, "{enc}: 解码行");
+            assert_eq!(
+                read_lines_raw(&p, 1, texts.len() as u64, enc).unwrap(),
+                raws,
+                "{enc}: 原始行字节"
+            );
+            let (_, windows) = hash_windows(&p, enc).unwrap();
+            assert_eq!(
+                windows.last().unwrap().1,
+                texts.len() as u64,
+                "{enc}: 窗口行号"
+            );
+            let whole: Vec<(u64, String, Vec<u8>)> = decoded
+                .into_iter()
+                .zip(&raws)
+                .map(|((no, text), raw)| (no, text, raw.clone()))
+                .collect();
+            assert_eq!(
+                scan_with_capacity(&p, enc, 1 << 20),
+                whole,
+                "{enc}: 整块读取"
+            );
+            for capacity in 1..=7 {
+                assert_eq!(
+                    scan_with_capacity(&p, enc, capacity),
+                    whole,
+                    "{enc}: 缓冲 {capacity} 字节"
+                );
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 行界被 64KB 块 / 4KB 窗口边界分开：块 0 以回车收尾、块 1 以换行起头（CRLF 被块边界分开，只算一个
+    /// 行界）；块 1 以 lone `\r` 收尾；其后是不带行界的末行。锚点定位与顺序扫描同号。
+    #[test]
+    fn carriage_return_across_block_boundaries() {
+        use crate::file_engine::CHUNK;
+        let dir = std::env::temp_dir().join(format!("ZiEdit-cmp-cr-block-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let unit = |text: &str| {
+            text.encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<u8>>()
+        };
+        let byte_lines: Vec<Vec<u8>> = vec![
+            [vec![b'a'; CHUNK - 1], b"\r\n".to_vec()].concat(),
+            [vec![b'b'; CHUNK - 2], b"\r".to_vec()].concat(),
+            b"last".to_vec(),
+        ];
+        let utf16_lines: Vec<Vec<u8>> = vec![
+            [
+                vec![0xFF, 0xFE],
+                unit(&"a".repeat(CHUNK / 2 - 2)),
+                unit("\r\n"),
+            ]
+            .concat(),
+            [unit(&"b".repeat(CHUNK / 2 - 2)), unit("\r")].concat(),
+            unit("last"),
+        ];
+        for (name, enc, lines) in [
+            ("block-utf8.txt", "UTF-8", byte_lines),
+            ("block-le.txt", "UTF-16LE", utf16_lines),
+        ] {
+            let bytes = lines.concat();
+            // 行界确实落在块边界上：块 0 的最后是回车，块 1 的开头是换行
+            let (cr, lf) = if enc == "UTF-8" {
+                (1usize, 1usize)
+            } else {
+                (2usize, 2usize)
+            };
+            let first = &lines[0];
+            assert_eq!(
+                &bytes[CHUNK - cr..CHUNK],
+                &first[first.len() - cr - lf..first.len() - lf],
+                "{enc}: 块 0 以回车收尾"
+            );
+            assert_eq!(
+                &bytes[CHUNK..CHUNK + lf],
+                &first[first.len() - lf..],
+                "{enc}: 块 1 以换行起头"
+            );
+            let p = dir.join(name);
+            std::fs::write(&p, &bytes).unwrap();
+            let (_, total) = hash_lines(&p, enc, LINE_LIMIT).unwrap();
+            assert_eq!(total, 3, "{enc}");
+            let raw = read_lines_raw(&p, 1, 3, enc).unwrap();
+            let lengths = |rows: &[Vec<u8>]| rows.iter().map(Vec::len).collect::<Vec<_>>();
+            assert_eq!(lengths(&raw), lengths(&lines), "{enc}: 各行字节数");
+            assert_eq!(
+                read_lines_raw(&p, 1, 3, enc).unwrap(),
+                lines,
+                "{enc}: 全部行"
+            );
+            assert_eq!(
+                read_lines_raw(&p, 2, 2, enc).unwrap(),
+                lines[1..2].to_vec(),
+                "{enc}: 第二行"
+            );
+            assert_eq!(
+                read_lines_raw(&p, 3, 3, enc).unwrap(),
+                lines[2..3].to_vec(),
+                "{enc}: 末行"
+            );
+            let (_, windows) = hash_windows(&p, enc).unwrap();
+            assert_eq!(windows.last().unwrap().1, 3, "{enc}: 末窗口末行");
+            // 行号只增不减，相邻窗口首尾衔接
+            for pair in windows.windows(2) {
+                assert!(
+                    pair[1].0 >= pair[0].0 && pair[1].0 <= pair[0].1 + 1,
+                    "{enc}: {pair:?}"
+                );
+            }
+            // 第 16 号窗口（0 基）以 CRLF 的换行半边起头：被它收掉的第一行也落在这个窗口里
+            assert_eq!(windows[16], (1, 2), "{enc}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 行界判决的下标口径（单元测试）：
+    /// - UTF-16 回车后能看到的完整码元（下标 i+3 存在）即可判定 lone CR；
+    ///   `a\rb` 的 `b` 恰在 EOF 时不得悬垂成 Pending。
+    /// - 码元对齐按缓冲区全局起点判定，批内偏移不改变对齐。
+    #[test]
+    fn utf16_terminator_lookahead_sees_full_unit_at_eof() {
+        let le = |units: &[u16]| {
+            units
+                .iter()
+                .flat_map(|u| u.to_le_bytes())
+                .collect::<Vec<u8>>()
+        };
+        // a\r b：CR 后的完整码元恰在批尾
+        let buf = le(&[u16::from(b'a'), 0x0D, u16::from(b'b')]);
+        assert!(
+            matches!(
+                terminator_at(LineCodec::Utf16 { big_endian: false }, &buf, 2, 2),
+                Hit::Len(2)
+            ),
+            "CR 后看到完整码元即可判 lone CR"
+        );
+        // a\r\n：CRLF 完整时 4 字节
+        let crlf = le(&[u16::from(b'a'), 0x0D, 0x0A]);
+        assert!(matches!(
+            terminator_at(LineCodec::Utf16 { big_endian: false }, &crlf, 2, 2),
+            Hit::Len(4)
+        ));
+        // a\r：CR 后没有字节才是 Pending
+        let cr_only = le(&[u16::from(b'a'), 0x0D]);
+        assert!(matches!(
+            terminator_at(LineCodec::Utf16 { big_endian: false }, &cr_only, 2, 2),
+            Hit::Pending
+        ));
+        // 只有半个码元放不下：不是行界
+        let half = vec![b'a', 0x00, 0x0D];
+        assert!(matches!(
+            terminator_at(LineCodec::Utf16 { big_endian: false }, &half, 2, 2),
+            Hit::No
+        ));
+    }
+
+    /// 索引锚点须落在码元边界：UTF-16 内容里跨码元形似 LF 的字节对（奇数偏移上的
+    /// `0A 00`）不得被当成换行，否则锚点带出奇数偏移、详情从半个码元开始读错行。
+    /// 用「跳到第二行」的真实内容验证。
+    #[test]
+    fn nl_index_anchors_stay_unit_aligned_across_false_lf() {
+        let dir = std::env::temp_dir().join(format!("ZiEdit-cmp-nl-anchor-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("anchor.txt");
+        // 布局（UTF-16LE，字节偏移）：'a'×2047（0..4094）、U+0A14（4094=14, 4095=0A）、
+        // U+4E00（4096=00, 4097=4E）、LF（4098=0A, 4099=00）、'b'（4100=62, 4101=00）、LF。
+        // (4095,4096) 是跨码元的 `0A 00`：错误的对齐判定会把 4095 当行界，
+        // 记下奇数偏移 4097 的锚点（行号还虚增）。
+        let mut raw: Vec<u8> = Vec::new();
+        for _ in 0..2047 {
+            raw.extend_from_slice(&u16::from(b'a').to_le_bytes());
+        }
+        raw.extend_from_slice(&0x0A14_u16.to_le_bytes());
+        raw.extend_from_slice(&0x4E00_u16.to_le_bytes());
+        raw.extend_from_slice(&0x000A_u16.to_le_bytes());
+        raw.extend_from_slice(&u16::from(b'b').to_le_bytes());
+        raw.extend_from_slice(&0x000A_u16.to_le_bytes());
+        std::fs::write(&path, &raw).unwrap();
+        let codec = LineCodec::Utf16 { big_endian: false };
+        let index = nl_index_cached(&path, codec).unwrap();
+        assert!(
+            index.anchors.iter().all(|a| a.offset % 2 == 0),
+            "锚点必须落在码元边界：{:?}",
+            index.anchors
+        );
+        // 跳到第二行：内容必须是 'b'，不得从半个码元或错误行开始
+        let lines = read_lines_raw(&path, 2, 2, "UTF-16LE").unwrap();
+        assert_eq!(lines.len(), 1);
+        let (text, replaced) = crate::encoding::decode(&lines[0], "UTF-16LE");
+        assert!(!replaced);
+        assert_eq!(
+            text.trim_end_matches(['\r', '\n']),
+            "b",
+            "第二行是 b：{text:?}"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 逐字节分批的读入器：控制 fill_buf 的批长，验证跨批补 LF 的预算口径。
+    struct Chunky<'a> {
+        data: &'a [u8],
+        pos: usize,
+    }
+
+    impl<'a> Chunky<'a> {
+        fn new(data: &'a [u8]) -> Self {
+            Self { data, pos: 0 }
+        }
+    }
+
+    impl std::io::Read for Chunky<'_> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let n = out.len().min(2).min(self.data.len() - self.pos);
+            out[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+            self.pos += n;
+            Ok(n)
+        }
+    }
+
+    impl BufRead for Chunky<'_> {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            let end = (self.pos + 2).min(self.data.len());
+            Ok(&self.data[self.pos..end])
+        }
+        fn consume(&mut self, n: usize) {
+            self.pos += n;
+        }
+    }
+
+    /// 跨批补入的行界走同一预算入口：批尾回车 + 下一批换行时，
+    /// 补进来的 LF 也要计入单行上限——超限即整行放弃并报超限，不得悄悄超一行。
+    #[test]
+    fn cross_batch_lf_respects_line_cap() {
+        // 字节路径：批长 2。批尾回车后的 LF 来自下一批：
+        // cap=4 只放得下 "abc\r"（4 字节），补入的 LF 必须触发超限而不是越成 5 字节；
+        // cap=5 时 CRLF 完整收下，第三行照常
+        let data = b"abc\r\nd";
+        // cap=4 只放得下 "abc\r"（4 字节）：跨批补入的 LF 计入预算 → 整行放弃并报超限
+        // （旧实现会悄悄写进第 5 字节，返回 5 字节的「行」）
+        let mut reader = PieceReader::new(Chunky::new(data), LineCodec::Byte);
+        let mut raw = Vec::new();
+        assert!(matches!(
+            reader.read_piece(&mut raw, 4).unwrap(),
+            Piece::TooLong
+        ));
+        assert!(raw.is_empty(), "超限即清空");
+        // cap=5 时 CRLF 完整收下，下一行照常
+        let mut reader = PieceReader::new(Chunky::new(data), LineCodec::Byte);
+        let mut raw = Vec::new();
+        assert!(matches!(
+            reader.read_piece(&mut raw, 5).unwrap(),
+            Piece::Line
+        ));
+        assert_eq!(raw, b"abc\r\n");
+        let mut raw = Vec::new();
+        assert!(matches!(
+            reader.read_piece(&mut raw, 5).unwrap(),
+            Piece::Line
+        ));
+        assert_eq!(raw, b"d");
+
+        // UTF-16 路径：'a' + '\r' 两个码元共 4 字节，CRLF 的换行码元在下一批：
+        // cap=5 放不下补入的码元 → 超限；cap=6 照常收下成 CRLF
+        let mut data16: Vec<u8> = Vec::new();
+        for u in [u16::from(b'a'), 0x0D, 0x0A, u16::from(b'b')] {
+            data16.extend_from_slice(&u.to_le_bytes());
+        }
+        let mut reader =
+            PieceReader::new(Chunky::new(&data16), LineCodec::Utf16 { big_endian: false });
+        let mut raw = Vec::new();
+        assert!(matches!(
+            reader.read_piece(&mut raw, 5).unwrap(),
+            Piece::TooLong
+        ));
+        assert!(raw.is_empty(), "超限即清空");
+        let mut reader =
+            PieceReader::new(Chunky::new(&data16), LineCodec::Utf16 { big_endian: false });
+        let mut raw = Vec::new();
+        assert!(matches!(
+            reader.read_piece(&mut raw, 6).unwrap(),
+            Piece::Line
+        ));
+        assert_eq!(raw, &data16[..6], "跨批 CRLF 完整收下");
     }
 }

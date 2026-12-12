@@ -6,9 +6,10 @@
 // ③ 输入法组字期间不换窗；④ 窗口始终有界、文档模型不受影响、跨窗口复制取自文档模型。
 import { afterEach, describe, expect, it } from 'vitest';
 import { AllSelection, TextSelection } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { setWindowEditingEnabled } from '../src/markdown-view/pm/window/window-policy';
-import { topBlockIndexAt, windowStateKey } from '../src/markdown-view/pm/window/window-plugin';
+import { topBlockIndexAt, windowStateKey, type BlockRange } from '../src/markdown-view/pm/window/window-plugin';
 import { MORE_CLASS } from '../src/markdown-view/pm/window/placeholder';
 import {
   BLOCK_PX, SLOT_PX, childrenOf, flush, isOffWindow, isPlaceholder, open, paragraphs,
@@ -27,6 +28,9 @@ const caret = (doc: ProseMirrorNode, index: number, offset = 0): TextSelection =
 const key = (view: { dom: HTMLElement }, init: KeyboardEventInit): void => {
   view.dom.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
 };
+/** 白盒读取阅读面上的窗口控制器（私有字段；block-window.test.ts 与门禁同样经 surface.window 读取）。 */
+const windowOf = (surface: { windowStats(): unknown }): { windowRanges: readonly BlockRange[] } | null =>
+  (surface as unknown as { window: { windowRanges: readonly BlockRange[] } | null }).window;
 /** 插件状态里呈现的顶层块序号（不等控制器的微任务）。 */
 const presentedTop = (view: { state: { doc: ProseMirrorNode } }): number[] => {
   const ranges = windowStateKey.getState(view.state as never)?.ranges ?? [];
@@ -38,7 +42,7 @@ const presentedTop = (view: { state: { doc: ProseMirrorNode } }): number[] => {
   return indexes;
 };
 /** 视口顶之下第一个真实块（按假版面算）。 */
-function layoutTopBlock(scroller: HTMLElement, view: { dom: HTMLElement }): number {
+function layoutTopBlock(scroller: HTMLElement, view: EditorView): number {
   const top = scroller.scrollTop;
   let y = 0;
   for (const element of childrenOf(view)) {
@@ -88,12 +92,12 @@ describe('即时渲染的按需可编辑视图', () => {
     const stats = surface.windowStats()!;
     expect(stats.active).toBe(true);
     expect(stats.presented).toBeLessThan(140);
-    expect(surface.window!.windowRanges.some(range => range.parent < 0 && range.first <= 351 && 351 < range.last)).toBe(true);
+    expect(windowOf(surface)!.windowRanges.some(range => range.parent < 0 && range.first <= 351 && 351 < range.last)).toBe(true);
     expect(view.state.selection.head).toBe(target);
     expect(stats.apply.materializes).toBeGreaterThanOrEqual(1);
     expect(stats.apply.materializeMs).toBeGreaterThanOrEqual(0);
     // 没有为它换窗：主区间没挪（视口在文首）
-    expect(surface.window!.windowRanges.find(range => range.parent < 0)!.first).toBe(0);
+    expect(windowOf(surface)!.windowRanges.find(range => range.parent < 0)!.first).toBe(0);
   });
 
   it('跨窗口的范围选区：两端真实呈现、中间仍是占位；复制取自文档模型、与原文一致', async () => {
@@ -121,7 +125,7 @@ describe('即时渲染的按需可编辑视图', () => {
     // 视口停在文档中部：窗口上下都有窗口外的块
     scroller.scrollTop = 150 * SLOT_PX;
     await flush();
-    const main = surface.window!.windowRanges.find(range => range.parent < 0)!;
+    const main = windowOf(surface)!.windowRanges.find(range => range.parent < 0)!;
     const last = main.last - 1, first = main.first;
     expect(first).toBeGreaterThan(0);
     expect(isOffWindow(childrenOf(view)[last + 1]!)).toBe(true);
@@ -134,7 +138,7 @@ describe('即时渲染的按需可编辑视图', () => {
     key(view, { key: 'ArrowUp' });
     expect(isOffWindow(childrenOf(view)[first - 1]!)).toBe(false);
     // 两块都是钉住呈现的：主区间没挪
-    const after = surface.window!.windowRanges.find(range => range.parent < 0)!;
+    const after = windowOf(surface)!.windowRanges.find(range => range.parent < 0)!;
     expect([after.first, after.last]).toEqual([main.first, main.last]);
   });
 
@@ -146,7 +150,7 @@ describe('即时渲染的按需可编辑视图', () => {
     expect(spacer).toBeDefined();
     const rect = spacer.getBoundingClientRect();
     const y = rect.top + 40, x = rect.left + 40;
-    const main = surface.window!.windowRanges.find(range => range.parent < 0)!;
+    const main = windowOf(surface)!.windowRanges.find(range => range.parent < 0)!;
     // jsdom 没有命中测试（夹具的估算高度与假版面坐标也不是同一套）：命中结果取此刻刚被钉住呈现的那一块
     view.posAtCoords = () => {
       const pinned = presentedTop(view).filter(index => index >= main.last);
@@ -168,7 +172,7 @@ describe('即时渲染的按需可编辑视图', () => {
   it('输入法组字期间不换窗：组字中的视口哪怕已滚出窗口也不换，组字结束后补上', async () => {
     setWindowEditingEnabled(true);
     const { surface, view, scroller } = await open(paragraphs(400), 'wysiwyg');
-    const rangesOf = () => surface.window!.windowRanges.map(range => `${range.parent}:${range.first}..${range.last}`).join(' ');
+    const rangesOf = () => windowOf(surface)!.windowRanges.map(range => `${range.parent}:${range.first}..${range.last}`).join(' ');
     
     view.dispatch(view.state.tr.setSelection(caret(view.state.doc, 1, 2)));
     const settled = rangesOf();
@@ -182,7 +186,7 @@ describe('即时渲染的按需可编辑视图', () => {
     await new Promise(resolve => setTimeout(resolve, 120));
     await flush();
     expect(rangesOf()).not.toBe(settled);
-    expect(layoutTopBlock(scroller, view)).toBeLessThan(surface.window!.windowRanges.find(range => range.parent < 0)!.last);
+    expect(layoutTopBlock(scroller, view)).toBeLessThan(windowOf(surface)!.windowRanges.find(range => range.parent < 0)!.last);
   });
 
   it('形态切换只改可编辑态、不整篇重建：渲染预览与即时渲染来回切换，窗口仍在、页面里的块是同一批元素', async () => {
@@ -345,7 +349,7 @@ describe('即时渲染的按需可编辑视图', () => {
     expect(parent.first).toBeLessThanOrEqual(110);
     expect(parent.last).toBeGreaterThan(110);
     await flush();
-    const controller = surface.window!.windowRanges.find(range => range.parent >= 0)!;
+    const controller = windowOf(surface)!.windowRanges.find(range => range.parent >= 0)!;
     expect(controller.first).toBeLessThanOrEqual(110);
     expect(controller.last).toBeGreaterThan(110);
   });

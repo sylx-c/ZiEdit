@@ -1,6 +1,6 @@
 // 运行一次正式发布验收并绑定产品源码、隔离构建、实际 EXE、环境及所有报告文件。
-// 支持 --resume 断点补跑失败子项（不再因单个子门禁瞬态或测试脚本修正而强制整轮重跑）：
-//   node tests/gates/run-release-native.mjs <markdown-cold|markdown-warm|writing-20min|data-safety|formats|resources> <outDir> [--resume]
+// 支持 --resume 断点补跑失败子项，支持 --full-corpus 在大版本跑全量 18 份语料：
+//   node tests/gates/run-release-native.mjs <markdown-cold|markdown-warm|markdown-functional|writing-smoke|writing-20min|data-safety|formats|resources> <outDir> [--resume] [--full-corpus]
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -12,13 +12,24 @@ import { resetGateState } from './gate-state.mjs';
 
 const rawArgs = process.argv.slice(2);
 const resume = rawArgs.includes('--resume');
+const fullCorpus = rawArgs.includes('--full-corpus');
 const positional = rawArgs.filter(a => !a.startsWith('--'));
 const [kind, outputArg] = positional;
 
+// 职责清晰且去重：
+//   markdown-cold / markdown-warm：仅跑冷/热性能语料（默认 8 份核心边界，--full-corpus 跑 18 份）；
+//   markdown-functional：单轮运行 9 项与缓存无关的功能/窗口/一致性/公式门禁，不随冷热翻倍；
+//   data-safety：聚焦崩溃恢复与持久化安全（不再重复跑已在 markdown-functional 中的编辑/导航）；
+//   writing-smoke（3 分钟补丁冒烟）与 writing-20min（20 分钟大版本耐力压测）。
 const definitions = {
-  'markdown-cold': ['run-md-matrix.mjs'], 'markdown-warm': ['run-md-matrix.mjs'],
-  'writing-20min': ['run-all.mjs', 'writing'], 'data-safety': ['run-all.mjs', 'recovery', 'md-editing', 'md-navigation'],
-  formats: ['run-all.mjs', 'release-formats'], resources: ['run-all.mjs', 'release-resources'],
+  'markdown-cold': ['run-md-matrix.mjs', '--mode', 'perf'],
+  'markdown-warm': ['run-md-matrix.mjs', '--mode', 'perf'],
+  'markdown-functional': ['run-md-matrix.mjs', '--mode', 'functional'],
+  'writing-smoke': ['run-all.mjs', 'writing-smoke'],
+  'writing-20min': ['run-all.mjs', 'writing'],
+  'data-safety': ['run-all.mjs', 'recovery'],
+  formats: ['run-all.mjs', 'release-formats'],
+  resources: ['run-all.mjs', 'release-resources'],
 };
 if (!definitions[kind]) throw new Error('Unknown release check: ' + kind);
 const output = path.resolve(outputArg ?? path.join(RUN_DIR, kind));
@@ -52,13 +63,14 @@ let result;
 try {
   const childArgs = [
     path.join(root, 'tests/gates', script),
-    ...args,
-    ...(script === 'run-all.mjs' ? ['--out', output] : [output, ...(resume ? ['--resume'] : [])]),
+    ...(script === 'run-all.mjs'
+      ? [...args, '--out', output]
+      : [output, ...args, ...(resume ? ['--resume'] : []), ...(fullCorpus && kind !== 'markdown-functional' ? ['--full-corpus'] : [])]),
   ];
   result = spawnSync(process.execPath, childArgs, { cwd: root, windowsHide: true,
     stdio: ['ignore', log, log], env: { ...process.env, ZIEDIT_GATE_EXE: EXE,
-      // 矩阵据此区分冷 / 热轮：热轮补跑保留浏览器 profile（冷启动会改变被测语义）
-      ...(kind.startsWith('markdown-') ? { ZIEDIT_GATE_PROFILE_ROOT: profileRoot, ZIEDIT_GATE_MATRIX_KIND: kind } : {}) } });
+      // 矩阵据此区分冷 / 热轮：热轮补跑保留浏览器 profile（冷启动会改变被测语义）；functional 不复用冷/热轮 profile
+      ...((kind === 'markdown-cold' || kind === 'markdown-warm') ? { ZIEDIT_GATE_PROFILE_ROOT: profileRoot, ZIEDIT_GATE_MATRIX_KIND: kind } : {}) } });
 } finally { fs.closeSync(log); }
 const sourceAfter = sourceSnapshot(root), displayAfter = await readDisplayEnvironment();
 const resultPath = path.join(output, script === 'run-md-matrix.mjs' ? 'matrix.json' : 'run-all-summary.json');

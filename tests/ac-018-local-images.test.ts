@@ -25,7 +25,7 @@ const doc: TabState = { path: 'C:\\docs\\dir\\doc.md', route: 'text', language: 
 const draft: TabState = { path: 'draft://x', route: 'text', language: 'Markdown' } as TabState;
 const views: EditorView[] = [];
 
-beforeEach(() => { vi.mocked(zassetAllow).mockReset().mockResolvedValue(undefined); });
+beforeEach(() => { vi.mocked(zassetAllow).mockReset().mockResolvedValue(null); });
 afterEach(() => { views.splice(0).forEach(view => view.destroy()); document.body.replaceChildren(); });
 
 describe('AC joinRelPath（相对引用解析基点）', () => {

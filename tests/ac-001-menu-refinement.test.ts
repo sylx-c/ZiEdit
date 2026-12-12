@@ -25,12 +25,12 @@ describe('菜单视口与操作反馈', () => {
     expect(event.defaultPrevented).toBe(false);
   });
   it('菜单替换及外部点击/窗口变化可靠收起，不消费后续按键', () => {
-    menu = openContextMenu([['One', vi.fn()]], 0, 0);
+    menu = openContextMenu([['One', vi.fn(() => {})]], 0, 0);
     const old = menu;
-    menu = openContextMenu([['Two', vi.fn()]], 0, 0);
+    menu = openContextMenu([['Two', vi.fn(() => {})]], 0, 0);
     expect(old.isConnected).toBe(false); expect(document.querySelectorAll('.ctx-menu')).toHaveLength(1);
     document.body.dispatchEvent(new MouseEvent('click', { bubbles: true })); expect(menu.isConnected).toBe(false);
-    menu = openContextMenu([['Three', vi.fn()]], 0, 0);
+    menu = openContextMenu([['Three', vi.fn(() => {})]], 0, 0);
     window.dispatchEvent(new Event('resize')); expect(menu.isConnected).toBe(false);
   });
   it('真实尺寸定位钳制上下左右，子菜单靠右向左翻转，长菜单有滚动约束', () => {

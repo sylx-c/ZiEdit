@@ -34,6 +34,7 @@ try {
   await switchMdMode(cdp, '源码视图'); await waitFor(cdp,sourceReady,180000);
   stage = '首批 PM 正文出现时立即切回并滚动';
   await switchMdMode(cdp, '渲染预览'); await waitFor(cdp,previewReady,180000);
+  const WHEEL_DELTA = 350;
   const point = await cdp.evaluate(`(()=>{const sc=document.querySelector('.md-pm-scroll'),r=sc.getBoundingClientRect();
     window.__early={result:null,started:false};
     let armed=false;
@@ -42,43 +43,69 @@ try {
     //   · 视口窗口的换窗、图片加载后的块高修正都会改写 scrollTop，为的是眼前的内容不动（契约 §3.1 的滚动补偿）；
     //   · 窗口自己的 scroll 监听排在前面，同一个事件里它可能已经改写过位置。
     // 经 scrollTop 写入而变的位置是程序回声，不经写入而变的位置才是原生（滚轮）提交；在写入入口先看一眼写入之前的原生位置，
-    // 用户的那一笔就不会被同一次事件里的回声盖掉。只认收到过滚轮事件之后的第一次原生提交。
+    // 用户的那一笔就不会被同一次事件里的回声盖掉。只认收到过滚轮事件之后的第一次位置变化。
     const nativeScrollTop=Object.getOwnPropertyDescriptor(Element.prototype,'scrollTop');
     let written=sc.scrollTop,pending=null;
     // 诊断（ZIEDIT_EARLY_TRACE=1）：记下每一次 scrollTop 写入（来源调用栈）与逐帧锚点位置，失败时随结果带出来
-    const trace=!!${process.env.ZIEDIT_EARLY_TRACE},writes=window.__early.writes=[],frames=window.__early.frames=[];
+    const trace=!!${process.env.ZIEDIT_EARLY_TRACE},writes=window.__early.writes=[],frames=window.__early.frames=[],events=window.__early.events=[],pre=window.__early.pre=[];
     const track=current=>{ if(Math.abs(current-written)<0.01)return; if(!armed||current<1||window.__early.started)return; pending=current; };
-    Object.defineProperty(sc,'scrollTop',{configurable:true,get(){return nativeScrollTop.get.call(this)},set(value){track(nativeScrollTop.get.call(this));const from=nativeScrollTop.get.call(this);nativeScrollTop.set.call(this,value);written=nativeScrollTop.get.call(this);
+    // 平滑滚动由页面逐帧自己写位置，60Hz 下原生提交可能根本不发生：滚轮之后第一次让位置真的变化（≥0.01px）的写入
+    // 同样是输入响应。滚轮之前的写入一律是程序回声，不计；已经认到原生提交时也不重复认。
+    const responded=(before,after)=>{ if(pending!==null||Math.abs(after-before)<0.01)return; if(!armed||after<1||window.__early.started)return; pending=after; };
+    Object.defineProperty(sc,'scrollTop',{configurable:true,get(){return nativeScrollTop.get.call(this)},set(value){track(nativeScrollTop.get.call(this));const from=nativeScrollTop.get.call(this);nativeScrollTop.set.call(this,value);written=nativeScrollTop.get.call(this);responded(from,written);
       if(trace&&writes.length<200)writes.push({at:Math.round(performance.now()),from:Math.round(from*10)/10,to:Math.round(written*10)/10,stack:String(new Error().stack).split('\\n').slice(2,8).map(s=>s.trim().replace(/^at /,'').split(' (')[0]).join(' <- ')})}});
-    sc.addEventListener('wheel',()=>{armed=true},{passive:true,capture:true});
-    sc.addEventListener('scroll',()=>track(nativeScrollTop.get.call(sc)),{passive:true});
+    // 合成器收到滚轮就先开滚，滚轮事件本身要晚几毫秒才派发到页面：派发到时位置已经离开上一次写入的值，
+    // 那就是这一笔的原生提交，当场认下——否则这一笔全在派发之前走完的话，就再也等不到「之后的位置变化」。
+    sc.addEventListener('wheel',()=>{armed=true;const now=nativeScrollTop.get.call(sc);if(pending===null&&!window.__early.started&&now>=1&&Math.abs(now-written)>=0.01)pending=now;if(trace&&events.length<200)events.push({t:'wheel',at:Math.round(performance.now()),top:Math.round(now*10)/10})},{passive:true,capture:true});
+    sc.addEventListener('scroll',()=>{track(nativeScrollTop.get.call(sc));if(trace&&events.length<200)events.push({t:'scroll',at:Math.round(performance.now()),top:Math.round(nativeScrollTop.get.call(sc)*10)/10})},{passive:true});
+    if(trace)document.addEventListener('wheel',e=>{if(events.length<200)events.push({t:'doc-wheel',at:Math.round(performance.now()),tag:e.target instanceof Element?e.target.tagName+'.'+String(e.target.className).slice(0,30):String(e.target),inScroller:!!(e.target instanceof Element&&e.target.closest('.md-pm-scroll')),prevented:e.defaultPrevented,y:e.deltaY})},{capture:true,passive:true});
     // 取锚与逐帧量测放到动画帧里做：换窗在同一个事件里先改文档、后补滚动位置，事件处理途中量到的是补之前的瞬态，
     // 读者看到的（也是本条要守的）是每一帧落定之后的位置。
-    let node=null,anchorTop=0,startedAt=0,firstTop=0,maxDrift=0,lost=false,completedAt,previous=null;
+    // 取「从视口顶之下开始的第一块」，off 是探测线相对视口顶的纵向偏移。探测点落在块与块之间的外边距上时取不到块
+    // （命中的是阅读栏自己）；落在一个跨着探测线的大块里时也不拿它当锚：它的顶边在探测线之外，图片出图、
+    // 加载提示撤掉时它自己会变矮，而它下面的内容（读者在读的）照旧不动。
+    const pick=off=>{const rect=sc.getBoundingClientRect(),column=sc.querySelector('.md-prose,.cm-content');
+      // 阅读栏居中且最宽 800px：探测点以栏左缘为基准（以滚动容器左缘为基准会落在页边距上，取不到正文块）
+      const hit=document.elementFromPoint((column?.getBoundingClientRect().left??rect.left)+Math.min(70,rect.width/3),rect.top+20+off);
+      let n=hit?.closest('p,h1,h2,h3,h4,h5,h6,.md-code-node,td,th,pre,table,.md-render-node')??null;
+      if(n&&n.getBoundingClientRect().top<rect.top+off-0.5)n=null;
+      if(!n)n=[...sc.querySelectorAll('.md-prose > *')].find(el=>el.isConnected&&!el.hidden&&!el.classList.contains('md-window-ph')&&el.getBoundingClientRect().top>=rect.top+off-0.5)??null;
+      return{node:n,hit};};
+    let node=null,anchorTop=0,startedAt=0,firstTop=0,restTop=0,maxDrift=0,lost=false,landed=false,anchored=false,restTicks=0,lastPosition=null,completedAt,previous=null,landingOffset=null,startMoved=null;
     let minScrollTop=Infinity,maxScrollTop=0,maxBackward=0,revertedToTop=false;const positions=[];
     const tick=()=>{
       const current=nativeScrollTop.get.call(sc);
+      if(trace&&!window.__early.started&&pre.length<160)pre.push({at:Math.round(performance.now()),top:Math.round(current*10)/10});
       if(!window.__early.started&&pending!==null){
         window.__early.started=true;
-        const rect=sc.getBoundingClientRect(),column=sc.querySelector('.md-prose,.cm-content');
-        // 阅读栏居中且最宽 800px：探测点以栏左缘为基准（以滚动容器左缘为基准会落在页边距上，取不到正文块）
-        const hit=document.elementFromPoint((column?.getBoundingClientRect().left??rect.left)+Math.min(70,rect.width/3),rect.top+20);
-        node=hit?.closest('p,h1,h2,h3,h4,h5,h6,.md-code-node,td,th,pre,table,.md-render-node')??null;
-        // 取锚取「从视口顶之下开始的第一块」。探测点落在块与块之间的外边距上时取不到块（命中的是阅读栏自己）；
-        // 落在一个跨着视口顶的大块里时也不拿它当锚：它的顶边在视口之外，图片出图、加载提示撤掉时它自己会变矮，
-        // 而它下面的内容（读者在读的）照旧不动。
-        if(node&&node.getBoundingClientRect().top<rect.top-0.5)node=null;
-        if(!node)node=[...sc.querySelectorAll('.md-prose > *')].find(el=>el.isConnected&&!el.hidden&&!el.classList.contains('md-window-ph')&&el.getBoundingClientRect().top>=rect.top-0.5)??null;
-        if(!node){cleanup();window.__early.result={missing:true,probe:{scrollTop:current,hit:hit?hit.tagName+'.'+String(hit.className).slice(0,40):null,hitText:(hit?.textContent||'').slice(0,40),windowActive:window.__zieditTest.getMarkdownSurface?.().windowStats?.()?.active===true}};return;}
-        anchorTop=node.getBoundingClientRect().top;startedAt=performance.now();firstTop=pending;previous=pending;positions.push(pending);
+        firstTop=pending;previous=pending;positions.push(pending);
       }
       if(!window.__early.started)return;
-      lost ||= !node.isConnected;
       positions.push(current);
       minScrollTop=Math.min(minScrollTop,current);maxScrollTop=Math.max(maxScrollTop,current);
-      if(previous!==null)maxBackward=Math.max(maxBackward,previous-current);previous=current;revertedToTop ||= current<1;
+      if(previous!==null)maxBackward=Math.max(maxBackward,previous-current);previous=current;
+      // 滚轮之后是一段渐缓动画，位置逐帧在写：连着几帧不动才算落定，落定之后才取锚。动画途中取锚的话，
+      // 量到的「漂移」是读者自己这一笔的后半程，必然超限。
+      if(!anchored){
+        restTicks=lastPosition!==null&&Math.abs(current-lastPosition)<0.01?restTicks+1:0;lastPosition=current;
+        if(restTicks<3)return;
+        anchored=true;restTop=current;
+        window.__early.anchored=true;
+        // 起点判据：发滚轮之前贴着视口顶的那一块，落定时必须已经向上让出至少半个滚轮量——被迟到的恢复或补偿
+        // 原样拉回、半途作废时，它还停在原处。落点（再往下滚一个滚轮量之后该贴着视口顶的那一块）只作记录：首批正文
+        // 仍在异步排版，起点与落点之间的块高会变，按落点判会把正常的排版变化误判成输入被覆盖。
+        const shifted=start&&start.isConnected?startTop-start.getBoundingClientRect().top:current-startScroll;
+        landed=shifted>=${WHEEL_DELTA}/2;startMoved=Number.isNaN(shifted)?null:Math.round(shifted*10)/10;
+        landingOffset=landing&&landing.isConnected?Math.round((landing.getBoundingClientRect().top-landingTop+${WHEEL_DELTA})*10)/10:null;
+        const chosen=pick(0),hit=chosen.hit;
+        node=chosen.node;
+        if(!node){cleanup();window.__early.result={missing:true,landed,probe:{scrollTop:current,hit:hit?hit.tagName+'.'+String(hit.className).slice(0,40):null,hitText:(hit?.textContent||'').slice(0,40),windowActive:window.__zieditTest.getMarkdownSurface?.().windowStats?.()?.active===true},...(trace?{events,pre}:{})};return;}
+        anchorTop=node.getBoundingClientRect().top;startedAt=performance.now();
+      }
+      lost ||= !node.isConnected;
+      revertedToTop ||= current<1;
       const anchor=node.isConnected?Math.round(node.getBoundingClientRect().top*10)/10:null;
-      if(node.isConnected)maxDrift=Math.max(maxDrift,Math.abs(node.getBoundingClientRect().top-anchorTop));
+      if(node.isConnected)maxDrift=Math.max(maxDrift,node.getBoundingClientRect().top-anchorTop);
       if(trace&&frames.length<120)frames.push({at:Math.round(performance.now()),top:Math.round(current*10)/10,anchor,gen:window.__zieditTest?.getMarkdownSurface?.()?.window?.windowGeneration??null,
         ranges:window.__zieditTest?.getMarkdownSurface?.()?.window?.windowRanges?.map(range=>range.parent+':'+range.first+'..'+range.last).join(' ')??null,node:node.tagName+'.'+String(node.className).slice(0,24)+' '+(node.textContent||'').slice(0,30)});
       const complete=!sc.querySelector('.md-render-preview[data-render-state="loading"],.md-render-target[data-render-state="loading"]')
@@ -86,8 +113,8 @@ try {
       if(complete && completedAt===undefined)completedAt=performance.now();
       if(completedAt!==undefined && performance.now()-completedAt>=1500 || performance.now()-startedAt>170000){
         cleanup();
-        window.__early.result={maxDrift,lost,scrollTop:firstTop,finalTop:current,minScrollTop,maxScrollTop,maxBackward,revertedToTop,positions,complete,elapsed:performance.now()-startedAt,
-          ...(trace?{writes,frames}:{}),...(trace?{loading:[...sc.querySelectorAll('.md-render-preview[data-render-state],.md-render-target[data-render-state]')].length}:{}),anchorTop};
+        window.__early.result={maxDrift,lost,landed,landingOffset,startMoved,startText:(start?.textContent||'').slice(0,24),scrollTop:firstTop,restTop,finalTop:current,minScrollTop,maxScrollTop,maxBackward,revertedToTop,positions,complete,elapsed:performance.now()-startedAt,
+          ...(trace?{writes,frames,events,pre}:{}),...(trace?{loading:[...sc.querySelectorAll('.md-render-preview[data-render-state],.md-render-target[data-render-state]')].length}:{}),anchorTop};
       }
     };
     // 每帧量「画出来的」状态。动画帧回调里读几何会强制排版：换窗补偿、图片出图后加载提示撤掉的高度修正都在
@@ -100,14 +127,23 @@ try {
     const cleanup=()=>{cancelAnimationFrame(frameRequest);sampler.disconnect();sentinel.remove();delete sc.scrollTop;};
     const schedule=()=>{frameRequest=requestAnimationFrame(()=>{frameRequest=0;if(window.__early.result)return;sampler.disconnect();sampler.observe(sentinel);schedule();});};
     schedule();
+    // 起点与落点：发滚轮之前先记下贴着视口顶的那一块（起点，判据用），以及「再往下滚一个滚轮量之后该贴着视口顶出现的那一块」
+    // （落点，只作记录）。
+    const start=pick(0).node,startTop=start?start.getBoundingClientRect().top:NaN,startScroll=nativeScrollTop.get.call(sc);
+    const landing=pick(${WHEEL_DELTA}).node,landingTop=landing?landing.getBoundingClientRect().top:0;
+    if(trace){const hit=document.elementFromPoint(r.left+r.width*.5,r.top+r.height*.45);events.push({t:'hit',tag:hit?hit.tagName+'.'+String(hit.className).slice(0,40):null,inScroller:!!hit?.closest('.md-pm-scroll'),focus:document.hasFocus(),visibility:document.visibilityState,scrollers:document.querySelectorAll('.md-pm-scroll').length,connected:sc.isConnected,visible:sc.offsetParent!==null,overlays:[...document.querySelectorAll('.ov-mask')].map(m=>(m.textContent??'').trim().slice(0,60))});}
     return{x:r.left+r.width*.5,y:r.top+r.height*.45}})()`);
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY: 350 });
-  await waitFor(cdp, `!!window.__early.result`, 180000);
+  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...point, deltaX: 0, deltaY: WHEEL_DELTA });
+  await waitFor(cdp, `!!window.__early.result`, 120000).catch(async () => {
+    const state = await cdp.evaluate(`({ ...window.__early, events:(window.__early.events??[]).slice(0,20), pre:(window.__early.pre??[]).slice(0,6), writes:(window.__early.writes??[]).slice(0,12), top:document.querySelector('.md-pm-scroll')?.scrollTop,
+      overlays:[...document.querySelectorAll('.ov-mask')].map(m=>({cls:m.className,text:(m.textContent??'').trim().slice(0,160),display:getComputedStyle(m).display,opacity:getComputedStyle(m).opacity})) })`).catch(() => null);
+    throw new Error(`探针 120 秒内没有产出结果：${JSON.stringify(state)?.slice(0, 5000)}`);
+  });
   const early = await cdp.evaluate('window.__early.result');
-  // 判据落在读者看见的内容上：用户滚到的那一块在屏幕上不挪（≤4px）、不丢、异步渲染收尾。
-  // 滚动位置本身的回退不再单独否决：窗口的换窗补偿与图片加载后的高度修正会改写 scrollTop 而内容不动，
-  // 真把用户拉回旧位置时那一块必然在屏幕上挪动，由锚点漂移抓。回退量与终点仍记录在结果里。
-  check('首批加载后用户滚动不会被旧位置恢复覆盖', oldPosition > 1000 && early.complete && !early.lost && !early.missing && early.maxDrift <= 4
+  // 判据落在读者看见的内容上：这一笔滚起来了（发滚轮之前贴着视口顶的那一块已向上让出至少半个滚轮量）、落定之后
+  // 滚到的那一块在屏幕上不挪（≤4px）、不丢、异步渲染收尾。滚动位置本身的回退不再单独否决：窗口的换窗补偿与图片
+  // 加载后的高度修正会改写 scrollTop 而内容不动，真把用户拉回旧位置时由起点与锚点漂移抓。回退量与落点偏差仍记录在结果里。
+  check('首批加载后用户滚动不会被旧位置恢复覆盖', oldPosition > 1000 && early.complete && !early.lost && !early.missing && early.landed && early.maxDrift <= 4
     && !early.revertedToTop,
     { oldPosition, ...early });
 

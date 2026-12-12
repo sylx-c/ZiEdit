@@ -130,7 +130,7 @@ export function markdownHeadings(doc: MarkdownDocument): readonly MarkdownHeadin
   return list;
 }
 
-export { sourceHeadings, type SourceHeading } from './markdown-parser';
+export { sourceHeadings } from './markdown-parser';
 
 interface MarkdownMatch { from: number; to: number; block: number; column: number }
 

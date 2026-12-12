@@ -3,7 +3,7 @@
 // US3 T032/T039：代码块 NodeView（contracts/markdown-editor.md §6、research.md §R07）。
 // PM 的 code_block 是唯一持久数据源；NodeView 没有 contentDOM；CM 子实例懒挂、无独立历史/查找/保存；
 // CM 变更即时映射为单个 PM 事务（实时 getPos、updating 防回环）；只读保留选择复制、禁改语言与内容。
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { EditorView as CodeMirrorView } from '@codemirror/view';
@@ -19,7 +19,7 @@ import { t } from '../src/common/i18n';
 import CODE_STYLES from '../src/markdown-view/pm/styles.css?raw';
 
 const p = (text: string) => schema.node('paragraph', null, schema.text(text));
-const code = (text: string, lang = 'ts') => schema.node('code_block', { lang }, text ? schema.text(text) : null);
+const code = (text: string, lang = 'ts') => schema.node('code_block', { lang }, text ? schema.text(text) : undefined);
 const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 // jsdom 没有 hit-testing / Range 几何：PM 的指针处理与 scrollIntoView 需要这些接口存在
 Object.defineProperty(document, 'elementFromPoint', { value: () => null, configurable: true });
@@ -31,25 +31,28 @@ interface FakeHandle extends CodeEditorHandle {
   destroyed: boolean;
   applied: Array<{ from: number; to: number; insert: string }>;
   selections: Array<[number, number]>;
-  languages: unknown[][];
-  focus: ReturnType<typeof vi.fn>;
-  setSelection: ReturnType<typeof vi.fn>;
-  applyChanges: ReturnType<typeof vi.fn>;
-  setEditable: ReturnType<typeof vi.fn>;
-  setLanguage: ReturnType<typeof vi.fn>;
-  isBoundaryKey: ReturnType<typeof vi.fn>;
-  destroy: ReturnType<typeof vi.fn>;
+  languages: Array<readonly unknown[]>;
+  focus: Mock<(point?: { x: number; y: number }) => void>;
+  setSelection: Mock<(anchor: number, head: number) => void>;
+  applyChanges: Mock<(changes: ReadonlyArray<{ from: number; to: number; insert: string }>) => void>;
+  setEditable: Mock<(editable: boolean) => void>;
+  setLanguage: Mock<(extensions: readonly unknown[]) => void>;
+  isBoundaryKey: Mock<(event: KeyboardEvent) => boolean>;
+  destroy: Mock<() => void>;
 }
 function fakeHandle(text: string): FakeHandle {
   const handle: FakeHandle = {
     text, destroyed: false, applied: [], selections: [], languages: [],
-    focus: vi.fn(), setSelection: vi.fn((anchor: number, head: number) => { handle.selections.push([anchor, head]); }),
-    applyChanges: vi.fn((changes: ReadonlyArray<{ from: number; to: number; insert: string }>) => {
+    focus: vi.fn<(point?: { x: number; y: number }) => void>(),
+    setSelection: vi.fn<(anchor: number, head: number) => void>((anchor, head) => { handle.selections.push([anchor, head]); }),
+    applyChanges: vi.fn<(changes: ReadonlyArray<{ from: number; to: number; insert: string }>) => void>((changes) => {
       for (const change of changes) handle.text = handle.text.slice(0, change.from) + change.insert + handle.text.slice(change.to);
       handle.applied.push(...changes);
     }),
-    setEditable: vi.fn(), setLanguage: vi.fn((extensions: unknown[]) => { handle.languages.push(extensions); }),
-    isBoundaryKey: vi.fn(() => false), destroy: vi.fn(() => { handle.destroyed = true; }),
+    setEditable: vi.fn<(editable: boolean) => void>(),
+    setLanguage: vi.fn<(extensions: readonly unknown[]) => void>((extensions) => { handle.languages.push(extensions); }),
+    isBoundaryKey: vi.fn<(event: KeyboardEvent) => boolean>(() => false),
+    destroy: vi.fn<() => void>(() => { handle.destroyed = true; }),
     docText: () => handle.text,
   };
   return handle;
@@ -196,7 +199,12 @@ describe('代码块 NodeView：只读阅读面', () => {
     const prose = ruleOf('.md-prose').style;
     expect(prose.getPropertyValue('--md-code-fs')).toContain('var(--md-fs-pm,15px)');
     expect(prose.getPropertyValue('--md-code-fs')).toContain('13/15');
-    expect(prose.getPropertyValue('--md-code-lh')).toContain('round(nearest');
+    // jsdom 的样式表解析不展开 @supports 块：基础规则里是给不支持 round() 的渲染内核的回退值，
+    // 整像素锁定写在紧随其后的 @supports 块里，从样式原文核对。
+    expect(prose.getPropertyValue('--md-code-lh')).toContain('calc(var(--md-code-fs)');
+    expect(CODE_STYLES).toMatch(
+      /@supports \(height:round\(nearest,1px,1px\)\)\{\s*\.md-prose\{--md-code-lh:round\(nearest,calc\(var\(--md-code-fs\) \* 1\.6\),1px\)\}/,
+    );
     expect(prose.getPropertyValue('--md-code-py')).toBe('14px');
     expect(prose.getPropertyValue('--md-code-px')).toBe('16px');
     expect(prose.getPropertyValue('--md-code-pr')).toBe('68px');
@@ -235,7 +243,7 @@ describe('代码块 NodeView：只读阅读面', () => {
   });
 
   it('静态 <pre> 的离线着色：语言按高亮器口径归一（sh → bash），token 只变成带 class 的 span 文本节点，源码不拼 HTML', async () => {
-    const highlight = vi.fn(async (language: string, source: string): Promise<readonly CodeToken[]> =>
+    const highlight = vi.fn(async (_language: string, _source: string): Promise<readonly CodeToken[]> =>
       [{ from: 0, to: 4, classes: 'hljs-built_in' }, { from: 5, to: 12, classes: 'hljs-string' }, { from: 2, to: 999, classes: 'hljs-bad' }]);
     const { nodeDom } = mount(schema.node('doc', null, [p('before'), code('echo "$HOME"', 'sh')]), { editable: false, highlight });
     await flush();
@@ -613,7 +621,7 @@ describe('代码块 NodeView：可编辑交互', () => {
     nodeViewClick(view);
     await flush();
     const instance = nodeView();
-    const target = nodeDom().querySelector('.md-code-static')!;
+    const target = nodeDom().querySelector<HTMLElement>('.md-code-static')!;
     // stopEvent 以事件 target 判定归属：必须在真实 DOM 上派发（脱离 DOM 的合成事件 target 为 null）
     const verdict = (element: HTMLElement, event: Event): boolean => {
       let result: boolean | undefined;
@@ -632,8 +640,8 @@ describe('代码块 NodeView：可编辑交互', () => {
     expect(verdict(target, new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))).toBe(true); // 块内移动：CM 自己处理
     expect(verdict(target, new KeyboardEvent('keydown', { key: 'a', bubbles: true }))).toBe(true);
     expect(verdict(view.dom, new MouseEvent('mousedown', { bubbles: true }))).toBe(false); // 组件外的事件不拦
-    expect(instance.ignoreMutation({ target } as MutationRecord)).toBe(true);
-    expect(instance.ignoreMutation({ target: view.dom } as MutationRecord)).toBe(false);
+    expect(instance.ignoreMutation({ target } as unknown as MutationRecord)).toBe(true);
+    expect(instance.ignoreMutation({ target: view.dom } as unknown as MutationRecord)).toBe(false);
     // 逃逸：块首 ← 落到前一段落的末尾（节点边界不是合法光标位，Selection.near 取最近文本位置）
     expect(hooks[0]!.onEscape(-1)).toBe(true);
     expect(view.state.selection.from).toBe(7);

@@ -4,7 +4,7 @@
 // 会显示成问号。所以整批先预排一遍「定义文档状态」的条目（\label / \tag / AMS 编号环境 / 宏定义）拿到完整标签表，
 // 再从头排整批并把标签表带进去。线程入口是 classic Worker、不能 import，同一份规则照抄在 math-worker.ts；
 // math-worker.engine.test.ts 用随包引擎把线程这条路径的行为钉住。
-import type { MathItem } from './math-worker-client';
+import type { MathItem } from './measurements';
 
 /** 定义文档状态的公式特征：标签、显式编号、AMS 编号环境、宏定义。只引用不定义的 \ref、\eqref 不算。 */
 const STATE_FEATURE = /\\label\s*\{|\\tag\s*?\{|\\begin\{(?:equation|align|gather|multline|flalign|alignat)\*?\}|\\(?:newcommand|renewcommand|providecommand|def|DeclareMathOperator)\b/;
@@ -23,7 +23,7 @@ export function numberedSource(item: Pick<MathItem, 'source' | 'display'>): stri
 export const itemKey = (item: Pick<MathItem, 'source' | 'display'>): string => JSON.stringify([item.source, item.display]);
 
 /** 引擎对同一个标签的第二次定义报的错（线程与主线程路径排出来的错误串）。 */
-export const duplicateLabelError = (error: string | undefined): boolean => /^MATH_SYNTAX: Label '.*' multiply defined$/.test(error ?? '');
+const duplicateLabelError = (error: string | undefined): boolean => /^MATH_SYNTAX: Label '.*' multiply defined$/.test(error ?? '');
 
 /** 同一条源码第几次出现：重复标签按「第几次出现」认，同文的两条只报后一条。 */
 export class Occurrences {

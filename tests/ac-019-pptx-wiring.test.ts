@@ -9,6 +9,7 @@ import { shellSource } from './shell-sources';
 import { TabStore } from '../src/common/state';
 import { shell, settle, startShell } from './shell-behavior-harness';
 import { fileStat, openFile, textRefresh } from '../src/common/ipc';
+import type { OpenedInfo } from '../src/common/ipc';
 
 /** 幻灯片替身：挂载完成由用例放行；destroy 记录调用次数，翻页 / 查找入口照真实接口。 */
 const pptx = vi.hoisted(() => ({ made: [] as Array<{ path: string; destroy: ReturnType<typeof vi.fn>; stepPage: ReturnType<typeof vi.fn>; openFindBar: ReturnType<typeof vi.fn>; ready: boolean }>, mounts: [] as Array<() => void> }));
@@ -48,8 +49,8 @@ async function settleUntil(ready: () => boolean, what: string): Promise<void> {
   await settle();
 }
 /** 路由桩按扩展名给出：.pptx → slides + Pptx，其余 → text。 */
-const openInfo = (path: string) => ({
-  path, len: 10, modifiedMs: 100, route: path.endsWith('.pptx') ? 'slides' : 'text', language: path.endsWith('.pptx') ? 'Pptx' : null, readonly: false,
+const openInfo = (path: string): OpenedInfo => ({
+  path, len: 10, modifiedMs: 100, route: path.endsWith('.pptx') ? 'slides' : 'text', language: path.endsWith('.pptx') ? 'Pptx' : null, readonly: false, binary: false,
 });
 /** 启动壳层并打开一个幻灯片标签，等到视图构造（挂载尚未完成，由用例放行）。 */
 async function bootDeck(): Promise<void> {

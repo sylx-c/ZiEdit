@@ -21,7 +21,7 @@ describe('fast-dev 静态托管：只有启动应用的门禁进程托管，端�
     const dir = 'E:/x/tests/gates/';
     // 被测函数使用宿主平台的 path.basename：入口路径的分隔符也应按宿主构造。
     const nativeDir = process.platform === 'win32' ? 'C:\\a\\b' : '/a/b';
-    for (const name of ['gate-ruler-rail.mjs', 'gate-md-navigation.mjs', 't054-probe.mjs', 'poc-webview2-clipboard.mjs']) {
+    for (const name of ['gate-ruler-rail.mjs', 'gate-md-navigation.mjs', 'gate-md-surfaces.mjs', 'gate-md-window.mjs']) {
       expect(hostsFastDevDistServer(dir + name, {}), name).toBe(true);
     }
     expect(hostsFastDevDistServer(undefined, {})).toBe(true); // node -e 一类临时脚本

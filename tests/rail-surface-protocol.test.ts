@@ -35,7 +35,7 @@ function discreteAdapter(total: number) {
   const state = { version: 1, height: 4000 };
   const adapter: MinimapAdapter = {
     scrollTop: () => 0, scrollHeight: () => state.height, clientHeight: () => RAIL_H, scrollTo: () => {},
-    totalLines: () => total,
+    totalLines: () => total, lineText: () => undefined,
     scrollToLine: vi.fn(),
     lineSamples: vi.fn((lines: readonly number[]) => lines.map(line => delivered.get(line))),
     requestSamples: vi.fn(),

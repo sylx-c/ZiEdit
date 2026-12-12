@@ -32,16 +32,15 @@ function makeEdit(doc: string): { ev: EditView; alerts: string[]; ready: Promise
   return { ev, alerts, ready };
 }
 
-/** 私有成员测试通道（与 view.tail-find.test.ts 同一做法） */
+/** 私有成员测试通道（与 view.tail-find.test.ts 同一做法）：列会话的状态与方法在拆出的列会话对象上 */
+type CellHit = { line: number; cell: number };
 function inner(ev: EditView): {
-  toggleColumnCaret: (cell: { line: number; cell: number }) => void;
+  colSession: { toggleColumnCaret: (cell: CellHit) => void; columnRect: RectSpan | null };
   applyBatchReplace: (src: string, base: { regex: boolean; caseSensitive: boolean; wholeWord: boolean }) => number;
-  columnRect: RectSpan | null;
 } {
   return ev as unknown as {
-    toggleColumnCaret: (cell: { line: number; cell: number }) => void;
+    colSession: { toggleColumnCaret: (cell: CellHit) => void; columnRect: RectSpan | null };
     applyBatchReplace: (src: string, base: { regex: boolean; caseSensitive: boolean; wholeWord: boolean }) => number;
-    columnRect: RectSpan | null;
   };
 }
 
@@ -50,9 +49,9 @@ describe('toggleColumnCaret（单行矩形 Alt+单击）', () => {
     const { ev, ready } = makeEdit('abcdef');
     await ready;
     const t = inner(ev);
-    t.columnRect = { fromLine: 1, toLine: 1, colStart: 2, colEnd: 2 };
-    expect(() => t.toggleColumnCaret({ line: 1, cell: 4 })).not.toThrow();
-    expect(t.columnRect).toBeNull();
+    t.colSession.columnRect = { fromLine: 1, toLine: 1, colStart: 2, colEnd: 2 };
+    expect(() => t.colSession.toggleColumnCaret({ line: 1, cell: 4 })).not.toThrow();
+    expect(t.colSession.columnRect).toBeNull();
     expect(ev.view.state.selection.main.anchor).toBe(4);
     ev.destroy();
   });
@@ -61,9 +60,9 @@ describe('toggleColumnCaret（单行矩形 Alt+单击）', () => {
     const { ev, ready } = makeEdit('abc\ndef\nghi');
     await ready;
     const t = inner(ev);
-    t.columnRect = { fromLine: 1, toLine: 3, colStart: 1, colEnd: 1 };
-    t.toggleColumnCaret({ line: 2, cell: 1 });
-    expect(t.columnRect).not.toBeNull();
+    t.colSession.columnRect = { fromLine: 1, toLine: 3, colStart: 1, colEnd: 1 };
+    t.colSession.toggleColumnCaret({ line: 2, cell: 1 });
+    expect(t.colSession.columnRect).not.toBeNull();
     expect(ev.view.state.selection.ranges.length).toBe(2);
     ev.destroy();
   });

@@ -3,13 +3,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { shell, startShell, settle } from './shell-behavior-harness';
 import { exportMarkdownDocx, exportMarkdownPdf, openFile, textReadAll, type TabState } from '../src/common/ipc';
-import { setLang, t, tf } from '../src/common/i18n';
+import { setLang, t, tf, getLang } from '../src/common/i18n';
 import { createFileOps, exportWarningText, type FileOpsCtx } from '../src/shell/file-ops';
 
 /** 打开一个 Markdown 文件并停在源码面（正文取编辑面 getContent 的 'edited'）。 */
 async function openMarkdown(path = 'C:\\notes\\doc.md'): Promise<void> {
   await startShell();
-  vi.mocked(openFile).mockImplementation(async p => ({ path: p, len: 10, modifiedMs: 100, route: 'text', language: p.endsWith('.md') ? 'Markdown' : null, readonly: false }));
+  vi.mocked(openFile).mockImplementation(async (p: string) => ({ path: p, len: 10, modifiedMs: 100, route: 'text', language: p.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false }));
   shell.setSettings({ ...shell.getSettings(), mdDefaultMode: 'source' });
   shell.cli([path]);
   await settle();
@@ -40,6 +40,7 @@ describe('Markdown 离线导出入口', () => {
     expect(target).toBe('D:\\out\\doc.docx');
     expect(ir.title).toBe('doc');
     expect(ir.docPath).toBe('C:\\notes\\doc.md');
+    expect(ir.language).toBe(getLang());
     expect(ir.blocks[0]).toMatchObject({ type: 'paragraph', inlines: [{ type: 'text', text: 'edited' }] });
     const dialog = document.querySelector('.ov-body')!;
     expect(dialog.textContent).toContain(tf('export.doneBody', 'D:\\out\\doc.docx'));
@@ -138,6 +139,35 @@ describe('活动视图取不到正文时的导出', () => {
     expect(ir.docPath).toBe('C:\\notes\\big.md');
     expect(ir.blocks[0]).toMatchObject({ type: 'heading', inlines: [{ type: 'text', text: 'Big' }] });
     expect(ir.blocks[1]).toMatchObject({ type: 'paragraph', inlines: [{ type: 'text', text: 'body' }] });
+  });
+
+  it('等分片期间切走标签：按文档会话里的源码缓冲导出内存里的新正文，不退回磁盘旧版', async () => {
+    const path = 'C:\\notes\\dirty.md';
+    let active = { path, route: 'text', language: 'Markdown' } as unknown as TabState;
+    const buffer = { state: { sliceDoc: () => '# Edited\n\nnew body' } };
+    const ops = createFileOps({
+      activeTab: () => active,
+      draftSaveName: () => 'untitled.md',
+      currentView: null,
+      EditView: class {},
+      documents: { getMarkdownContent: (p: string) => (p === path ? { kind: 'source', buffer } : undefined) },
+      currentEncoding: async () => 'UTF-8',
+    } as unknown as FileOpsCtx);
+    // 保存框返回时用户已经切到别的标签：目标文档的源码缓冲寄存在文档会话里，磁盘上还是旧版
+    shell.saveDialog.mockReset();
+    shell.saveDialog.mockImplementationOnce(async () => {
+      active = { path: 'C:\\notes\\other.md', route: 'text', language: 'Markdown' } as unknown as TabState;
+      return 'D:\\out\\dirty.docx';
+    });
+    vi.mocked(textReadAll).mockClear();
+    vi.mocked(exportMarkdownDocx).mockClear();
+    vi.mocked(exportMarkdownDocx).mockResolvedValueOnce({ outputPath: 'D:\\out\\dirty.docx', bytesWritten: 12, warnings: [] });
+    const ok = await ops.exportMarkdown('docx');
+    expect(ok).toBe(true);
+    expect(textReadAll, '内存里有新正文时不读磁盘').not.toHaveBeenCalled();
+    const [ir] = vi.mocked(exportMarkdownDocx).mock.calls[0]!;
+    expect(ir.blocks[0]).toMatchObject({ type: 'heading', inlines: [{ type: 'text', text: 'Edited' }] });
+    expect(ir.blocks[1]).toMatchObject({ type: 'paragraph', inlines: [{ type: 'text', text: 'new body' }] });
   });
 });
 

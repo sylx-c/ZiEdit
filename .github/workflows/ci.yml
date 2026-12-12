@@ -1,5 +1,5 @@
-# CI（H-4 正式感外壳）：三平台前端 + Rust 全量门禁。
-# main push 与全部 PR 均执行检查及三平台安装包构建。
+# CI：三平台前端 + Rust + 许可 + 安全审计全量门禁；
+# 日常 main push 与 PR 只跑快速门禁；三平台安装包构建仅在 v* 标签或手动触发（workflow_dispatch）时执行。
 name: ci
 
 on:
@@ -7,6 +7,12 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  workflow_dispatch:
+    inputs:
+      build_installers:
+        description: '同时构建三平台安装包（发版前绑定 windows-ci 证据时勾选）'
+        type: boolean
+        default: true
 
 # 同一分支 / 标签 / PR 来了新推送就取消旧的进行中运行：被取代的运行不必再排队抢 runner。
 # 分组键带 github.ref：main 与 v* 标签分属不同组，发布时同时推送互不取消。
@@ -30,9 +36,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npx tsc --noEmit
+      - run: npm run typecheck
+      - run: npm run typecheck:test
+      - run: npm run lint
       - run: npm test
-      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/verify-installer-licenses.test.mjs
+      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/bundle-budget.test.mjs scripts/verify-installer-licenses.test.mjs scripts/verify-deb-licenses.test.mjs scripts/cleanup-ci-failures.test.mjs scripts/verify-public-hygiene.test.mjs scripts/work-dir.test.mjs
 
   rust:
     name: Rust（test + clippy -D warnings + fmt）
@@ -95,9 +103,27 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       # cargo audit 选 cargo install --locked 而非 rustsec/audit-check@v2.0.0：后者镜像内 cargo-audit
       # 版本固定偏旧，对本仓库 Cargo.lock version 4 的解析兼容存疑，且 fork PR 上 Checks API 会失败；
-      # cargo install 每次取最新发布版，代价是单个 ubuntu job 多编译几分钟。
-      - name: 安装 cargo-audit
-        run: cargo install cargo-audit --locked
+      # cargo install 每次取最新发布版。源码编译要几分钟：编译好的二进制按最新发布版号缓存，同一版本只编译一次。
+      - name: 取 cargo-audit 最新发布版号（缓存键）
+        id: cargo-audit
+        shell: bash
+        # 查询失败不阻断：版号留空时按不带版号的键复用缓存
+        run: echo "version=$(cargo search cargo-audit --limit 1 2>/dev/null | sed -nE 's/^cargo-audit = "([^"]+)".*/\1/p')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-${{ steps.cargo-audit.outputs.version }}
+      - name: 安装 cargo-audit（缓存未命中才源码编译）
+        env:
+          CARGO_AUDIT_VERSION: ${{ steps.cargo-audit.outputs.version }}
+        run: |
+          if ! command -v cargo-audit >/dev/null 2>&1; then
+            if [ -n "$CARGO_AUDIT_VERSION" ]; then
+              cargo install cargo-audit --locked --version "$CARGO_AUDIT_VERSION"
+            else
+              cargo install cargo-audit --locked
+            fi
+          fi
       # 存在漏洞（vulnerability advisory）即失败；unmaintained 等告警不失败（Tauri 生态里
       # unmaintained crate 的噪声很大）。
       - name: cargo audit（src-tauri/Cargo.lock）
@@ -105,6 +131,7 @@ jobs:
 
   build:
     name: tauri build（三平台安装包）
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_installers)
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +149,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
       - run: npm ci
       - uses: Swatinem/rust-cache@v2
         with:
@@ -135,6 +162,36 @@ jobs:
           # 7-Zip 解析 NSIS 的缺陷尚无上游修复：Windows 候选包的解包核验走（维护者批准的）静默安装回退。
           # 见 scripts/verify-installer-licenses.mjs 文件头；上游修复后移除。
           ZIEDIT_INSTALLER_VERIFY_FALLBACK: ${{ runner.os == 'Windows' && '1' || '0' }}
+      # Linux 无头冒烟：动态库齐全，且应用在虚拟显示屏上稳定运行到超时——缺库、启动即崩、启动期 panic 都在这里暴露。
+      # HOME 与 XDG 目录隔离到临时目录：运行日志 ZiEdit.log 落在里面，查得到才算真正启动过。
+      - name: Linux 动态库完整性与无头启动冒烟
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=src-tauri/target/release/ziedit
+          # ldd 自身失败（不是动态可执行文件、读不了）同样算失败，不能被管道吞掉
+          ldd "$bin" > "$RUNNER_TEMP/ziedit-ldd.txt"
+          missing=$(grep -c 'not found' "$RUNNER_TEMP/ziedit-ldd.txt" || true)
+          if [ "$missing" -ne 0 ]; then cat "$RUNNER_TEMP/ziedit-ldd.txt"; echo "动态库缺失 $missing 项" >&2; exit 1; fi
+          home=$(mktemp -d)
+          set +e
+          started=$(date +%s)
+          HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
+            WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+            xvfb-run -a --server-args="-screen 0 1280x800x24" \
+            timeout --signal=SIGTERM --kill-after=5s 15s "$bin"
+          code=$?
+          elapsed=$(( $(date +%s) - started ))
+          set -e
+          if [ "$code" -ne 124 ] && [ "$code" -ne 143 ]; then
+            echo "应用未能在无头环境稳定运行满 15 秒（退出码 $code）" >&2; exit 1
+          fi
+          if [ "$elapsed" -lt 14 ]; then echo "应用提前退出（只运行了 ${elapsed} 秒，退出码 $code）" >&2; exit 1; fi
+          log=$(find "$home" -type f -name 'ZiEdit.log' | head -n 1)
+          if [ -z "$log" ]; then echo "隔离目录里没有生成运行日志 ZiEdit.log" >&2; exit 1; fi
+          if grep -n -i -E 'panic|fatal' "$log"; then echo "运行日志里有 panic / fatal 记录" >&2; exit 1; fi
+          echo "无头冒烟通过，运行日志："; cat "$log"
       - uses: actions/upload-artifact@v4
         with:
           name: ziedit-${{ matrix.os }}

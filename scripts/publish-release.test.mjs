@@ -5,7 +5,7 @@ import path from "node:path";
 import os from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { fileEvidence, MARKDOWN_MATRIX_RESULT_COUNT, RELEASE_CHECKS } from "./release-acceptance.mjs";
+import { fileEvidence, MARKDOWN_PERF_FULL_COUNT, MARKDOWN_FUNCTIONAL_COUNT, RELEASE_CHECKS_MAJOR } from "./release-acceptance.mjs";
 import { writeJson } from "./build-provenance.mjs";
 import { publishDecision } from "./publish-release.mjs";
 import { cleanupPlan, failedNotification, main as cleanupCiFailures } from "./cleanup-ci-failures.mjs";
@@ -17,14 +17,18 @@ function candidateFixture() {
   const source = { sha256: "source", dirty: false };
   const manifest = { version: "1.0.0", status: "candidate", channel: "release", platform: "win32",
     sourceBefore: source, sourceAfter: source, artifacts: [fileEvidence(root, path.join(root, "setup.exe"))], evidence: {} };
-  for (const kind of RELEASE_CHECKS) {
+  for (const kind of RELEASE_CHECKS_MAJOR) {
+    const isFunc = kind === "markdown-functional";
     const report = { kind, verdict: true, platform: "win32", sourceBefore: source, sourceAfter: source, exeSha256: "gate-exe",
       installerSha256: manifest.artifacts[0].sha256, independentEnvironment: true,
       runUrl: "https://github.com/test/repo/actions/runs/123", durationMs: 1200000,
       files: [fileEvidence(root, path.join(root, "native.json"))],
       // 矩阵子项数与验收共用同一来源（写死的旧计数会让合法候选被误拒）
-      matrix: { verdict: true, displayChanged: false, webviewEnvironment: { scale: 1, gpu: "GPU" },
-        results: Array.from({ length: MARKDOWN_MATRIX_RESULT_COUNT }, () => ({ verdict: true })) },
+      matrix: {
+        mode: isFunc ? "functional" : "perf", corpusSet: isFunc ? undefined : "full",
+        verdict: true, displayChanged: false, webviewEnvironment: { scale: 1, gpu: "GPU" },
+        results: Array.from({ length: isFunc ? MARKDOWN_FUNCTIONAL_COUNT : MARKDOWN_PERF_FULL_COUNT }, () => ({ verdict: true })),
+      },
       days: ["2026-01-01", "2026-01-02"].map(date => ({ date, minutes: 60, tester: "Tester", notes: "editing", blockers: 0 })) };
     const file = path.join(root, kind + ".json");
     writeJson(file, report);

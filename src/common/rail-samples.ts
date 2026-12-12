@@ -11,7 +11,7 @@ export const MAX_SAMPLES = 400;
 export const TAB_WIDTH = 4;
 /** 条纹高度与条距（像素）：一个槽位 3px */
 export const BAR_HEIGHT = 2;
-export const BAR_GAP = 1;
+const BAR_GAP = 1;
 /** 满宽映射的列数（行长压缩下限：更长的行封顶满宽） */
 export const FULL_COLS = 150;
 /** 缩进偏移封顶（预留右侧有效长度） */

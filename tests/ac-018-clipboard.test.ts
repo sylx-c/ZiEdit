@@ -222,7 +222,7 @@ describe('仲裁顺序', () => {
   });
 
   it('位图 → 交给图片入稿回调（恰一次），不插入文本；未提供回调则交给默认（不插入文本）', () => {
-    const onPasteImages = vi.fn(() => true);
+    const onPasteImages = vi.fn((_files: File[], _view: EditorView) => true);
     const view = mount(['段落一'], { clipboard: { onPasteImages } });
     select(view, 4);
     const file = new File(['x'], 'image.png', { type: 'image/png' });
@@ -237,7 +237,7 @@ describe('仲裁顺序', () => {
   });
 
   it('表格单元格内粘贴含制表符的文本（TSV）→ 交给表格 TSV 处理；单元格外按普通文本', () => {
-    const onPasteTableText = vi.fn(() => true);
+    const onPasteTableText = vi.fn((_text: string, _view: EditorView) => true);
     const view = mount(['段落一'], { clipboard: { onPasteTableText } });
     const cell = (text: string) => schema.node('table_cell', null, schema.node('paragraph', null, text ? schema.text(text) : []));
     view.dispatch(view.state.tr.insert(5, schema.node('table', null, [schema.node('table_row', null, [cell('格'), cell('')])])));
@@ -255,7 +255,7 @@ describe('仲裁顺序', () => {
 
   it('只读下仲裁入口不插入（即使事件被程序化派发）', () => {
     const view = mount(['段落一'], {}, false);
-    expect(handleMarkdownPaste(view, { clipboardData: clipboardData({ html: '<p>x</p>', text: 'x' }) })).toBe(false);
+    expect(handleMarkdownPaste(view, { clipboardData: clipboardData({ html: '<p>x</p>', text: 'x' }) as unknown as DataTransfer })).toBe(false);
     expect(textOf(view)).toBe('段落一');
   });
 });

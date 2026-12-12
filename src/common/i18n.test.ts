@@ -5,18 +5,24 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { dict, humanizeBackendError, pptxLimitLabel, setLang, t, tf, type Lang } from './i18n';
 
-// 源码原始文本（?raw）：排除测试与字典自身，避免自引用
+// 源码原始文本（?raw）：排除测试、i18n 主模块与两份语言表，避免自引用
 const SOURCES = import.meta.glob('../**/*.ts', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
 const CODE = Object.entries(SOURCES).filter(
   // glob 的键相对于本文件所在目录（'./i18n.ts'、'../shell/app.ts'），按「common/i18n.ts」结尾匹配永远不成立：
-  // 字典文件此前被当成代码扫描，每个 key 都「引用」了自己，无冗余 key 的断言恒成立
-  ([p]) => !p.endsWith('.test.ts') && !/(^|[\\/])i18n\.ts$/.test(p)
+  // 字典文件此前被当成代码扫描，每个 key 都「引用」了自己，无冗余 key 的断言恒成立。
+  // 两份语言表（i18n/zh-CN.ts、i18n/en-US.ts）同理精确排除——键名出现在表里不是「使用证据」；
+  // i18n/errors.ts（后端错误码 → key 映射）不在排除之列，它的字面量是真实引用。
+  ([p]) => !p.endsWith('.test.ts')
+    && !/(^|[\\/])i18n\.ts$/.test(p)
+    && !/(^|[\\/])i18n[\\/](?:zh-CN|en-US)\.ts$/.test(p)
 );
-// 字典文件里字典之后的部分（后端错误码 → 文案 key 的映射表等）仍然是引用，单独并入
+// i18n.ts 里字典之后的部分（后端错误码 → 文案 key 的映射表等）仍然是引用，单独并入
 const I18N_TABLES = Object.entries(SOURCES)
   .filter(([p]) => /(^|[\\/])i18n\.ts$/.test(p))
   .map(([p, raw]) => [p, raw.slice(raw.indexOf('const DICTS'))] as [string, string]);
 CODE.push(...I18N_TABLES);
+// 两份语言表的原始文本（仅供下方口径反例使用，不进消费集合）
+const DICT_TABLES = Object.entries(SOURCES).filter(([p]) => /(^|[\\/])i18n[\\/](?:zh-CN|en-US)\.ts$/.test(p));
 
 const ZH = dict('zh-CN');
 const EN = dict('en-US');
@@ -37,10 +43,11 @@ function stripNoise(text: string): string {
     .replace(/\breg\.(?:run|get)\(\s*'[^']*'/g, ' ');
 }
 
-/** 源码中出现的所有合法 i18n key 字面量（含三元、数组、映射表等间接引用形态） */
-function referencedKeys(): Set<string> {
+/** 给定 (路径, 原始文本) 集合，取其中出现的所有合法 i18n key 字面量（含三元、数组、映射表等间接引用形态）。
+ *  参数化是为了下方「消费集合口径」的反例：同一套判定既能跑真实消费代码，也能跑合成输入。 */
+function keysReferencedBy(entries: Array<[string, string]>): Set<string> {
   const out = new Set<string>();
-  for (const [, raw] of CODE) {
+  for (const [, raw] of entries) {
     for (const m of stripNoise(raw).matchAll(LITERAL_RE)) if (KEY_RE.test(m[1])) out.add(m[1]);
   }
   return out;
@@ -67,7 +74,7 @@ describe('i18n 字典', () => {
 });
 
 describe('i18n 与代码的双向一致', () => {
-  const used = referencedKeys();
+  const used = keysReferencedBy(CODE);
 
   it('代码引用的 key 都在字典里（无缺失 key）', () => {
     expect([...used].filter(k => !Object.prototype.hasOwnProperty.call(ZH, k))).toEqual([]);
@@ -119,6 +126,27 @@ describe('i18n 与代码的双向一致', () => {
         "md.openExternal"
     ]);
     expect(ZH_KEYS.filter(k => !used.has(k) && !dynamic.some(re => re.test(k)) && !knownUnused.has(k))).toEqual([]);
+  });
+});
+
+// 消费集合口径的反例（防「词典给死键提供使用证据」漏报回归）：
+// 语言表混入消费集合时，表里的键名字面量会被字面量扫描当成「引用」，死键永不被识破。
+describe('消费集合口径：两份语言表不算消费代码', () => {
+  it('反例：语言表混入消费集合会伪造使用证据，排除后死键如实暴露', () => {
+    // 只存在于语言表、消费代码里没有的字面量：混入语言表后被误判为「已引用」
+    const usedInCode = keysReferencedBy(CODE);
+    const dictOnlyKeys = ZH_KEYS.filter(k => !usedInCode.has(k));
+    expect(dictOnlyKeys.length, '词典里存在当前未被消费代码引用的 key（已知死键清单覆盖它们）').toBeGreaterThan(0);
+    const masked = keysReferencedBy([...CODE, ...DICT_TABLES]);
+    for (const key of dictOnlyKeys) expect(masked.has(key), `混入语言表后 ${key} 被词典键名掩盖`).toBe(true);
+  });
+
+  it('同一判定器对真实消费代码仍有效：字面量引用可被识别，且两份语言表确实不在消费集合里', () => {
+    const consumers: Array<[string, string]> = [['consumer.ts', "const label = t('menu.fileF');"]];
+    expect(keysReferencedBy(consumers).has('menu.fileF')).toBe(true);
+    // 排除生效：消费集合里没有两份语言表（判定器本身会把表内键名当字面量，全靠这里的精确排除）
+    expect(DICT_TABLES.length).toBe(2);
+    expect(CODE.some(([p]) => /(^|[\\/])i18n[\\/](?:zh-CN|en-US)\.ts$/.test(p))).toBe(false);
   });
 });
 
@@ -243,11 +271,21 @@ describe('humanizeBackendError：后端大写哨兵换成人话', () => {
     expect(shown['en-US']).not.toBe(shown['zh-CN']);
   });
 
-  it.each(['E6007', 'E6008', 'E6009', 'E6010:host not allowed', 'E6011', 'E6003'])('图床错误码「%s」：两种语言都有说明，E6 前缀不再露出', raw => {
+  it.each(['E6007', 'E6008', 'E6009', 'E6010:host not allowed', 'E6011', 'E6003', 'E6011:vault-locked'])('图床错误码「%s」：两种语言都有说明，E6 前缀不再露出', raw => {
     for (const lang of ['zh-CN', 'en-US'] as const) {
       setLang(lang);
       expect(humanizeBackendError(raw), lang).not.toMatch(/\bE6\d{3}\b/);
       expect(humanizeBackendError(raw), lang).not.toBe(raw);
+    }
+  });
+
+  it('钥匙串锁定有专用说明，不落进「未保存凭据 / 密文损坏」', () => {
+    for (const lang of ['zh-CN', 'en-US'] as const) {
+      setLang(lang);
+      const locked = humanizeBackendError('E6011:vault-locked');
+      expect(locked).toBe(t('ih.E6011Locked'));
+      expect(locked).not.toBe(humanizeBackendError('E6011'));
+      expect(locked).not.toBe(humanizeBackendError('E6011:vault-corrupted'));
     }
   });
 

@@ -3,17 +3,20 @@ import { parseError } from '../common/errors';
 // 列选择在 CodeMirror 6 之上实现；查看路径（大文件）仍走 TextView（Alt+拖拽矩形复制）。
 // Alt+拖拽任何时候产生矩形选区；列模式开启后普通拖拽也矩形化；
 // 列命令收进编辑右键「列操作」子菜单，行批处理进编辑菜单「行批处理」子菜单。
-import { bufferHistory, ReadOnlyControl, restoreBufferScroll, type EditorBuffer } from '../common/editor-buffer';
+import { bufferHistory, ReadOnlyControl, restoreBufferScroll } from '../common/cm-editor-buffer';
+import type { EditorBuffer } from '../common/editor-buffer';
+// 伴生再出口：壳层（view-router 停靠缓冲快照）经 loadEdit() 的伴生绑定取用，不得静态 import cm-editor-buffer
+export { snapshotEditorBufferState } from '../common/cm-editor-buffer';
 import { startParseWarmup } from '../common/parse-warmup';
 import { background } from '../common/background';
 import { yieldToBrowser } from '../common/yield';
 import { safeSyntaxLanguage } from './language-guard';
 import { compositionGuard, isComposing } from '../common/composition';
 import { attachSmoothWheel } from '../common/smooth-wheel';
-import { Compartment, EditorSelection, EditorState, Prec, StateEffect, StateField, RangeSet, findClusterBreak, type Extension, type SelectionRange, type Text } from '@codemirror/state';
+import { Compartment, EditorState, Prec, StateEffect, StateField, RangeSet, findClusterBreak, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, gutter, GutterMarker, drawSelection, rectangularSelection, crosshairCursor, highlightActiveLine, ViewPlugin, Decoration, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, redoSelection, selectAll, toggleComment, undo, undoSelection } from '@codemirror/commands';
-import { foldGutter, foldKeymap, indentUnit, syntaxHighlighting } from '@codemirror/language';
+import { foldGutter, foldKeymap, syntaxHighlighting } from '@codemirror/language';
 import { classHighlighter } from '@lezer/highlight';
 import { highlightSelectionMatches } from '@codemirror/search';
 import { textReadAll, textSave, textOpen } from '../common/ipc';
@@ -21,37 +24,20 @@ import { errorText, t, tf } from '../common/i18n';
 import { clampFontSize } from '../common/fontSize';
 import { INVISIBLE_RE } from './view';
 import { runMdFormat, type MdFormatCmd } from '../markdown-view/mdformat';
-import { buildReplaceRegex, expandReplacement, parsePairs, replaceDocLines, replaceInLine, type ReplaceOpts } from './replace';
+import { buildReplaceRegex, expandReplacement, parsePairs, replaceDocLines, type ReplaceOpts } from './replace';
 import {
   markRectCopy,
-  wasRectCopy,
-  rectFromCells,
   rectOf,
   rectOfCursors,
   rectLines,
-  rectText,
-  visualColOf,
-  charAtVisualCol,
-  visualWidth,
-  stepVisualCol,
-  clusterDeleteRange,
-  rectSum,
-  insertColumnChanges,
   rectPointerPlan,
   rectSelectionCleared,
-  planColumnPaste,
-  columnPasteChanges,
-  autoScrollBeyond,
-  rectInsertBlankChanges,
-  rectNumberChanges,
-  sortColumnBlock,
-  dedupeColumnBlock,
-  columnNumberFormatter,
+  rectText,
   columnNumberSequence,
   type ColumnNumberingOptions,
   type RectSpan,
 } from './rect';
-import { columnDecorRefresh, columnVirtualSpace } from './column-decor';
+import { columnVirtualSpace } from './column-decor';
 // 缩略图组件不再由源码编辑面自行挂接；编辑面只实现 RailParticipant.railAdapter() 提供数据。
 import type { MinimapAdapter } from '../common/rail-surface';
 import { cancelCmRestore, cmCaptureAnchor, cmRestoreAnchor, cmScrollToLine, cmScrollToRailRatio, cmVisibleLines, type ScrollAnchor } from '../common/scroll-anchor';
@@ -61,18 +47,14 @@ import { serializeSaveText } from '../common/text';
 import { readClipboardText, writeClipboardText } from '../common/clipboard';
 import { hasHighlightParser, highlightLines, loadHighlightParser, type Span } from './highlight';
 import { snapshotDocument } from '../common/snapshot';
+import { ColumnSession } from './edit-column-session';
+import { ColumnCommands } from './edit-column-commands';
+import { findQueryChanged, matchHighlighter, MATCH_LINE_CHARS, MATCH_LINE_HITS, posInRect, scopedReplaceAll, scopedReplaceOne, type FindQueryState } from './edit-search-decor';
 // 懒绑定再出口：app.ts 启动图不静态引 scroll-surface（携 codemirror），编辑模块就位时同步取用。
 export { cmScrollSurface } from '../common/scroll-surface';
 
 export const EDIT_LIMIT = 10 * 1024 * 1024; // CM6 文档实际上限（与编辑缓冲口径一致：10MB）
 
-// ---- 编辑态命中三色高亮----
-// @codemirror/search 的命中装饰只在「它的面板打开」时渲染（highlight() 开头 if (!panel)
-// return none），本应用 FindBar 是自绘的、从不打开 CM 面板——依赖 setSearchQuery 的高亮
-// 从没亮过（实测 cm-searchMatch 恒 0）。自建视口高亮器：全部命中 mark cm-searchMatch，
-// 与选区重合的当前命中加 cm-searchMatch-selected（三色令牌与查看态同源，styles.css）。
-/** 查询变化信号（FindBar.onHighlightAll 记录 findQuery 后派发，触发装饰重建） */
-const findQueryChanged = StateEffect.define<null>();
 const toggleBookmark = StateEffect.define<number>();
 const bookmarkMarker = new class extends GutterMarker {
   toDOM(): HTMLElement {
@@ -82,70 +64,6 @@ const bookmarkMarker = new class extends GutterMarker {
     return el;
   }
 }();
-
-interface FindQueryState {
-  needle: string;
-  opts: { caseSensitive: boolean; wholeWord: boolean; regex: boolean };
-}
-
-/** 超长单行阈值（字符数）与超长行每次扫描的命中上限 */
-const MATCH_LINE_CHARS = 262_144;
-const MATCH_LINE_HITS = 5000;
-
-function buildMatchDeco(view: EditorView, q: FindQueryState | null): DecorationSet {
-  if (!q) return Decoration.none;
-  const marks: ReturnType<ReturnType<typeof Decoration.mark>['range']>[] = [];
-  const sel = view.state.selection.main;
-  const seen = new Set<number>();
-  try {
-    for (const range of view.visibleRanges) {
-      const first = view.state.doc.lineAt(range.from).number;
-      const last = view.state.doc.lineAt(range.to).number;
-      for (let n = first; n <= last; n++) {
-        if (seen.has(n)) continue;
-        seen.add(n);
-        const line = view.state.doc.line(n);
-        // 超长单行不逐个出装饰（一条数 MB 的行能产出几十万个高亮区间）；其余每行至多 5000 处
-        if (line.length > MATCH_LINE_CHARS) continue;
-        for (const m of findAllIn(line.text, q.needle, q.opts, MATCH_LINE_HITS)) {
-          if (m.to === m.from) continue;
-          const from = line.from + m.from;
-          const to = line.from + m.to;
-          const cur = sel.from === from && sel.to === to;
-          marks.push(
-            Decoration.mark({ class: cur ? 'cm-searchMatch cm-searchMatch-selected' : 'cm-searchMatch' }).range(from, to)
-          );
-        }
-      }
-    }
-  } catch {
-    return Decoration.none;
-  }
-  return Decoration.set(marks, true);
-}
-
-/** 视口命中高亮器（FindBar 的「全部高亮」在编辑态的承载；闭包取宿主 EditView 的 findQuery） */
-function matchHighlighter(getQuery: () => FindQueryState | null): Extension {
-  return ViewPlugin.fromClass(
-    class {
-      decorations: DecorationSet;
-      constructor(view: EditorView) {
-        this.decorations = buildMatchDeco(view, getQuery());
-      }
-      update(u: ViewUpdate) {
-        if (
-          u.docChanged ||
-          u.viewportChanged ||
-          u.selectionSet ||
-          u.transactions.some(tr => tr.effects.some(e => e.is(findQueryChanged)))
-        ) {
-          this.decorations = buildMatchDeco(u.view, getQuery());
-        }
-      }
-    },
-    { decorations: v => v.decorations }
-  );
-}
 
 /** 不可见字符装饰构建：视口内 INVISIBLE_RE 命中字符逐段打标，
  *  悬停 title 显码位（与查看面 renderLineHtml 同一判据与文案）。 */
@@ -243,57 +161,15 @@ function loadLangExt(language: string | null): Promise<Extension[]> {
   });
 }
 
-/** 拖拽越界自动滚动：指针超出滚动区上下边缘带时按越界距离比例滚动并回调重算矩形 */
-
-/** 拖拽 / 键盘扩块用的文档坐标：行号（1 起）与视觉列（0 起）。 */
-type Cell = { line: number; cell: number };
-
-const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
-
-/** 把行文本补到视觉列 col 所需的空格（已达到或超过该列时为空串）。 */
-const padTo = (col: number, text: string): string => ' '.repeat(Math.max(0, col - visualWidth(text)));
-
-/** 两次文本之间的净插入：公共前后缀之外的那一段；文本相同返回 null。切点落在代理对中间时退回字符边界。 */
-function netInsertion(before: string, after: string): string | null {
-  if (before === after) return null;
-  let head = 0;
-  const shared = Math.min(before.length, after.length);
-  while (head < shared && before.charCodeAt(head) === after.charCodeAt(head)) head++;
-  let tail = 0;
-  while (tail < shared - head && before.charCodeAt(before.length - 1 - tail) === after.charCodeAt(after.length - 1 - tail)) tail++;
-  const splits = (text: string, at: number): boolean => at > 0 && at < text.length && isLowSurrogate(text.charCodeAt(at));
-  if (splits(before, head) || splits(after, head)) head--;
-  if (tail > 0 && (splits(before, before.length - tail) || splits(after, after.length - tail))) tail--;
-  return after.slice(head, after.length - tail);
-}
-
 export class EditView {
   view!: EditorView;
   private findBar: FindBar | null = null;
   /** 当前查找查询（自建视口高亮器 matchHighlighter 的数据源，onHighlightAll 记录） */
   private findQuery: FindQueryState | null = null;
-  private columnMode: boolean;
-  /**
-   * 活动矩形（视觉列口径）。右键不得清掉；列命令读它，不事后从选区猜。
-   * colEnd === colStart 是零宽的竖直多行光标；lines 存在时行不连续（Alt+点击增删过光标）；
-   * cursorCols 存在时各行有自己的列光标（不等宽的粘贴或删除之后）。
-   */
-  private columnRect: RectSpan | null = null;
-  /** 拖拽起点；x 是按下处的屏幕横坐标，用来判定「竖直拖拽」的小幅横向抖动。 */
-  private dragAnchor: (Cell & { x: number }) | null = null;
-  private keyboardRect: { anchor: Cell; head: Cell } | null = null;
-  private cancelColumnDrag: (() => void) | null = null;
-  /** 右键按下期间、拖拽中、列事务自身派发期间为真：这期间的选区变更不代表用户新选择，不作废矩形。 */
-  private preserveRect = false;
-  /**
-   * 输入法组字期间的列会话快照（见 beginColumnComposition）。组字期间浏览器只在主光标处上字，
-   * 矩形保持不动；上屏后按快照把提交文本补写到各行（见 syncColumnComposition）。
-   */
-  private imeColumn: { rect: RectSpan; rows: number[]; texts: Map<number, string>; mainLine: number; targets: Map<number, string> } | null = null;
-  /** compositionend 已到：此后到达的文档更新都是最终提交，可以在微任务里对账。 */
-  private imeEnding = false;
-  private imeSyncQueued = false;
-  private imeReleaseTimer: ReturnType<typeof setTimeout> | undefined;
+  /** 列编辑会话（矩形 / 列光标 / 拖拽 / 输入法对账；状态与手势在本模块，改写命令在 ColumnCommands） */
+  private colSession: ColumnSession;
+  /** 列命令（右键「列操作 ▸」/菜单/键位的改写与粘贴路由） */
+  private colCmds: ColumnCommands;
   private overwrite = false;
   private dirty = false;
   private saveQueue: Promise<void> = Promise.resolve();
@@ -443,12 +319,35 @@ export class EditView {
     this.restoredBookmarks = [...new Set(opts.restoreBookmarks ?? [])].sort((a, b) => a - b);
     this.onBookmarksChange = opts.onBookmarksChange;
     this.wrapOn = !!opts.wrap;
-    this.columnMode = opts.columnMode === true;
     this.onColumnModeChange = opts.onColumnModeChange;
     this.buffer = opts.buffer;
     this.newline = opts.buffer?.markdownNewline ?? null;
     this.readOnlyControl.enabled = !!opts.readOnly;
     this.dirty = opts.buffer?.dirty ?? !!opts.startDirty;
+    const self = this;
+    this.colSession = new ColumnSession({
+      get view() { return self.view ?? null; },
+      hostEl: this.host,
+      isReadOnly: () => this.readOnlyControl.enabled,
+      isDestroyed: () => this.destroyed,
+      refreshFindScope: () => this.findBar?.refreshScope(),
+      report: () => this.report(),
+    });
+    this.colSession.columnMode = opts.columnMode === true;
+    this.colCmds = new ColumnCommands({
+      get view() { return self.view ?? null; },
+      session: this.colSession,
+      isReadOnly: () => this.readOnlyControl.enabled,
+      isDestroyed: () => this.destroyed,
+      ranges: () => this.ranges(),
+      activeRect: () => this.activeRect(),
+      alert: msg => this.alertBox(msg),
+      flash: msg => this.onFlash?.(msg),
+      askFillText: () => this.ask(t('ed.fillText')),
+      askColumnNumbering: () => this.onColumnNumbering?.() ?? Promise.resolve(null),
+      refreshFindScope: () => this.findBar?.refreshScope(),
+      report: () => this.report(),
+    });
     void this.init(opts.buffer?.state.doc.toString() ?? opts.initialDoc);
   }
 
@@ -522,7 +421,7 @@ export class EditView {
     if (this.destroyed) return;
     // 统一查找栏 FindBar（替代 CM 英文搜索面板；SearchCursor 实现计数与导航）
     this.findBar = new FindBar({
-      hasScope: () => !!this.columnRect && this.columnRect.colEnd > this.columnRect.colStart,
+      hasScope: () => !!this.colSession.columnRect && this.colSession.columnRect.colEnd > this.colSession.columnRect.colStart,
       run: (needle, opts, dir, count, jump) => this.fbRun(needle, opts, dir, count, jump),
       onHighlightAll: (needle, opts) => {
         if (!this.view) return;
@@ -537,9 +436,9 @@ export class EditView {
       // 「仅选区内」勾选且矩形活动时按逐行视觉列窗口限定（同源语义）
       onReplaceNext: (needle, replacement, opts) => {
         if (!this.view) return false;
-        const scope = this.findBar?.scopeEnabled ? this.columnRect : null;
+        const scope = this.findBar?.scopeEnabled ? this.colSession.columnRect : null;
         if (scope) {
-          const one = this.scopedReplaceOne(needle, replacement, opts, scope);
+          const one = scopedReplaceOne(n => this.colSession.lineRef(n), needle, replacement, opts, scope);
           if (!one) return false;
           this.applyLineChanges([one]);
           return true;
@@ -590,9 +489,9 @@ export class EditView {
       },
       onReplaceAll: (needle, replacement, opts) => {
         if (!this.view) return 0;
-        const scope = this.findBar?.scopeEnabled ? this.columnRect : null;
+        const scope = this.findBar?.scopeEnabled ? this.colSession.columnRect : null;
         if (scope) {
-          const { changes, count } = this.scopedReplaceAll(needle, replacement, opts, scope);
+          const { changes, count } = scopedReplaceAll(n => this.colSession.lineRef(n), needle, replacement, opts, scope);
           if (changes.length) this.applyLineChanges(changes);
           return count;
         }
@@ -629,7 +528,7 @@ export class EditView {
           // main range，矩形选区/多行同步输入/零宽列全部失效（列命令只因私有 columnRect 才"看起来能用"）
           EditorState.allowMultipleSelections.of(true),
           // 列选择的兜底（主路径是下面的拖拽手势，记下列宽）。只认左键，右键不得另起矩形。
-          rectangularSelection({ eventFilter: e => e.button === 0 && (this.columnMode || e.altKey) }),
+          rectangularSelection({ eventFilter: e => e.button === 0 && (this.colSession.columnMode || e.altKey) }),
           crosshairCursor(),
           highlightActiveLine(),
           history(),
@@ -649,21 +548,21 @@ export class EditView {
             { key: 'Alt-ArrowRight', preventDefault: true, run: () => { this.historyForward(); return true; } },
             { key: 'Mod-f', preventDefault: true, run: () => { this.openFindBar(); return true; } },
             { key: 'Mod-h', preventDefault: true, run: () => { this.openReplace(); return true; } },
-            { key: 'Backspace', run: () => this.columnDeleteIfAny('backward') },
-            { key: 'Delete', run: () => this.columnDeleteIfAny('forward') },
-            { key: 'Tab', run: () => this.columnTab() },
-            { key: 'Mod-v', run: () => this.pasteColumnIfApplicable() },
+            { key: 'Backspace', run: () => this.colCmds.columnDeleteIfAny('backward') },
+            { key: 'Delete', run: () => this.colCmds.columnDeleteIfAny('forward') },
+            { key: 'Tab', run: () => this.colSession.columnTab() },
+            { key: 'Mod-v', run: () => this.colCmds.pasteColumnIfApplicable() },
             // 键盘扩块：Alt+Shift+↑/↓ 覆盖 CM 默认的行复制；Alt+Shift+←/→ 与列模式（或列会话中）的 Shift+方向键同理
-            { key: 'Alt-Shift-ArrowUp', preventDefault: true, run: () => { this.growColumnRect(-1); return true; } },
-            { key: 'Alt-Shift-ArrowDown', preventDefault: true, run: () => { this.growColumnRect(1); return true; } },
-            { key: 'Alt-Shift-ArrowLeft', preventDefault: true, run: () => { this.growColumnHorizontal(-1); return true; } },
-            { key: 'Alt-Shift-ArrowRight', preventDefault: true, run: () => { this.growColumnHorizontal(1); return true; } },
-            { key: 'Shift-ArrowUp', run: () => (this.columnKeys() ? (this.growColumnRect(-1), true) : false) },
-            { key: 'Shift-ArrowDown', run: () => (this.columnKeys() ? (this.growColumnRect(1), true) : false) },
-            { key: 'Shift-ArrowLeft', run: () => (this.columnKeys() ? (this.growColumnHorizontal(-1), true) : false) },
-            { key: 'Shift-ArrowRight', run: () => (this.columnKeys() ? (this.growColumnHorizontal(1), true) : false) },
+            { key: 'Alt-Shift-ArrowUp', preventDefault: true, run: () => { this.colSession.growColumnRect(-1); return true; } },
+            { key: 'Alt-Shift-ArrowDown', preventDefault: true, run: () => { this.colSession.growColumnRect(1); return true; } },
+            { key: 'Alt-Shift-ArrowLeft', preventDefault: true, run: () => { this.colSession.growColumnHorizontal(-1); return true; } },
+            { key: 'Alt-Shift-ArrowRight', preventDefault: true, run: () => { this.colSession.growColumnHorizontal(1); return true; } },
+            { key: 'Shift-ArrowUp', run: () => (this.colSession.columnKeys() ? (this.colSession.growColumnRect(-1), true) : false) },
+            { key: 'Shift-ArrowDown', run: () => (this.colSession.columnKeys() ? (this.colSession.growColumnRect(1), true) : false) },
+            { key: 'Shift-ArrowLeft', run: () => (this.colSession.columnKeys() ? (this.colSession.growColumnHorizontal(-1), true) : false) },
+            { key: 'Shift-ArrowRight', run: () => (this.colSession.columnKeys() ? (this.colSession.growColumnHorizontal(1), true) : false) },
             // Escape 清矩形回单光标（无矩形放行默认）
-            { key: 'Escape', run: () => this.escapeColumnRect() },
+            { key: 'Escape', run: () => this.colSession.escapeColumnRect() },
           ])),
           keymap.of([
             // Markdown 文档的 Ctrl+/ 是产品的形态切换（菜单 / 帮助同一约定）：源码面不再把它让给注释切换；
@@ -694,7 +593,7 @@ export class EditView {
           // 矩形选区复制恒补齐（Ctrl+C 与菜单/右键输出一致）；
           // 顺带记录「列复制来源标记」（粘贴端判决用，普通复制覆盖为 false）
           EditorView.clipboardOutputFilter.of((copied, state) => {
-            const r = this.columnRect ?? rectOf(state.selection.ranges.map(x => ({ from: x.from, to: x.to })), state.doc);
+            const r = this.colSession.columnRect ?? rectOf(state.selection.ranges.map(x => ({ from: x.from, to: x.to })), state.doc);
             // 零宽矩形按普通光标复制（复制不产生列块——空内容列复制只会产出空行块）
             const rect = r && r.colEnd > r.colStart ? r : null;
             if (!rect) {
@@ -708,37 +607,37 @@ export class EditView {
           EditorView.domEventHandlers({
             // 按下处置统一走 rectPointerPlan（判决与理由见 rect.ts 该函数注释）
             mousedown: (e, view) => {
-              const plan = rectPointerPlan(e.button, this.columnMode, e.altKey, this.columnRect != null);
-              if (plan.preserve) this.holdRectUntilPointerUp();
+              const plan = rectPointerPlan(e.button, this.colSession.columnMode, e.altKey, this.colSession.columnRect != null);
+              if (plan.preserve) this.colSession.holdRectUntilPointerUp();
               if (plan.preventDefault) {
                 e.preventDefault();
                 if (!view.hasFocus) view.focus(); // 拦下默认行为也就拦下了原生聚焦，补回来
               }
               if (plan.clear) {
-                this.columnRect = null;
-                this.dropColumnComposition();
-                this.touchColumnDecor();
+                this.colSession.columnRect = null;
+                this.colSession.dropColumnComposition();
+                this.colSession.touchColumnDecor();
                 return false;
               }
-              if (plan.drag) return this.beginColumnDrag(view, e);
+              if (plan.drag) return this.colSession.beginColumnDrag(view, e);
               return false;
             },
             // 组字期间列会话保持不动；结束后按主光标行的上屏内容对账各行（见 syncColumnComposition）
             compositionstart: (_event, view) => {
-              this.beginColumnComposition(view);
+              this.colSession.beginColumnComposition(view);
               return false;
             },
             compositionend: () => {
-              this.endColumnComposition();
+              this.colSession.endColumnComposition();
               return false;
             },
           }),
           // 改写模式：插入点吞掉光标后一字符（行尾不吞）。多选区交给 CM，避免列输入被吞成单光标。
           EditorView.inputHandler.of((view, from, to, text) => {
             if (isComposing(view)) return false;
-            if (this.columnRect && view.state.selection.ranges.length > 1 && !text.includes('\n')) {
+            if (this.colSession.columnRect && view.state.selection.ranges.length > 1 && !text.includes('\n')) {
               // 列内键入：多行列光标 / 矩形窗口上的键入落到各行同一视觉列（短行补虚拟空格）
-              if (this.typeInColumn(text)) return true;
+              if (this.colSession.typeInColumn(text)) return true;
             }
             if (view.state.selection.ranges.length > 1) return false;
             if (!this.overwrite || text.includes('\n')) return false;
@@ -751,12 +650,12 @@ export class EditView {
           }),
           this.langComp.of([]), // 语言扩展经 applyLanguage 动态加载后精确 reconfigure
           // 行尾外虚拟列的占位（矩形窗口或列光标落在短行行尾之外时）
-          columnVirtualSpace(() => this.columnRect),
+          columnVirtualSpace(() => this.colSession.columnRect),
           this.fontComp.of(this.fontTheme(this.fontSize)),
           this.wrapComp.of(this.wrapOn ? EditorView.lineWrapping : []),
           EditorView.updateListener.of(u => {
             if (u.docChanged) {
-              this.keyboardRect = null;
+              this.colSession.keyboardRect = null;
               this.locationHistory = this.locationHistory.map(p => u.changes.mapPos(p, 1));
               this.dirty = true;
               this.docVer++; // 缩略图密度条重建信号
@@ -766,11 +665,11 @@ export class EditView {
             if (u.startState.field(this.bookmarkState) !== u.state.field(this.bookmarkState) && this.path) {
               this.onBookmarksChange?.(this.path, u.state.field(this.bookmarkState).map(p => u.state.doc.lineAt(p).number));
             }
-            if (this.imeColumn && this.imeEnding && u.docChanged) this.queueColumnCompositionSync();
-            if (u.selectionSet && rectSelectionCleared(this.preserveRect, this.dragAnchor != null || this.imeColumn != null)) {
+            if (this.colSession.imeColumn && this.colSession.imeEnding && u.docChanged) this.colSession.queueColumnCompositionSync();
+            if (u.selectionSet && rectSelectionCleared(this.colSession.preserveRect, this.colSession.dragAnchor != null || this.colSession.imeColumn != null)) {
               // 撤销 / 重做会把列命令之前的多光标选区原样送回：它仍是列会话，接住；其余情况才是用户换了选区
-              this.columnRect = this.columnRect ? rectOfCursors(u.state.selection.ranges, u.state.doc) : null;
-              this.keyboardRect = null;
+              this.colSession.columnRect = this.colSession.columnRect ? rectOfCursors(u.state.selection.ranges, u.state.doc) : null;
+              this.colSession.keyboardRect = null;
               this.findBar?.refreshScope();
             }
             if (u.docChanged || u.selectionSet) this.report();
@@ -780,7 +679,7 @@ export class EditView {
       parent: this.host,
     });
     this.view.dom.addEventListener('contextmenu', e => {
-      this.preserveRect = false;
+      this.colSession.preserveRect = false;
       if (!this.onContextMenu) return;
       e.preventDefault();
       this.onContextMenu(e.clientX, e.clientY);
@@ -978,13 +877,13 @@ export class EditView {
     if (!needle || !this.view) return { hit: null, counts: noCounts };
     const doc = this.view.state.doc;
     const all: Array<{ from: number; to: number }> = [];
-    const scope = this.findBar?.scopeEnabled ? this.columnRect : null;
+    const scope = this.findBar?.scopeEnabled ? this.colSession.columnRect : null;
     for (let n = 1; n <= doc.lines; n++) {
       const line = doc.line(n);
       // 超长单行只取前若干处：查找计数与步进不被一条数 MB 的行拖死
       for (const m of findAllIn(line.text, needle, opts, line.length > MATCH_LINE_CHARS ? MATCH_LINE_HITS : Infinity)) {
         const from = line.from + m.from, to = line.from + m.to;
-        if (!scope || this.posInRect(doc, from, to, scope)) all.push({ from, to });
+        if (!scope || posInRect(doc, from, to, scope)) all.push({ from, to });
       }
     }
     if (all.length === 0) return { hit: null, counts: count ? { total: 0, before: null } : noCounts };
@@ -1014,249 +913,32 @@ export class EditView {
 
   /** 列模式开关：开启后普通拖拽即产生矩形选区（eventFilter 见 extensions），状态栏 COL 灯亮 */
   toggleColumnMode(): void {
-    this.columnMode = !this.columnMode;
-    if (!this.columnMode) {
-      this.columnRect = null;
-      this.dropColumnComposition();
-      this.touchColumnDecor();
+    this.colSession.columnMode = !this.colSession.columnMode;
+    if (!this.colSession.columnMode) {
+      this.colSession.columnRect = null;
+      this.colSession.dropColumnComposition();
+      this.colSession.touchColumnDecor();
     }
-    this.keyboardRect = null;
-    this.syncColumnCursor();
+    this.colSession.keyboardRect = null;
+    this.colSession.syncColumnCursor();
     this.report();
-    this.onColumnModeChange?.(this.columnMode);
+    this.onColumnModeChange?.(this.colSession.columnMode);
     this.view?.focus();
   }
 
-  /** Shift+方向键是否按列扩块：列模式开着，或手上已有列会话（Alt+拖拽 / Alt+点击建的）。 */
-  private columnKeys(): boolean {
-    return this.columnMode || this.columnRect != null;
-  }
-
-  /** 指针所在视觉字符格（向下取整；jsdom 等无布局环境回退按字符宽度折算）。竖直拖过同一格也有宽度 1。 */
-  private cellAt(view: EditorView, e: MouseEvent): Cell | null {
-    const pos = view.posAtCoords({ x: e.clientX, y: e.clientY }, false);
-    if (pos == null) return null;
-    const line = view.state.doc.lineAt(pos);
-    const origin = view.coordsAtPos(pos);
-    const w = view.defaultCharacterWidth || 8;
-    const col = visualColOf(line.text, Math.max(0, pos - line.from));
-    // 按 CM 命中的字符位置换算，保留软换行的逻辑列；仅行尾之外增加虚拟空格。
-    const extra = origin && pos === line.to ? Math.max(0, Math.floor((e.clientX - origin.left) / w)) : 0;
-    return { line: line.number, cell: col + extra };
-  }
-
-  /** 右键按住期间保留矩形：按下时置位，指针在窗口任意位置（含编辑区之外）抬起即复位。 */
-  private holdRectUntilPointerUp(): void {
-    this.preserveRect = true;
-    const target = this.view.dom.ownerDocument.defaultView ?? window;
-    const release = (): void => {
-      target.removeEventListener('mouseup', release, true);
-      this.preserveRect = false;
-    };
-    target.addEventListener('mouseup', release, true);
-  }
-
-  /**
-   * 列拖拽（列模式下的普通拖拽，或任何时刻的 Alt+拖拽）。在同一视觉列上竖直拖动、横向抖动不足三分之一格时
-   * 得到零宽的竖直多行光标；横向拖开才是有宽矩形。Alt+单击（没有拖出格）改为增删一个列光标。
-   */
-  private beginColumnDrag(view: EditorView, e: MouseEvent): boolean {
-    const anchor = this.cellAt(view, e);
-    if (!anchor) return false;
-    this.cancelColumnDrag?.();
-    this.dropColumnComposition();
-    this.keyboardRect = null;
-    this.dragAnchor = { ...anchor, x: e.clientX };
-    e.preventDefault();
-    const charWidth = view.defaultCharacterWidth || 8;
-    /** 指针处的格；竖直拖动（跨行且横向抖动不足三分之一格）时列锁定在起点格上，得到零宽的列光标。 */
-    const cellAt = (ev: MouseEvent): { cell: Cell; vertical: boolean } | null => {
-      const cur = this.cellAt(this.view, ev);
-      const start = this.dragAnchor;
-      if (!cur) return null;
-      const vertical = !!start && cur.line !== start.line && Math.abs(ev.clientX - start.x) < charWidth * 0.35;
-      return { cell: vertical && start ? { line: cur.line, cell: start.cell } : cur, vertical };
-    };
-    let autoScrollRaf = 0;
-    const runMove = (ev: MouseEvent): void => {
-      const start = this.dragAnchor;
-      if (!start || !this.view) return;
-      autoScrollBeyond(this.view.scrollDOM, ev.clientY, () => (autoScrollRaf = requestAnimationFrame(() => runMove(ev))));
-      const hit = cellAt(ev);
-      if (!hit) return;
-      const rect = rectFromCells(start, hit.cell, hit.vertical);
-      if (rect) this.applyColumnRect(rect, hit.cell.line);
-      else this.selectOnLine(start, hit.cell);
-    };
-    const move = (ev: MouseEvent): void => {
-      if (!this.dragAnchor || !this.view) return;
-      if (autoScrollRaf) cancelAnimationFrame(autoScrollRaf);
-      runMove(ev);
-    };
-    const cleanup = (): void => {
-      window.removeEventListener('mousemove', move);
-      window.removeEventListener('mouseup', up);
-      window.removeEventListener('blur', cancel);
-      window.removeEventListener('pointercancel', cancel);
-      if (autoScrollRaf) cancelAnimationFrame(autoScrollRaf);
-      this.cancelColumnDrag = null;
-    };
-    // 窗口失焦、指针被系统取消（触控笔、系统手势）：拖拽半途而止，已拖出的选区原样保留
-    const cancel = (): void => {
-      cleanup();
-      this.dragAnchor = null;
-    };
-    const up = (ev: MouseEvent): void => {
-      const start = this.dragAnchor;
-      // 指针在编辑区之外松开时取不到位置：按起点收尾
-      const hit = cellAt(ev) ?? (start ? { cell: start, vertical: false } : null);
-      cleanup();
-      this.dragAnchor = null;
-      if (!start || !hit || !this.view) return;
-      const rect = rectFromCells(start, hit.cell, hit.vertical);
-      if (!rect && e.altKey && !this.columnMode && hit.cell.line === start.line && hit.cell.cell === start.cell) {
-        this.toggleColumnCaret(hit.cell);
-        this.view.focus();
-        return;
-      }
-      if (rect) this.applyColumnRect(rect, hit.cell.line);
-      else this.selectOnLine(start, hit.cell);
-      this.view.focus();
-    };
-    this.cancelColumnDrag = cancel;
-    window.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
-    window.addEventListener('blur', cancel);
-    window.addEventListener('pointercancel', cancel);
-    return true;
-  }
-
-  /** 同一逻辑行按普通文本选择，不能在松手时把已拖出的选区抹成光标。 */
-  private selectOnLine(a: Cell, b: Cell): void {
-    this.columnRect = null;
-    const line = this.view.state.doc.line(a.line);
-    this.view.dispatch({ selection: {
-      anchor: line.from + charAtVisualCol(line.text, a.cell),
-      head: line.from + charAtVisualCol(line.text, b.cell),
-    } });
-    this.findBar?.refreshScope();
-  }
-
-  /**
-   * Alt+点击：点击处新增一个列光标；该行已有列光标则移除。行可以不连续，各光标的列也可以不同；
-   * 只剩一行时结束列会话，留一个普通光标。
-   */
-  private toggleColumnCaret(cell: Cell): void {
-    const view = this.view;
-    const doc = view.state.doc;
-    const rect = this.columnRect;
-    if (!rect) {
-      const main = view.state.selection.main.head;
-      const line = doc.lineAt(main);
-      if (line.number === cell.line) return; // 点在主光标所在行：没有第二个光标可加
-      this.applyColumnRect(this.caretRect([{ line: line.number, cell: visualColOf(line.text, main - line.from) }, cell]));
-      return;
-    }
-    const rows = rectLines(rect);
-    const cols = this.caretColumns(rect);
-    const at = rows.indexOf(cell.line);
-    if (at < 0) {
-      // 有宽矩形：新行并入同一窗口；零宽列光标：新光标落在点击的列
-      const lines = [...rows, cell.line].sort((a, b) => a - b);
-      const next: RectSpan = rect.colEnd > rect.colStart && !rect.cursorCols
-        ? { ...rect, fromLine: lines[0]!, toLine: lines[lines.length - 1]!, lines }
-        : this.caretRect(rows.map((line, index) => ({ line, cell: cols[index]! })).concat({ line: cell.line, cell: cell.cell }));
-      this.applyColumnRect(next, cell.line);
-      return;
-    }
-    const rest = rows.map((line, index) => ({ line, cell: cols[index]! })).filter(({ line }) => line !== cell.line);
-    if (rest.length < 2) {
-      // 只剩本行一个光标：结束列会话，退回该行的普通光标（点击格即光标列）
-      const target = rest[0] ?? cell;
-      this.columnRect = null;
-      this.keyboardRect = null;
-      this.preserveRect = true;
-      const line = doc.line(target.line);
-      view.dispatch({ selection: { anchor: line.from + charAtVisualCol(line.text, target.cell) } });
-      this.preserveRect = false;
-      this.findBar?.refreshScope();
-      this.report();
-      return;
-    }
-    this.applyColumnRect(this.caretRect(rest), rest[Math.max(0, Math.min(at, rest.length - 1))]!.line);
-  }
-
-  /** 一组零宽列光标（行、视觉列）→ 矩形：列全相同用统一列，否则逐行记 cursorCols；行不连续时记 lines。 */
-  private caretRect(carets: Cell[]): RectSpan {
-    const sorted = [...carets].sort((a, b) => a.line - b.line);
-    const lines = sorted.map(({ line }) => line);
-    const cols = sorted.map(({ cell }) => cell);
-    const uniform = cols.every(cell => cell === cols[0]);
-    const contiguous = lines.every((line, index) => index === 0 || line === lines[index - 1]! + 1);
-    const col = cols[0] ?? 0;
-    return {
-      fromLine: lines[0] ?? 1, toLine: lines[lines.length - 1] ?? 1, colStart: col, colEnd: col,
-      ...(uniform ? {} : { cursorCols: cols }), ...(contiguous ? {} : { lines }),
-    };
-  }
-
-  /** 零宽矩形各行的列光标（没有逐行记录时都是 colStart）。 */
-  private caretColumns(rect: RectSpan): number[] {
-    return rect.cursorCols ? [...rect.cursorCols] : rectLines(rect).map(() => rect.colStart);
-  }
-
-  /** 矩形各行在文档 doc 上的选区：零宽列光标落各行自己的列，有宽窗口覆盖 [colStart, colEnd)；短行钳到行尾。 */
-  private columnSelection(rect: RectSpan, doc: Text, mainLine?: number): EditorSelection {
-    const perRow = !!rect.cursorCols;
-    const wide = !perRow && rect.colEnd > rect.colStart;
-    const ranges: SelectionRange[] = [];
-    let main = -1;
-    rectLines(rect).forEach((n, index) => {
-      if (n < 1 || n > doc.lines) return;
-      const line = doc.line(n);
-      const col = perRow ? rect.cursorCols![index]! : rect.colStart;
-      const from = line.from + charAtVisualCol(line.text, col);
-      const to = wide ? line.from + charAtVisualCol(line.text, rect.colEnd) : from;
-      if (mainLine === n) main = ranges.length;
-      ranges.push(EditorSelection.range(from, to));
-    });
-    return EditorSelection.create(ranges, main >= 0 ? main : ranges.length - 1);
-  }
-
-  /** 主光标所在的行是否在矩形里；不在时主 range 取末行。 */
-  private mainColumnLine(rect: RectSpan): number | undefined {
-    const rows = rectLines(rect);
-    const main = this.view.state.doc.lineAt(this.view.state.selection.main.head).number;
-    return rows.includes(main) ? main : undefined;
-  }
-
-  /** 施加矩形：各行按视觉列窗口建 range 并整体替换选区；headLine 所在行为主 range，视口外时滚入。 */
-  private applyColumnRect(rect: RectSpan, headLine?: number): void {
-    if (!this.view) return;
-    this.keyboardRect = null;
-    const selection = this.columnSelection(rect, this.view.state.doc, headLine ?? this.mainColumnLine(rect));
-    if (!selection.ranges.length) {
-      this.columnRect = null;
-      return;
-    }
-    this.columnRect = rect;
-    this.preserveRect = true;
-    try {
-      this.view.dispatch({ selection, scrollIntoView: true });
-    } finally {
-      this.preserveRect = false;
-    }
-    this.findBar?.refreshScope();
+  /** 记下的矩形优先；否则从当前选区钳回（CM 越界 range 不再整块作废） */
+  private activeRect(): RectSpan | null {
+    return this.colSession.columnRect ?? this.rectNow();
   }
 
   /** 测试口（edit-column.test.ts）：直接施加视觉矩形 */
   applyColumnRectForTest(rect: RectSpan): void {
-    this.applyColumnRect(rect);
+    this.colSession.applyColumnRect(rect);
   }
 
   /** 当前矩形的行数与列宽（宿主的「列编号」弹窗用）；没有矩形为 null。 */
   columnRectSize(): { lines: number; cols: number } | null {
-    const rect = this.columnRect;
+    const rect = this.colSession.columnRect;
     return rect ? { lines: rectLines(rect).length, cols: Math.max(0, rect.colEnd - rect.colStart) } : null;
   }
 
@@ -1267,7 +949,7 @@ export class EditView {
 
   /** 测试口：当前矩形逐行取文本（与列命令同源，验证「右键后列宽未丢」） */
   visualRectTextForTest(): string[] {
-    return this.visualRectText();
+    return this.colSession.visualRectText();
   }
 
   /**
@@ -1275,413 +957,36 @@ export class EditView {
    * 无矩形时从光标处起零宽矩形（光标列 = 视觉列）。
    */
   growColumnRect(dir: 1 | -1): void {
-    this.extendColumnSelection(dir, 0);
+    this.colSession.growColumnRect(dir);
   }
 
-  /** 横向扩块（Alt+Shift+←/→，列模式或列会话中的 Shift+←/→）：一步跨一个完整的字素簇，不停在宽字符的半格上 */
+  /** 横向扩块（Alt+Shift+←/→）：一步跨一个完整的字素簇，不停在宽字符的半格上 */
   growColumnHorizontal(dir: 1 | -1): void {
-    this.extendColumnSelection(0, dir);
-  }
-
-  private extendColumnSelection(rows: number, cols: number): void {
-    const view = this.view;
-    if (!view) return;
-    const doc = view.state.doc;
-    const point = (pos: number): Cell => {
-      const line = doc.lineAt(pos);
-      return { line: line.number, cell: visualColOf(line.text, pos - line.from) };
-    };
-    const selection = view.state.selection.main;
-    const r = this.columnRect;
-    const previous = this.keyboardRect ?? (r ? {
-      anchor: { line: r.fromLine, cell: r.colStart }, head: { line: r.toLine, cell: r.colEnd },
-    } : { anchor: point(selection.anchor), head: point(selection.head) });
-    const line = Math.min(doc.lines, Math.max(1, previous.head.line + rows));
-    const cell = cols ? stepVisualCol(doc.line(line).text, previous.head.cell, cols > 0 ? 1 : -1) : previous.head.cell;
-    const head = { line, cell: Math.max(0, cell) };
-    const anchor = previous.anchor;
-    this.applyColumnRect({ fromLine: Math.min(anchor.line, head.line), toLine: Math.max(anchor.line, head.line),
-      colStart: Math.min(anchor.cell, head.cell), colEnd: Math.max(anchor.cell, head.cell) }, head.line);
-    this.keyboardRect = { anchor, head };
+    this.colSession.growColumnHorizontal(dir);
   }
 
   /** Escape 清矩形回单光标；无矩形返回 false 放行默认行为 */
   escapeColumnRect(): boolean {
-    if (!this.columnRect) return false;
-    const main = this.view.state.selection.main;
-    this.columnRect = null;
-    this.keyboardRect = null;
-    this.dropColumnComposition();
-    this.preserveRect = true;
-    this.view.dispatch({ selection: { anchor: main.head } });
-    this.preserveRect = false;
-    this.findBar?.refreshScope();
-    this.report();
-    return true;
-  }
-
-  /** 矩形在不经选区事务的情况下变了（单击作废、关闭列模式）：让行尾虚拟列装饰按新矩形重建。 */
-  private touchColumnDecor(): void {
-    if (this.view && !this.destroyed) this.view.dispatch({ effects: columnDecorRefresh.of(null) });
-  }
-
-  // ---- 输入法组字与列会话 ----
-
-  /** 组字开始：记下列会话与各行文本。组字期间只有主光标处上字，矩形不随选区同步被清。 */
-  private beginColumnComposition(view: EditorView): void {
-    const rect = this.columnRect;
-    if (!rect || this.isReadOnly) return;
-    const doc = view.state.doc;
-    const rows = rectLines(rect).filter(n => n >= 1 && n <= doc.lines);
-    if (!rows.length) return;
-    const mainLine = doc.lineAt(view.state.selection.main.head).number;
-    clearTimeout(this.imeReleaseTimer);
-    this.imeEnding = false;
-    this.imeColumn = {
-      rect, rows, mainLine: rows.includes(mainLine) ? mainLine : rows[0]!,
-      texts: new Map(rows.map(n => [n, doc.line(n).text])),
-      targets: new Map(),
-    };
-  }
-
-  /** 组字结束：提交可能紧随其后才到编辑器（也可能先于本事件到达），两种次序都在微任务里对账。 */
-  private endColumnComposition(): void {
-    if (!this.imeColumn) return;
-    this.imeEnding = true;
-    this.queueColumnCompositionSync();
-    clearTimeout(this.imeReleaseTimer);
-    this.imeReleaseTimer = setTimeout(() => this.dropColumnComposition(), 300);
-  }
-
-  /** 组字被别的事打断（单击、重新拖拽、换模式）：放弃对账，矩形交回常规规则处置。 */
-  private dropColumnComposition(): void {
-    clearTimeout(this.imeReleaseTimer);
-    this.imeReleaseTimer = undefined;
-    this.imeColumn = null;
-    this.imeEnding = false;
-  }
-
-  private queueColumnCompositionSync(): void {
-    if (this.imeSyncQueued) return;
-    this.imeSyncQueued = true;
-    queueMicrotask(() => {
-      this.imeSyncQueued = false;
-      this.syncColumnComposition();
-    });
+    return this.colSession.escapeColumnRect();
   }
 
   /**
-   * 上屏对账：主光标行相对组字开始时的净变化，就是输入法最终上屏的文本。把它按同一视觉列补写到会话的其余各行
-   * （编辑器的多光标组字只镜像到各行光标的实际位置，短行不会补虚拟空格），各行收敛到上屏内容之后的新零宽列光标。
-   * 对账与组字提交在历史里并成一步（同一 compose 事件），一次撤销回退整次上屏。
+   * 删除键在列会话上的含义：有宽矩形删掉窗口内容；零宽列光标按字素簇逐行删。
+   * 没有列会话时返回 false，交给编辑器默认行为（判决在 edit-column-commands）。
    */
-  private syncColumnComposition(): void {
-    const snap = this.imeColumn;
-    const view = this.view;
-    if (!snap || !view || this.destroyed) return;
-    const doc = view.state.doc;
-    if (snap.mainLine > doc.lines) {
-      this.dropColumnComposition();
-      return;
-    }
-    const committed = netInsertion(snap.texts.get(snap.mainLine)!, doc.line(snap.mainLine).text);
-    if (committed === null) return; // 主行还没有净变化：提交晚于 compositionend，等下一次文档更新
-    const { rect } = snap;
-    const perRow = !!rect.cursorCols;
-    const wide = !perRow && rect.colEnd > rect.colStart;
-    const changes: { from: number; to: number; insert: string }[] = [];
-    const carets: Cell[] = [];
-    const ranges: SelectionRange[] = [];
-    let main = -1;
-    let offset = 0;
-    snap.rows.forEach((n, index) => {
-      if (n > doc.lines) return;
-      const before = snap.texts.get(n)!;
-      const current = doc.line(n).text;
-      const col = perRow ? (rect.cursorCols?.[index] ?? rect.colStart) : rect.colStart;
-      const width = visualWidth(before);
-      const from = width < col ? before.length : charAtVisualCol(before, col);
-      const to = wide && width >= col ? charAtVisualCol(before, rect.colEnd) : from;
-      const pad = ' '.repeat(Math.max(0, col - width));
-      const target = before.slice(0, from) + pad + committed + before.slice(to);
-      const line = doc.line(n);
-      // 该行被上屏之外的编辑改过：不动它，免得覆盖别处的内容
-      const untouched = current === before || current === snap.targets.get(n)
-        || netInsertion(before, current) === committed;
-      if (current !== target) {
-        if (n !== snap.mainLine && !untouched) return;
-        changes.push({ from: line.from, to: line.to, insert: target });
-      }
-      snap.targets.set(n, target);
-      const at = line.from + offset + from + pad.length + committed.length;
-      carets.push({ line: n, cell: col + visualWidth(committed, col) });
-      if (n === snap.mainLine) main = ranges.length;
-      ranges.push(EditorSelection.cursor(at));
-      offset += target.length - current.length;
-    });
-    if (!ranges.length) {
-      this.dropColumnComposition();
-      return;
-    }
-    const next = this.caretRect(carets);
-    this.columnRect = next;
-    this.keyboardRect = null;
-    this.preserveRect = true;
-    try {
-      view.dispatch(changes.length
-        ? { changes, selection: EditorSelection.create(ranges, Math.max(0, main)), userEvent: 'input.type.compose' }
-        : { selection: EditorSelection.create(ranges, Math.max(0, main)) });
-    } finally {
-      this.preserveRect = false;
-    }
-    this.findBar?.refreshScope();
-    this.report();
-    // 上屏已落到各行：对账结束。之后的文档更新（紧接着的删除、继续键入）都是新的编辑，不再按快照重放
-    this.dropColumnComposition();
-  }
-
-  /**
-   * 视觉矩形 → 逐行 CM 变更的通用映射：
-   * a/b = 该行字符窗口 [a,b)（视觉列 colStart / colEnd 映射的结果）；pad > 0 表示 colStart 超出行尾
-   * （虚拟列），由 gen 决定是否前置补空格。gen 返回 null 跳过该行。
-   */
-  private visualChanges(
-    rect: RectSpan,
-    gen: (n: number, lineFrom: number, a: number, b: number, text: string, pad: number) => { from: number; to: number; insert: string } | null
-  ): { from: number; to: number; insert: string }[] {
-    if (!this.view || !rect) return [];
-    const doc = this.view.state.doc;
-    const out: { from: number; to: number; insert: string }[] = [];
-    for (const n of rectLines(rect)) {
-      if (n < 1 || n > doc.lines) continue;
-      const line = doc.line(n);
-      const w = visualWidth(line.text);
-      const c =
-        w < rect.colStart
-          ? gen(n, line.from, line.length, line.length, line.text, rect.colStart - w)
-          : gen(n, line.from, charAtVisualCol(line.text, rect.colStart), charAtVisualCol(line.text, rect.colEnd), line.text, 0);
-      if (c) out.push(c);
-    }
-    return out;
-  }
-
-  /**
-   * 对矩形各行的窗口做同一改写：content 是该行窗口的新内容（短行先补虚拟空格再写入），null 表示这一行不动。
-   * 返回变更与改写后的窗口——右缘取各行新内容的最大宽度，只增不减，链式操作因此不丢选区上下文。
-   */
-  private rewriteColumn(
-    rect: RectSpan,
-    content: (n: number, text: string, a: number, b: number) => string | null
-  ): { changes: { from: number; to: number; insert: string }[]; next: RectSpan } {
-    const doc = this.view.state.doc;
-    const changes: { from: number; to: number; insert: string }[] = [];
-    let right = rect.colEnd;
-    for (const n of rectLines(rect)) {
-      if (n < 1 || n > doc.lines) continue;
-      const line = doc.line(n);
-      const width = visualWidth(line.text);
-      const virtual = width < rect.colStart;
-      const a = virtual ? line.text.length : charAtVisualCol(line.text, rect.colStart);
-      const b = virtual ? line.text.length : charAtVisualCol(line.text, rect.colEnd);
-      const next = content(n, line.text, a, b);
-      if (next === null || (virtual && !next)) continue;
-      right = Math.max(right, rect.colStart + visualWidth(next, rect.colStart));
-      const insert = (virtual ? ' '.repeat(rect.colStart - width) : '') + next;
-      if (insert !== line.text.slice(a, b)) changes.push({ from: line.from + a, to: line.from + b, insert });
-    }
-    return { changes, next: { ...rect, colEnd: right } };
-  }
-
-  /**
-   * 列事务：变更、更新后的矩形与选区同一次派发，一步撤销；随后同步查找范围与状态栏。
-   * 选区按「应用变更之后」的文档计算：先用同一份变更试算一次拿到新文档，不派发。
-   */
-  private commitColumn(changes: { from: number; to: number; insert: string }[], next: RectSpan, userEvent = 'column.edit'): void {
-    const view = this.view;
-    if (!view) return;
-    const preview = view.state.update({ changes });
-    this.columnRect = next;
-    this.keyboardRect = null;
-    this.preserveRect = true;
-    try {
-      view.dispatch({ changes, selection: this.columnSelection(next, preview.newDoc, this.mainColumnLine(next)), userEvent });
-    } finally {
-      this.preserveRect = false;
-    }
-    // 状态栏同步来自上面那次派发：事务显式设置了选区，更新监听必然上报一次（此时矩形已是更新后的那一个），不重复上报
-    this.findBar?.refreshScope();
-  }
-
-  /**
-   * 列内键入：把文本落到每个列光标 / 矩形窗口所在的视觉列。短行先补空格到该列（行尾之外是虚拟格），
-   * 有宽窗口被替换。落字后折叠为零宽列光标，停在刚键入内容之后——连续键入因此逐字追加，而不是互相覆盖。
-   */
-  typeInColumn(text: string): boolean {
-    const view = this.view;
-    const rect = this.columnRect;
-    if (!view || !rect || this.isReadOnly || text.includes('\n')) return false;
-    const doc = view.state.doc;
-    const rows = rectLines(rect);
-    if (rows.length < 2) return false; // 单行光标：交给编辑器默认行为
-    const perRow = !!rect.cursorCols;
-    const wide = !perRow && rect.colEnd > rect.colStart;
-    const changes: { from: number; to: number; insert: string }[] = [];
-    const carets: Cell[] = [];
-    rows.forEach((n, index) => {
-      if (n < 1 || n > doc.lines) return;
-      const line = doc.line(n);
-      const col = perRow ? (rect.cursorCols?.[index] ?? rect.colStart) : rect.colStart;
-      const virtual = visualWidth(line.text) < col;
-      const from = virtual ? line.text.length : charAtVisualCol(line.text, col);
-      const to = wide && !virtual ? charAtVisualCol(line.text, rect.colEnd) : from;
-      changes.push({ from: line.from + from, to: line.from + to, insert: (virtual ? padTo(col, line.text) : '') + text });
-      carets.push({ line: n, cell: col + visualWidth(text, col) });
-    });
-    this.commitColumn(changes, this.caretRect(carets), 'input.type');
-    return true;
-  }
-
-  /** 多行列光标上的 Tab：在列位插入缩进单位，列光标随之右移，不破坏列选区。 */
-  private columnTab(): boolean {
-    const view = this.view;
-    if (!view || !this.columnRect || this.isReadOnly) return false;
-    if (rectLines(this.columnRect).length < 2) return false;
-    return this.typeInColumn(view.state.facet(indentUnit));
-  }
-
-  /** 矩形逐行文本（视觉口径：短行按视觉宽度补齐，通用复制语义） */
-  private visualRectText(): string[] {
-    const rect = this.columnRect;
-    if (!rect || !this.view) return [];
-    return rectText(rect, n => this.view.state.doc.line(n).text);
-  }
-
-  private lineRef(n: number): { from: number; text: string } {
-    const l = this.view.state.doc.line(n);
-    return { from: l.from, text: l.text };
-  }
-
-  /** 范围内替换单处：矩形行 × 逐行视觉列窗口，最早命中 */
-  private scopedReplaceOne(
-    needle: string,
-    replacement: string,
-    opts: { caseSensitive: boolean; wholeWord: boolean; regex: boolean },
-    rect: RectSpan
-  ): { line: number; text: string } | null {
-    for (const n of rectLines(rect)) {
-      const { text } = this.lineRef(n);
-      const a = charAtVisualCol(text, rect.colStart);
-      const b = charAtVisualCol(text, rect.colEnd);
-      const r = replaceInLine(text, { find: needle, replaceWith: replacement, ...opts, colStart: a + 1, colEnd: b });
-      if (r) return { line: n, text: r.text };
-    }
-    return null;
-  }
-
-  /** 范围内全部替换 */
-  private scopedReplaceAll(
-    needle: string,
-    replacement: string,
-    opts: { caseSensitive: boolean; wholeWord: boolean; regex: boolean },
-    rect: RectSpan
-  ): { changes: { line: number; text: string }[]; count: number } {
-    const changes: { line: number; text: string }[] = [];
-    let count = 0;
-    for (const n of rectLines(rect)) {
-      const { text } = this.lineRef(n);
-      const a = charAtVisualCol(text, rect.colStart);
-      const b = charAtVisualCol(text, rect.colEnd);
-      const r = replaceInLine(text, { find: needle, replaceWith: replacement, ...opts, colStart: a + 1, colEnd: b });
-      if (r) {
-        changes.push({ line: n, text: r.text });
-        count += r.count;
-      }
-    }
-    return { changes, count };
-  }
-
-  /** 位置区间是否落在视觉矩形内（查找范围）：行在矩形内且与该行字符窗口相交 */
-  private posInRect(doc: { lineAt: (p: number) => { from: number; to: number; number: number; text: string } }, from: number, to: number, rect: RectSpan): boolean {
-    const l = doc.lineAt(from);
-    if (rect.lines ? !rect.lines.includes(l.number) : l.number < rect.fromLine || l.number > rect.toLine) return false;
-    const a = charAtVisualCol(l.text, rect.colStart);
-    const b = charAtVisualCol(l.text, rect.colEnd);
-    return from < l.from + b && to > l.from + a; // 窗口相交
-  }
-
-  /** 记下的矩形优先；否则从当前选区钳回（CM 越界 range 不再整块作废） */
-  private activeRect(): RectSpan | null {
-    return this.columnRect ?? this.rectNow();
-  }
-
-  /**
-   * 删除键在列会话上的含义：有宽矩形——不论退格还是向前删除——都是删掉窗口内容，收敛到左缘的零宽列光标；
-   * 零宽列光标——退格删光标左侧的一个字素簇，向前删除删光标所在的一个字素簇，列光标保持。
-   * 没有列会话时返回 false，交给编辑器默认行为。
-   */
-  private columnDeleteIfAny(dir: 'backward' | 'forward'): boolean {
-    const rect = this.activeRect();
-    if (!rect) return false;
-    if (this.isReadOnly) return true; // 只读：吞掉按键，矩形与文档都不动
-    if (rect.colEnd > rect.colStart && !rect.cursorCols) {
-      this.cmdDelete();
-      return true;
-    }
-    // 零宽列光标不足两行时没有「列」可删：清掉这个只剩一行的会话，放行编辑器默认的退格 / 删除
-    if (!this.deleteColumnCluster(dir)) {
-      this.columnRect = null;
-      this.keyboardRect = null;
-      this.report();
-      return false;
-    }
-    return true;
-  }
-
-  /** 零宽列光标的退格 / 向前删除；供键位与测试直接调用。 */
   columnBackspace(): boolean {
-    return this.deleteColumnCluster('backward');
+    return this.colSession.deleteColumnCluster('backward');
   }
 
   columnDeleteForward(): boolean {
-    return this.deleteColumnCluster('forward');
+    return this.colSession.deleteColumnCluster('forward');
   }
 
   /**
-   * 零宽列光标的逐行删除：退格删光标左侧一个完整字素簇并让列光标随之前移；向前删除删光标处一个字素簇，列光标不动。
-   * 光标落在行尾之外的虚拟格上时没有字符可删，只把列位挪回一格；整行都在行首 / 行尾之外时该行不动作。
+   * 列内键入：把文本落到每个列光标 / 矩形窗口所在的视觉列（改写实现在 edit-column-session）。
    */
-  private deleteColumnCluster(dir: 'backward' | 'forward'): boolean {
-    const view = this.view;
-    const rect = this.columnRect;
-    if (!view || !rect || this.isReadOnly) return false;
-    const rows = rectLines(rect);
-    if (rows.length < 2) return false;
-    const doc = view.state.doc;
-    const changes: { from: number; to: number; insert: string }[] = [];
-    const carets: Cell[] = [];
-    let touched = false;
-    rows.forEach((n, index) => {
-      if (n < 1 || n > doc.lines) return;
-      const line = doc.line(n);
-      const col = rect.cursorCols?.[index] ?? rect.colStart;
-      const hit = clusterDeleteRange(line.text, col, dir);
-      // 虚拟格上没有字符可删：只把列位挪回一格
-      const retreat = !hit && dir === 'backward' && col > 0 && visualWidth(line.text) < col;
-      if (hit) {
-        changes.push({ from: line.from + hit.from, to: line.from + hit.to, insert: '' });
-      }
-      if (hit || retreat) touched = true;
-      carets.push({ line: n, cell: hit ? hit.col : retreat ? col - 1 : col });
-    });
-    if (!touched) return true; // 各行都没有可删的内容：按键由列会话吃掉，不去做跨行合并
-    this.commitColumn(changes, this.caretRect(carets), 'delete');
-    return true;
-  }
-
-  /** 列模式开时编辑区 crosshair 光标反馈 */
-  private syncColumnCursor(): void {
-    this.host.classList.toggle('col-mode', this.columnMode);
-    if (this.view) this.view.scrollDOM.classList.toggle('col-mode', this.columnMode);
+  typeInColumn(text: string): boolean {
+    return this.colSession.typeInColumn(text);
   }
 
   /** 是否为多选区（右键"列操作"子菜单显示依据之一） */
@@ -1769,17 +1074,17 @@ export class EditView {
 
   /** 列模式是否开启（列模式开时「列操作 ▸」恒可达，不依赖多选区形态） */
   isColumnModeOn(): boolean {
-    return this.columnMode;
+    return this.colSession.columnMode;
   }
 
   /** 已记下矩形（右键清掉 CM 选区后列命令仍要在） */
   hasColumnRect(): boolean {
-    return this.columnRect != null;
+    return this.colSession.columnRect != null;
   }
 
   /** 当前列会话的矩形（视觉列口径，没有即 null）的只读副本：colEnd === colStart 即零宽列光标。 */
   getColumnRect(): RectSpan | null {
-    return this.columnRect ? { ...this.columnRect } : null;
+    return this.colSession.columnRect ? { ...this.colSession.columnRect } : null;
   }
 
   /** 行批处理统一入口（编辑菜单"行批处理 ▸"：选区行或全文） */
@@ -1858,7 +1163,7 @@ export class EditView {
     const pos = this.view.state.selection.main.head;
     const ln = this.view.state.doc.lineAt(pos);
     this.onStatus({
-      columnMode: this.columnMode,
+      columnMode: this.colSession.columnMode,
       ranges: rs.length,
       selChars: chars,
       dirty: this.dirty,
@@ -1867,112 +1172,38 @@ export class EditView {
       col: pos - ln.from + 1,
       newline: this.newline,
       wrap: this.wrapOn,
-      rect: this.columnRect ? { lines: rectLines(this.columnRect).length, cols: this.columnRect.colEnd - this.columnRect.colStart } : null,
+      rect: this.colSession.columnRect ? { lines: rectLines(this.colSession.columnRect).length, cols: this.colSession.columnRect.colEnd - this.colSession.columnRect.colStart } : null,
     });
   }
 
-  // ---- 列命令（视觉列口径 + 虚拟空格；公有化供右键「列操作 ▸」）----
-  // 改写类命令一律先看只读：只读下立即返回，不动文档也不动选区。
+  // ---- 列命令（视觉列口径 + 虚拟空格；公有化供右键「列操作 ▸」，改写实现在 edit-column-commands）----
 
-  async cmdFill(): Promise<void> {
-    if (this.isReadOnly || !this.view) return;
-    const rect = this.columnRect;
-    const asked = await this.ask(t('ed.fillText'));
-    if (asked === null || this.destroyed || !this.view || this.isReadOnly) return; // 取消；空串 = 清空窗口内容
-    if (rect) {
-      // 矩形填充：各行窗口换成填充文本，窗口宽度随之更新；短行先补虚拟空格
-      const { changes, next } = this.rewriteColumn(rect, () => asked);
-      this.commitColumn(changes, next);
-      this.view.focus();
-      return;
-    }
-    if (!asked) return;
-    // 无矩形：插入列——从光标行到文末，按光标的视觉列插入，短行补空格
-    const pos = this.view.state.selection.main.head;
-    const line = this.view.state.doc.lineAt(pos);
-    const changes = insertColumnChanges(line.number, visualColOf(line.text, pos - line.from), n => this.lineRef(n), asked, this.view.state.doc.lines);
-    if (changes.length) this.view.dispatch({ changes, userEvent: 'column.edit' });
-    this.view.focus();
-    this.report();
+  cmdFill(): Promise<void> {
+    return this.colCmds.cmdFill();
   }
 
-  /**
-   * 结构化列编号：各行窗口换成 start + i × step 的序号（进制、补零位数、前后缀见 ColumnNumberingOptions）。
-   * 未传参数时交给宿主的参数弹窗（onColumnNumbering）；没有弹窗、取消或只读时不动作。
-   */
-  async cmdNumbering(opts?: ColumnNumberingOptions): Promise<void> {
-    if (this.isReadOnly || !this.view) return;
-    const rect = this.columnRect;
-    let options: ColumnNumberingOptions | null | undefined = opts;
-    if (!options) {
-      if (!this.onColumnNumbering) return;
-      options = await this.onColumnNumbering();
-      if (!options || this.destroyed || this.isReadOnly || !this.view) return;
-    }
-    const format = columnNumberFormatter(options);
-    if (rect) {
-      let index = 0;
-      // 末行是空行时不编号，也不占序号
-      const { changes, next } = this.rewriteColumn(rect, (n, text) => n === rect.toLine && !text.trim() ? null : format(index++));
-      this.commitColumn(changes, next);
-      this.view.focus();
-      return;
-    }
-    // 没有记下的矩形、只有零散选区：逐个选区写序号
-    const changes = this.ranges().map((r, i) => ({ from: r.from, to: r.to, insert: format(i) }));
-    this.view.dispatch({ changes, userEvent: 'column.edit' });
-    this.view.focus();
-    this.report();
+  cmdNumbering(opts?: ColumnNumberingOptions): Promise<void> {
+    return this.colCmds.cmdNumbering(opts);
   }
 
   cmdCase(mode: 'upper' | 'lower'): void {
-    if (this.isReadOnly || !this.view) return;
-    const rect = this.columnRect;
-    if (rect) {
-      const { changes, next } = this.rewriteColumn(rect, (_n, text, a, b) => {
-        const slice = text.slice(a, b);
-        return mode === 'upper' ? slice.toUpperCase() : slice.toLowerCase();
-      });
-      this.commitColumn(changes, next);
-      this.view.focus();
-      return;
-    }
-    const changes = this.ranges().map(r => {
-      const slice = this.view.state.sliceDoc(r.from, r.to);
-      return { from: r.from, to: r.to, insert: mode === 'upper' ? slice.toUpperCase() : slice.toLowerCase() };
-    });
-    if (changes.length) this.view.dispatch({ changes, userEvent: 'column.edit' });
-    this.view.focus();
-    this.report();
+    this.colCmds.cmdCase(mode);
   }
 
-  /** 删除矩形窗口内容（右键「删除列」与宽矩形上的删除键共用），收敛到左缘的零宽列光标。
-   *  零宽列光标上没有可删的窗口：不动作、选区原样保留（逐字删除走 columnBackspace / columnDeleteForward）。 */
+  /** 删除矩形窗口内容（右键「删除列」与宽矩形上的删除键共用） */
   cmdDelete(): void {
-    if (this.isReadOnly || !this.view) return;
-    const rect = this.columnRect;
-    if (rect) {
-      if (rect.cursorCols || rect.colEnd === rect.colStart) return;
-      const changes = this.visualChanges(rect, (_n, lf, a, b, _text, pad) => pad > 0 || b <= a ? null : { from: lf + a, to: lf + b, insert: '' });
-      this.commitColumn(changes, { ...rect, colEnd: rect.colStart });
-      this.view.focus();
-      return;
-    }
-    const changes = this.ranges().filter(r => r.to > r.from).map(r => ({ from: r.from, to: r.to }));
-    if (changes.length) this.view.dispatch({ changes, userEvent: 'column.edit' });
-    this.view.focus();
-    this.report();
+    this.colCmds.cmdDelete();
   }
 
   /** 列剪切：有宽矩形按视觉口径取矩形文本（短行补齐）；零宽列光标按普通光标复制、不删内容。 */
   async cmdCut(): Promise<void> {
     if (this.isReadOnly || !this.view) return;
     const doc = this.view.state.doc;
-    const r0 = this.columnRect;
+    const r0 = this.colSession.columnRect;
     const rect = r0 && r0.colEnd > r0.colStart ? r0 : null; // 零宽列光标：复制按普通光标，删除无操作
     let text: string;
     if (rect) {
-      text = this.visualRectText().join('\n');
+      text = this.colSession.visualRectText().join('\n');
     } else if (r0) {
       const main = this.view.state.selection.main;
       const ln = doc.lineAt(main.head);
@@ -1985,218 +1216,38 @@ export class EditView {
     this.cmdDelete();
   }
 
-  /**
-   * 列粘贴（语义矩阵）：判决单一函数 `planColumnPaste`（rect.ts），键位
-   * Mod-v/右键粘贴/菜单粘贴同一判决——矩形活动（有宽）覆盖、零宽矩形与单光标列意图列插入、
-   * 零宽×单行列位普通插入、其余普通粘贴；覆盖/列插入生成共口径（`columnPasteChanges`）：
-   * 文末续行、块行数少于目标行不追加、EOL 缓冲恒 LF（CRLF 由保存侧按主行尾统一回写）、
-   * 粘贴后列光标恢复与粘贴同一事务（~22）。右键「列操作 ▸ 粘贴列」传 `{ force: true }`
-   * （显式列意图，不限列模式）；pasteColumnIfApplicable 判决进入时缺省 force（读剪贴板后
-   * 按实际文本终判来源标记，中途其它复制自动回普通粘贴）。
-   */
-  async cmdPaste(opts: { force?: boolean } = {}): Promise<void> {
-    if (this.isReadOnly || !this.view) return;
-    const text = await readClipboardText();
-    if (!text || this.destroyed || !this.view || this.isReadOnly) return;
-    const st = this.view.state;
-    const sel = st.selection;
-    let cursor: { line: number; col: number } | null = null;
-    if (sel.ranges.length === 1 && sel.main.from === sel.main.to) {
-      const ln = st.doc.lineAt(sel.main.head);
-      cursor = { line: ln.number, col: visualColOf(ln.text, sel.main.head - ln.from) };
-    }
-    const plan = planColumnPaste({
-      rect: this.columnRect,
-      columnMode: this.columnMode,
-      cursor,
-      clipText: text,
-      clipIsRect: text.includes('\n') && wasRectCopy(text),
-      force: opts.force,
-    });
-    if (plan.kind === 'overwrite' || plan.kind === 'columnInsert') {
-      const res = columnPasteChanges(plan, {
-        lineAt: n => {
-          const l = st.doc.line(n);
-          return { from: l.from, text: l.text };
-        },
-        totalLines: st.doc.lines,
-        docLength: st.doc.length,
-      });
-      this.columnRect = res.rectAfter;
-      this.keyboardRect = null;
-      this.preserveRect = true; // 同事务改选区（列光标恢复），勿让 updateListener 清掉矩形
-      this.view.dispatch({
-        changes: res.changes,
-        selection: EditorSelection.create(res.selection.map(r => EditorSelection.range(r.from, r.to))),
-        scrollIntoView: true,
-        userEvent: 'input.paste',
-      });
-      this.preserveRect = false;
-      this.findBar?.refreshScope();
-      this.view.focus();
-      this.report();
-      return;
-    }
-    if (plan.kind === 'plainAtCol') {
-      // 零宽矩形 × 单行（矩阵）：列位普通单行插入（虚拟列补空格），矩形不保留
-      const line = st.doc.line(plan.line);
-      const w = visualWidth(line.text);
-      const at = w < plan.col ? line.to : line.from + charAtVisualCol(line.text, plan.col);
-      const insert = w < plan.col ? ' '.repeat(plan.col - w) + plan.text : plan.text;
-      this.columnRect = null;
-      this.view.dispatch({ changes: { from: at, to: at, insert }, selection: { anchor: at + insert.length }, userEvent: 'input.paste' });
-      this.view.focus();
-      return;
-    }
-    // 普通粘贴（矩阵未命中列语义）；多选区时保持既有逐光标分发（显式粘贴列入口可达的边角）
-    const parts = text.split('\n');
-    if (sel.ranges.length > 1) {
-      const cursors = sel.ranges.map(r => r.to).sort((a, b) => a - b);
-      this.view.dispatch({
-        changes: cursors.map((pos, i) => ({ from: pos, insert: parts[Math.min(i, parts.length - 1)] ?? '' })),
-        userEvent: 'input.paste',
-      });
-      this.view.focus();
-      return;
-    }
-    this.view.dispatch(st.replaceSelection(text));
-    this.view.focus();
+  /** 列粘贴（语义矩阵判决见 rect.ts planColumnPaste） */
+  cmdPaste(opts: { force?: boolean } = {}): Promise<void> {
+    return this.colCmds.cmdPaste(opts);
   }
 
-  /** 求和选区（列求和）：忽略非数字，结果闪示 + 复制；insert 时把结果写到主光标处（只读下只复制）。 */
-  async cmdSum(insert = false): Promise<void> {
-    if (!this.view) return;
-    const cells = this.columnRect ? this.visualRectText() : this.ranges().map(r => this.view.state.sliceDoc(r.from, r.to));
-    const sum = rectSum(cells);
-    if (sum === null) {
-      this.onFlash?.(t('ed.sumNone'));
-      return;
-    }
-    const pretty = String(Math.round(sum * 1e6) / 1e6);
-    await writeClipboardText(pretty);
-    this.onFlash?.(tf('ed.sumDone', pretty)); // 「（已复制）」已在词条里，不再重复拼接
-    if (insert && !this.isReadOnly && !this.destroyed && this.view) {
-      const at = this.view.state.selection.main.head;
-      this.columnRect = null;
-      this.view.dispatch({ changes: { from: at, insert: pretty }, selection: { anchor: at + pretty.length }, userEvent: 'column.edit' });
-      this.findBar?.refreshScope();
-      this.view.focus();
-      this.report();
-    }
+  /** 求和选区（列求和）：忽略非数字，结果闪示 + 复制；insert 时把结果写到主光标处 */
+  cmdSum(insert = false): Promise<void> {
+    return this.colCmds.cmdSum(insert);
   }
 
-  /** 插入矩形宽度的空列（不覆盖；短行先补到起始列）。选区右缘随之右移，把新空列一并框住。 */
   cmdInsertBlankColumn(): void {
-    const rect = this.columnRect;
-    if (this.isReadOnly || !rect || !this.view) return;
-    const changes = rectInsertBlankChanges(rect, n => this.lineRef(n));
-    this.commitColumn(changes, { ...rect, colEnd: rect.colEnd + Math.max(1, rect.colEnd - rect.colStart) });
-    this.view.focus();
-  }
-
-  /** 行序变换（按列排序 / 去重）：整块行重排后矩形不再对应原来的行，选区收成块首的单光标。 */
-  private transformColumnRows(transform: (lines: string[], rect: RectSpan) => string[]): void {
-    const rect = this.columnRect;
-    if (!rect || !this.view) return;
-    const doc = this.view.state.doc;
-    const rows = rectLines(rect);
-    // 逐行点选出来的矩形可以不连续：只重排被框住的行却整块替换，会把中间没选的行删掉——不连续时不执行
-    if (rows.some((n, index) => index > 0 && n !== rows[index - 1]! + 1)) {
-      this.alertBox(t('msg.columnRectNotContiguous'));
-      return;
-    }
-    const lines: string[] = [];
-    for (const n of rows) lines.push(doc.line(n).text);
-    const insert = transform(lines, rect).join('\n');
-    if (insert === lines.join('\n')) {
-      this.report();
-      return;
-    }
-    const from = doc.line(rect.fromLine).from, to = doc.line(rect.toLine).to;
-    this.columnRect = null;
-    this.view.dispatch({ changes: { from, to, insert }, selection: { anchor: from }, userEvent: 'column.edit' });
-    this.findBar?.refreshScope();
-    this.view.focus();
+    this.colCmds.cmdInsertBlankColumn();
   }
 
   cmdSortColumn(descending = false): void {
-    if (this.isReadOnly) return;
-    this.transformColumnRows((lines, r) => r.colEnd > r.colStart ? sortColumnBlock(lines, r.colStart, r.colEnd, descending) : lines);
+    this.colCmds.cmdSortColumn(descending);
   }
 
   cmdDedupeColumn(): void {
-    if (this.isReadOnly) return;
-    this.transformColumnRows((lines, r) => r.colEnd > r.colStart ? dedupeColumnBlock(lines, r.colStart, r.colEnd) : lines);
+    this.colCmds.cmdDedupeColumn();
   }
 
-  /** 把矩形各行补空格到窗口右缘（长行不动）；矩形保持。 */
   cmdPadColumn(): void {
-    const rect = this.columnRect;
-    if (this.isReadOnly || !rect || !this.view) return;
-    const doc = this.view.state.doc;
-    const changes: { from: number; to: number; insert: string }[] = [];
-    for (const n of rectLines(rect)) {
-      if (n < 1 || n > doc.lines) continue;
-      const line = doc.line(n);
-      const missing = rect.colEnd - visualWidth(line.text);
-      if (missing > 0) changes.push({ from: line.to, to: line.to, insert: ' '.repeat(missing) });
-    }
-    this.commitColumn(changes, rect);
-    this.view.focus();
+    this.colCmds.cmdPadColumn();
   }
 
-  /** 矩形窗口内完整的十进制数字统一增减（保留位数与前导零）。变宽的数字把窗口右缘撑开，窗口只增不减。 */
   cmdChangeColumnNumbers(delta: 1 | -1): void {
-    const rect = this.columnRect;
-    const view = this.view;
-    if (this.isReadOnly || !rect || !view) return;
-    const doc = view.state.doc;
-    const changes = rectNumberChanges(rect, n => this.lineRef(n), delta);
-    if (!changes.length) {
-      this.report();
-      return;
-    }
-    let right = rect.colEnd;
-    for (const n of rectLines(rect)) {
-      if (n < 1 || n > doc.lines) continue;
-      const line = doc.line(n);
-      const row = changes.filter(change => change.from >= line.from && change.to <= line.to);
-      if (!row.length) continue;
-      // 原窗口右缘随本行数字的伸缩平移
-      const shift = row.reduce((sum, change) => sum + change.insert.length - (change.to - change.from), 0);
-      let text = '';
-      let at = line.from;
-      for (const change of row) {
-        text += line.text.slice(at - line.from, change.from - line.from) + change.insert;
-        at = change.to;
-      }
-      text += line.text.slice(at - line.from);
-      right = Math.max(right, visualColOf(text, charAtVisualCol(line.text, rect.colEnd) + shift));
-    }
-    this.commitColumn(changes, { ...rect, colEnd: right });
-    this.view.focus();
+    this.colCmds.cmdChangeColumnNumbers(delta);
   }
 
-  /** 列对齐（左 / 中 / 右）：各行窗口内容按最宽单元对齐，不足处补空格；矩形保持。 */
   cmdAlign(mode: 'left' | 'center' | 'right'): void {
-    const rect = this.columnRect;
-    if (this.isReadOnly || !rect || !this.view) return;
-    const cells = this.visualRectText().map(s => s.trim());
-    if (!cells.length) return;
-    // 窗口不因对齐而变窄：最宽单元不足原窗口宽度时，仍按原宽度铺排
-    const col = rect.colStart;
-    let width = Math.max(rect.colEnd - rect.colStart, 1);
-    for (const cell of cells) width = Math.max(width, visualWidth(cell, col));
-    let index = 0;
-    const { changes, next } = this.rewriteColumn(rect, () => {
-      const cell = cells[index++] ?? '';
-      const rest = Math.max(0, width - visualWidth(cell, col));
-      return mode === 'left' ? cell + ' '.repeat(rest)
-        : mode === 'right' ? ' '.repeat(rest) + cell
-        : ' '.repeat(Math.floor(rest / 2)) + cell + ' '.repeat(Math.ceil(rest / 2));
-    });
-    this.commitColumn(changes, next);
-    this.view.focus();
+    this.colCmds.cmdAlign(mode);
   }
 
   save(): Promise<void> {
@@ -2354,24 +1405,6 @@ export class EditView {
     if (this.view && !this.isReadOnly) void toggleComment(this.view);
   }
 
-  /**
-   * Mod-v / 菜单粘贴的列粘贴路由：矩形活动（有宽=覆盖、零宽=列插入/
-   * 列位插入）恒拦截走 `cmdPaste` 语义矩阵；单光标 +（列模式开或来源标记弱命中）也拦截，
-   * 终判在 cmdPaste 内按剪贴板实际文本比对（中途其它复制自动回普通粘贴）；其余返回 false
-   * 交回 CM 原生粘贴（多选区行数匹配时自动逐行分发）。键位与右键/菜单粘贴同口径。
-   */
-  private pasteColumnIfApplicable(): boolean {
-    if (!this.view) return false;
-    if (this.columnRect) {
-      void this.cmdPaste();
-      return true;
-    }
-    const sel = this.view.state.selection;
-    if (!(sel.ranges.length === 1 && sel.main.from === sel.main.to && (this.columnMode || wasRectCopy()))) return false;
-    void this.cmdPaste();
-    return true;
-  }
-
   cmCopy(): void {
     if (!this.view) return;
     const r0 = this.activeRect();
@@ -2401,7 +1434,7 @@ export class EditView {
     if (!this.view) return;
     // 菜单/右键粘贴与键位同一判决——列模式下（或来源是矩形复制）
     // 多行剪贴板按列展开，避免菜单粘贴与键位粘贴口径分裂
-    if (this.pasteColumnIfApplicable()) return;
+    if (this.colCmds.pasteColumnIfApplicable()) return;
     void readClipboardText().then(text => {
       if (!text) return;
       this.view.dispatch(
@@ -2475,9 +1508,6 @@ export class EditView {
 
   destroy(): void {
     this.destroyed = true;
-    this.cancelColumnDrag?.();
-    this.dragAnchor = null;
-    this.dropColumnComposition();
     this.stopParseWarmup?.(); // 解析预热随视图卸载
     this.stopParseWarmup = null;
     // 先 hide()：摘掉 document 上的 Esc 监听、清掉未决的计数定时器（否则销毁后还会再扫一遍全文）

@@ -4,7 +4,7 @@
 //   格内单段落（Enter/Tab 走下一格，末格加行并入同一事务；块规则与块快捷键在格内禁用）；
 //   零位移悬浮工具条（对齐/行列增删/删表，按下不夺焦）；TSV/表格粘贴单事务；
 //   与正文共享同一 history；每次操作后 writer 都能写盘（Markdown 表格 = 矩形、单段落、无跨格）。
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { history, undo, undoDepth } from 'prosemirror-history';
@@ -328,7 +328,7 @@ describe('表格边界与粘贴预算（承接旧 ac-007-table-boundary / ac-007
     expect(write(view)).toContain('表外文字第一行\n第二行'); // 软换行仍在表外段落，不产生新表格行
     expect(tableOf(view.state.doc)!.childCount).toBe(2);
     // 连续输入按 PM 历史成组（ac-018-writing-matrix 锁分步语义）：这里只核对逐步撤销到底后表格不变
-    for (let depth = undoDepth(view.state); depth > 0; depth--) undo(view);
+    for (let depth = undoDepth(view.state); depth > 0; depth--) undo(view as unknown as EditorState);
     expect(tableOf(view.state.doc)!.childCount).toBe(2);
     expect(view.state.doc.lastChild?.type.name).toBe('paragraph');
   });

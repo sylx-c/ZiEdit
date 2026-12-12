@@ -7,6 +7,17 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | @antfu/install-pkg | 2.1.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @asamuzakjp/css-color | 7.1.5 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @asamuzakjp/dom-selector | 10.0.3 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @biomejs/biome | 2.6.10 | development-only | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
+| npm | @biomejs/cli-android-arm64 | 2.6.10 | development-only | MIT OR Apache-2.0 | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @biomejs/cli-android-x64 | 2.6.10 | development-only | MIT OR Apache-2.0 | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @biomejs/cli-darwin-arm64 | 2.6.10 | development-only | MIT OR Apache-2.0 | 4 | LOCAL_TEXT_COLLECTED |
+| npm | @biomejs/cli-darwin-x64 | 2.6.10 | development-only | MIT OR Apache-2.0 | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @biomejs/cli-linux-arm64 | 2.6.10 | development-only | MIT OR Apache-2.0 | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @biomejs/cli-linux-arm64-musl | 2.6.10 | development-only | MIT OR Apache-2.0 | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @biomejs/cli-linux-x64 | 2.6.10 | development-only | MIT OR Apache-2.0 | 4 | LOCAL_TEXT_COLLECTED |
+| npm | @biomejs/cli-linux-x64-musl | 2.6.10 | development-only | MIT OR Apache-2.0 | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @biomejs/cli-win32-arm64 | 2.6.10 | development-only | MIT OR Apache-2.0 | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @biomejs/cli-win32-x64 | 2.6.10 | development-only | MIT OR Apache-2.0 | 4 | LOCAL_TEXT_COLLECTED |
 | npm | @braintree/sanitize-url | 7.1.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @bramus/specificity | 2.4.3 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @chevrotain/cst-dts-gen | 13.2.0 | development-only | Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
@@ -142,6 +153,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | @types/deep-eql | 4.0.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @types/estree | 1.0.9 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @types/geojson | 7946.0.16 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @types/node | 24.19.5 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @types/trusted-types | 2.0.7 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @upsetjs/venn.js | 2.0.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @vitest/expect | 4.1.12 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -315,6 +327,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | typescript | 6.0.3 | development-only | Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | npm | uc.micro | 3.0.0 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | undici | 8.12.2 | development-only | MIT | 3 | LOCAL_TEXT_COLLECTED |
+| npm | undici-types | 7.24.6 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | util-deprecate | 1.0.2 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | uuid | 14.0.3 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | vite | 8.3.4 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -339,7 +352,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | arboard | 3.6.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | async-broadcast | 0.7.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | async-channel | 2.5.0 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | async-executor | 1.14.0 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
+| cargo | async-executor | 1.14.1 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | async-io | 2.6.0 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | async-lock | 3.4.2 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | async-process | 2.5.0 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
@@ -386,10 +399,9 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | cfg-expr | 0.15.8 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | cfg-if | 1.0.5 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | cfg_aliases | 0.2.2 | all-targets-conservative-superset | MIT | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | chacha20 | 0.10.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | chardetng | 0.1.17 | all-targets-conservative-superset | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | chrono | 0.4.45 | all-targets-conservative-superset | MIT OR Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | clipboard-win | 5.4.1 | all-targets-conservative-superset | BSL-1.0 | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | clipboard-win | 5.5.0 | all-targets-conservative-superset | BSL-1.0 | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | codepage | 0.1.3 | all-targets-conservative-superset | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | color_quant | 1.1.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | combine | 4.6.8 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -402,7 +414,6 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | core-graphics | 0.25.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | core_detect | 1.0.0 | all-targets-conservative-superset | MIT/Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | cpufeatures | 0.2.17 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | cpufeatures | 0.3.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | crc32fast | 1.5.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | crossbeam-channel | 0.5.17 | all-targets-conservative-superset | MIT OR Apache-2.0 | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | crossbeam-utils | 0.8.23 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
@@ -545,10 +556,12 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | jiff-tzdb-platform | 0.1.3 | all-targets-conservative-superset | Unlicense OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | jiff-tzdb | 0.1.9 | all-targets-conservative-superset | Unlicense OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | jiff | 0.2.38 | all-targets-conservative-superset | Unlicense OR MIT | 3 | LOCAL_TEXT_COLLECTED |
+| cargo | jni-macros | 0.22.4 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | jni-sys-macros | 0.4.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | jni-sys | 0.3.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | jni-sys | 0.4.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | jni | 0.21.1 | all-targets-conservative-superset | MIT/Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
+| cargo | jni | 0.22.4 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | js-sys | 0.3.106 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | json-patch | 4.2.0 | all-targets-conservative-superset | MIT/Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | jsonptr | 0.7.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
@@ -563,7 +576,6 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | litemap | 0.8.3 | all-targets-conservative-superset | Unicode-3.0 | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | lock_api | 0.4.14 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | log | 0.4.34 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | lru-slab | 0.1.3 | all-targets-conservative-superset | MIT OR Apache-2.0 OR Zlib | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | lru | 0.16.4 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | markup5ever | 0.39.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | md-5 | 0.10.6 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
@@ -607,6 +619,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | once_cell | 1.21.4 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | ooxml-numfmt | 0.2.3 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | open | 5.4.4 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | openssl-probe | 0.2.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | option-ext | 0.2.0 | all-targets-conservative-superset | MPL-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | ordered-stream | 0.2.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | os_pipe | 1.2.3 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -622,7 +635,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | phf_generator | 0.13.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | phf_macros | 0.13.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | phf_shared | 0.13.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | pin-project-lite | 0.2.17 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
+| cargo | pin-project-lite | 0.2.19 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | piper | 0.2.5 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | pkg-config | 0.3.34 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | plist | 1.10.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -644,15 +657,9 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | quick-error | 2.0.1 | all-targets-conservative-superset | MIT/Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | quick-xml | 0.41.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | quick-xml | 0.42.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | quinn-proto | 0.11.19 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | quinn-udp | 0.5.16 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | quinn | 0.11.12 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | quote | 1.0.47 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | r-efi | 5.3.0 | all-targets-conservative-superset | MIT OR Apache-2.0 OR LGPL-2.1-or-later | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | r-efi | 6.0.0 | all-targets-conservative-superset | MIT OR Apache-2.0 OR LGPL-2.1-or-later | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | rand | 0.10.3 | all-targets-conservative-superset | MIT OR Apache-2.0 | 3 | LOCAL_TEXT_COLLECTED |
-| cargo | rand_core | 0.10.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 3 | LOCAL_TEXT_COLLECTED |
-| cargo | rand_pcg | 0.10.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | raw-window-handle | 0.6.2 | all-targets-conservative-superset | MIT OR Apache-2.0 OR Zlib | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | redox_syscall | 0.5.18 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | redox_users | 0.5.3 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -661,37 +668,40 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | regex-automata | 0.4.18 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | regex-syntax | 0.8.11 | all-targets-conservative-superset | MIT OR Apache-2.0 | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | regex | 1.13.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | reqwest | 0.12.28 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | reqwest | 0.13.5 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | rfd | 0.16.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | ring | 0.17.14 | all-targets-conservative-superset | Apache-2.0 AND ISC | 6 | LOCAL_TEXT_COLLECTED |
 | cargo | rustc-hash | 2.1.3 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | rustc_version | 0.4.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | rustix | 1.1.5 | all-targets-conservative-superset | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 4 | LOCAL_TEXT_COLLECTED |
+| cargo | rustix | 1.1.6 | all-targets-conservative-superset | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 4 | LOCAL_TEXT_COLLECTED |
+| cargo | rustls-native-certs | 0.8.5 | all-targets-conservative-superset | Apache-2.0 OR ISC OR MIT | 4 | LOCAL_TEXT_COLLECTED |
 | cargo | rustls-pki-types | 1.15.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
+| cargo | rustls-platform-verifier-android | 0.2.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 4 | LOCAL_TEXT_COLLECTED |
+| cargo | rustls-platform-verifier | 0.7.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | rustls-webpki | 0.103.16 | all-targets-conservative-superset | ISC | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | rustls | 0.23.46 | all-targets-conservative-superset | Apache-2.0 OR ISC OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | rustversion | 1.0.23 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | rwml | 0.1.5 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | ryu | 1.0.23 | all-targets-conservative-superset | Apache-2.0 OR BSL-1.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | same-file | 1.0.6 | all-targets-conservative-superset | Unlicense/MIT | 3 | LOCAL_TEXT_COLLECTED |
+| cargo | schannel | 0.1.30 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | schemars | 0.8.22 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | schemars | 0.9.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | schemars | 1.2.3 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | schemars_derive | 0.8.22 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | scopeguard | 1.2.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
+| cargo | security-framework-sys | 2.17.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
+| cargo | security-framework | 3.7.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | selectors | 0.38.0 | all-targets-conservative-superset | MPL-2.0 | 18 | LOCAL_TEXT_COLLECTED |
 | cargo | semver | 1.0.28 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | serde-untagged | 0.1.9 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | serde | 1.0.229 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | serde_core | 1.0.229 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | serde_derive | 1.0.229 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
+| cargo | serde | 1.0.230 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
+| cargo | serde_core | 1.0.230 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
+| cargo | serde_derive | 1.0.230 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | serde_derive_internals | 0.29.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | serde_json | 1.0.157 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | serde_repr | 0.1.21 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | serde_spanned | 0.6.9 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | serde_spanned | 1.1.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | serde_urlencoded | 0.7.1 | all-targets-conservative-superset | MIT/Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | serde_with | 3.24.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | serde_with_macros | 3.24.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | serialize-to-javascript-impl | 0.1.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
@@ -702,6 +712,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | shlex | 2.0.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | signal-hook-registry | 1.4.8 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | simd-adler32 | 0.3.10 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | simd_cesu8 | 1.2.0 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | simdutf8 | 0.1.5 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | similar | 2.7.0 | all-targets-conservative-superset | Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | siphasher | 1.0.4 | all-targets-conservative-superset | MIT OR Apache-2.0 | 3 | LOCAL_TEXT_COLLECTED |
@@ -755,7 +766,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | tinyvec | 1.13.3 | all-targets-conservative-superset | Zlib OR Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | tokio-rustls | 0.26.6 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | tokio-util | 0.7.20 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | tokio | 1.53.2 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | tokio | 1.54.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | toml | 0.8.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | toml | 1.1.8+spec-1.1.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | toml_datetime | 0.6.3 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
@@ -814,7 +825,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | web_atoms | 0.2.6 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | webkit2gtk-sys | 2.0.2 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | webkit2gtk | 2.0.2 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | webpki-roots | 1.0.12 | all-targets-conservative-superset | CDLA-Permissive-2.0 | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | webpki-root-certs | 1.0.12 | all-targets-conservative-superset | CDLA-Permissive-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | webview2-com-macros | 0.8.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | webview2-com-sys | 0.39.1 | all-targets-conservative-superset | MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | webview2-com | 0.39.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |

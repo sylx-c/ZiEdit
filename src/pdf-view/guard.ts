@@ -3,7 +3,7 @@ export const PDF_MAX_FILE_BYTES = 100 * 1024 * 1024;
 export const PDF_MAX_PAGE_PIXELS = 16_700_000;
 export const PDF_MAX_SIDE = 8192;
 export const CANVAS_BUDGET_BYTES = 256 * 1024 * 1024;
-export const ZOOM_MAX = 8;
+const ZOOM_MAX = 8;
 export const shouldGuardFile = (sizeBytes: number): boolean => sizeBytes > PDF_MAX_FILE_BYTES;
 export const shouldWarnPages = (n: number): boolean => n > 2000;
 /** 预算含已显示、预渲染和在途 canvas；调用方在排队时即登记。 */

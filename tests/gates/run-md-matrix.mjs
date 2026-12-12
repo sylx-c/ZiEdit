@@ -1,11 +1,13 @@
-// Markdown 原生验收矩阵运行器（支持按需子集 --only 与失败断点补跑 --resume，拒绝无意义的整轮重跑）
+// Markdown 原生验收矩阵运行器（支持按模式拆分 --mode perf|functional|all、核心/全量语料档位、子集 --only 与断点补跑 --resume）
 // 用法：
 //   1) 定向只测指定项（日常开发快检）：
 //      node tests/gates/run-md-matrix.mjs [outputDir] --only dense-500k,window-editing
-//   2) 断点续跑 / 只重跑失败项（同 EXE 跳过已 PASS 的子项）：
-//      node tests/gates/run-md-matrix.mjs [outputDir] --resume
-//   3) 完整矩阵（仅限正式发布封板）：
-//      node tests/gates/run-md-matrix.mjs [outputDir]
+//   2) 冷/热性能子集（补丁版默认 8 份核心边界语料；大版本加 --full-corpus 跑 18 份全量）：
+//      node tests/gates/run-md-matrix.mjs [outputDir] --mode perf [--full-corpus]
+//   3) 功能与布局子集（仅跑 1 轮，不随冷热翻倍）：
+//      node tests/gates/run-md-matrix.mjs [outputDir] --mode functional
+//   4) 断点续跑 / 只重跑失败项（同 EXE 跳过已 PASS 的子项）：
+//      node tests/gates/run-md-matrix.mjs [outputDir] --mode perf --resume
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -19,15 +21,23 @@ const rawArgs = process.argv.slice(2);
 let outputArg = null;
 let onlyFilter = process.env.ZIEDIT_MATRIX_ONLY ?? '';
 let resume = false;
+let mode = 'all'; // 'perf' | 'functional' | 'all'
+let fullCorpus = process.env.ZIEDIT_FULL_CORPUS === '1';
 for (let i = 0; i < rawArgs.length; i++) {
   const arg = rawArgs[i];
   if (arg === '--resume') resume = true;
+  else if (arg === '--full-corpus') fullCorpus = true;
+  else if (arg === '--mode') mode = rawArgs[++i] ?? 'all';
+  else if (arg.startsWith('--mode=')) mode = arg.slice('--mode='.length);
   else if (arg === '--only') onlyFilter = rawArgs[++i] ?? '';
   else if (arg.startsWith('--only=')) onlyFilter = arg.slice('--only='.length);
   else if (!arg.startsWith('--') && !outputArg) outputArg = arg;
 }
+if (!['perf', 'functional', 'all'].includes(mode)) throw new Error(`Unknown --mode: ${mode} (expected perf | functional | all)`);
 const onlySet = new Set(onlyFilter.split(',').map(s => s.trim()).filter(Boolean));
 const shouldRunItem = name => onlySet.size === 0 || onlySet.has(name);
+const runPerf = mode === 'perf' || mode === 'all';
+const runFunctional = mode === 'functional' || mode === 'all';
 
 // 主机保护：矩阵全程独占本机串行锁（子门禁经环境变量直接放行），每个子门禁受墙钟上限约束。
 const releaseLock = await acquireGateLock('markdown matrix');
@@ -40,14 +50,36 @@ const matrixKind = String(process.env.ZIEDIT_GATE_MATRIX_KIND ?? '');
 
 const output = path.resolve(outputArg ?? path.join(RUN_DIR, 'results/md-matrix'));
 const corpus = path.join(RUN_DIR, 'corpus');
-// 006 的 13 份语料 + 009 的 5 份（准入 4 MiB）：dense-2m / dense-4m、over-4m-plus1、mermaid-100k、single-line-500k
-const names = ['mixed-100k', 'dense-500k', 'plain-1m', 'plain-100k', 'plain-400k', 'plain-2m', 'plain-4m',
+// 核心代表语料（8 份）：覆盖混合、中量密集、4 MiB 准入边界、超限源码回退、巨表、大代码块、图表与超长单行，
+// 其中 dense-500k 与 dense-4m 跨体量构成辅助树增长校验（axGrowth）的最小有效样本对。
+const CORE_CORPORA = [
+  'mixed-100k', 'dense-500k', 'dense-4m', 'over-4m-plus1',
+  'single-table-400k', 'single-js-400k', 'mermaid-100k', 'single-line-500k',
+];
+// 全量语料（18 份，大版本 --full-corpus 开启）：在核心 8 份基础上补齐全部纯文本与中间体量档位。
+const FULL_CORPORA = [
+  'mixed-100k', 'dense-500k', 'plain-1m', 'plain-100k', 'plain-400k', 'plain-2m', 'plain-4m',
   'repeated-6001', 'single-heading-tail', 'metadata', 'single-code-1m', 'single-js-400k', 'single-table-400k',
-  'dense-2m', 'dense-4m', 'over-4m-plus1', 'mermaid-100k', 'single-line-500k'];
+  'dense-2m', 'dense-4m', 'over-4m-plus1', 'mermaid-100k', 'single-line-500k',
+];
+const names = runPerf ? (fullCorpus ? FULL_CORPORA : CORE_CORPORA) : [];
+const corpusSet = fullCorpus ? 'full' : 'core';
 
 for (const name of names) {
   if (shouldRunItem(name) && !fs.existsSync(path.join(corpus, name + '.md'))) {
     throw new Error('Missing corpus: ' + name);
+  }
+}
+if (runFunctional) {
+  const reqFunctional = [
+    ['navigation', 'navigation-headings.md'],
+    ['early-input', 'dense-500k.md'],
+    ['ir-dense-500k', 'dense-500k.md'],
+  ];
+  for (const [item, file] of reqFunctional) {
+    if (shouldRunItem(item) && !fs.existsSync(path.join(corpus, file))) {
+      throw new Error('Missing corpus: ' + file);
+    }
   }
 }
 if (!fs.existsSync(EXE)) throw new Error('Native application not built: ' + EXE);
@@ -74,6 +106,8 @@ if (resume && fs.existsSync(matrixFile)) {
 
 const matrix = {
   verdict: false,
+  mode,
+  corpusSet: runPerf ? corpusSet : undefined,
   partial: onlySet.size > 0 || !!process.env.ZIEDIT_WINDOW_ONLY || (process.env.ZIEDIT_NAV_ONLY !== undefined && process.env.ZIEDIT_NAV_ONLY !== 'all'),
   ...(onlySet.size > 0 ? { filter: [...onlySet] } : {}),
   resumed: resume && priorResultsByKey.size > 0,
@@ -160,24 +194,28 @@ async function run(name, script, args, before = false) {
   await new Promise(resolve => setTimeout(resolve, SETTLE_MS));
 }
 
-for (const name of names) await run(name, 'gate-md-surfaces.mjs', report => [path.join(corpus, name + '.md'), report]);
-// 辅助树规模与可见区域成正比、不随文档体量增长
-for (const mode of ['preview', 'wysiwyg', 'source']) {
-  const measured = matrix.results.filter(result => names.includes(result.name) && /^(plain|dense)-/.test(result.name))
-    .map(result => ({ name: result.name, bytes: result.bytes, axNodes: result.modes?.find(item => item.mode === mode)?.axNodes }))
-    .filter(sample => Number.isFinite(sample.axNodes));
-  if (measured.length >= 2) matrix.axGrowth.push({ mode, problems: axGrowthProblems(measured), samples: measured });
+if (runPerf) {
+  for (const name of names) await run(name, 'gate-md-surfaces.mjs', report => [path.join(corpus, name + '.md'), report]);
+  // 辅助树规模与可见区域成正比、不随文档体量增长
+  for (const m of ['preview', 'wysiwyg', 'source']) {
+    const measured = matrix.results.filter(result => names.includes(result.name) && /^(plain|dense)-/.test(result.name))
+      .map(result => ({ name: result.name, bytes: result.bytes, axNodes: result.modes?.find(item => item.mode === m)?.axNodes }))
+      .filter(sample => Number.isFinite(sample.axNodes));
+    if (measured.length >= 2) matrix.axGrowth.push({ mode: m, problems: axGrowthProblems(measured), samples: measured });
+  }
 }
-await run('position', 'gate-scroll-position.mjs', () => []);
-await run('editing', 'gate-md-editing.mjs', report => [report]);
-await run('navigation', 'gate-md-navigation.mjs', report => [path.join(corpus, 'navigation-headings.md'), report]);
-await run('early-input', 'gate-md-early-input.mjs', report => [path.join(corpus, 'dense-500k.md'), report]);
-await run('consistency', 'gate-md-consistency.mjs', report => [report]);
-for (const name of ['mixed-100k', 'dense-500k']) await run('ir-' + name, 'gate-ir-scroll.mjs', report => [path.join(corpus, name + '.md'), report]);
-await run('window', 'gate-md-window.mjs', report => [report]);
-await run('math-worker', 'gate-md-math-worker.mjs', report => [report]);
-await run('window-editing', 'gate-md-window-editing.mjs', report => [report]);
-if (process.env.ZIEDIT_GATE_BEFORE_EXE) for (const name of ['plain-1m', 'mixed-100k'])
+if (runFunctional) {
+  await run('position', 'gate-scroll-position.mjs', () => []);
+  await run('editing', 'gate-md-editing.mjs', report => [report]);
+  await run('navigation', 'gate-md-navigation.mjs', report => [path.join(corpus, 'navigation-headings.md'), report]);
+  await run('early-input', 'gate-md-early-input.mjs', report => [path.join(corpus, 'dense-500k.md'), report]);
+  await run('consistency', 'gate-md-consistency.mjs', report => [report]);
+  await run('ir-dense-500k', 'gate-ir-scroll.mjs', report => [path.join(corpus, 'dense-500k.md'), report]);
+  await run('window', 'gate-md-window.mjs', report => [report]);
+  await run('math-worker', 'gate-md-math-worker.mjs', report => [report]);
+  await run('window-editing', 'gate-md-window-editing.mjs', report => [report]);
+}
+if (runPerf && process.env.ZIEDIT_GATE_BEFORE_EXE) for (const name of ['dense-500k', 'mixed-100k'])
   await run('before-' + name, 'gate-md-surfaces.mjs', report => [path.join(corpus, name + '.md'), report], true);
 
 matrix.axGrowthProblems = matrix.axGrowth.flatMap(group => group.problems.map(problem => `${group.mode}: ${problem}`));

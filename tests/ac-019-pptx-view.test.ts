@@ -14,6 +14,7 @@ vi.mock('../src/common/ipc', () => ({
 }));
 
 import { PptxView } from '../src/pptx-view/view';
+import appCss from '../src/styles.css?raw';
 
 const PATH = 'C:\\decks\\brief.pptx';
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -508,5 +509,25 @@ describe('T007 图片按需取用与占位', () => {
     expect(card(host, 1).textContent).toContain('开场');
     view.destroy();
     expect(ipc.pptxMedia.mock.calls.map(call => call[1])).not.toContain(far.entry);
+  });
+});
+
+describe('幻灯片卡片阴影', () => {
+  it('旧内核的回退成立：基础阴影是不含变量的声明，带 color-mix() 的抬升阴影只在 @supports 条件块里', () => {
+    const style = document.createElement('style');
+    style.textContent = appCss;
+    document.head.append(style);
+    try {
+      const rules = [...style.sheet!.cssRules];
+      const base = rules.filter((rule): rule is CSSStyleRule => (rule as CSSStyleRule).selectorText === '.pptx-card').at(-1)!;
+      expect(base.style.getPropertyValue('box-shadow')).toBe('var(--shadow-sm)');
+      const grouped = rules.filter((rule): rule is CSSGroupingRule => 'cssRules' in rule);
+      const lifted = grouped.flatMap(group => Array.from(group.cssRules, rule => rule as CSSStyleRule)).filter(rule => rule.selectorText === '.pptx-card');
+      expect(lifted).toHaveLength(1);
+      // 抬升阴影的声明原文：jsdom 的声明解析不认 color-mix()，从规则上读不到值，按原文核对
+      expect(appCss).toMatch(/@supports \(box-shadow:[^{]*color-mix\([^)]*\)\)\{\.pptx-card\{box-shadow:[^}]*color-mix\(/);
+    } finally {
+      style.remove();
+    }
   });
 });

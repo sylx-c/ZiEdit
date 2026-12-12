@@ -22,6 +22,15 @@ describe('002 AC：关闭按钮行为（ADR 015）', () => {
     expect(effectiveCloseAction('ask', 'tray')).toBe('tray');
   });
 
+  it('系统托盘不可用时一律退出：窗口藏起来就找不回来，偏好与记忆都不生效', () => {
+    expect(effectiveCloseAction('tray', 'tray', false)).toBe('exit');
+    expect(effectiveCloseAction('ask', 'tray', false)).toBe('exit');
+    expect(effectiveCloseAction(undefined, undefined, false)).toBe('exit');
+    expect(effectiveCloseAction('exit', 'tray', false)).toBe('exit');
+    // 缺省按有托盘处理：既有行为不变
+    expect(effectiveCloseAction('tray', 'tray')).toBe('tray');
+  });
+
   it('固定值优先于记忆：设 exit/tray 后记忆被忽略，非法值回落 ask', () => {
     expect(effectiveCloseAction('exit', 'tray')).toBe('exit');
     expect(effectiveCloseAction('tray', 'exit')).toBe('tray');

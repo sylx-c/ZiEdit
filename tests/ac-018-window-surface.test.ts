@@ -8,10 +8,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { TextSelection } from 'prosemirror-state';
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { createMarkdownKernel, MarkdownSurface, type MarkdownContextHit } from '../src/markdown-view/pm/view';
+import type { CodeToken } from '../src/markdown-view/code-tokens';
 import { MORE_CLASS, SPACER_CLASS } from '../src/markdown-view/pm/window/placeholder';
 import { __forgetColumnWidthsForTest } from '../src/markdown-view/pm/window/table-columns';
 import { setWindowEditingEnabled } from '../src/markdown-view/pm/window/window-policy';
-import { BLOCK_PX, GAP_PX, SLOT_PX, VIEWPORT_PX, SCROLLER_TOP, ROW_PX, heightOverrides, number, px, engineUsed, isBox, marginTopOf, layoutHeight, boxHeight, rowHeight, realComputedStyle, installLayout, paragraphs, LayoutOptions, mounted, unhandled, onError, flush, open, childrenOf, isSpacer, spacerHeight, isPlaceholder, isOffWindow } from './helpers/pm-window-harness';
+import { BLOCK_PX, GAP_PX, SLOT_PX, VIEWPORT_PX, SCROLLER_TOP, ROW_PX, heightOverrides, paragraphs, mounted, flush, open, childrenOf, isSpacer, spacerHeight, isPlaceholder, isOffWindow } from './helpers/pm-window-harness';
 
 /** 重用例的超时上限：600 段 × 多轮重排本身要 3 秒上下，全量并行、机器忙时实测冲到 5.5 秒，会撞上 Vitest 默认的 5 秒；断言不变。 */
 const HEAVY_TEST_TIMEOUT_MS = 20000;
@@ -90,7 +91,8 @@ describe('视口窗口接入阅读面', () => {
     const selection = kernel.state.selection;
     expect(kernel.state.doc.textBetween(selection.from, selection.to)).toBe('Marker-351');
     const node = view.nodeDOM(selection.from);
-    const block = node?.nodeType === 3 ? node.parentElement?.closest('.md-prose > *') : node?.closest?.('.md-prose > *');
+    const block = node?.nodeType === 3 ? node.parentElement?.closest('.md-prose > *')
+      : node instanceof Element ? node.closest('.md-prose > *') : undefined; // 非元素节点没有 closest：与原实现一致
     expect(block && isOffWindow(block)).toBe(false);
     expect(surface.windowStats()!.presented).toBeLessThan(140);
   });
@@ -345,14 +347,16 @@ describe('视口窗口接入阅读面', () => {
     kernel.view!.dispatch(kernel.view!.state.tr.setSelection(TextSelection.create(doc, at('Marker-5'), at('Marker-299'))));
     await flush();
     // 让主区间恰好从钉住的第 299 块之后开始：按主区间实际的起点微调滚动位置（窗口外的块高度起初是估算的，一次未必到位）
-    for (let attempt = 0; attempt < 12 && surface.window!.windowRanges[0]!.first !== 300; attempt++) {
-      scroller.scrollTop += (300 - surface.window!.windowRanges[0]!.first) * SLOT_PX;
+    // 白盒读取窗口控制器的区间（私有字段；本文件其它用例同样经 as unknown as 读取 surface.window）
+    const window_ = (surface as unknown as { window: { windowRanges: readonly { parent: number; first: number; last: number }[] } }).window;
+    for (let attempt = 0; attempt < 12 && window_.windowRanges[0]!.first !== 300; attempt++) {
+      scroller.scrollTop += (300 - window_.windowRanges[0]!.first) * SLOT_PX;
       await flush();
     }
     const children = childrenOf(view);
     const stats = surface.windowStats()!;
     expect(stats.active).toBe(true);
-    expect(surface.window!.windowRanges.map(range => `${range.first}..${range.last}`).join(' ')).toMatch(/(^| )300\.\.\d+/);
+    expect(window_.windowRanges.map(range => `${range.first}..${range.last}`).join(' ')).toMatch(/(^| )300\.\.\d+/);
     // 钉住的块还是真实块：没有占位类名、高度照旧
     expect(children[299]!.classList.contains(SPACER_CLASS)).toBe(false);
     expect(isPlaceholder(children[299]!)).toBe(false);
@@ -811,7 +815,6 @@ describe('视口窗口接入阅读面', () => {
     const shifted = [{ parent: -1, first: main.first + 2, last: main.last + 2 }];
     expect(window_.staleRanges(shifted)).toBe(false);
     // 一个不在目标里的独立单块区间（留块到期 / 钉住块离开选区）：要立即换出
-    const withStray = [{ parent: -1, first: 0, last: 0 }, { parent: -1, first: main.first, last: main.last }];
     const stray = { parent: -1, first: main.last + 20, last: main.last + 21 };
     expect(window_.staleRanges([...shifted, stray])).toBe(false); // stray 不在现有区间里，无从「换出」
     // 直接构造现有区间里有一个目标不再包含的单块区间
@@ -876,8 +879,12 @@ describe('视口窗口接入阅读面', () => {
   });
 
   it('离开窗口的块不接收迟到的结果；回到窗口后重新请求并正常着色', async () => {
-    const pending: Array<(tokens: []) => void> = [];
-    const highlight = vi.fn(() => new Promise<[]>(resolve => { pending.push(resolve); }));
+    const pending: Array<(tokens: CodeToken[]) => void> = [];
+    const highlight = vi.fn(() => {
+      const { promise, resolve } = Promise.withResolvers<CodeToken[]>();
+      pending.push(resolve); // 结果由用例在窗口外/回到窗口时补发
+      return promise;
+    });
     const { surface, scroller, view } = await open(paragraphs(300) + '```js\nconst late = 1;\n```\n', 'md', { code: { highlight } });
     expect(highlight).not.toHaveBeenCalled(); // 代码块在文末，还没进窗口
     scroller.scrollTop = 1e6;
@@ -980,7 +987,9 @@ describe('视口窗口接入阅读面', () => {
     window_.lockColumns = function (this: unknown, sub: { container: ProseMirrorNode; columns: number[] }): void {
       const position = [...window_.subs.entries()].find(([, value]) => value === sub)?.[0];
       const live = position === undefined ? null : view.nodeDOM(position);
-      const placeholder = !live || (live as HTMLElement).hidden || (live as HTMLElement).classList.contains('md-window-ph');
+      // hidden 在新 DOM 类型里是 boolean | "until-found"：占位判定只关心真值，按真值折算成布尔
+      const liveElement = live as HTMLElement | null;
+      const placeholder = !liveElement || Boolean(liveElement.hidden) || liveElement.classList.contains('md-window-ph');
       original(sub);
       calls.push({ placeholder, columnsAfter: sub.columns.length });
     } as typeof window_.lockColumns;
@@ -1006,7 +1015,7 @@ describe('视口窗口接入阅读面', () => {
     try {
       const { surface, scroller } = await open(paragraphs(400));
       interface OscillationGuard { recent: readonly number[]; cooling: boolean; breaks: number }
-      const window_ = (surface as unknown as { window: Record<string, unknown> & { oscillationGuard: OscillationGuard } }).window;
+      const window_ = (surface as unknown as { window: Record<string, unknown> & { oscillationGuard: OscillationGuard; scheduleSync(): void } }).window;
       const originalApply = window_.apply as (ranges: unknown) => void;
       let applies = 0;
       window_.apply = function (this: unknown, ranges: unknown): void { applies++; return originalApply.call(this, ranges); };
@@ -1048,7 +1057,7 @@ describe('视口窗口接入阅读面', () => {
     // 重挂：新内核 + 新阅读面（与宿主重挂同一路径），同一套假版面
     const host = document.createElement('div');
     document.body.append(host);
-    const kernel = createMarkdownKernel({ mode: 'md', source: changed, write: () => '' });
+    const kernel = createMarkdownKernel({ mode: 'md', source: changed });
     const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
     mounted.push(surface);
     await flush();
@@ -1135,7 +1144,9 @@ describe('视口窗口接入阅读面', () => {
   };
   /** 分批重估的空闲延迟（与 block-window.ts 的 REESTIMATE_IDLE_MS 同值）。 */
   const REESTIMATE_IDLE_MS = 400;
-  const BATCHED_TIMERS = ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout', 'performance'];
+  // vi.useFakeTimers 的 toFake 只接受时钟方法名的联合类型（vitest 未导出它）：按字面量联合收窄
+  const BATCHED_TIMERS: ('requestAnimationFrame' | 'cancelAnimationFrame' | 'setTimeout' | 'clearTimeout' | 'performance')[] =
+    ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout', 'performance'];
   const batchedWindow = (surface: { windowStats(): unknown }): BatchedWindow => (surface as unknown as { window: BatchedWindow }).window;
   /** 先让等起跑的定时器到点（若有），再逐帧推进到在途的分批重估收敛。 */
   const settleReestimate = async (window_: BatchedWindow): Promise<void> => {

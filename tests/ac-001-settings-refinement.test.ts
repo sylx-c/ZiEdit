@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dict, setLang, t } from '../src/common/i18n';
-import { DEFAULT_SETTINGS, type Settings } from '../src/common/ipc';
+import { DEFAULT_SETTINGS, trayAvailable, type Settings } from '../src/common/ipc';
 import { openSettingsDialog, type SettingsFormDraft, type SettingsGroupId } from '../src/shell/settings';
 import type { OverlayMask } from '../src/shell/chrome';
 
 vi.mock('../src/common/ipc', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/common/ipc')>();
-  return { ...actual, validateUserDir: vi.fn(async (path: string) => path) };
+  return { ...actual, validateUserDir: vi.fn(async (path: string) => path), trayAvailable: vi.fn(async () => true) };
 });
 
 const masks: OverlayMask[] = [];
@@ -15,7 +15,7 @@ afterEach(() => {
   for (const mask of masks.splice(0).reverse()) mask.close();
   document.body.replaceChildren(); setLang('zh-CN');
 });
-function fixture(initial: Settings = {}, options: { group?: SettingsGroupId; draft?: SettingsFormDraft } = {}) {
+function fixture(initial: Settings = {}, options: { group?: SettingsGroupId; draft?: SettingsFormDraft; focus?: string } = {}) {
   let current: Settings = { ...DEFAULT_SETTINGS, ...initial };
   const save = vi.fn((next: Settings) => { current = next; });
   const switchLanguage = vi.fn();
@@ -251,10 +251,29 @@ describe('设置结构与状态', () => {
     expect(clear.hidden).toBe(true);
     expect(f.save).not.toHaveBeenCalled();
     change(f.select('language'), 'en-US');
-    expect(f.switchLanguage).toHaveBeenCalledWith('en-US', expect.objectContaining({ dirty: true }));
+    // 草稿以取值函数交给壳层（成功提交前才采集）：核对接到的函数此刻取到的是「有未保存修改」的草稿
+    expect(f.switchLanguage).toHaveBeenCalledWith('en-US', expect.any(Function));
+    expect((f.switchLanguage.mock.calls[0] as [string, () => SettingsFormDraft])[1]().dirty).toBe(true);
     expect(f.save).not.toHaveBeenCalled();
     f.button('ed.save').click();
     expect(f.current().rememberedCloseAction).toBeUndefined();
+  });
+
+  it('没有系统托盘时「最小化到托盘」不可选并说明原因；有托盘时保持可选', async () => {
+    vi.mocked(trayAvailable).mockResolvedValue(false);
+    const noTray = fixture({ closeBehavior: 'ask' });
+    const trayOption = [...noTray.select('closeBehavior').options].find(o => o.value === 'tray')!;
+    const noTrayHint = rowOf(noTray.mask, 'set.closeBehavior')!.querySelector<HTMLElement>('.settings-hint')!;
+    await vi.waitFor(() => expect(trayOption.disabled).toBe(true));
+    expect(noTrayHint.hidden).toBe(false);
+    expect(noTrayHint.textContent).toBe(t('set.closeTrayUnavailable'));
+
+    vi.mocked(trayAvailable).mockResolvedValue(true);
+    const withTray = fixture({ closeBehavior: 'tray' });
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect([...withTray.select('closeBehavior').options].find(o => o.value === 'tray')!.disabled).toBe(false);
+    expect(rowOf(withTray.mask, 'set.closeBehavior')!.querySelector<HTMLElement>('.settings-hint')!.hidden).toBe(true);
+    expect(withTray.select('closeBehavior').value).toBe('tray');
   });
 
   it('切换语言前序列化未保存修改，重建后保留值并停留原分组', () => {
@@ -266,7 +285,8 @@ describe('设置结构与状态', () => {
     editorTab.click();
     change(f.select('language'), 'en-US');
     expect(f.switchLanguage).toHaveBeenCalledOnce();
-    const [language, draft] = f.switchLanguage.mock.calls[0] as [string, SettingsFormDraft];
+    const [language, takeDraft] = f.switchLanguage.mock.calls[0] as [string, () => SettingsFormDraft];
+    const draft = takeDraft();
     expect(language).toBe('en-US');
     expect(draft.activeGroupId).toBe('editor');
     expect(draft.dirty).toBe(true);
@@ -369,7 +389,7 @@ describe('分类页签与搜索扁平模式', () => {
     expect(search(f).value).toBe('');
     expect(visibleGroups(f.mask)).toHaveLength(1);
     expect(visibleGroups(f.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpMarkdown'));
-    expect(f.mask.querySelector('.settings-empty')!.hidden).toBe(true);
+    expect(f.mask.querySelector<HTMLElement>('.settings-empty')!.hidden).toBe(true);
   });
 
   it('无匹配查询显示空态，恢复匹配后空态隐去、页签可见性同步', () => {

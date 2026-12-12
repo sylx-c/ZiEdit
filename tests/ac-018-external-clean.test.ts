@@ -94,12 +94,12 @@ it('读取失败保留旧内容与基线，不弹冲突条；下次聚焦重试�
   focus(); await settle();
   expect(shell.edit).toBe(view);
   expect(view.destroyed).toBe(false);
-  expect(view.opts.expectedDisk.modifiedMs).toBe(original.modifiedMs);
+  expect(view.opts.expectedDisk?.modifiedMs).toBe(original.modifiedMs);
   expect(shell.flash).toHaveBeenCalledWith(t('msg.reloadFailed'));
   expect(bar()).toBeNull();
   focus(); await settle();
   expect(shell.edit.opts.initialDoc).toBe('recovered');
-  expect(shell.edit.opts.expectedDisk.modifiedMs).toBe(changed.modifiedMs);
+  expect(shell.edit.opts.expectedDisk?.modifiedMs).toBe(changed.modifiedMs);
 });
 
 it('外部删除：标签划线弱化并提示，不重载、不弹冲突条；文件回到磁盘后自动载入', async () => {

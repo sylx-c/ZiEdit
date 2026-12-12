@@ -89,7 +89,7 @@ THE SOFTWARE.
 
 生成方式：`node scripts/gen-rust-notices.mjs`（执行 `cargo metadata --format-version 1 --locked`，不修改锁文件）。
 
-直接依赖（含构建依赖）：`arboard`、`calamine`、`chardetng`、`core-foundation`、`crc32fast`、`encoding_rs`、`gtk`、`image`、`imagesize`、`log`、`md-5`、`objc2-app-kit`、`objc2-foundation`、`objc2-web-kit`、`ooxml-numfmt`、`quick-xml`、`regex`、`reqwest`、`rwml`、`serde`、`serde_json`、`sha1`、`sha2`、`similar`、`tauri`、`tauri-build`、`tauri-plugin-clipboard-manager`、`tauri-plugin-dialog`、`tauri-plugin-log`、`tauri-plugin-opener`、`tauri-plugin-single-instance`、`thiserror`、`trash`、`unicode-normalization`、`webkit2gtk`、`webview2-com`、`windows-core`、`windows-sys`、`zbus`、`zip`。
+直接依赖（含构建依赖）：`arboard`、`calamine`、`chardetng`、`core-foundation`、`crc32fast`、`encoding_rs`、`flate2`、`gtk`、`image`、`imagesize`、`log`、`md-5`、`objc2-app-kit`、`objc2-foundation`、`objc2-web-kit`、`ooxml-numfmt`、`quick-xml`、`regex`、`reqwest`、`rustls`、`rwml`、`serde`、`serde_json`、`sha1`、`sha2`、`similar`、`tauri`、`tauri-build`、`tauri-plugin-clipboard-manager`、`tauri-plugin-dialog`、`tauri-plugin-log`、`tauri-plugin-opener`、`tauri-plugin-single-instance`、`thiserror`、`trash`、`unicode-normalization`、`webkit2gtk`、`webview2-com`、`windows-core`、`windows-sys`、`zbus`、`zip`。
 
 EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendored 清单及随附许可。
 
@@ -125,19 +125,16 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 
 - dpi 0.1.2
 
-### Apache-2.0 OR BSL-1.0
-
-- ryu 1.0.23
-
 ### Apache-2.0 OR ISC OR MIT
 
 - hyper-rustls 0.27.10
 - rustls 0.23.46
+- rustls-native-certs 0.8.5
 
 ### Apache-2.0 OR MIT
 
 - async-channel 2.5.0
-- async-executor 1.14.0
+- async-executor 1.14.1
 - async-io 2.6.0
 - async-lock 3.4.2
 - async-process 2.5.0
@@ -166,11 +163,12 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - muda 0.20.0
 - multiversion_no_op 1.0.0
 - parking 2.2.1
-- pin-project-lite 0.2.17
+- pin-project-lite 0.2.19
 - polling 3.11.0
 - portable-atomic 1.15.0
 - portable-atomic-util 0.2.8
 - rustc-hash 2.1.3
+- simd_cesu8 1.2.0
 - tauri 2.12.3
 - tauri-build 2.7.2
 - tauri-codegen 2.7.2
@@ -199,7 +197,7 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 ### Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 
 - linux-raw-sys 0.12.1
-- rustix 1.1.5
+- rustix 1.1.6
 - wasi 0.11.1+wasi-snapshot-preview1
 - wasip2 1.0.4+wasi-0.2.12
 - wit-bindgen 0.57.1
@@ -241,7 +239,7 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 
 ### BSL-1.0
 
-- clipboard-win 5.4.1
+- clipboard-win 5.5.0
 - error-code 3.4.0
 
 ### CC0-1.0 OR MIT-0 OR Apache-2.0
@@ -251,7 +249,7 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 
 ### CDLA-Permissive-2.0
 
-- webpki-roots 1.0.12
+- webpki-root-certs 1.0.12
 
 ### ISC
 
@@ -344,6 +342,7 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - redox_users 0.5.3
 - rfd 0.16.0
 - rwml 0.1.5
+- schannel 0.1.30
 - schemars 0.8.22
 - schemars 0.9.0
 - schemars 1.2.3
@@ -356,7 +355,7 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - synstructure 0.14.0
 - tauri-winres 0.3.6
 - tiff 0.11.3
-- tokio 1.53.2
+- tokio 1.54.1
 - tokio-util 0.7.20
 - tower 0.5.3
 - tower-http 0.6.11
@@ -425,7 +424,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - cc 1.8.0
 - cfg-expr 0.15.8
 - cfg-if 1.0.5
-- chacha20 0.10.2
 - chrono 0.4.45
 - cookie 0.18.3
 - core-foundation 0.10.1
@@ -433,7 +431,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - core-graphics 0.25.0
 - core-graphics-types 0.2.0
 - cpufeatures 0.2.17
-- cpufeatures 0.3.1
 - crc32fast 1.5.2
 - crossbeam-channel 0.5.17
 - crossbeam-utils 0.8.23
@@ -494,6 +491,8 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - image-webp 0.2.4
 - ipnet 2.12.2
 - itoa 1.0.18
+- jni 0.22.4
+- jni-macros 0.22.4
 - jni-sys 0.3.1
 - jni-sys 0.4.1
 - jni-sys-macros 0.4.1
@@ -514,6 +513,7 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - num-traits 0.2.19
 - once_cell 1.21.4
 - ooxml-numfmt 0.2.3
+- openssl-probe 0.2.2
 - ordered-stream 0.2.0
 - parking_lot 0.12.5
 - parking_lot_core 0.9.12
@@ -530,28 +530,25 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - proc-macro-error 1.0.4
 - proc-macro-error-attr 1.0.4
 - proc-macro2 1.0.107
-- quinn 0.11.12
-- quinn-proto 0.11.19
-- quinn-udp 0.5.16
 - quote 1.0.47
-- rand 0.10.3
-- rand_core 0.10.1
-- rand_pcg 0.10.2
 - ref-cast 1.0.27
 - ref-cast-impl 1.0.27
 - regex 1.13.1
 - regex-automata 0.4.18
 - regex-syntax 0.8.11
-- reqwest 0.12.28
 - reqwest 0.13.5
 - rustc_version 0.4.1
 - rustls-pki-types 1.15.1
+- rustls-platform-verifier 0.7.1
+- rustls-platform-verifier-android 0.2.0
 - rustversion 1.0.23
 - scopeguard 1.2.0
+- security-framework 3.7.0
+- security-framework-sys 2.17.0
 - semver 1.0.28
-- serde 1.0.229
-- serde_core 1.0.229
-- serde_derive 1.0.229
+- serde 1.0.230
+- serde_core 1.0.230
+- serde_derive 1.0.230
 - serde_derive_internals 0.29.1
 - serde_json 1.0.157
 - serde_repr 0.1.21
@@ -670,7 +667,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 
 ### MIT OR Apache-2.0 OR Zlib
 
-- lru-slab 0.1.3
 - raw-window-handle 0.6.2
 - zune-core 0.5.3
 - zune-jpeg 0.5.15
@@ -693,7 +689,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - jni 0.21.1
 - json-patch 4.2.0
 - quick-error 2.0.1
-- serde_urlencoded 0.7.1
 - version_check 0.9.5
 - winapi 0.3.9
 - winapi-i686-pc-windows-gnu 0.4.0

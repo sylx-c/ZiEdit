@@ -3,7 +3,7 @@ import { clampFontSize } from '../common/fontSize';
 import { fmtSize } from '../common/format';
 import {
   backupClearAll, backupStats, logClear, logOpenDir, logStats,
-  recoveryClearAll, recoveryStats, revealInDir, s3CredentialsStatus, validateUserDir,
+  recoveryClearAll, recoveryStats, revealInDir, s3CredentialsStatus, trayAvailable, validateUserDir,
   type S3CredentialStatus, type Settings, type StorageDirStats,
 } from '../common/ipc';
 import { dlgConfirm, overlayDialog, DLG_SEARCH_ICON, THEMES, type OverlayMask } from './chrome';
@@ -24,7 +24,13 @@ export interface SettingsFormDraft {
 export interface SettingsDialogContext {
   getSettings(): Settings;
   save(settings: Settings): void;
-  switchLanguage(language: Lang, draft: SettingsFormDraft): void;
+  /** 在途语言请求的目标语种（无在途请求返回 undefined）：设置面板以「最后请求的语言」判断选择是否要发起 */
+  pendingLanguage?(): Lang | undefined;
+  /** 语言请求落定回调（ok=false = 词典分片加载失败）：设置面板用它把语言下拉恢复为当前语言并保留表单 */
+  onLanguageSettled?(ok: boolean): void;
+  /** 切换语言：草稿是取值函数，壳层在词典就位、成功提交前再调用一次——以面板此刻的表单为准，
+   *  不用发起切换那一刻的旧快照（挂起期间继续编辑的值不丢失） */
+  switchLanguage(language: Lang, draft: () => SettingsFormDraft): void;
   clearRemembered(): void;
   browseSnapshot(defaultPath?: string): Promise<string | null>;
   /** 「编辑与排版」分组的本地字体行：走编辑器已有的「导入本地字体」入口（不另做对话框）。 */
@@ -175,6 +181,19 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const refreshClear = (): void => { clear.hidden = close.value !== 'ask' || !ctx.getSettings().rememberedCloseAction; };
   clear.addEventListener('click', () => { ctx.clearRemembered(); refreshClear(); });
   close.addEventListener('change', refreshClear); refreshClear();
+  const closeRow = row('set.closeBehavior', close, clear);
+  // 托盘是运行期能力：没有托盘宿主的系统上启动即创建失败，这时「最小化到托盘」选不了，关闭按钮一律走
+  // 「直接退出」。已保存的取值原样留着，换到有托盘的环境仍然生效。
+  const trayOption = Array.from(close.options).find(option => option.value === 'tray')!;
+  const noTrayHint = addHint(closeRow, t('set.closeTrayUnavailable'));
+  noTrayHint.hidden = true;
+  void Promise.resolve()
+    .then(() => trayAvailable())
+    .then(available => {
+      if (available) return;
+      trayOption.disabled = true;
+      noTrayHint.hidden = false;
+    }, () => undefined);
   const theme = select('theme', initial.theme ?? 'paper', THEMES.map(({ key, name }) => [key, t(name)] as [string, string]));
   // 窗口标题栏布局：与「视图 → 外观」读写同一份 headerLayout；JSON 取值保持 compact / classic。
   const headerLayout = select('headerLayout', initial.headerLayout === 'classic' ? 'classic' : 'compact', [
@@ -188,7 +207,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const treeShowAll = checkbox('fileTreeShowAll', initial.fileTreeShowAll === true);
   group('general', 'set.grpGeneral',
     row('common.language', language),
-    row('set.closeBehavior', close, clear),
+    closeRow,
     row('set.theme', theme),
     row('set.headerLayout', headerLayout),
     row('set.density', density),
@@ -643,10 +662,15 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     docxPaper: docxPaper.value === 'white' ? 'white' : 'theme',
   });
   // 切语言前把当前表单（含未保存修改）序列化为草稿：重建后恢复值并停留原分组。
+  // 草稿以取值函数交给壳层：成功提交前再采集一次，挂起期间继续编辑的值不丢失。
+  const collectDraft = (): SettingsFormDraft => ({ activeGroupId, values: collect(), dirty: true });
+  // 以「最后请求的语言」为去重对象（在途请求优先于当前语言）：上一请求的分片还在途时再次选择，
+  // 也照常发起（由壳层的代次令决定谁生效）。按当前语言比较会让「选回当前语言」被提前返回忽略，
+  // 慢分片落地后反而覆盖最后一次选择。
   language.addEventListener('change', () => {
     const picked = language.value as Lang;
-    if (picked === getLang()) return;
-    ctx.switchLanguage(picked, { activeGroupId, values: collect(), dirty: true });
+    if (picked === (ctx.pendingLanguage?.() ?? getLang())) return;
+    ctx.switchLanguage(picked, collectDraft);
   });
   const saveSettings = (): void => {
     const next: Record<string, unknown> = { ...ctx.getSettings(), ...collect() };
@@ -666,6 +690,10 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   mask.classList.add('settings-mask');
   mask.querySelector('.ov-box')!.classList.add('settings-dialog');
   document.body.append(mask);
+  // 词典分片加载失败：把语言下拉恢复为当前语言（原设置原样保留），表单留在面板里供重试
+  ctx.onLanguageSettled = ok => {
+    if (!ok && mask.isConnected) language.value = getLang();
+  };
   if (focusTarget) {
     // 让通用弹窗的首次聚焦落到目标控件（而不是对话框盒子），挂载后再滚动与聚焦。
     focusTarget.setAttribute('autofocus', '');
@@ -692,6 +720,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     if (!initial.imageHostEnabled) return t('set.ihOff');
     const parts = [t('set.ihOn')];
     if (status.corrupted) parts.push(t('set.ihCorrupt'));
+    else if (status.locked) parts.push(t('set.ihLocked'));
     else if (status.configured) {
       parts.push(tf('set.ihCredSaved', status.maskedAccessKey ?? '****'));
       if (status.storageMode === 'memory-only') parts.push(t('set.ihMemOnly'));

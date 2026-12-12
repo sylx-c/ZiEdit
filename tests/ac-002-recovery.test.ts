@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { shell, startShell, settle, clickText } from './shell-behavior-harness';
 import { recoveryList, recoveryRead, loadSession, saveSession, textSave, openFile, fileStat, textOpen } from '../src/common/ipc';
+import type { OpenedInfo, TextOpenResult } from '../src/common/ipc';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { snapshotHint, INITIAL_SNAP_HINTS, type SnapHintState } from '../src/shell/recovery-hints';
@@ -134,9 +135,9 @@ describe('002 AC-29：保存失败与恢复回归锁（FR-018/019/020）', () =>
   it('超限磁盘流式面（无编辑缓冲）：Ctrl+S 不写盘（流式面没有全文，不得误写）', async () => {
     await startShell();
     const path = 'C:\\big.txt';
-    vi.mocked(openFile).mockImplementation(async p => ({ path: p, len: 10 * 1024 * 1024 + 1, modifiedMs: 100, route: 'text', language: null, readonly: false }));
+    vi.mocked(openFile).mockImplementation(async (p: string): Promise<OpenedInfo> => ({ path: p, len: 10 * 1024 * 1024 + 1, modifiedMs: 100, route: 'text', language: null, readonly: false, binary: false }));
     vi.mocked(fileStat).mockImplementation(async () => ({ len: 10 * 1024 * 1024 + 1, modifiedMs: 100, isDir: false }));
-    vi.mocked(textOpen).mockImplementation(async () => ({ len: 10 * 1024 * 1024 + 1, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', totalLines: 1, indexReady: true }));
+    vi.mocked(textOpen).mockImplementation(async (): Promise<TextOpenResult> => ({ path: 'C:\\big.txt', len: 10 * 1024 * 1024 + 1, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', mixed: false, totalLines: 1, indexReady: true }));
     shell.cli([path]);
     await settle();
     await settle();
@@ -150,9 +151,9 @@ describe('002 AC-29：保存失败与恢复回归锁（FR-018/019/020）', () =>
   it('超限磁盘流式面：另存入口不弹对话框、不写盘，明确说明超限（FR-018 例外不适用于磁盘文件）', async () => {
     await startShell();
     const path = 'C:\\big.txt';
-    vi.mocked(openFile).mockImplementation(async p => ({ path: p, len: 10 * 1024 * 1024 + 1, modifiedMs: 100, route: 'text', language: null, readonly: false }));
+    vi.mocked(openFile).mockImplementation(async (p: string): Promise<OpenedInfo> => ({ path: p, len: 10 * 1024 * 1024 + 1, modifiedMs: 100, route: 'text', language: null, readonly: false, binary: false }));
     vi.mocked(fileStat).mockImplementation(async () => ({ len: 10 * 1024 * 1024 + 1, modifiedMs: 100, isDir: false }));
-    vi.mocked(textOpen).mockImplementation(async () => ({ len: 10 * 1024 * 1024 + 1, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', totalLines: 1, indexReady: true }));
+    vi.mocked(textOpen).mockImplementation(async (): Promise<TextOpenResult> => ({ path: 'C:\\big.txt', len: 10 * 1024 * 1024 + 1, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', mixed: false, totalLines: 1, indexReady: true }));
     shell.cli([path]);
     await settle();
     await settle();

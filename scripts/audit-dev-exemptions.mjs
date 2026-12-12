@@ -11,16 +11,8 @@ import { spawnSync } from 'node:child_process';
 const SEVERITY_RANK = { low: 1, moderate: 2, high: 3, critical: 4 };
 
 // 豁免清单：只加「构建/测试期工具链、不进 dist、上游暂无补丁」的条目，并写明复查条件。
-const EXEMPT = [
-  {
-    id: 'GHSA-fc5q-39xc-vjpf', // picomatch ReDoS（单分支重复 extglob）
-    packageName: 'picomatch',
-    added: '2026-11-18',
-    reason: '构建期 glob 匹配器（vite/vitest 经 fdir/tinyglobby 传递），不随应用分发；npm audit --omit=dev 为 0 漏洞；ReDoS 需攻击者可控的匹配模式，本仓库构建配置均为自有输入。',
-    removeWhen: 'picomatch 发布补丁版本（>4.0.7）或 vite/vitest 改用替代实现——升级后删除本条目。',
-    status: '2026-12-06 复核：npm 官方端点全量审计已不再返回本公告（picomatch 4.0.7 在库），条目暂保留为防御性豁免——若公告重新返回且 picomatch 仍无补丁版本，门禁不误报；下次复核若仍无返回则删除本条目。',
-  },
-];
+// 当前为空：此前防御性列入的 picomatch 旧公告已由上游撤回（判定不构成安全问题），npm audit 不再返回它，条目随之删除。
+const EXEMPT = [];
 
 const audit = spawnSync('npm', ['audit', '--json', '--audit-level=low'], { encoding: 'utf8', shell: process.platform === 'win32' });
 let report;

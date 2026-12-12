@@ -71,10 +71,10 @@ describe('弹窗控件对齐与说明', () => {
     expect(rule('.ov-row')).toMatch(/justify-content:flex-end/);
   });
 
-  it('跨文件查找：Aa / W / .* 三个复选框有悬停说明', () => {
+  it('跨文件查找：四个复选框都有悬停说明', () => {
     const panel = findInFilesPanel('C:\\', () => {});
     const tips = [...panel.querySelectorAll<HTMLInputElement>('label.tv-bar-cb input[type="checkbox"]')].map(cb => cb.title);
-    expect(tips).toEqual([t('fb.caseTip'), t('fb.wordTip'), t('fb.regexTip')]);
+    expect(tips).toEqual([t('fb.caseTip'), t('fb.wordTip'), t('fb.regexTip'), t('fif.respectGitignoreTip')]);
     panel.dispose();
   });
 

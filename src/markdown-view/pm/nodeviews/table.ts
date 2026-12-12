@@ -7,8 +7,8 @@
 //     每个动作自成一个撤销步，与正文共享同一 PM history。右键菜单经 runTableContextAction 走同一批命令。
 //   · TSV / 表格粘贴落为单事务。
 import {
-  CellSelection, TableMap, addColumn, addColumnAfter, addColumnBefore, addRow, addRowAfter, addRowBefore, cellAround, deleteColumn,
-  deleteRow, deleteTable, goToNextCell, isInTable, nextCell, selectedRect, tableEditing, type TableRect,
+  addColumnAfter, addColumnBefore, addRow, addRowAfter, addRowBefore, cellAround, deleteColumn,
+  deleteRow, deleteTable, goToNextCell, isInTable, nextCell, selectedRect, tableEditing,
   __insertCells as insertCells,
 } from 'prosemirror-tables';
 import { keymap } from 'prosemirror-keymap';
@@ -51,7 +51,7 @@ function cellTextPosition(table: ProseMirrorNode, tableStart: number, row: numbe
 }
 
 /** Tab / Enter：下一格；末格 → 追加一行并进入新行同一列（单事务，可一步撤销）。 */
-export const nextCellOrAddRow: Command = (state, dispatch) => {
+const nextCellOrAddRow: Command = (state, dispatch) => {
   if (!isInTable(state)) return false;
   const rect = selectedRect(state);
   const lastCell = rect.bottom === rect.map.height && rect.right === rect.map.width;
@@ -81,7 +81,7 @@ const moveBetweenCells = (direction: -1 | 1): Command => (state, dispatch, view)
 };
 
 /** ↓/↑ 出表格：表格上方（下方）只有原子块或根本没有块时，补一个空段落；上方补在 front matter 之后。 */
-export const exitTableEdge = (direction: -1 | 1): Command => (state, dispatch, view) => {
+const exitTableEdge = (direction: -1 | 1): Command => (state, dispatch, view) => {
   if (!isInTable(state) || (view && !view.endOfTextblock(direction < 0 ? 'up' : 'down'))) return false;
   const rect = selectedRect(state);
   const doc = state.doc;
@@ -107,7 +107,7 @@ export const exitTableEdge = (direction: -1 | 1): Command => (state, dispatch, v
 };
 
 /** 格内 Mod+Enter（末行）：表格后面已有空段落就直接落进去，否则在表格下方补一个空段落；其余行交给后续键位。 */
-export const exitTableBelow: Command = (state, dispatch) => {
+const exitTableBelow: Command = (state, dispatch) => {
   if (!isInTable(state)) return false;
   const rect = selectedRect(state);
   if (rect.bottom !== rect.map.height) return false;
@@ -352,7 +352,7 @@ export function runTableContextAction(view: EditorView, action: TableContextActi
 }
 
 /** 「插入表格」的行列上限：再大的表格请粘贴进来。 */
-export const TABLE_MAX_ROWS = 100, TABLE_MAX_COLS = 50;
+const TABLE_MAX_ROWS = 100, TABLE_MAX_COLS = 50;
 
 /**
  * 在当前选区处插入 rows × cols 的空表格：rows 含表头（首行是表头，其余是数据行），行列数各夹在 1 与上限之间。
@@ -575,5 +575,3 @@ export function markdownTablePlugins(): Plugin[] {
 export function tableEditingPlugin(): Plugin {
   return tableEditing();
 }
-
-export { CellSelection, TableMap, addColumn, type TableRect };

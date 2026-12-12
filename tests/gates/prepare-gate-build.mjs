@@ -21,6 +21,7 @@ const manifestPath = path.join(dest, 'gate-build.json');
 // 无条件隔离；调用者的 CARGO_TARGET_DIR 不得使门禁覆盖正式可执行文件。
 const target = path.join(native, 'target');
 const frontendOnly = process.argv.includes('--frontend-only');
+const skipTsc = process.argv.includes('--skip-tsc');
 const fastDev = process.argv.includes('--fast-dev');
 
 // 主机保护：隔离构建与门禁、测试共用一把串行锁；交互开发机上整条构建
@@ -40,7 +41,10 @@ function runBuildStep(command, args, options) {
 }
 
 async function buildFrontend() {
-  for (const args of [['node_modules/typescript/bin/tsc'], ['node_modules/vite/bin/vite.js', 'build']]) {
+  const steps = skipTsc
+    ? [['node_modules/vite/bin/vite.js', 'build']]
+    : [['node_modules/typescript/bin/tsc'], ['node_modules/vite/bin/vite.js', 'build']];
+  for (const args of steps) {
     const frontend = await runBuildStep(process.execPath, args.map((arg, index) => index ? arg : path.join(root, arg)),
       { cwd: root, stdio: 'inherit', windowsHide: true });
     if (frontend.error) throw frontend.error;

@@ -28,7 +28,6 @@ import {
   stepIndex,
   toViewBlocks,
   totalHeight,
-  type ViewBlock,
 } from '../src/compare-view/layout';
 import type { CmpBlock, CmpDetailLine } from '../src/common/ipc';
 import { dict, tf } from '../src/common/i18n';
@@ -479,6 +478,8 @@ describe('008 扩展·批 1：Office 投影对比（docx/xlsx 分流契约）', 
 
   describe('008 扩展·批 3：结构化差异清单与修订报告', () => {
     const xdiffRs = read('src-tauri/src/compare/xdiff.rs');
+    // 清单/修订面板已拆入 diff-list-panel.ts（视图只留开合与停靠入口），断言随之改到新位置
+    const listSrc = read('src/compare-view/diff-list-panel.ts');
 
     it('xlsx_diff 命令：行对齐/键列模式/清单形态/总量哨兵（纯函数 + 命令注册）', () => {
       expect(xdiffRs).toContain('pub fn xlsx_diff');
@@ -491,15 +492,15 @@ describe('008 扩展·批 1：Office 投影对比（docx/xlsx 分流契约）', 
       expect(rsSrc).toContain('pub async fn xlsx_diff');
       expect(libRs).toContain('commands::compare::xlsx_diff');
       expect(ipcSrc).toContain("invoke<XlsxDiffResult>('xlsx_diff'");
-      expect(viewSrc).toContain('xlsxDiff(this.pathA, this.pathB');
+      expect(listSrc).toContain('xlsxDiff(this.deps.pathA, this.deps.pathB');
     });
 
     it('差异清单 UI：分组折叠 + 键列输入 + 点击定位投影行（替换批 1 的 xlsx 不挂跳转）', () => {
-      expect(viewSrc).toContain("mk('button', 'cmp-btn' + (this.listPanel ? ' on' : ''), t('cmp.diffList'))");
-      expect(viewSrc).toContain('cmp-list-group');
-      expect(viewSrc).toContain('cmp-list-entries');
-      expect(viewSrc).toContain('this.keyColumn');
-      expect(viewSrc).toMatch(/sheetLineOffsets\.get\(d\.sheet\)/);
+      expect(viewSrc).toContain("mk('button', 'cmp-btn' + (this.diffList.isOpen() ? ' on' : ''), t('cmp.diffList'))");
+      expect(listSrc).toContain('cmp-list-group');
+      expect(listSrc).toContain('cmp-list-entries');
+      expect(listSrc).toContain('this.keyColumn');
+      expect(listSrc).toMatch(/sheetLineOffsets\.get\(d\.sheet\)/);
       expect(css).toContain('.cmp-list');
       expect(css).toContain('.cmp-list-row.cmp-jump:hover');
     });
@@ -562,33 +563,38 @@ describe('008 扩展·批 1：Office 投影对比（docx/xlsx 分流契约）', 
   });
 
   describe('批 6：双表对照（A/B 同名 sheet 并排联动 + 点击定位单元格）', () => {
+    // 双表面板已拆入 duo-panel.ts；清单头部入口条目留在 diff-list-panel.ts，断言随之改到新位置
+    const duoSrc = read('src/compare-view/duo-panel.ts');
+    const listSrc = read('src/compare-view/diff-list-panel.ts');
+
     it('面板结构：差异清单头部入口 + 双表同步滚动 + 差异行/格高亮', () => {
-      expect(viewSrc).toContain('toggleDuo()');
-      expect(viewSrc).toContain("mk('button', 'cmp-btn' + (this.duoPanel ? ' on' : ''), t('cmp.duo'))");
-      expect(viewSrc).toMatch(/to\.scrollTop = from\.scrollTop/);
-      expect(viewSrc).toMatch(/link\(left\.scroller, right\.scroller\)/);
-      expect(viewSrc).toContain('cmp-duo-diff');
-      expect(viewSrc).toContain('cmp-duo-cell-diff');
-      expect(viewSrc).toContain('cmp-duo-cell-hit');
+      expect(duoSrc).toContain('toggleDuo()');
+      expect(listSrc).toContain("mk('button', 'cmp-btn' + (this.deps.duo.isOpen() ? ' on' : ''), t('cmp.duo'))");
+      expect(duoSrc).toMatch(/to\.scrollTop = from\.scrollTop/);
+      expect(duoSrc).toMatch(/link\(left\.scroller, right\.scroller\)/);
+      expect(duoSrc).toContain('cmp-duo-diff');
+      expect(duoSrc).toContain('cmp-duo-cell-diff');
+      expect(duoSrc).toContain('cmp-duo-cell-hit');
       expect(css).toContain('.cmp-duo{');
       expect(css).toContain('.cmp-duo-body{flex:1;display:grid;grid-template-columns:1fr 1fr');
     });
     it('点击定位：双表打开时清单条目走 duoLocate（sheet 切换 + 滚动 + 闪烁格）；关闭时投影行定位保留', () => {
-      expect(viewSrc).toContain('duoLocate(d.sheet, d.row');
-      expect(viewSrc).toMatch(/if \(this\.duoPanel\) \{[\s\S]{0,120}duoLocate/);
+      expect(listSrc).toContain('locate(d.sheet, d.row');
+      expect(listSrc).toMatch(/if \(this\.deps\.duo\.isOpen\(\)\) \{[\s\S]{0,120}locate/);
       // M2 窗口补取：滚动/定位按可视窗口取数（修前固定前 200 行不补取）
-      expect(viewSrc).toMatch(/duoEnsure\('A', 1, 60, gen\)/);
-      expect(viewSrc).toContain('xlsxRecords(path, sheetIndex, from, to)');
+      expect(duoSrc).toMatch(/duoEnsure\('A', 1, 60, gen\)/);
+      expect(duoSrc).toContain('this.fetchRecords(path, sheetIndex, from, to)');
+      expect(duoSrc).toContain('options.fetchRecords ?? xlsxRecords');
       // M3+M2 滚动联动：用户意图驱动侧判定（去掉事件计数——赋值被钳制为同值时
       // 不发 scroll 事件，计数会泄漏并吞掉用户下一次真实滚动）
-      expect(viewSrc).toContain('if (driver && driver !== from) return;');
-      expect(viewSrc).toContain(
+      expect(duoSrc).toContain('if (driver && driver !== from) return;');
+      expect(duoSrc).toContain(
         "for (const type of ['wheel', 'pointerdown', 'touchstart', 'keydown'] as const)"
       );
       // 差异索引供高亮：fillDiffList 顺带产出 sheet→row→cols
-      expect(viewSrc).toMatch(/diffIndex\.set\(d\.sheet/);
+      expect(listSrc).toMatch(/diffIndex\.set\(d\.sheet/);
       // destroy 作废迟到渲染
-      expect(viewSrc).toContain('++this.duoGen');
+      expect(duoSrc).toContain('++this.duoGen');
     });
     it('i18n 两语齐全：双表对照', () => {
       for (const k of ['cmp.duo', 'cmp.duoTitle']) {

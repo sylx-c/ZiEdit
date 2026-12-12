@@ -192,7 +192,8 @@ describe('离屏 DOM 没有文字时以模型与布局表取样（010 US2）', (
     const samples = offscreen.surface!.overview(MAX_ROWS_PER_BLOCK, snapshot());
     expect(shape(samples).slice(0, 3)).toEqual([['code', 0, 6], ['code', 0, 6], ['code', 0, 6]]);
     expect(samples[4]!.cols).toBe(TEXT_LIMIT);
-    expect(barGeometry(samples[4]!)).toEqual(barGeometry({ indent: 0, cols: 2000 }));
+    expect(samples[4]!.indent).toBe(0); // overview 产出必带缩进列（类型上的可选是给采样入口的），几何换算按实际产出断言
+    expect(barGeometry({ indent: samples[4]!.indent!, cols: samples[4]!.cols! })).toEqual(barGeometry({ indent: 0, cols: 2000 }));
     expect(shape(samples).slice(-1)).toEqual([['text', 0, 1]]);
   });
 
@@ -332,7 +333,8 @@ describe('结构采样（整篇呈现：页面几何刻度）', () => {
     layout([...view.dom.children], 1000);
     const [sample] = rail.overview(1, rail.snapshot());
     expect(sample!.cols).toBe(TEXT_LIMIT);
-    expect(barGeometry(sample!)).toEqual(barGeometry({ indent: 0, cols: 2000 }));
+    expect(sample!.indent).toBe(0); // overview 产出必带缩进列，几何换算按实际产出断言
+    expect(barGeometry({ indent: sample!.indent!, cols: sample!.cols! })).toEqual(barGeometry({ indent: 0, cols: 2000 }));
   });
 
   it('摘要只取自文档模型：页面文字改了不变，文档事务后才更新', () => {
@@ -381,7 +383,7 @@ describe('适配器字段与定位', () => {
     expect(adapter.clientHeight()).toBe(200);
     expect(adapter.totalLines()).toBe(1);
     expect(adapter.lineText(1)).toBeUndefined();
-    expect(adapter.contentElement()).toBe(view.dom);
+    expect(adapter.contentElement!()).toBe(view.dom);
     scroll.top = 40;
     expect(adapter.scrollTop()).toBe(40);
   });
@@ -450,10 +452,11 @@ describe('按比例定位（scrollToRatio）', () => {
     let marked = false;
     Object.defineProperty(scroller, 'scrollTop', { get: () => 0, set: () => { expect(marked, '登记必须先于落位').toBe(true); }, configurable: true });
     userScroll.markUserScroll.mockImplementation(() => { marked = true; });
-    /** 最后一次落点：块序号与文档位置精确相等，块内偏移按像素（浮点误差以内） */
-    const lastTarget = (): PmRailTarget => {
+    /** 最后一次落点：块序号与文档位置精确相等，块内偏移按像素（浮点误差以内）。
+     *  落到「文末」哨兵时显式失败：它没有块地址，后续的 offset 断言无从谈起。 */
+    const lastTarget = (): Exclude<PmRailTarget, 'end'> => {
       const target = revealAddress.mock.lastCall![0];
-      expect(target).not.toBe('end');
+      if (target === 'end') expect.unreachable('落点不应是文末哨兵');
       return target;
     };
     // 0.5 → y = 350：代码块（100–400）内 250/300 → 第 3 行 c（行首偏移 4）；块内偏移 250px

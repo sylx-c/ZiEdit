@@ -18,24 +18,43 @@ fn prepare_media(
     Ok(MediaResolver::new(mode, config_dir, ir, image_host))
 }
 
+/// 界面语言兜底：IR 未带 `language`（或为空白）时按已保存的界面语言补齐，仍缺失则中文。
+/// 前端通常显式传入，此路径覆盖旧调用方与第三方 IPC。
+fn resolve_language(ir: &mut MarkdownExportIr, app: &tauri::AppHandle) {
+    let provided = ir
+        .language
+        .as_deref()
+        .is_some_and(|lang| !lang.trim().is_empty());
+    if !provided {
+        let settings = crate::commands::misc::settings_snapshot(app.clone());
+        let saved = settings
+            .get("language")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|lang| !lang.is_empty())
+            .map(str::to_string);
+        ir.language = Some(saved.unwrap_or_else(|| "zh".to_string()));
+    }
+}
+
 #[tauri::command]
 pub async fn export_markdown_docx(
     app: tauri::AppHandle,
     ir: MarkdownExportIr,
     output_path: String,
 ) -> Result<ExportResult, String> {
+    let mut ir = ir;
+    resolve_language(&mut ir, &app);
     validate_ir(&ir)?;
-    if !pdf::is_allowed_output_path(&output_path) {
-        return Err("EXPORT_PATH_INVALID".into());
-    }
+    // 裁决后的输出路径：父目录已按文件系统的实际语义解析，落盘一律用它；回报给界面的仍是用户给的路径
+    let output = pdf::allowed_output_path(&output_path)?;
     // 媒体解析（读图 + 编码）、组包与原子落盘（fsync）都是阻塞 IO/CPU：移出异步运行时
     let build_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let media = prepare_media(&build_app, &ir, MediaMode::Docx)?;
         let bytes = docx::build_docx(&ir, &media)?;
         let warnings = media.warnings();
-        store::atomic_write(Path::new(&output_path), &bytes)
-            .map_err(|error| format!("EXPORT_IO:{error}"))?;
+        store::atomic_write(&output, &bytes).map_err(|error| format!("EXPORT_IO:{error}"))?;
         Ok(ExportResult {
             output_path,
             bytes_written: bytes.len() as u64,
@@ -53,10 +72,10 @@ pub async fn export_markdown_pdf(
     ir: MarkdownExportIr,
     output_path: String,
 ) -> Result<ExportResult, String> {
+    let mut ir = ir;
+    resolve_language(&mut ir, &app);
     validate_ir(&ir)?;
-    if !pdf::is_allowed_output_path(&output_path) {
-        return Err("EXPORT_PATH_INVALID".into());
-    }
+    pdf::allowed_output_path(&output_path)?;
     let _ = &state;
     let build_app = app.clone();
     let token = pdf::new_token();

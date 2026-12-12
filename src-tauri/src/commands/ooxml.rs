@@ -10,20 +10,27 @@ use std::{
 };
 use tauri::Manager;
 
-pub(crate) enum Content {
-    Docx(docx::Document),
-    Xlsx(xlsx::Workbook),
-    Pdf(docx::Document),
-    Pptx(pptx::Deck),
+/// 缓存内容变体：载荷一律持 `Arc<T>`——命中与强类型加载器（[`load_docx`] 等）
+/// 直接克隆 Arc，命令层零拷贝、零变体再匹配。
+enum Content {
+    Docx(Arc<docx::Document>),
+    Xlsx(Arc<xlsx::Workbook>),
+    Pdf(Arc<docx::Document>),
+    Pptx(Arc<pptx::Deck>),
 }
 
+/// 缓存变体与加载器所求变体失配时的哨兵错误：命令层不再做 `unreachable!()`
+/// 兜底，失配一律显式报错（正常调度下不可达，出现即缓存实现有 bug）。
+const OOXML_CACHE_MISMATCH: &str = "OOXML_CACHE_MISMATCH";
+
 // 注册表内容变体（kind）：缓存分槽键与解析分流共用一份定义——
-// 调用侧（commands/compare.rs 扩围取行走扩围变体）不得再写裸数字。
+// 调用侧（commands/compare.rs 扩围取行走扩围变体）不得再写裸数字；
+// 非 docx 变体只经强类型加载器取用，kind 值不再外泄。
 pub(crate) const KIND_DOCX_BASE: u8 = 0;
-pub(crate) const KIND_XLSX: u8 = 1;
-pub(crate) const KIND_PDF: u8 = 2;
+const KIND_XLSX: u8 = 1;
+const KIND_PDF: u8 = 2;
 pub(crate) const KIND_DOCX_EXTENDED: u8 = 3;
-pub(crate) const KIND_PPTX: u8 = 4;
+const KIND_PPTX: u8 = 4;
 struct Entry {
     len: u64,
     modified: Option<std::time::SystemTime>,
@@ -72,13 +79,13 @@ fn publish_entry(
     content
 }
 
-/// [`load`] 的带键形式：content 之外同时返回**加载入口那次 stat** 的 len/mtime。
+/// [`load_xlsx_keyed`] 之前的通用带键形式：content 之外同时返回**加载入口那次 stat** 的 len/mtime。
 /// 投影等二级缓存必须以此构造失效键——投影之后再 stat 一次，若文件恰被改写，
 /// 键会指向新版本而 content 仍是旧解析结果，缓存命中即错版本。
-pub(crate) struct Loaded {
-    pub content: Arc<Content>,
-    pub len: u64,
-    pub modified: Option<std::time::SystemTime>,
+struct Loaded {
+    content: Arc<Content>,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
 }
 
 /// 解析并缓存（sync 命令线程内经 spawn_blocking 调用，绝不占主线程）。
@@ -86,20 +93,73 @@ pub(crate) struct Loaded {
 /// （docx/xlsx/pdf::open 可达数百 ms，持锁会把并发 lines 查询挡在锁外），
 /// 再二次加锁经 [`publish_entry`] 做失效校验 + 淘汰 + 插入；
 /// len/mtime 失效语义与 4 份淘汰上限不变。
-/// pub(crate)：commands::compare 的 Office 投影对比复用同一缓存与失效语义。
-pub(crate) fn load(
-    registry: &OoxmlRegistry,
-    path: &str,
-    kind: u8,
-) -> Result<Arc<Content>, ZiEditError> {
+/// 仅本模块与强类型加载器取用：命令层一律走 `load_docx`/`load_pdf`/
+/// `load_xlsx_keyed`/`load_pptx`，不再触碰变体枚举。
+fn load(registry: &OoxmlRegistry, path: &str, kind: u8) -> Result<Arc<Content>, ZiEditError> {
     Ok(load_keyed(registry, path, kind)?.content)
 }
 
-pub(crate) fn load_keyed(
+/// 强类型加载器 [`load_docx`] 的加载口径：基础 docx 或扩围 docx（与 [`KIND_DOCX_BASE`]/
+/// [`KIND_DOCX_EXTENDED`] 对应），两变体解析产物同为 `docx::Document`。
+pub(crate) fn load_docx(
     registry: &OoxmlRegistry,
     path: &str,
     kind: u8,
-) -> Result<Loaded, ZiEditError> {
+) -> Result<Arc<docx::Document>, ZiEditError> {
+    match &*load(registry, path, kind)? {
+        Content::Docx(doc) => Ok(doc.clone()),
+        _ => Err(ZiEditError::Msg(OOXML_CACHE_MISMATCH.into())),
+    }
+}
+
+/// 强类型加载器：PDF 变体（解析产物与 docx 同为 `docx::Document`，但缓存槽互斥）。
+pub(crate) fn load_pdf(
+    registry: &OoxmlRegistry,
+    path: &str,
+) -> Result<Arc<docx::Document>, ZiEditError> {
+    match &*load(registry, path, KIND_PDF)? {
+        Content::Pdf(doc) => Ok(doc.clone()),
+        _ => Err(ZiEditError::Msg(OOXML_CACHE_MISMATCH.into())),
+    }
+}
+
+/// [`load_xlsx_keyed`] 的返回：强类型 workbook 之外保留**加载入口那次 stat** 的
+/// len/mtime——投影等二级缓存必须以此构造失效键（与旧 `Loaded` 同语义）。
+pub(crate) struct LoadedXlsx {
+    pub book: Arc<xlsx::Workbook>,
+    pub len: u64,
+    pub modified: Option<std::time::SystemTime>,
+}
+
+/// 强类型加载器（带键形式）：xlsx workbook 之外同时返回加载时的 len/mtime。
+pub(crate) fn load_xlsx_keyed(
+    registry: &OoxmlRegistry,
+    path: &str,
+) -> Result<LoadedXlsx, ZiEditError> {
+    let loaded = load_keyed(registry, path, KIND_XLSX)?;
+    match &*loaded.content {
+        Content::Xlsx(book) => Ok(LoadedXlsx {
+            book: book.clone(),
+            len: loaded.len,
+            modified: loaded.modified,
+        }),
+        _ => Err(ZiEditError::Msg(OOXML_CACHE_MISMATCH.into())),
+    }
+}
+
+/// 强类型加载器：PPTX 变体。直接返回载荷 Arc（与旧 `pptx_slides` 的
+/// `Arc::new(deck.clone())` 整份深拷贝相比，命中路径零拷贝）。
+pub(crate) fn load_pptx(
+    registry: &OoxmlRegistry,
+    path: &str,
+) -> Result<Arc<pptx::Deck>, ZiEditError> {
+    match &*load(registry, path, KIND_PPTX)? {
+        Content::Pptx(deck) => Ok(deck.clone()),
+        _ => Err(ZiEditError::Msg(OOXML_CACHE_MISMATCH.into())),
+    }
+}
+
+fn load_keyed(registry: &OoxmlRegistry, path: &str, kind: u8) -> Result<Loaded, ZiEditError> {
     crate::paths::reject_device_path(path)?;
     let meta = std::fs::metadata(path)?;
     let modified = meta.modified().ok();
@@ -121,16 +181,16 @@ pub(crate) fn load_keyed(
         }
     }
     let content = Arc::new(match kind {
-        KIND_PDF => Content::Pdf(pdf::open(path).map_err(ZiEditError::Msg)?),
-        KIND_XLSX => Content::Xlsx(xlsx::open(path).map_err(ZiEditError::Msg)?),
+        KIND_PDF => Content::Pdf(Arc::new(pdf::open(path).map_err(ZiEditError::Msg)?)),
+        KIND_XLSX => Content::Xlsx(Arc::new(xlsx::open(path).map_err(ZiEditError::Msg)?)),
         // 扩围变体（页眉脚/脚注/批注/标题前缀）：与基础 docx 分槽缓存
-        KIND_DOCX_EXTENDED => {
-            Content::Docx(docx::open_with_scope(path, true).map_err(ZiEditError::Msg)?)
-        }
-        KIND_DOCX_BASE => Content::Docx(docx::open(path).map_err(ZiEditError::Msg)?),
-        KIND_PPTX => Content::Pptx(pptx::open(path).map_err(ZiEditError::Msg)?),
+        KIND_DOCX_EXTENDED => Content::Docx(Arc::new(
+            docx::open_with_scope(path, true).map_err(ZiEditError::Msg)?,
+        )),
+        KIND_DOCX_BASE => Content::Docx(Arc::new(docx::open(path).map_err(ZiEditError::Msg)?)),
+        KIND_PPTX => Content::Pptx(Arc::new(pptx::open(path).map_err(ZiEditError::Msg)?)),
         // 未定义变体按基础 docx（与既有 else 语义一致；新增变体须在此显式登记）
-        _ => Content::Docx(docx::open(path).map_err(ZiEditError::Msg)?),
+        _ => Content::Docx(Arc::new(docx::open(path).map_err(ZiEditError::Msg)?)),
     });
     let mut entries = registry
         .0
@@ -161,10 +221,8 @@ pub async fn docx_open(
 ) -> Result<docx::OpenResult, ZiEditError> {
     tauri::async_runtime::spawn_blocking(move || {
         let registry = app.state::<OoxmlRegistry>();
-        match &*load(&registry, &path, 0)? {
-            Content::Docx(doc) => Ok(doc.info()),
-            _ => unreachable!(),
-        }
+        let doc = load_docx(&registry, &path, KIND_DOCX_BASE)?;
+        Ok(doc.info())
     })
     .await
     .map_err(|e| ZiEditError::Msg(e.to_string()))?
@@ -216,10 +274,8 @@ pub async fn pdf_open(
 ) -> Result<docx::OpenResult, ZiEditError> {
     tauri::async_runtime::spawn_blocking(move || {
         let registry = app.state::<OoxmlRegistry>();
-        match &*load(&registry, &path, 2)? {
-            Content::Pdf(doc) => Ok(doc.info()),
-            _ => unreachable!(),
-        }
+        let doc = load_pdf(&registry, &path)?;
+        Ok(doc.info())
     })
     .await
     .map_err(|e| ZiEditError::Msg(e.to_string()))?
@@ -247,9 +303,11 @@ fn document_lines(
     kind: u8,
 ) -> Result<LinesResult, ZiEditError> {
     let range = ooxml::window(from, to).map_err(ZiEditError::Msg)?;
-    let doc = load(registry, path, kind)?;
-    let (Content::Docx(doc) | Content::Pdf(doc)) = &*doc else {
-        unreachable!()
+    // kind 传 PDF 走 PDF 槽，其余（基础/扩围 docx）走 docx 槽——两变体解析产物同型
+    let doc: Arc<docx::Document> = if kind == KIND_PDF {
+        load_pdf(registry, path)?
+    } else {
+        load_docx(registry, path, kind)?
     };
     let mut lines = Vec::new();
     let mut bytes = 0;
@@ -279,10 +337,8 @@ pub async fn xlsx_open(
 ) -> Result<xlsx::OpenResult, ZiEditError> {
     tauri::async_runtime::spawn_blocking(move || {
         let registry = app.state::<OoxmlRegistry>();
-        match &*load(&registry, &path, 1)? {
-            Content::Xlsx(book) => Ok(book.info()),
-            _ => unreachable!(),
-        }
+        let book = load_xlsx_keyed(&registry, &path)?.book;
+        Ok(book.info())
     })
     .await
     .map_err(|e| ZiEditError::Msg(e.to_string()))?
@@ -316,10 +372,7 @@ fn xlsx_records_impl(
     to: u64,
     formulas: bool,
 ) -> Result<xlsx::RecordsResult, ZiEditError> {
-    let book = load(registry, path, 1)?;
-    let Content::Xlsx(book) = &*book else {
-        unreachable!()
-    };
+    let book = load_xlsx_keyed(registry, path)?.book;
     let target = book
         .sheets
         .get(sheet)
@@ -354,10 +407,7 @@ pub async fn pptx_slides(
     tauri::async_runtime::spawn_blocking(move || {
         crate::paths::reject_device_path(&path)?;
         let registry = app.state::<OoxmlRegistry>();
-        match &*load(&registry, &path, KIND_PPTX)? {
-            Content::Pptx(deck) => Ok(std::sync::Arc::new(deck.clone())),
-            _ => unreachable!(),
-        }
+        load_pptx(&registry, &path)
     })
     .await
     .map_err(|e| ZiEditError::Msg(e.to_string()))?
@@ -396,13 +446,47 @@ pub fn ooxml_close(
 mod tests {
     use super::*;
 
+    /// 变体失配：加载器不做不可达兜底，显式报 OOXML_CACHE_MISMATCH 哨兵
+    /// （正常调度不可达，出现即缓存实现有 bug——强类型化后由错误面暴露而非 panic）。
+    #[test]
+    fn loader_reports_cache_mismatch_on_variant_conflict() {
+        // 真实临时文件让 load_keyed 走缓存命中路径，否则入口 stat 就先报 IO 错
+        let dir =
+            std::env::temp_dir().join(format!("ziedit-cache-mismatch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("t.docx");
+        std::fs::write(&file, b"stub").unwrap();
+        let path = file.to_string_lossy().to_string();
+        let meta = std::fs::metadata(&file).unwrap();
+        let registry = OoxmlRegistry::default();
+        // 模拟跨槽错写：基础 docx 槽里放的是 xlsx 变体载荷（meta 与 stat 完全一致才命中）
+        registry.0.lock().unwrap().insert(
+            (path.clone(), KIND_DOCX_BASE),
+            Entry {
+                len: meta.len(),
+                modified: meta.modified().ok(),
+                kind: KIND_DOCX_BASE,
+                content: Arc::new(Content::Xlsx(Arc::new(xlsx::Workbook {
+                    sheets: Vec::new(),
+                    is_1904: false,
+                }))),
+            },
+        );
+        let err = match load_docx(&registry, &path, KIND_DOCX_BASE) {
+            Err(e) => e,
+            Ok(_) => panic!("变体失配应报错而不是拿到载荷"),
+        };
+        assert!(matches!(err, ZiEditError::Msg(m) if m.contains("OOXML_CACHE_MISMATCH")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn doc_content(tag: &str) -> Arc<Content> {
-        Arc::new(Content::Docx(docx::Document {
+        Arc::new(Content::Docx(Arc::new(docx::Document {
             lines: vec![tag.into()],
             total_chars: tag.len(),
             revisions: false,
             revision_records: Vec::new(),
-        }))
+        })))
     }
 
     /// 晚到的旧版本解析结果不得覆盖注册表内更新版本，也不触发淘汰

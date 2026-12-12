@@ -61,9 +61,18 @@ fn key_hashes(sheet: &Sheet, key: u32) -> Vec<LineHash> {
         .collect()
 }
 
+/// 同名 sheet 配对结果：成对（A/B 索引）或单侧独有（独有侧索引）。
+/// 用强类型枚举取代 (Option, Option) 元组——「两侧皆无」本就是不可达态，
+/// 不该在下游匹配里以 `unreachable!()` 兜底。
+pub(crate) enum SheetPair {
+    Both(usize, usize),
+    OnlyA(usize),
+    OnlyB(usize),
+}
+
 /// 同名 sheet 配对：A 独有 → sheetDel；B 独有 → sheetAdd；其余按名配对。
 /// 配对顺序按 A 的 sheet 序（B 中未配对项按 B 序补在后面——确定性）。
-fn pair_sheets(a: &Workbook, b: &Workbook) -> Vec<(Option<usize>, Option<usize>)> {
+fn pair_sheets(a: &Workbook, b: &Workbook) -> Vec<SheetPair> {
     let mut pairs = Vec::new();
     let mut used_b = vec![false; b.sheets.len()];
     for (ai, sa) in a.sheets.iter().enumerate() {
@@ -74,14 +83,14 @@ fn pair_sheets(a: &Workbook, b: &Workbook) -> Vec<(Option<usize>, Option<usize>)
         {
             Some(bi) if !used_b[bi] => {
                 used_b[bi] = true;
-                pairs.push((Some(ai), Some(bi)));
+                pairs.push(SheetPair::Both(ai, bi));
             }
-            _ => pairs.push((Some(ai), None)),
+            _ => pairs.push(SheetPair::OnlyA(ai)),
         }
     }
     for (bi, used) in used_b.iter().enumerate() {
         if !used {
-            pairs.push((None, Some(bi)));
+            pairs.push(SheetPair::OnlyB(bi));
         }
     }
     pairs
@@ -227,16 +236,16 @@ pub fn xlsx_diff(a: &Workbook, b: &Workbook, opts: &XlsxDiffOpts) -> Result<Vec<
         return Err("XLSX_KEY_COLUMN:>=1".into());
     }
     let mut out = Vec::new();
-    for (ai, bi) in pair_sheets(a, b) {
-        match (ai, bi) {
-            (Some(ai), Some(bi)) => diff_sheet(
+    for pair in pair_sheets(a, b) {
+        match pair {
+            SheetPair::Both(ai, bi) => diff_sheet(
                 &mut out,
                 &a.sheets[ai].name,
                 &a.sheets[ai],
                 &b.sheets[bi],
                 opts,
             )?,
-            (Some(ai), None) => out.push(CellDiff {
+            SheetPair::OnlyA(ai) => out.push(CellDiff {
                 sheet: a.sheets[ai].name.clone(),
                 kind: "sheetDel",
                 row: 0,
@@ -245,7 +254,7 @@ pub fn xlsx_diff(a: &Workbook, b: &Workbook, opts: &XlsxDiffOpts) -> Result<Vec<
                 before: String::new(),
                 after: String::new(),
             }),
-            (None, Some(bi)) => out.push(CellDiff {
+            SheetPair::OnlyB(bi) => out.push(CellDiff {
                 sheet: b.sheets[bi].name.clone(),
                 kind: "sheetAdd",
                 row: 0,
@@ -254,7 +263,6 @@ pub fn xlsx_diff(a: &Workbook, b: &Workbook, opts: &XlsxDiffOpts) -> Result<Vec<
                 before: String::new(),
                 after: String::new(),
             }),
-            (None, None) => unreachable!(),
         }
         if out.len() > XLSX_DIFF_LIMIT {
             return Err(format!("XLSX_DIFF_LIMIT:{}", XLSX_DIFF_LIMIT));
@@ -266,6 +274,28 @@ pub fn xlsx_diff(a: &Workbook, b: &Workbook, opts: &XlsxDiffOpts) -> Result<Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 配对强类型化：同名成对（保 A 序，B 未配对项按 B 序补后），单侧独有各归其位；
+    /// 「两侧皆无」在该类型下根本无法表达——这正是消除 unreachable 兜底的意义。
+    #[test]
+    fn pair_sheets_types_pairs_by_name_and_keeps_order() {
+        let a = book(vec![
+            sheet("S1", vec![vec!["a"]]),
+            sheet("Gone", vec![vec!["g"]]),
+            sheet("S2", vec![vec!["b"]]),
+        ]);
+        let b = book(vec![
+            sheet("S1", vec![vec!["a"]]),
+            sheet("New", vec![vec!["n"]]),
+            sheet("S2", vec![vec!["b"]]),
+        ]);
+        let pairs = pair_sheets(&a, &b);
+        assert!(matches!(pairs[0], SheetPair::Both(0, 0)));
+        assert!(matches!(pairs[1], SheetPair::OnlyA(1)));
+        assert!(matches!(pairs[2], SheetPair::Both(2, 2)));
+        assert!(matches!(pairs[3], SheetPair::OnlyB(1)));
+        assert_eq!(pairs.len(), 4);
+    }
     use crate::ooxml::xlsx::Sheet;
 
     fn sheet(name: &str, rows: Vec<Vec<&str>>) -> Sheet {

@@ -167,6 +167,23 @@ describe('公开卫生体检脚本', () => {
     expect(hit('F 零引用模块', 'src/main.ts')).toBe(false);
   });
 
+  it('夹具：网页多处 .version 节点含一处滞后版本号必被拦截，全部一致时不报', () => {
+    const html = (first: string, second: string) =>
+      `<a class="version">v${first}</a><p class="footer-version">v${second}</p>`;
+    const dir = fixture({
+      'package.json': '{"version":"1.0.1"}',
+      'website/index.html': html('1.0.1', '1.0.0'),
+    });
+    expect(audit(dir).findings).toEqual([
+      expect.objectContaining({ category: 'E 版本号不一致', file: 'website/index.html' }),
+    ]);
+    fs.writeFileSync(path.join(dir, 'website/index.html'), html('1.0.1', '1.0.1'));
+    expect(audit(dir).findings).toEqual([]);
+    // 空版本节点同样不得放行
+    fs.writeFileSync(path.join(dir, 'website/index.html'), '<span class="version"> </span>');
+    expect(audit(dir).findings.some(f => f.category.startsWith('E '))).toBe(true);
+  });
+
   it('夹具：第三方版本号说明、占位用户名路径与真实测试文件路径不算残留', () => {
     const dir = fixture({
       'package.json': '{"version":"1.0.0"}',
@@ -201,8 +218,8 @@ describe('仓库公私边界与版本一致性', () => {
   });
 
   it('公开文档与应用内帮助对 Markdown 三态、默认形态与右键菜单的描述一致', () => {
-    const zhDocs = [read('README.md'), read('docs/USER-GUIDE.md'), read('website/index.html'), read('src/common/i18n.ts')].join('\n');
-    const enDocs = [read('README.en.md'), read('docs/USER-GUIDE.md'), read('website/index.html'), read('src/common/i18n.ts')].join('\n');
+    const zhDocs = [read('README.md'), read('docs/USER-GUIDE.md'), read('website/index.html'), read('src/common/i18n/zh-CN.ts')].join('\n');
+    const enDocs = [read('README.en.md'), read('docs/USER-GUIDE.md'), read('website/index.html'), read('src/common/i18n/en-US.ts')].join('\n');
     for (const doc of [read('README.md'), read('docs/USER-GUIDE.md')]) expect(doc).toContain('源码 | 预览 | 即时');
     for (const doc of [read('README.en.md'), read('docs/USER-GUIDE.md')]) expect(doc).toContain('Source | Preview | Instant');
     const site = read('website/index.html');

@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "generator": "scripts/generate-third-party-licenses.mjs",
   "inputSHA256": {
-    "package-lock.json": "6f9f52639381162134acde53dc5131bfc99f8c93975d46be97773a1a7207edd2",
-    "src-tauri/Cargo.lock": "f63be6ed390607a740f41ea7b5856d3455dcfc11989a45f27b7a23856828976e",
-    "src-tauri/Cargo.toml": "ad54f036ce186bae676b6c64cfaccecddb04e4e039fb70fedf55cfbaa062f9a7"
+    "package-lock.json": "7d24239932badb6a3d5f4e06385cd5503e2a21faae789d2bca04f9e4c1c28dcf",
+    "src-tauri/Cargo.lock": "38523480aaad330e8c860d29320550f71bcff724bd9765d23efe8e4984ba17a5",
+    "src-tauri/Cargo.toml": "7b03f0225b25033ec3c0d5413e61ef99674ba76560496ca47f8b2d8ecb64417e"
   },
   "cargoCommand": [
     "cargo",
@@ -25,14 +25,14 @@
     "vendoredSource": "Inline third-party source snippets are listed explicitly as vendored-source records: pinned upstream originals and license texts are retained under compliance/asset-provenance; the generator verifies the pinned file hashes and the inline geometry against the original and ships the original license text."
   },
   "counts": {
-    "npm": 323,
-    "npmInstalled": 274,
-    "npmDevelopmentOnly": 241,
-    "cargo": 574,
+    "npm": 336,
+    "npmInstalled": 277,
+    "npmDevelopmentOnly": 254,
+    "cargo": 572,
     "packagesWithReviewItems": 0,
     "reviewItems": 0,
-    "collectedDocuments": 1386,
-    "collectedTextBytes": 6176424
+    "collectedDocuments": 1397,
+    "collectedTextBytes": 6229611
   },
   "packages": [
     {
@@ -126,6 +126,567 @@
           "sha256": "7cdf9db3b91cc77b9ec947ad0c7126140f00e34528b67c3a58e9fc1a98055e14"
         }
       ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/biome",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/biome",
+      "dependencyClass": "development-only",
+      "optional": false,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/biome/-/biome-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fbiome/2.6.10",
+        "integrity": "sha512-cpdkEmVimYKUOu9GtaDQs7HEPLknqyfBzlBONfkI05VGR7WkL0kTdQ9Fy/dl7S7Do8KDE3dxO7BJx4teWQRwoQ==",
+        "repositoryURL": "https://github.com/biomejs/biome"
+      },
+      "review": [],
+      "installed": true,
+      "documents": [
+        {
+          "originalPath": "LICENSE-APACHE",
+          "path": "texts/npm/_biomejs_biome-2.6.10-b54a42b4dd/LICENSE-APACHE",
+          "bytes": 10858,
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d"
+        },
+        {
+          "originalPath": "LICENSE-MIT",
+          "path": "texts/npm/_biomejs_biome-2.6.10-b54a42b4dd/LICENSE-MIT",
+          "bytes": 1091,
+          "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-android-arm64",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-android-arm64",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "android"
+      ],
+      "cpu": [
+        "arm64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-android-arm64/-/cli-android-arm64-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-android-arm64/2.6.10",
+        "integrity": "sha512-VSeOiWI6nIKfqUnwTE9PIA5pzzVt/HGeYR+XR/sKZS2IK6Ow8XrHnYr21/G8gv49qKyJMIVGBg7LSQ+haYTLEQ==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "outOfBuildPlatformScope": true,
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "documents": [],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-android-x64",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-android-x64",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "android"
+      ],
+      "cpu": [
+        "x64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-android-x64/-/cli-android-x64-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-android-x64/2.6.10",
+        "integrity": "sha512-2fDzSCkXkD3QdLP3KXVrZd9ZYzCf3RF4c1fJ8enTdBqo8osd4pxEgBOVdema45OXUqd2ETI9xMCAj4/jdv05Pw==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "outOfBuildPlatformScope": true,
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "documents": [],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-darwin-arm64",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-darwin-arm64",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "darwin"
+      ],
+      "cpu": [
+        "arm64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10",
+        "integrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10-64cf81042a/audited-upstream/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10-64cf81042a/audited-upstream/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "35365b6285e1f8cac61549f321befdbbe6139bf1e3d7ef6ccf1f1294ab015202",
+          "bytes": 1174,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/LICENSE-MIT"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10-64cf81042a/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10-64cf81042a/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a",
+          "bytes": 1091,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-arm64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-darwin-arm64/-/cli-darwin-arm64-2.6.10.tgz",
+          "sourceArchiveSHA256": "898fbbcf874a574781619a997823daeea0939a19736a9824f9c44ce80ce8571d",
+          "sourceArchiveSHA512": "047433d838973ccf15e41f8c8f6729f7e26f6b588c5c045fde7a30ede0b2efc82d2b078a59386fa01c46c169d145a1ad0a155ab1988a6cec0a29fb227bcb6504",
+          "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA=="
+        },
+        "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+        "sourceRepositoryURL": "https://github.com/biomejs/biome"
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-darwin-x64",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-darwin-x64",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "darwin"
+      ],
+      "cpu": [
+        "x64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-darwin-x64/-/cli-darwin-x64-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-darwin-x64/2.6.10",
+        "integrity": "sha512-CbTvsWg1vO4d1Kqtik17RuRdkOkgcqfKvPfdfZa0LzSjexNNr4Jxlqu0T82htFhWwfApNKCmM3BzhJBThY+j5Q==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "outOfBuildPlatformScope": true,
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "documents": [],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-linux-arm64",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-linux-arm64",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "linux"
+      ],
+      "cpu": [
+        "arm64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-linux-arm64/-/cli-linux-arm64-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-arm64/2.6.10",
+        "integrity": "sha512-mgdDObU9esnB4LHDTeHW5rNY97L0cnSBhgz3aVn3xN452kOUJ8aDfEDVdYxzrEL43ifkPFG8IYXvrJS93z9VlQ==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "outOfBuildPlatformScope": true,
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "documents": [],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-linux-arm64-musl",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-linux-arm64-musl",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "linux"
+      ],
+      "cpu": [
+        "arm64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-linux-arm64-musl/-/cli-linux-arm64-musl-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-arm64-musl/2.6.10",
+        "integrity": "sha512-7FQYizRztwR3EKHB5KvT5EsFaql3QRjebOzI7yM896Kt5dVa+bYNqK8wEXWD/sSaQr0p9Acj60w10Dw47OSb/g==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "outOfBuildPlatformScope": true,
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "documents": [],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-linux-x64",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-linux-x64",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "linux"
+      ],
+      "cpu": [
+        "x64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10",
+        "integrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10-15f942515b/audited-upstream/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10-15f942515b/audited-upstream/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "35365b6285e1f8cac61549f321befdbbe6139bf1e3d7ef6ccf1f1294ab015202",
+          "bytes": 1174,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/LICENSE-MIT"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10-15f942515b/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10-15f942515b/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a",
+          "bytes": 1091,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-linux-x64/-/cli-linux-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "1e3496157474e20f79e29474d226c98fd66b76fb1f0cb9361069868131ab623c",
+          "sourceArchiveSHA512": "19c549f52263581310520c27f954301333799a52a4fd741194af81ba7bb6e45a2164eb6bf70b72808290492fbd0a15a86ae51b37fe18fe715396d9e0e5782144",
+          "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA=="
+        },
+        "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+        "sourceRepositoryURL": "https://github.com/biomejs/biome"
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-linux-x64-musl",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-linux-x64-musl",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "linux"
+      ],
+      "cpu": [
+        "x64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-linux-x64-musl/-/cli-linux-x64-musl-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-linux-x64-musl/2.6.10",
+        "integrity": "sha512-stw0eamOkE2DJc3WwuC1KEBo9PGPmE6TJf/1ZHNXfR7JWYgspfRA9WimmFG1Nua2QWQP9+t2znkJfRFKamDLGw==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "outOfBuildPlatformScope": true,
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "documents": [],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-win32-arm64",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-win32-arm64",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "win32"
+      ],
+      "cpu": [
+        "arm64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-win32-arm64/-/cli-win32-arm64-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-arm64/2.6.10",
+        "integrity": "sha512-Fmv2JxQbQRmx7qSMFZslzzcQVbQq4wo6wfXmql0w8AP6oa5EFPDDuh131kiGMjdmeXyxpc5l1JGhWT+tEOqgsQ==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "outOfBuildPlatformScope": true,
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "documents": [],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@biomejs/cli-win32-x64",
+      "version": "2.6.10",
+      "location": "node_modules/@biomejs/cli-win32-x64",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [
+        "win32"
+      ],
+      "cpu": [
+        "x64"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10",
+        "integrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10-0606af5c19/audited-upstream/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10-0606af5c19/audited-upstream/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "35365b6285e1f8cac61549f321befdbbe6139bf1e3d7ef6ccf1f1294ab015202",
+          "bytes": 1174,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/LICENSE-MIT"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10-0606af5c19/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
+          "bytes": 10858,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-APACHE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10-0606af5c19/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "originalPath": "upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a",
+          "bytes": 1091,
+          "sourceURL": "https://raw.githubusercontent.com/biomejs/biome/2bd04a2562b4930613dfdf6e394454fb67619f7a/packages/@biomejs/biome/LICENSE-MIT",
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40biomejs%2Fcli-win32-x64/2.6.10",
+          "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+          "sourceRepositoryURL": "https://github.com/biomejs/biome",
+          "sourcePath": "packages/@biomejs/biome/LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/@biomejs/cli-win32-x64/-/cli-win32-x64-2.6.10.tgz",
+          "sourceArchiveSHA256": "f7eac75ef46dde7b9113ae62944ca362a2f5e6455c9babd2332583038dd5f6e0",
+          "sourceArchiveSHA512": "271981ef159b309c5886e121ff71371ae572a74694d58cf0d9164317a22cb686ca025a57be1dc58c1c7517a83aeac113bea3ee07313a97608d196769b4820b3c",
+          "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA=="
+        },
+        "sourceRevision": "2bd04a2562b4930613dfdf6e394454fb67619f7a",
+        "sourceRepositoryURL": "https://github.com/biomejs/biome"
+      },
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
     {
@@ -1884,7 +2445,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -1969,7 +2530,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -1998,7 +2559,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2027,7 +2588,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2056,7 +2617,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2085,7 +2646,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2170,7 +2731,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2199,7 +2760,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2315,7 +2876,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2344,7 +2905,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2429,7 +2990,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2458,7 +3019,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2487,7 +3048,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2516,7 +3077,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2545,7 +3106,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2574,7 +3135,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2603,7 +3164,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2688,7 +3249,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2717,7 +3278,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -2746,7 +3307,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -3063,7 +3624,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -3092,7 +3653,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -3121,7 +3682,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -3150,7 +3711,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -3179,7 +3740,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -3298,7 +3859,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -3327,7 +3888,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -3356,7 +3917,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -4622,6 +5183,37 @@
         {
           "originalPath": "LICENSE",
           "path": "texts/npm/_types_geojson-7946.0.16-690365ea2a/LICENSE",
+          "bytes": 1141,
+          "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@types/node",
+      "version": "24.19.5",
+      "location": "node_modules/@types/node",
+      "dependencyClass": "development-only",
+      "optional": false,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "MIT",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/@types/node/-/node-24.19.5.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40types%2Fnode/24.19.5",
+        "integrity": "sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==",
+        "repositoryURL": "https://github.com/DefinitelyTyped/DefinitelyTyped"
+      },
+      "review": [],
+      "installed": true,
+      "documents": [
+        {
+          "originalPath": "LICENSE",
+          "path": "texts/npm/_types_node-24.19.5-abcdd38c81/LICENSE",
           "bytes": 1141,
           "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383"
         }
@@ -7642,7 +8234,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -7719,7 +8311,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -7748,7 +8340,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -7777,7 +8369,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -7806,7 +8398,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -7835,7 +8427,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -7912,7 +8504,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -7941,7 +8533,7 @@
       },
       "review": [],
       "outOfBuildPlatformScope": true,
-      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
+      "scopeNote": "Platform variant outside the CI build scope (win32-x64-msvc / linux-x64-gnu / darwin-arm64 / win32-x64 / linux-x64): development-toolchain optional native package, not built, tested or distributed by this repository; archived per-platform license evidence is intentionally not collected (see scripts/build-platform-scope.mjs).",
       "documents": [],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
@@ -10191,6 +10783,37 @@
     },
     {
       "ecosystem": "npm",
+      "name": "undici-types",
+      "version": "7.24.6",
+      "location": "node_modules/undici-types",
+      "dependencyClass": "development-only",
+      "optional": false,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "MIT",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmmirror.com/undici-types/-/undici-types-7.24.6.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/undici-types/7.24.6",
+        "integrity": "sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==",
+        "repositoryURL": "https://github.com/nodejs/undici"
+      },
+      "review": [],
+      "installed": true,
+      "documents": [
+        {
+          "originalPath": "LICENSE",
+          "path": "texts/npm/undici-types-7.24.6-caa71619c7/LICENSE",
+          "bytes": 1090,
+          "sha256": "a6db8096b2707bc0102d256917d4d33f298ba36d8c3f25de067a2b5bb379db27"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
       "name": "util-deprecate",
       "version": "1.0.2",
       "location": "node_modules/util-deprecate",
@@ -10955,28 +11578,28 @@
     {
       "ecosystem": "cargo",
       "name": "async-executor",
-      "version": "1.14.0",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#async-executor@1.14.0",
+      "version": "1.14.1",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#async-executor@1.14.1",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "Apache-2.0 OR MIT",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/async-executor/async-executor-1.14.0.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/async-executor/1.14.0",
+        "archiveURL": "https://static.crates.io/crates/async-executor/async-executor-1.14.1.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/async-executor/1.14.1",
         "repositoryURL": "https://github.com/smol-rs/async-executor"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/async-executor-1.14.0-3c4857b46f/LICENSE-APACHE",
+          "path": "texts/cargo/async-executor-1.14.1-f90c01b8cd/LICENSE-APACHE",
           "bytes": 10847,
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
         },
         {
           "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/async-executor-1.14.0-3c4857b46f/LICENSE-MIT",
+          "path": "texts/cargo/async-executor-1.14.1-f90c01b8cd/LICENSE-MIT",
           "bytes": 1023,
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
@@ -12452,37 +13075,6 @@
     },
     {
       "ecosystem": "cargo",
-      "name": "chacha20",
-      "version": "0.10.2",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#chacha20@0.10.2",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/chacha20/chacha20-0.10.2.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/chacha20/0.10.2",
-        "repositoryURL": "https://github.com/RustCrypto/stream-ciphers"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/chacha20-0.10.2-8c64f6f17c/LICENSE-APACHE",
-          "bytes": 10849,
-          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/chacha20-0.10.2-8c64f6f17c/LICENSE-MIT",
-          "bytes": 1082,
-          "sha256": "b8c6939380a400f53e11923d50fcc4dd2fa1ba8339fd9d04cda38a0251b6c9b0"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
       "name": "chardetng",
       "version": "0.1.17",
       "location": "registry+https://github.com/rust-lang/crates.io-index#chardetng@0.1.17",
@@ -12546,43 +13138,43 @@
     {
       "ecosystem": "cargo",
       "name": "clipboard-win",
-      "version": "5.4.1",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#clipboard-win@5.4.1",
+      "version": "5.5.0",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#clipboard-win@5.5.0",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "BSL-1.0",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/clipboard-win/5.4.1",
+        "archiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.5.0.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/clipboard-win/5.5.0",
         "repositoryURL": "https://github.com/DoumanAsh/clipboard-win"
       },
       "review": [],
       "documents": [
         {
-          "path": "texts/cargo/clipboard-win-5.4.1-f79ac71dad/audited-upstream/upstream/LICENSE",
+          "path": "texts/cargo/clipboard-win-5.5.0-c871f47629/audited-upstream/upstream/LICENSE",
           "originalPath": "upstream/LICENSE",
           "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
           "bytes": 1338,
-          "sourceURL": "https://raw.githubusercontent.com/DoumanAsh/clipboard-win/3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342/LICENSE",
-          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
-          "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
-          "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
-          "sourceRevision": "3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342",
+          "sourceURL": "https://raw.githubusercontent.com/DoumanAsh/clipboard-win/a71229f8eab05000491982a0e6b4b3e66b3e0c6c/LICENSE",
+          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.5.0.crate",
+          "sourceArchiveSHA256": "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f",
+          "sourceIntegrity": "sha256-9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f",
+          "sourceRevision": "a71229f8eab05000491982a0e6b4b3e66b3e0c6c",
           "sourceRepositoryURL": "https://github.com/DoumanAsh/clipboard-win",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/clipboard-win-5.4.1/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/clipboard-win-5.5.0/upstream/LICENSE"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
       "upstreamProvenance": {
         "archive": {
-          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.4.1.crate",
-          "sourceArchiveSHA256": "bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4",
-          "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
+          "sourceArchiveURL": "https://static.crates.io/crates/clipboard-win/clipboard-win-5.5.0.crate",
+          "sourceArchiveSHA256": "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f",
+          "sourceIntegrity": "sha256-9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f"
         },
-        "sourceRevision": "3b27cf2bfd1adcfa6e0264eb51c1025ddaf0f342",
+        "sourceRevision": "a71229f8eab05000491982a0e6b4b3e66b3e0c6c",
         "sourceRepositoryURL": "https://github.com/DoumanAsh/clipboard-win"
       },
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -12961,37 +13553,6 @@
           "path": "texts/cargo/cpufeatures-0.2.17-bcd8b7c7d2/LICENSE-MIT",
           "bytes": 1082,
           "sha256": "ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "cpufeatures",
-      "version": "0.3.1",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#cpufeatures@0.3.1",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/cpufeatures/cpufeatures-0.3.1.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/cpufeatures/0.3.1",
-        "repositoryURL": "https://github.com/RustCrypto/utils"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/cpufeatures-0.3.1-bfec0caed9/LICENSE-APACHE",
-          "bytes": 10849,
-          "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/cpufeatures-0.3.1-bfec0caed9/LICENSE-MIT",
-          "bytes": 1082,
-          "sha256": "73b9dc2e79c7308998dd30296e073aefaefb944a68fb89aa412c23c0edcabcaa"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -17263,6 +17824,65 @@
     },
     {
       "ecosystem": "cargo",
+      "name": "jni-macros",
+      "version": "0.22.4",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#jni-macros@0.22.4",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/jni-macros/0.22.4",
+        "repositoryURL": "https://github.com/jni-rs/jni-rs"
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/cargo/jni-macros-0.22.4-f813b65c46/audited-upstream/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "bytes": 10847,
+          "sourceURL": "https://raw.githubusercontent.com/jni-rs/jni-rs/33045a124105c939d1e2cbdcb5a39e5d868ffa03/LICENSE-APACHE",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+          "sourceArchiveSHA256": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceIntegrity": "sha256-a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceRevision": "33045a124105c939d1e2cbdcb5a39e5d868ffa03",
+          "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-macros-0.22.4/upstream/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/cargo/jni-macros-0.22.4-f813b65c46/audited-upstream/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960",
+          "bytes": 1104,
+          "sourceURL": "https://raw.githubusercontent.com/jni-rs/jni-rs/33045a124105c939d1e2cbdcb5a39e5d868ffa03/LICENSE-MIT",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+          "sourceArchiveSHA256": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceIntegrity": "sha256-a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceRevision": "33045a124105c939d1e2cbdcb5a39e5d868ffa03",
+          "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-macros-0.22.4/upstream/LICENSE-MIT"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://static.crates.io/crates/jni-macros/jni-macros-0.22.4.crate",
+          "sourceArchiveSHA256": "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3",
+          "sourceIntegrity": "sha256-a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
+        },
+        "sourceRevision": "33045a124105c939d1e2cbdcb5a39e5d868ffa03",
+        "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs"
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
       "name": "jni-sys-macros",
       "version": "0.4.1",
       "location": "registry+https://github.com/rust-lang/crates.io-index#jni-sys-macros@0.4.1",
@@ -17411,6 +18031,65 @@
           "sha256": "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960"
         }
       ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "jni",
+      "version": "0.22.4",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#jni@0.22.4",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/jni/0.22.4",
+        "repositoryURL": "https://github.com/jni-rs/jni-rs"
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/cargo/jni-0.22.4-fb822e9f06/audited-upstream/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
+          "bytes": 10847,
+          "sourceURL": "https://raw.githubusercontent.com/jni-rs/jni-rs/5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7/LICENSE-APACHE",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+          "sourceArchiveSHA256": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceIntegrity": "sha256-5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceRevision": "5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7",
+          "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-0.22.4/upstream/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/cargo/jni-0.22.4-fb822e9f06/audited-upstream/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960",
+          "bytes": 1104,
+          "sourceURL": "https://raw.githubusercontent.com/jni-rs/jni-rs/5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7/LICENSE-MIT",
+          "sourceArchiveURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+          "sourceArchiveSHA256": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceIntegrity": "sha256-5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceRevision": "5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7",
+          "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-0.22.4/upstream/LICENSE-MIT"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://static.crates.io/crates/jni/jni-0.22.4.crate",
+          "sourceArchiveSHA256": "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498",
+          "sourceIntegrity": "sha256-5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
+        },
+        "sourceRevision": "5ae9458a4ec44c5318f37ddc7569c1d4ae8a69e7",
+        "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs"
+      },
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
     {
@@ -17877,43 +18556,6 @@
           "path": "texts/cargo/log-0.4.34-23464387d2/LICENSE-MIT",
           "bytes": 1071,
           "sha256": "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "lru-slab",
-      "version": "0.1.3",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#lru-slab@0.1.3",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0 OR Zlib",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/lru-slab/lru-slab-0.1.3.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/lru-slab/0.1.3",
-        "repositoryURL": "https://github.com/Ralith/lru-slab"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/lru-slab-0.1.3-f70be68179/LICENSE-APACHE",
-          "bytes": 11358,
-          "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/lru-slab-0.1.3-f70be68179/LICENSE-MIT",
-          "bytes": 1067,
-          "sha256": "1466d9b4f3a59bb8997fc8d5fa977ce3f6a24bb2358793c09bfdf007039f6486"
-        },
-        {
-          "originalPath": "LICENSE-ZLIB",
-          "path": "texts/cargo/lru-slab-0.1.3-f70be68179/LICENSE-ZLIB",
-          "bytes": 864,
-          "sha256": "09785877275ffada6c371b652a30e95c26b435126fc0fc62f1bc2d72171f80a4"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -19557,6 +20199,37 @@
     },
     {
       "ecosystem": "cargo",
+      "name": "openssl-probe",
+      "version": "0.2.2",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#openssl-probe@0.2.2",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/openssl-probe/openssl-probe-0.2.2.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/openssl-probe/0.2.2",
+        "repositoryURL": "https://github.com/rustls/openssl-probe"
+      },
+      "review": [],
+      "documents": [
+        {
+          "originalPath": "LICENSE-APACHE",
+          "path": "texts/cargo/openssl-probe-0.2.2-246cbe5a80/LICENSE-APACHE",
+          "bytes": 10847,
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "originalPath": "LICENSE-MIT",
+          "path": "texts/cargo/openssl-probe-0.2.2-246cbe5a80/LICENSE-MIT",
+          "bytes": 1057,
+          "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
       "name": "option-ext",
       "version": "0.2.0",
       "location": "registry+https://github.com/rust-lang/crates.io-index#option-ext@0.2.0",
@@ -19995,28 +20668,28 @@
     {
       "ecosystem": "cargo",
       "name": "pin-project-lite",
-      "version": "0.2.17",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.17",
+      "version": "0.2.19",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#pin-project-lite@0.2.19",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "Apache-2.0 OR MIT",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.17.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/pin-project-lite/0.2.17",
+        "archiveURL": "https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.19.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/pin-project-lite/0.2.19",
         "repositoryURL": "https://github.com/taiki-e/pin-project-lite"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/pin-project-lite-0.2.17-71615b4167/LICENSE-APACHE",
+          "path": "texts/cargo/pin-project-lite-0.2.19-18636739b9/LICENSE-APACHE",
           "bytes": 10174,
           "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594"
         },
         {
           "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/pin-project-lite-0.2.17-71615b4167/LICENSE-MIT",
+          "path": "texts/cargo/pin-project-lite-0.2.19-18636739b9/LICENSE-MIT",
           "bytes": 1023,
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
@@ -20646,99 +21319,6 @@
     },
     {
       "ecosystem": "cargo",
-      "name": "quinn-proto",
-      "version": "0.11.19",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#quinn-proto@0.11.19",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/quinn-proto/quinn-proto-0.11.19.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/quinn-proto/0.11.19",
-        "repositoryURL": "https://github.com/quinn-rs/quinn"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/quinn-proto-0.11.19-2d1de376d9/LICENSE-APACHE",
-          "bytes": 11357,
-          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/quinn-proto-0.11.19-2d1de376d9/LICENSE-MIT",
-          "bytes": 1064,
-          "sha256": "4b2d0aca6789fa39e03d6738e869ea0988cceba210ca34ebb59c15c463e93a04"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "quinn-udp",
-      "version": "0.5.16",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#quinn-udp@0.5.16",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/quinn-udp/quinn-udp-0.5.16.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/quinn-udp/0.5.16",
-        "repositoryURL": "https://github.com/quinn-rs/quinn"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/quinn-udp-0.5.16-159ea2e9e7/LICENSE-APACHE",
-          "bytes": 11357,
-          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/quinn-udp-0.5.16-159ea2e9e7/LICENSE-MIT",
-          "bytes": 1064,
-          "sha256": "4b2d0aca6789fa39e03d6738e869ea0988cceba210ca34ebb59c15c463e93a04"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "quinn",
-      "version": "0.11.12",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#quinn@0.11.12",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/quinn/quinn-0.11.12.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/quinn/0.11.12",
-        "repositoryURL": "https://github.com/quinn-rs/quinn"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/quinn-0.11.12-8415e07dd1/LICENSE-APACHE",
-          "bytes": 11357,
-          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/quinn-0.11.12-8415e07dd1/LICENSE-MIT",
-          "bytes": 1064,
-          "sha256": "4b2d0aca6789fa39e03d6738e869ea0988cceba210ca34ebb59c15c463e93a04"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
       "name": "quote",
       "version": "1.0.47",
       "location": "registry+https://github.com/rust-lang/crates.io-index#quote@1.0.47",
@@ -20876,117 +21456,6 @@
           "sourceIntegrity": "sha256-f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
         }
       },
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "rand",
-      "version": "0.10.3",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#rand@0.10.3",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/rand/rand-0.10.3.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/rand/0.10.3",
-        "repositoryURL": "https://github.com/rust-random/rand"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "COPYRIGHT",
-          "path": "texts/cargo/rand-0.10.3-d1b56ccbad/COPYRIGHT",
-          "bytes": 569,
-          "sha256": "90eb64f0279b0d9432accfa6023ff803bc4965212383697eee27a0f426d5f8d5"
-        },
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/rand-0.10.3-d1b56ccbad/LICENSE-APACHE",
-          "bytes": 9724,
-          "sha256": "35242e7a83f69875e6edeff02291e688c97caafe2f8902e4e19b49d3e78b4cab"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/rand-0.10.3-d1b56ccbad/LICENSE-MIT",
-          "bytes": 1117,
-          "sha256": "209fbbe0ad52d9235e37badf9cadfe4dbdc87203179c0899e738b39ade42177b"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "rand_core",
-      "version": "0.10.1",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#rand_core@0.10.1",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/rand_core/rand_core-0.10.1.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/rand_core/0.10.1",
-        "repositoryURL": "https://github.com/rust-random/rand_core"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "COPYRIGHT",
-          "path": "texts/cargo/rand_core-0.10.1-f593df56a5/COPYRIGHT",
-          "bytes": 478,
-          "sha256": "92b81db30f7ab6d693e0af5661a40d273ca1947e891123ed823924192c10cbc7"
-        },
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/rand_core-0.10.1-f593df56a5/LICENSE-APACHE",
-          "bytes": 10282,
-          "sha256": "6df43f6f4b5d4587f3d8d71e45532c688fd168afa5fe89d571cb32fa09c4ef51"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/rand_core-0.10.1-f593df56a5/LICENSE-MIT",
-          "bytes": 1076,
-          "sha256": "8b6e9feec03e7c9a5facb26855cecd31662bf989b636bcfe79521bdf8ac863f0"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "rand_pcg",
-      "version": "0.10.2",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#rand_pcg@0.10.2",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/rand_pcg/rand_pcg-0.10.2.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/rand_pcg/0.10.2",
-        "repositoryURL": "https://github.com/rust-random/rngs"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "COPYRIGHT",
-          "path": "texts/cargo/rand_pcg-0.10.2-b14dad8da3/COPYRIGHT",
-          "bytes": 569,
-          "sha256": "90eb64f0279b0d9432accfa6023ff803bc4965212383697eee27a0f426d5f8d5"
-        },
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/rand_pcg-0.10.2-b14dad8da3/LICENSE-APACHE",
-          "bytes": 10282,
-          "sha256": "6df43f6f4b5d4587f3d8d71e45532c688fd168afa5fe89d571cb32fa09c4ef51"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/rand_pcg-0.10.2-b14dad8da3/LICENSE-MIT",
-          "bytes": 1139,
-          "sha256": "2234e3cefee876aeb686ad89e978bdb07bf118a1186ab1cf161bcdf69d4b4f57"
-        }
-      ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
     {
@@ -21240,37 +21709,6 @@
     {
       "ecosystem": "cargo",
       "name": "reqwest",
-      "version": "0.12.28",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#reqwest@0.12.28",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/reqwest/reqwest-0.12.28.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/reqwest/0.12.28",
-        "repositoryURL": "https://github.com/seanmonstar/reqwest"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/reqwest-0.12.28-8edb3017b2/LICENSE-APACHE",
-          "bytes": 10833,
-          "sha256": "751963a8b88c0e3a9f27e98933079fbcf09b9998b2c13ac49c2e4d58444520d6"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/reqwest-0.12.28-8edb3017b2/LICENSE-MIT",
-          "bytes": 1063,
-          "sha256": "47d4e1803702728e03d30f8a848ae2249ba274bbd9f8443e803f7924d83cd371"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "reqwest",
       "version": "0.13.5",
       "location": "registry+https://github.com/rust-lang/crates.io-index#reqwest@0.13.5",
       "dependencyClass": "all-targets-conservative-superset",
@@ -21444,42 +21882,85 @@
     {
       "ecosystem": "cargo",
       "name": "rustix",
-      "version": "1.1.5",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#rustix@1.1.5",
+      "version": "1.1.6",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#rustix@1.1.6",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/rustix/rustix-1.1.5.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/rustix/1.1.5",
+        "archiveURL": "https://static.crates.io/crates/rustix/rustix-1.1.6.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/rustix/1.1.6",
         "repositoryURL": "https://github.com/bytecodealliance/rustix"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "COPYRIGHT",
-          "path": "texts/cargo/rustix-1.1.5-750318918b/COPYRIGHT",
+          "path": "texts/cargo/rustix-1.1.6-1b34cc170d/COPYRIGHT",
           "bytes": 853,
           "sha256": "377c2e7c53250cc5905c0b0532d35973392af16ffb9596a41d99d202cf3617c9"
         },
         {
           "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/rustix-1.1.5-750318918b/LICENSE-APACHE",
+          "path": "texts/cargo/rustix-1.1.6-1b34cc170d/LICENSE-APACHE",
           "bytes": 10847,
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
         },
         {
           "originalPath": "LICENSE-Apache-2.0_WITH_LLVM-exception",
-          "path": "texts/cargo/rustix-1.1.5-750318918b/LICENSE-Apache-2.0_WITH_LLVM-exception",
+          "path": "texts/cargo/rustix-1.1.6-1b34cc170d/LICENSE-Apache-2.0_WITH_LLVM-exception",
           "bytes": 12243,
           "sha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5"
         },
         {
           "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/rustix-1.1.5-750318918b/LICENSE-MIT",
+          "path": "texts/cargo/rustix-1.1.6-1b34cc170d/LICENSE-MIT",
           "bytes": 1023,
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "rustls-native-certs",
+      "version": "0.8.5",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#rustls-native-certs@0.8.5",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "Apache-2.0 OR ISC OR MIT",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/rustls-native-certs/rustls-native-certs-0.8.5.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/rustls-native-certs/0.8.5",
+        "repositoryURL": "https://github.com/rustls/rustls-native-certs"
+      },
+      "review": [],
+      "documents": [
+        {
+          "originalPath": "LICENSE",
+          "path": "texts/cargo/rustls-native-certs-0.8.5-a518dfa4ac/LICENSE",
+          "bytes": 286,
+          "sha256": "d75967ce788187f83c3bd3328210974acfc443d4dc44909f1d7e34f21623a0c6"
+        },
+        {
+          "originalPath": "LICENSE-APACHE",
+          "path": "texts/cargo/rustls-native-certs-0.8.5-a518dfa4ac/LICENSE-APACHE",
+          "bytes": 10847,
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "originalPath": "LICENSE-ISC",
+          "path": "texts/cargo/rustls-native-certs-0.8.5-a518dfa4ac/LICENSE-ISC",
+          "bytes": 775,
+          "sha256": "7cfafc877eccc46c0e346ccbaa5c51bb6b894d2b818e617d970211e232785ad4"
+        },
+        {
+          "originalPath": "LICENSE-MIT",
+          "path": "texts/cargo/rustls-native-certs-0.8.5-a518dfa4ac/LICENSE-MIT",
+          "bytes": 1082,
+          "sha256": "709e3175b4212f7b13aa93971c9f62ff8c69ec45ad8c6532a7e0c41d7a7d6f8c"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -21511,6 +21992,126 @@
           "path": "texts/cargo/rustls-pki-types-1.15.1-0cee93990b/LICENSE-MIT",
           "bytes": 1080,
           "sha256": "9117d922e667125508dde62b02c1f57ed22f5ad21eb536aa2e2d99e1c796e639"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "rustls-platform-verifier-android",
+      "version": "0.2.0",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#rustls-platform-verifier-android@0.2.0",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/rustls-platform-verifier-android/0.2.0",
+        "repositoryURL": "https://github.com/rustls/rustls-platform-verifier"
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0-e693120286/audited-upstream/upstream/LICENSE-APACHE",
+          "originalPath": "upstream/LICENSE-APACHE",
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+          "bytes": 11357,
+          "sourceURL": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-APACHE",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+          "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
+          "sourcePath": "LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0-e693120286/audited-upstream/upstream/LICENSE-MIT",
+          "originalPath": "upstream/LICENSE-MIT",
+          "sha256": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c",
+          "bytes": 1066,
+          "sourceURL": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/LICENSE-MIT",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+          "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
+          "sourcePath": "LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/LICENSE-MIT"
+        },
+        {
+          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0-e693120286/audited-upstream/upstream/android-release-support/LICENSE-APACHE",
+          "originalPath": "upstream/android-release-support/LICENSE-APACHE",
+          "sha256": "154397a08d0cb342110281129971868cd562542d0780b0d10722788cd11a1399",
+          "bytes": 17,
+          "sourceURL": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/android-release-support/LICENSE-APACHE",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+          "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
+          "sourcePath": "android-release-support/LICENSE-APACHE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/android-release-support/LICENSE-APACHE"
+        },
+        {
+          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0-e693120286/audited-upstream/upstream/android-release-support/LICENSE-MIT",
+          "originalPath": "upstream/android-release-support/LICENSE-MIT",
+          "sha256": "72af89a828df52a9dcc42512ed64663b3b8d7961dd7a5586d44478eede82bc7a",
+          "bytes": 14,
+          "sourceURL": "https://raw.githubusercontent.com/rustls/rustls-platform-verifier/252e25161a91af476cbea620e29d277592d27ec7/android-release-support/LICENSE-MIT",
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+          "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
+          "sourcePath": "android-release-support/LICENSE-MIT",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/android-release-support/LICENSE-MIT"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://static.crates.io/crates/rustls-platform-verifier-android/rustls-platform-verifier-android-0.2.0.crate",
+          "sourceArchiveSHA256": "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f",
+          "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
+        },
+        "sourceRevision": "252e25161a91af476cbea620e29d277592d27ec7",
+        "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier"
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "rustls-platform-verifier",
+      "version": "0.7.1",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#rustls-platform-verifier@0.7.1",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/rustls-platform-verifier/rustls-platform-verifier-0.7.1.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/rustls-platform-verifier/0.7.1",
+        "repositoryURL": "https://github.com/rustls/rustls-platform-verifier"
+      },
+      "review": [],
+      "documents": [
+        {
+          "originalPath": "LICENSE-APACHE",
+          "path": "texts/cargo/rustls-platform-verifier-0.7.1-61a9ec907b/LICENSE-APACHE",
+          "bytes": 11357,
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "originalPath": "LICENSE-MIT",
+          "path": "texts/cargo/rustls-platform-verifier-0.7.1-61a9ec907b/LICENSE-MIT",
+          "bytes": 1066,
+          "sha256": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -21635,37 +22236,6 @@
     },
     {
       "ecosystem": "cargo",
-      "name": "ryu",
-      "version": "1.0.23",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#ryu@1.0.23",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "Apache-2.0 OR BSL-1.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/ryu/ryu-1.0.23.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/ryu/1.0.23",
-        "repositoryURL": "https://github.com/dtolnay/ryu"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/ryu-1.0.23-4be3416752/LICENSE-APACHE",
-          "bytes": 9723,
-          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
-        },
-        {
-          "originalPath": "LICENSE-BOOST",
-          "path": "texts/cargo/ryu-1.0.23-4be3416752/LICENSE-BOOST",
-          "bytes": 1338,
-          "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
       "name": "same-file",
       "version": "1.0.6",
       "location": "registry+https://github.com/rust-lang/crates.io-index#same-file@1.0.6",
@@ -21697,6 +22267,31 @@
           "path": "texts/cargo/same-file-1.0.6-d9b700bc3c/UNLICENSE",
           "bytes": 1211,
           "sha256": "7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "schannel",
+      "version": "0.1.30",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#schannel@0.1.30",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "MIT",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/schannel/schannel-0.1.30.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/schannel/0.1.30",
+        "repositoryURL": "https://github.com/steffengy/schannel-rs"
+      },
+      "review": [],
+      "documents": [
+        {
+          "originalPath": "LICENSE.md",
+          "path": "texts/cargo/schannel-0.1.30-6840c112c9/LICENSE.md",
+          "bytes": 1053,
+          "sha256": "aa72991ac35b4de0034da0afe943e62b48c4092fc2ba13ae47806d8e9a4ad551"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -21828,6 +22423,68 @@
           "path": "texts/cargo/scopeguard-1.2.0-ccdf1abeb0/LICENSE-MIT",
           "bytes": 1097,
           "sha256": "fb77f0a9c53e473abe5103c8632ef9f0f2874d4fb3f17cb2d8c661aab9cee9d7"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "security-framework-sys",
+      "version": "2.17.0",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#security-framework-sys@2.17.0",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/security-framework-sys/security-framework-sys-2.17.0.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/security-framework-sys/2.17.0",
+        "repositoryURL": "https://github.com/kornelski/rust-security-framework"
+      },
+      "review": [],
+      "documents": [
+        {
+          "originalPath": "LICENSE-APACHE",
+          "path": "texts/cargo/security-framework-sys-2.17.0-ca402783c2/LICENSE-APACHE",
+          "bytes": 10847,
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "originalPath": "LICENSE-MIT",
+          "path": "texts/cargo/security-framework-sys-2.17.0-ca402783c2/LICENSE-MIT",
+          "bytes": 1081,
+          "sha256": "91e934255ba3b2f21103d68c5581c23ef34aa95c4628e4405b8c901935e11c69"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "security-framework",
+      "version": "3.7.0",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#security-framework@3.7.0",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "MIT OR Apache-2.0",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/security-framework/security-framework-3.7.0.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/security-framework/3.7.0",
+        "repositoryURL": "https://github.com/kornelski/rust-security-framework"
+      },
+      "review": [],
+      "documents": [
+        {
+          "originalPath": "LICENSE-APACHE",
+          "path": "texts/cargo/security-framework-3.7.0-334a54b745/LICENSE-APACHE",
+          "bytes": 10847,
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "originalPath": "LICENSE-MIT",
+          "path": "texts/cargo/security-framework-3.7.0-334a54b745/LICENSE-MIT",
+          "bytes": 1081,
+          "sha256": "91e934255ba3b2f21103d68c5581c23ef34aa95c4628e4405b8c901935e11c69"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -22164,28 +22821,28 @@
     {
       "ecosystem": "cargo",
       "name": "serde",
-      "version": "1.0.229",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.229",
+      "version": "1.0.230",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#serde@1.0.230",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "MIT OR Apache-2.0",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/serde/serde-1.0.229.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/serde/1.0.229",
+        "archiveURL": "https://static.crates.io/crates/serde/serde-1.0.230.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/serde/1.0.230",
         "repositoryURL": "https://github.com/serde-rs/serde"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/serde-1.0.229-f2b8eb6ed8/LICENSE-APACHE",
+          "path": "texts/cargo/serde-1.0.230-8ee07e38be/LICENSE-APACHE",
           "bytes": 9723,
           "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
         },
         {
           "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/serde-1.0.229-f2b8eb6ed8/LICENSE-MIT",
+          "path": "texts/cargo/serde-1.0.230-8ee07e38be/LICENSE-MIT",
           "bytes": 1023,
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
@@ -22195,28 +22852,28 @@
     {
       "ecosystem": "cargo",
       "name": "serde_core",
-      "version": "1.0.229",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.229",
+      "version": "1.0.230",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#serde_core@1.0.230",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "MIT OR Apache-2.0",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/serde_core/serde_core-1.0.229.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/serde_core/1.0.229",
+        "archiveURL": "https://static.crates.io/crates/serde_core/serde_core-1.0.230.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/serde_core/1.0.230",
         "repositoryURL": "https://github.com/serde-rs/serde"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/serde_core-1.0.229-08cccc74f6/LICENSE-APACHE",
+          "path": "texts/cargo/serde_core-1.0.230-0865d36e0e/LICENSE-APACHE",
           "bytes": 9723,
           "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
         },
         {
           "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/serde_core-1.0.229-08cccc74f6/LICENSE-MIT",
+          "path": "texts/cargo/serde_core-1.0.230-0865d36e0e/LICENSE-MIT",
           "bytes": 1023,
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
@@ -22226,28 +22883,28 @@
     {
       "ecosystem": "cargo",
       "name": "serde_derive",
-      "version": "1.0.229",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.229",
+      "version": "1.0.230",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#serde_derive@1.0.230",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "MIT OR Apache-2.0",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/serde_derive/serde_derive-1.0.229.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/serde_derive/1.0.229",
+        "archiveURL": "https://static.crates.io/crates/serde_derive/serde_derive-1.0.230.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/serde_derive/1.0.230",
         "repositoryURL": "https://github.com/serde-rs/serde"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/serde_derive-1.0.229-db09cb763d/LICENSE-APACHE",
+          "path": "texts/cargo/serde_derive-1.0.230-bea8561112/LICENSE-APACHE",
           "bytes": 9723,
           "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
         },
         {
           "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/serde_derive-1.0.229-db09cb763d/LICENSE-MIT",
+          "path": "texts/cargo/serde_derive-1.0.230-bea8561112/LICENSE-MIT",
           "bytes": 1023,
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
@@ -22405,37 +23062,6 @@
           "path": "texts/cargo/serde_spanned-1.1.2-13274efe87/LICENSE-MIT",
           "bytes": 1062,
           "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "serde_urlencoded",
-      "version": "0.7.1",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#serde_urlencoded@0.7.1",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT/Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/serde_urlencoded/serde_urlencoded-0.7.1.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/serde_urlencoded/0.7.1",
-        "repositoryURL": "https://github.com/nox/serde_urlencoded"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/serde_urlencoded-0.7.1-1eadf4005c/LICENSE-APACHE",
-          "bytes": 9723,
-          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/serde_urlencoded-0.7.1-1eadf4005c/LICENSE-MIT",
-          "bytes": 1058,
-          "sha256": "b9eb266294324f672cbe945fe8f2e32f85024f0d61a1a7d14382cdde0ac44769"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -22740,6 +23366,37 @@
           "path": "texts/cargo/simd-adler32-0.3.10-938489e47d/LICENSE.md",
           "bytes": 1078,
           "sha256": "42a35170233e83e18856792e748de4c1ce4a63b2afce9a370c89ef3fe23f9f2d"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "cargo",
+      "name": "simd_cesu8",
+      "version": "1.2.0",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#simd_cesu8@1.2.0",
+      "dependencyClass": "all-targets-conservative-superset",
+      "license": "Apache-2.0 OR MIT",
+      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
+      "source": {
+        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
+        "archiveURL": "https://static.crates.io/crates/simd_cesu8/simd_cesu8-1.2.0.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/simd_cesu8/1.2.0",
+        "repositoryURL": "https://github.com/seancroach/simd_cesu8"
+      },
+      "review": [],
+      "documents": [
+        {
+          "originalPath": "LICENSE-APACHE",
+          "path": "texts/cargo/simd_cesu8-1.2.0-d454c37b6d/LICENSE-APACHE",
+          "bytes": 10847,
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "originalPath": "LICENSE-MIT",
+          "path": "texts/cargo/simd_cesu8-1.2.0-d454c37b6d/LICENSE-MIT",
+          "bytes": 1023,
+          "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -24415,22 +25072,22 @@
     {
       "ecosystem": "cargo",
       "name": "tokio",
-      "version": "1.53.2",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#tokio@1.53.2",
+      "version": "1.54.1",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#tokio@1.54.1",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "MIT",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/tokio/tokio-1.53.2.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/tokio/1.53.2",
+        "archiveURL": "https://static.crates.io/crates/tokio/tokio-1.54.1.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/tokio/1.54.1",
         "repositoryURL": "https://github.com/tokio-rs/tokio"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/cargo/tokio-1.53.2-ed3d9f7229/LICENSE",
+          "path": "texts/cargo/tokio-1.54.1-d81223fdc7/LICENSE",
           "bytes": 1070,
           "sha256": "253cd04c6714889df2d32f3f64d669179a1c95c76ac43c40882c52eb06bc3552"
         }
@@ -26147,23 +26804,23 @@
     },
     {
       "ecosystem": "cargo",
-      "name": "webpki-roots",
+      "name": "webpki-root-certs",
       "version": "1.0.12",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#webpki-roots@1.0.12",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#webpki-root-certs@1.0.12",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "CDLA-Permissive-2.0",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/webpki-roots/webpki-roots-1.0.12.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/webpki-roots/1.0.12",
+        "archiveURL": "https://static.crates.io/crates/webpki-root-certs/webpki-root-certs-1.0.12.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/webpki-root-certs/1.0.12",
         "repositoryURL": "https://github.com/rustls/webpki-roots"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/cargo/webpki-roots-1.0.12-cb3f63bf3c/LICENSE",
+          "path": "texts/cargo/webpki-root-certs-1.0.12-2ee3ff5563/LICENSE",
           "bytes": 2371,
           "sha256": "e271993808fec50ab29350b39539cdec611a9103f827e0aa26d61da70e2d33f8"
         }

@@ -54,7 +54,7 @@ export interface CsvContextAction { id: 'cell' | 'selection' | 'row'; label: str
 type CopyKind = CsvContextAction['id'];
 /** 一次复制的范围：定格于调用瞬间的矩形与当前格，以及它涉及的记录行（1 基、闭区间）。 */
 interface CopyRange { rect: CsvRectangle; focus: CsvCellAddress; top: number; bottom: number }
-export const csvRecordProvider: TableRecordProvider = {
+const csvRecordProvider: TableRecordProvider = {
   supportsDelimiter: true,
   supportsSource: true,
   firstRowHeader: true,
@@ -96,7 +96,7 @@ const NUM_RE = /^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?%?$/;
 const DATE_RE = /^(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4})(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?$|^\d{1,2}:\d{2}(?::\d{2})?$/;
 
 /** 字号基准：settings.fontSize 出厂 12（此时表格继承 body 13px，观感锚点） */
-export const CSV_BASE_FS = 12;
+const CSV_BASE_FS = 12;
 
 /** 行高随字号派生（CSV 行高派生；基准 24px@fs12，取整） */
 export function csvRowHeight(fs: number): number {

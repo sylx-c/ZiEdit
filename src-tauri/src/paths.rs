@@ -222,6 +222,22 @@ pub fn config_dir(app: &tauri::AppHandle) -> Result<PathBuf, crate::error::ZiEdi
 /// 已存在的路径先 `canonicalize` 再判一次（符号链接 / 重解析点指进系统目录同样拒绝）；尚不存在的
 /// 路径按最近存在的祖先裁决。返回裁决后的路径：已存在即规范路径，否则为规范祖先 + 余下各段。
 pub fn validate_storage_dir(path: &str) -> Result<PathBuf, crate::error::ZiEditError> {
+    resolve_dir_path(path, &storage_dir_policy())
+}
+
+/// 用户文档目录（Markdown 导出目标的父目录、导出时读取本地图片的文档根）裁决：设备路径、相对路径、
+/// 根目录与核心系统目录的判决同 `validate_storage_dir`，差别在黑名单的口径——这类目录不会被「一键
+/// 清空」，所以临时目录放行（类 Unix 的 `/tmp`、`/var/tmp`），「其下是各用户目录」的精确禁项
+/// （`C:\Users`、`/home`）不再成立，只保留超级用户的家目录 `/root`。错误哨兵相同。
+pub fn validate_document_dir(path: &str) -> Result<PathBuf, crate::error::ZiEditError> {
+    resolve_dir_path(path, &document_dir_policy())
+}
+
+/// 目录裁决的共同流程：设备路径 → 相对路径 → 从末尾逐段回退到第一个存在的祖先（这一步交给文件系统判定，
+/// 所以符号链接 / 重解析点与跟在它后面的 `..` 都按真实语义解析）→ 把回退掉的尾段拼回去（尚不存在的那一段
+/// 里 `..` 与 `.` 按词法折叠）→ 按策略裁决。返回裁决后的路径：已存在即规范路径，否则为规范祖先 + 余下各段；
+/// 调用方之后的读写都应以它为准。
+fn resolve_dir_path(path: &str, policy: &DirPolicy) -> Result<PathBuf, crate::error::ZiEditError> {
     use crate::error::ZiEditError;
     let trimmed = path.trim();
     reject_device_path(trimmed)?;
@@ -229,25 +245,28 @@ pub fn validate_storage_dir(path: &str) -> Result<PathBuf, crate::error::ZiEditE
     if !given.is_absolute() {
         return Err(ZiEditError::Msg("DIR_FORBIDDEN_ROOT:relative".into()));
     }
-    let lexical = lexical_normalize(given);
-    reject_forbidden_storage_path(&lexical)?;
-    // 最近存在的祖先：符号链接 / 重解析点在这一步解析成真实路径
-    let mut ancestor = lexical;
+    use std::path::Component;
+    let mut ancestor = given.to_path_buf();
     let mut trailing: Vec<std::ffi::OsString> = Vec::new();
     loop {
         match std::fs::symlink_metadata(&ancestor) {
             Ok(_) => break,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let name = ancestor
-                    .file_name()
-                    .map(ToOwned::to_owned)
-                    .ok_or_else(|| ZiEditError::Msg("DIR_NOT_DIRECTORY".into()))?;
-                let parent = ancestor
-                    .parent()
-                    .map(std::path::Path::to_path_buf)
+                // 末段尚不存在：记下它，继续向上一段找
+                let mut parts = ancestor.components();
+                let last = parts
+                    .next_back()
                     .ok_or_else(|| ZiEditError::Msg("DIR_FORBIDDEN_ROOT".into()))?;
-                trailing.push(name);
-                ancestor = parent;
+                match last {
+                    // 一路回退到盘符根 / UNC 共享根 / 根目录都还不存在：按根目录拒绝
+                    Component::RootDir | Component::Prefix(_) => {
+                        return Err(ZiEditError::Msg("DIR_FORBIDDEN_ROOT".into()));
+                    }
+                    Component::ParentDir => trailing.push("..".into()),
+                    Component::CurDir => {}
+                    Component::Normal(name) => trailing.push(name.to_os_string()),
+                }
+                ancestor = parts.as_path().to_path_buf();
             }
             // 普通文件的子路径：Unix 返回 ENOTDIR，按「不是目录」裁决而非透出裸 OS 错误
             Err(e) if e.kind() == std::io::ErrorKind::NotADirectory => {
@@ -262,10 +281,17 @@ pub fn validate_storage_dir(path: &str) -> Result<PathBuf, crate::error::ZiEditE
     }
     let mut resolved = canonical_ancestor;
     for segment in trailing.iter().rev() {
-        resolved.push(segment);
+        if segment.as_os_str() == ".." {
+            // 尾段里的 `..` 回到上一级；已到根还再往上，按根目录拒绝
+            if !resolved.pop() {
+                return Err(ZiEditError::Msg("DIR_FORBIDDEN_ROOT".into()));
+            }
+        } else {
+            resolved.push(segment);
+        }
     }
-    // 精确禁项（如 /tmp）只禁目录自身；拼回不存在的尾段后再判，避免误拒其直接子目录。
-    reject_forbidden_storage_path(&resolved)?;
+    // 精确禁项只禁目录自身；拼回不存在的尾段后再判，避免误拒其直接子目录。
+    reject_forbidden_dir(policy, &resolved)?;
     Ok(resolved)
 }
 
@@ -328,7 +354,7 @@ fn path_is_within(child: &std::path::Path, parent: &std::path::Path) -> bool {
 }
 
 /// 根目录判决：POSX `/`、Windows 盘符根 `C:\`、UNC 共享根 `\\server\share\`。
-fn is_storage_root(path: &std::path::Path) -> bool {
+pub(crate) fn is_storage_root(path: &std::path::Path) -> bool {
     use std::path::Component;
     let mut components = path.components();
     match (components.next(), components.next()) {
@@ -338,11 +364,71 @@ fn is_storage_root(path: &std::path::Path) -> bool {
     }
 }
 
-/// 操作系统核心系统目录：`Ok(前缀列表, 精确匹配列表)`。前缀列表连带子目录一并拒绝；
-/// 精确匹配列表只拒绝目录本身（其下是各用户目录，用户自己的文件夹必须放行）。
-fn forbidden_storage_dirs() -> (Vec<PathBuf>, Vec<PathBuf>) {
+/// 目录黑名单策略（纯路径判决，不触碰文件系统）。
+/// `prefixes`：连带子目录一并拒绝；`exact`：只拒绝目录本身（其下是各用户目录，用户自己的文件夹必须放行）；
+/// `allowed`：放行区，落在其中的路径不再按前缀拒绝。
+struct DirPolicy {
+    prefixes: Vec<PathBuf>,
+    allowed: Vec<PathBuf>,
+    exact: Vec<PathBuf>,
+}
+
+impl DirPolicy {
+    /// 拒绝时给出错误哨兵：根目录 → `DIR_FORBIDDEN_ROOT`；命中黑名单 → `DIR_FORBIDDEN_SYSTEM`。
+    fn rejection(&self, path: &std::path::Path) -> Option<&'static str> {
+        if is_storage_root(path) {
+            return Some("DIR_FORBIDDEN_ROOT");
+        }
+        let within = |dir: &PathBuf| path_is_within(path, dir);
+        if self.allowed.iter().any(within) {
+            return None;
+        }
+        if self.prefixes.iter().any(within)
+            || self
+                .exact
+                .iter()
+                .any(|dir| path_is_within(path, dir) && path_is_within(dir, path))
+        {
+            return Some("DIR_FORBIDDEN_SYSTEM");
+        }
+        None
+    }
+}
+
+/// 存储目录（恢复快照 / 历史备份）策略：核心系统目录 + 「其下是各用户目录」的精确禁项，无放行区。
+fn storage_dir_policy() -> DirPolicy {
+    DirPolicy {
+        prefixes: forbidden_system_prefixes(),
+        allowed: Vec::new(),
+        exact: storage_only_forbidden_dirs(),
+    }
+}
+
+/// 文档目录（导出目标 / 本地图片文档根）策略：核心系统目录 + 超级用户家目录，临时目录放行。
+fn document_dir_policy() -> DirPolicy {
+    DirPolicy {
+        prefixes: forbidden_system_prefixes(),
+        allowed: temp_dirs(),
+        exact: document_only_forbidden_dirs(),
+    }
+}
+
+// 系统目录本身也走一次规范路径（Windows 环境变量可能是 8.3 短名或符号链接）
+fn canonical_dirs(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    dirs.iter()
+        .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+        .collect()
+}
+
+/// Windows 系统盘根：环境变量形如 `C:`（盘符相对，非绝对路径），补上分隔符才是盘符根。
+fn windows_system_drive() -> Option<PathBuf> {
+    std::env::var_os("SystemDrive")
+        .map(|drive| PathBuf::from(format!("{}\\", drive.to_string_lossy())))
+}
+
+/// 操作系统核心系统目录（前缀列表，连带子目录一并拒绝）：Windows 取自环境变量，类 Unix 为固定路径。
+pub(crate) fn forbidden_system_prefixes() -> Vec<PathBuf> {
     let mut prefixes: Vec<PathBuf> = Vec::new();
-    let mut exact: Vec<PathBuf> = Vec::new();
     if cfg!(windows) {
         for name in [
             "SystemRoot",
@@ -356,9 +442,7 @@ fn forbidden_storage_dirs() -> (Vec<PathBuf>, Vec<PathBuf>) {
                 prefixes.push(PathBuf::from(dir));
             }
         }
-        if let Some(drive) = std::env::var_os("SystemDrive") {
-            // 环境变量形如 `C:`（盘符相对，非绝对路径）：补上分隔符才是盘符根
-            let drive = PathBuf::from(format!("{}\\", drive.to_string_lossy()));
+        if let Some(drive) = windows_system_drive() {
             for name in [
                 "$Recycle.Bin",
                 "System Volume Information",
@@ -370,7 +454,6 @@ fn forbidden_storage_dirs() -> (Vec<PathBuf>, Vec<PathBuf>) {
             ] {
                 prefixes.push(drive.join(name));
             }
-            exact.push(drive.join("Users"));
         }
     } else if cfg!(target_os = "macos") {
         prefixes.extend(
@@ -393,11 +476,6 @@ fn forbidden_storage_dirs() -> (Vec<PathBuf>, Vec<PathBuf>) {
             .iter()
             .map(PathBuf::from),
         );
-        exact.extend(
-            ["/Users", "/root", "/tmp", "/private/tmp"]
-                .iter()
-                .map(PathBuf::from),
-        );
     } else {
         prefixes.extend(
             [
@@ -407,31 +485,71 @@ fn forbidden_storage_dirs() -> (Vec<PathBuf>, Vec<PathBuf>) {
             .iter()
             .map(PathBuf::from),
         );
-        exact.extend(["/home", "/root", "/tmp"].iter().map(PathBuf::from));
     }
-    // 系统目录本身也走一次规范路径（Windows 环境变量可能是 8.3 短名或符号链接）
-    let canon = |p: &PathBuf| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
-    (
-        prefixes.iter().map(canon).collect(),
-        exact.iter().map(canon).collect(),
-    )
+    canonical_dirs(prefixes)
 }
 
-fn reject_forbidden_storage_path(path: &std::path::Path) -> Result<(), crate::error::ZiEditError> {
-    if is_storage_root(path) {
-        return Err(crate::error::ZiEditError::Msg("DIR_FORBIDDEN_ROOT".into()));
-    }
-    let (prefixes, exact) = forbidden_storage_dirs();
-    if prefixes.iter().any(|dir| path_is_within(path, dir))
-        || exact
+/// 磁盘根或操作系统核心系统目录（含子目录）：不触碰文件系统的纯路径判决，供运行期资产授权等
+/// 不落盘的校验复用。
+pub(crate) fn is_forbidden_system_dir(path: &std::path::Path) -> bool {
+    is_storage_root(path)
+        || forbidden_system_prefixes()
             .iter()
-            .any(|dir| path_is_within(path, dir) && path_is_within(dir, path))
-    {
-        return Err(crate::error::ZiEditError::Msg(
-            "DIR_FORBIDDEN_SYSTEM".into(),
-        ));
+            .any(|dir| path_is_within(path, dir))
+}
+
+/// 只对存储目录成立的精确禁项：目录自身拒绝，其下是各用户目录，用户自己的文件夹放行。
+fn storage_only_forbidden_dirs() -> Vec<PathBuf> {
+    let mut exact: Vec<PathBuf> = Vec::new();
+    if cfg!(windows) {
+        if let Some(drive) = windows_system_drive() {
+            exact.push(drive.join("Users"));
+        }
+    } else if cfg!(target_os = "macos") {
+        exact.extend(
+            ["/Users", "/root", "/tmp", "/private/tmp"]
+                .iter()
+                .map(PathBuf::from),
+        );
+    } else {
+        exact.extend(["/home", "/root", "/tmp"].iter().map(PathBuf::from));
     }
-    Ok(())
+    canonical_dirs(exact)
+}
+
+/// 只对文档目录成立的精确禁项：超级用户的家目录（其下的文件夹照常放行——以 root 身份登录时那就是用户目录）。
+fn document_only_forbidden_dirs() -> Vec<PathBuf> {
+    if cfg!(windows) {
+        Vec::new()
+    } else {
+        canonical_dirs(vec![PathBuf::from("/root")])
+    }
+}
+
+/// 文档目录的放行区：类 Unix 的临时目录。裁决时词法形式与解析后的真实形式各判一次，`/tmp` 在
+/// macOS 上是 `/private/tmp` 的符号链接，所以字面形式与规范形式都收进来。
+fn temp_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if !cfg!(windows) {
+        for base in ["/tmp", "/var/tmp"] {
+            let literal = PathBuf::from(base);
+            if let Ok(canon) = std::fs::canonicalize(&literal) {
+                dirs.push(canon);
+            }
+            dirs.push(literal);
+        }
+    }
+    dirs
+}
+
+fn reject_forbidden_dir(
+    policy: &DirPolicy,
+    path: &std::path::Path,
+) -> Result<(), crate::error::ZiEditError> {
+    match policy.rejection(path) {
+        Some(sentinel) => Err(crate::error::ZiEditError::Msg(sentinel.into())),
+        None => Ok(()),
+    }
 }
 
 /// 平台无关的测试目录：落在 cargo 的 target 目录下（系统 temp 在 macOS 上位于 /var，会被判为系统目录）。
@@ -801,5 +919,277 @@ mod tests {
         }
         // 只删链接本身，不触碰目标
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 目录策略只看清单（各平台都跑，用类 Unix 字面量构造）：根目录、前缀连带子目录、精确禁项只禁
+    /// 目录自身、放行区优先于前缀。
+    #[test]
+    fn dir_policy_verdicts_follow_its_lists() {
+        use super::DirPolicy;
+        use std::path::Path;
+        let dirs = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
+        let system = Some("DIR_FORBIDDEN_SYSTEM");
+        let storage = DirPolicy {
+            prefixes: dirs(&["/usr", "/etc", "/var"]),
+            allowed: dirs(&[]),
+            exact: dirs(&["/home", "/root", "/tmp"]),
+        };
+        for (path, verdict) in [
+            ("/", Some("DIR_FORBIDDEN_ROOT")),
+            ("/usr", system),
+            ("/usr/local/share", system),
+            ("/etc/ziedit", system),
+            ("/var/tmp/x", system),
+            ("/tmp", system),
+            ("/home", system),
+            ("/root", system),
+            ("/home/me/docs", None),
+            ("/root/Documents", None),
+            ("/tmp/out", None),
+            ("/opt/notes/out", None),
+        ] {
+            assert_eq!(
+                storage.rejection(Path::new(path)),
+                verdict,
+                "存储目录：{path}"
+            );
+        }
+        let document = DirPolicy {
+            prefixes: dirs(&["/usr", "/bin", "/etc", "/var", "/proc"]),
+            allowed: dirs(&["/tmp", "/var/tmp"]),
+            exact: dirs(&["/root"]),
+        };
+        for (path, verdict) in [
+            ("/", Some("DIR_FORBIDDEN_ROOT")),
+            ("/tmp", None),
+            ("/tmp/out", None),
+            ("/var/tmp", None),
+            ("/var/tmp/out", None),
+            ("/var", system),
+            ("/var/lib/ziedit", system),
+            ("/usr", system),
+            ("/bin/ziedit", system),
+            ("/etc/ziedit", system),
+            ("/proc/1", system),
+            ("/root", system),
+            ("/root/Documents", None),
+            ("/home/me/out", None),
+        ] {
+            assert_eq!(
+                document.rejection(Path::new(path)),
+                verdict,
+                "文档目录：{path}"
+            );
+        }
+    }
+
+    /// 文档目录的设备路径 / 相对路径 / 根目录 / 普通文件判决与解析规则同存储目录。
+    #[test]
+    fn document_dir_shares_root_relative_and_file_verdicts() {
+        let dir = storage_test_dir("document");
+        assert!(
+            super::validate_document_dir("relative/dir")
+                .unwrap_err()
+                .to_string()
+                .starts_with("DIR_FORBIDDEN_ROOT")
+        );
+        assert_eq!(
+            super::validate_document_dir(r"\\.\NUL")
+                .unwrap_err()
+                .to_string(),
+            "Device paths are not allowed"
+        );
+        assert_eq!(
+            super::validate_document_dir(if cfg!(windows) { r"C:\" } else { "/" })
+                .unwrap_err()
+                .to_string(),
+            "DIR_FORBIDDEN_ROOT"
+        );
+        if cfg!(windows) {
+            assert_eq!(
+                super::validate_document_dir(r"\\server\share")
+                    .unwrap_err()
+                    .to_string(),
+                "DIR_FORBIDDEN_ROOT"
+            );
+        }
+        let file = dir.join("notes.md");
+        std::fs::write(&file, b"x").unwrap();
+        for path in [file.clone(), file.join("sub")] {
+            assert_eq!(
+                super::validate_document_dir(path.to_string_lossy().as_ref())
+                    .unwrap_err()
+                    .to_string(),
+                "DIR_NOT_DIRECTORY"
+            );
+        }
+        let target = dir.join("a").join("..").join("b").join(".").join("c");
+        let resolved = super::validate_document_dir(target.to_string_lossy().as_ref()).unwrap();
+        let canon_dir = std::fs::canonicalize(&dir).unwrap();
+        assert_eq!(resolved, canon_dir.join("b").join("c"));
+        let existing = dir.join("b");
+        std::fs::create_dir_all(&existing).unwrap();
+        assert_eq!(
+            super::validate_document_dir(existing.to_string_lossy().as_ref()).unwrap(),
+            std::fs::canonicalize(&existing).unwrap()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Windows：核心系统目录照旧拒绝；「用户目录们的父目录」不再是文档目录的禁项（导出目标是普通目录，不会被清空）。
+    #[cfg(windows)]
+    #[test]
+    fn document_dir_rejects_system_directories_but_not_the_users_folder() {
+        let system = std::env::var("SystemRoot").expect("SystemRoot must exist");
+        for path in [
+            system.clone(),
+            format!(r"{system}\System32"),
+            format!(r"{system}\..\Windows\Web"),
+        ] {
+            assert_eq!(
+                super::validate_document_dir(&path).unwrap_err().to_string(),
+                "DIR_FORBIDDEN_SYSTEM",
+                "{path}"
+            );
+        }
+        let drive = std::env::var("SystemDrive").expect("SystemDrive must exist");
+        assert_eq!(
+            super::validate_document_dir(&format!(r"{drive}\"))
+                .unwrap_err()
+                .to_string(),
+            "DIR_FORBIDDEN_ROOT"
+        );
+        let users = PathBuf::from(format!(r"{drive}\")).join("Users");
+        assert_eq!(
+            super::validate_document_dir(users.to_string_lossy().as_ref()).unwrap(),
+            std::fs::canonicalize(&users).unwrap()
+        );
+    }
+
+    /// 类 Unix：临时目录对文档目录放行（目录自身与尚不存在的子目录都行），对存储目录仍是禁项；核心系统目录照旧拒绝。
+    #[cfg(unix)]
+    #[test]
+    fn document_dir_allows_temp_directories_but_not_system_ones() {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let name = format!("ziedit-doc-dir-{}-{stamp}", std::process::id());
+        for path in [
+            "/usr",
+            "/usr/local/share",
+            "/etc/ziedit",
+            "/var/lib/ziedit",
+            "/usr/../etc",
+            "/root",
+            "/proc",
+        ] {
+            assert_eq!(
+                super::validate_document_dir(path).unwrap_err().to_string(),
+                "DIR_FORBIDDEN_SYSTEM",
+                "{path}"
+            );
+        }
+        for base in ["/tmp", "/var/tmp"] {
+            let target = PathBuf::from(base).join(&name);
+            assert!(!target.exists(), "测试路径必须尚不存在: {target:?}");
+            assert_eq!(
+                super::validate_document_dir(target.to_string_lossy().as_ref()).unwrap(),
+                std::fs::canonicalize(base).unwrap().join(&name)
+            );
+        }
+        assert_eq!(
+            super::validate_document_dir("/tmp").unwrap(),
+            std::fs::canonicalize("/tmp").unwrap()
+        );
+        // 同一批路径对存储目录仍是禁项：两类目录的边界不串
+        assert_eq!(
+            super::validate_storage_dir("/tmp").unwrap_err().to_string(),
+            "DIR_FORBIDDEN_SYSTEM"
+        );
+        assert_eq!(
+            super::validate_storage_dir(&format!("/var/tmp/{name}"))
+                .unwrap_err()
+                .to_string(),
+            "DIR_FORBIDDEN_SYSTEM"
+        );
+    }
+
+    /// 运行期资产授权用的系统目录判决：各平台的盘符根 / 根目录与核心系统目录都拒绝，
+    /// 普通目录放行；类 Unix 的临时目录不在核心系统目录之列。
+    #[test]
+    fn system_dir_verdict_covers_roots_and_core_directories() {
+        use super::is_forbidden_system_dir;
+        use std::path::Path;
+        assert!(is_forbidden_system_dir(Path::new(if cfg!(windows) {
+            r"C:\"
+        } else {
+            "/"
+        })));
+        for prefix in super::forbidden_system_prefixes() {
+            assert!(is_forbidden_system_dir(&prefix), "{prefix:?}");
+            assert!(
+                is_forbidden_system_dir(&prefix.join("ziedit-probe")),
+                "{}",
+                prefix.display()
+            );
+        }
+        let dir = storage_test_dir("system-verdict");
+        assert!(!is_forbidden_system_dir(&dir));
+        std::fs::remove_dir_all(dir).unwrap();
+        #[cfg(target_os = "linux")]
+        for path in ["/etc", "/proc", "/sys", "/usr", "/var/lib"] {
+            assert!(is_forbidden_system_dir(Path::new(path)), "{path}");
+        }
+        #[cfg(target_os = "linux")]
+        for path in ["/tmp", "/home", "/root"] {
+            assert!(!is_forbidden_system_dir(Path::new(path)), "{path}");
+        }
+        // 运行期资产授权用的是核心系统目录表：/var/tmp 落在 /var 之下照常拒绝；放行它的是文档目录那一层策略
+        #[cfg(target_os = "linux")]
+        assert!(is_forbidden_system_dir(Path::new("/var/tmp")));
+    }
+
+    /// 符号链接后面再跟 `..`：裁决必须按文件系统的实际语义走（先过链接、再回上一级），
+    /// 不能词法折叠成「链接所在目录的兄弟目录」——那样校验的是一个目录，实际读写的是另一个。
+    #[test]
+    fn dir_verdict_follows_the_real_path_when_a_link_precedes_parent_segments() {
+        let base = storage_test_dir("link-then-parent");
+        let system_subdir = super::forbidden_system_prefixes()
+            .into_iter()
+            .find(|dir| dir.is_dir())
+            .and_then(|dir| {
+                std::fs::read_dir(&dir)
+                    .ok()?
+                    .flatten()
+                    .map(|entry| entry.path())
+                    .find(|child| child.is_dir())
+            })
+            .expect("a subdirectory of a core system directory");
+        let link = base.join("link");
+        let linked = {
+            #[cfg(windows)]
+            {
+                std::os::windows::fs::symlink_dir(&system_subdir, &link).is_ok()
+            }
+            #[cfg(not(windows))]
+            {
+                std::os::unix::fs::symlink(&system_subdir, &link).is_ok()
+            }
+        };
+        if !linked {
+            // 没有建链接的权限（未提权的 Windows 等）：清场后跳过，其余用例已覆盖裁决流程
+            let _ = std::fs::remove_dir_all(&base);
+            return;
+        }
+        // link/.. 的真实位置是那个系统目录本身，它下面的子目录必须拒绝
+        let probe = link.join("..").join("ziedit-probe");
+        let probe = probe.to_string_lossy().into_owned();
+        assert!(super::validate_storage_dir(&probe).is_err());
+        assert!(super::validate_document_dir(&probe).is_err());
+        // 对照：不经链接的同名路径只是普通目录下的子目录，放行
+        let plain = base.join("ziedit-probe");
+        assert!(super::validate_storage_dir(plain.to_string_lossy().as_ref()).is_ok());
+        std::fs::remove_dir_all(&base).unwrap();
     }
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
 
 const bridge = vi.hoisted(() => ({
   MarkdownSurface: vi.fn(),
@@ -62,7 +62,7 @@ afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 async function startMarkdownShell() {
   await startShell();
   vi.mocked(openFile).mockImplementation(async path => ({
-    path, len: 10, modifiedMs: 100, route: 'text',
+    path, len: 10, modifiedMs: 100, route: 'text', binary: false,
     language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
   }));
 }
@@ -72,7 +72,7 @@ beforeEach(() => {
   shell.realMenubar = false;
   shell.EditViewImpl = null; // 脏稿切换用例会换成带 view 的源码面替身，逐例复位到夹具缺省
   // 体量边界用例会改写 openFile / textOpen / fileStat 的返回；夹具的 clearAllMocks 不复位实现，这里逐例复位到夹具缺省
-  vi.mocked(textOpen).mockImplementation(async () => ({ len: 10, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', totalLines: 1, indexReady: true }));
+  vi.mocked(textOpen).mockImplementation(async () => ({ path: '', len: 10, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', mixed: false, totalLines: 1, indexReady: true }));
   vi.mocked(fileStat).mockImplementation(async () => ({ len: 10, modifiedMs: 100, isDir: false }));
   bridge.surface = null;
   bridge.kernels.length = 0;
@@ -215,7 +215,7 @@ it('状态栏模式格：渲染预览=琥珀只读锁；源码/即时渲染=编�
 const MiB = 1024 * 1024;
 const MD = 'C:\\doc.md';
 type Kernel = { dirty: boolean; editable: boolean; mode: string; text: string; getMarkdown(): string; replace(next: string): void };
-type Surface = { path: string; kernel: Kernel; isReadOnly: boolean; isDirty: boolean; getContent(): string; destroy: ReturnType<typeof vi.fn>; setReadOnly: ReturnType<typeof vi.fn> };
+type Surface = { path: string; kernel: Kernel; isReadOnly: boolean; isDirty: boolean; getContent(): string; destroy: Mock<() => void>; setReadOnly: Mock<(r: boolean) => void> };
 
 /** 让较长的异步挂载链（动态 import、重挂、模式格/菜单栏重建）跑完：只用微任务轮。
  *  用例一律 vi.useFakeTimers()：boot 会登记 2s 的外部变更轮询且从不清理，真实计时器下前几例的
@@ -287,10 +287,12 @@ function openEditorContextMenu(): HTMLElement {
   expect(shell.getMode(), '编辑器右键入口只存在于源码面').toBe('edit');
   const edit = shell.edit;
   expect(edit?.opts?.onContextMenu, '源码面替身没有接线 onContextMenu').toBeTypeOf('function');
+  // 夹具的 ShellEditOptions 以索引签名承载扩展回调，运行时存在（上方已断言），这里收窄到壳层接线的三参以内调用口径
+  const onContextMenu = edit!.opts.onContextMenu as (x: number, y: number) => void;
   for (const [name, fn] of [['hasMultiSelection', () => false], ['isColumnModeOn', () => false], ['hasColumnRect', () => false]] as const) {
     if (typeof edit[name] !== 'function') edit[name] = fn;
   }
-  edit.opts.onContextMenu(10, 10);
+  onContextMenu(10, 10);
   const menu = document.querySelector<HTMLElement>('.ctx-menu');
   expect(menu, '编辑器右键没有弹出菜单').toBeTruthy();
   return menu!;
@@ -302,8 +304,8 @@ function openEditorContextMenu(): HTMLElement {
 async function openSizedMarkdown(len: number) {
   vi.useFakeTimers();
   await startMarkdownShell();
-  vi.mocked(openFile).mockImplementation(async path => ({ path, len, modifiedMs: 100, route: 'text', language: 'Markdown', readonly: false }));
-  vi.mocked(textOpen).mockImplementation(async () => ({ len, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', totalLines: 1, indexReady: true }));
+  vi.mocked(openFile).mockImplementation(async path => ({ path, len, modifiedMs: 100, route: 'text', language: 'Markdown', readonly: false, binary: false }));
+  vi.mocked(textOpen).mockImplementation(async () => ({ path: '', len, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', mixed: false, totalLines: 1, indexReady: true }));
   vi.mocked(fileStat).mockImplementation(async () => ({ len, modifiedMs: 100, isDir: false }));
   shell.cli([MD]);
   await settleDeep();

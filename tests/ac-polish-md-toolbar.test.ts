@@ -2,7 +2,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { EditorState } from '@codemirror/state';
-import { ActionRegistry, buildToolbar, openPalette, ICONS } from '../src/shell/chrome';
+import { ICONS } from '../src/shell/icons';
+import { ActionRegistry } from '../src/shell/action-model';
+import { buildToolbar } from '../src/shell/menubar-toolbar';
+import { openPalette } from '../src/shell/palette-theme';
 import { applyFormat, MD_INLINE_COMMANDS, MD_BLOCK_COMMANDS } from '../src/markdown-view/mdformat';
 import { shellSource, shellSources, withOptionalCtx } from './shell-sources';
 
@@ -11,7 +14,7 @@ const source = (path: string) => readFileSync(new URL('../' + path, import.meta.
 const app = shellSource('app');
 const actions = shellSource('action-registry');
 const menus = shellSource('shell-menus');
-const chrome = source('src/shell/chrome.ts');
+const paletteTheme = source('src/shell/palette-theme.ts');
 
 describe('产品打磨 P2 Markdown 入口', () => {
   it('两类菜单分桶不重叠且链接属行内、正文与表格属块级（即时渲染右键的「段落 ▸ / 格式 ▸」与工具栏共用同一命令清单）', () => {
@@ -76,7 +79,7 @@ describe('产品打磨 P2 Markdown 入口', () => {
     expect(button.getAttribute('aria-disabled')).toBe('true');
     button.click();
     expect(popup).not.toHaveBeenCalled();
-    expect(chrome).toContain('.filter(d => !d.popup && reg.isEnabled(d.id))');
+    expect(paletteTheme).toContain('.filter(d => !d.popup && reg.isEnabled(d.id))');
   });
 
   it('八枚格式图标齐备', () => {

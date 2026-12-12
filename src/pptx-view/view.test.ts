@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 // 幻灯片媒体 MIME 判定回归：包内媒体按实际字节头判定，jpeg 不再误标为 png。
 import { describe, expect, it } from 'vitest';
 import { sniffMediaMime } from './view';

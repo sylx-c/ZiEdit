@@ -13,6 +13,10 @@ vi.mock('../src/common/ipc', () => ({
   compareOpen: vi.fn(),
   compareDetail: vi.fn(async () => [[], []]),
   textLines: vi.fn(async () => []),
+  xlsxOpen: vi.fn(async () => ({ sheets: [], truncated: false })),
+  xlsxRecords: vi.fn(async () => ({ records: [], total: 0 })),
+  xlsxDiff: vi.fn(async () => ({ diffs: [], groups: [] })),
+  docxRevisionReport: vi.fn(async () => ({ records: [], total: 0, truncated: false })),
 }));
 vi.mock('../src/shell/chrome', () => ({ overlayDialog: () => document.createElement('div') }));
 vi.mock('../src/shell/panels', () => ({ normalizeSaveDialog: vi.fn(), encodeConvertDialog: vi.fn() }));

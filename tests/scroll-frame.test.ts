@@ -97,7 +97,7 @@ beforeEach(() => {
   pm.scroll.top = 0; pm.scroll.height = 40000; pm.scroll.viewport = 600;
   pm.geometryReads = 0; pm.headingReads = 0; pm.heading = 11; pm.headCount = 240;
   vi.mocked(openFile).mockImplementation(async path => ({
-    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false,
+    path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false,
   }));
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });

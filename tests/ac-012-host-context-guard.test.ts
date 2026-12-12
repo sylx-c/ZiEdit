@@ -16,7 +16,7 @@ import {
   installBrowserShortcutGuard, installDefaultContextMenuGuard, resetUiGuardsForTest, textControlAt,
 } from '../src/common/ui-guards';
 import { openEditableInputMenu } from '../src/shell/context-menu';
-import { shell, startShell, settle } from './shell-behavior-harness';
+import { startShell, settle } from './shell-behavior-harness';
 
 vi.mock('../src/shell/context-menu', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/shell/context-menu')>();
@@ -28,7 +28,7 @@ vi.mock('../src/common/clipboard', async importOriginal => {
   return { ...actual, readClipboardText: vi.fn(async () => ''), writeClipboardTextChecked: vi.fn(async () => true) };
 });
 
-const fire = (target: Element, type: string, init: EventInit = {}): Event => {
+const fire = (target: Element, type: string, init: MouseEventInit = {}): Event => {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
   target.dispatchEvent(event);
   return event;
@@ -393,11 +393,11 @@ describe('宿主侧：WebView2 设置硬设与剪贴板权限（与前端兜底�
 
   it('主窗口权限：富文本剪贴板写入已授权（「复制为 HTML」走原生通道），其余剪贴板权限原样', () => {
     const permissions = (JSON.parse(read('../src-tauri/capabilities/default.json')) as { permissions: string[] }).permissions;
-    for (const needed of ['clipboard-manager:allow-read-text', 'clipboard-manager:allow-write-text', 'clipboard-manager:allow-read-image', 'clipboard-manager:allow-write-html']) {
+    for (const needed of ['clipboard-manager:allow-read-text', 'clipboard-manager:allow-write-text', 'clipboard-manager:allow-write-html']) {
       expect(permissions, `缺权限 ${needed}`).toContain(needed);
     }
-    // 最小权限：不开通配，不授予写图片之外没有用到的能力
-    expect(permissions.filter(item => item.startsWith('clipboard-manager:'))).toHaveLength(4);
+    // 最小权限：不开通配，只保留前端实际用到的读写文本与写 HTML（读图片零调用已收掉）
+    expect(permissions.filter(item => item.startsWith('clipboard-manager:'))).toHaveLength(3);
     // 前端的剪贴板访问全部经统一模块，不散落 navigator.clipboard
     const walk = (dir: string, into: string[] = []): string[] => {
       for (const entry of readdirSync(resolve(__dirname, dir))) {

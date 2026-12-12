@@ -24,8 +24,6 @@ afterEach(() => {
   delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
   vi.clearAllMocks();
 });
-async function flush(): Promise<void> { for (let i = 0; i < 12; i++) await Promise.resolve(); }
-
 function open(initial: Settings = {}) {
   let current: Settings = { ...DEFAULT_SETTINGS, ...initial };
   const save = vi.fn((next: Settings) => { current = next; });

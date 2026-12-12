@@ -5,14 +5,14 @@
 //   代码语言表（CM 语言包 + 随包 highlight.js Worker）；
 //   弹层定位单一实现（顶部锚点向下弹——修「标题 ▾ 只显示 H3/H4」）；
 //   新建文件格式下拉（dlgPromptWithFormat 返回 {name, format}——修「选 markdown 不进 markdown」）。
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CODE_LANGUAGES } from '../src/markdown-view/pm/nodeviews/code';
 import { placePopup, placeSubmenu } from '../src/common/popup';
 import { dlgPromptWithFormat } from '../src/shell/chrome';
 import { dict } from '../src/common/i18n';
-import { shellSection, shellSource, withOptionalCtx } from './shell-sources';
+import { shellSection, shellSource } from './shell-sources';
 
 function mockOffset(el: HTMLElement, top: number, height: number): void {
   Object.defineProperty(el, 'offsetTop', { get: () => top, configurable: true });
