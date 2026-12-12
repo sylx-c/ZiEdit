@@ -14,6 +14,10 @@ use tauri::http::{Request, Response};
 /// 打印通道强 CSP：任何脚本、字体或外部资源都被拒绝。
 pub const PRINT_CSP: &str = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'none'; font-src 'none'; object-src 'none'; frame-src 'none'";
 const PRINT_TIMEOUT: Duration = Duration::from_secs(30);
+/// 导出窗口是否无痕。Linux 必须并入应用默认上下文：那里的自定义协议挂在 WebContext 上，无痕窗口各用一个
+/// 临时上下文，而运行时按上下文给协议去重后不再向它注册——页面连令牌地址都打不开，被打印成 PDF 的只剩
+/// 「The URL can’t be shown」错误页。页面本身禁脚本、令牌一次性、来源与应用不同源，并入后存储互不可见。
+const PRINT_WINDOW_INCOGNITO: bool = cfg!(not(target_os = "linux"));
 static TOKEN_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 pub type PrintImage = (String, String, Vec<u8>);
@@ -327,7 +331,7 @@ pub fn print_to_pdf(
         .focused(false)
         .skip_taskbar(true)
         .decorations(false)
-        .incognito(true)
+        .incognito(PRINT_WINDOW_INCOGNITO)
         // 三平台统一的禁脚本开关（wry 在 macOS 走未弃用的 WKWebpagePreferences.allowsContentJavaScript）
         .disable_javascript()
         .inner_size(794.0, 1123.0)
@@ -632,6 +636,11 @@ mod tests {
             .uri(uri)
             .body(Vec::new())
             .unwrap()
+    }
+
+    #[test]
+    fn print_window_joins_app_context_only_on_linux() {
+        assert_eq!(PRINT_WINDOW_INCOGNITO, !cfg!(target_os = "linux"));
     }
 
     #[test]

@@ -502,15 +502,17 @@ async function runParityCorpus(cdp, name, { content = false } = {}) {
     const anchorDrift = last.residual === null ? null : Math.round(last.residual * 10000) / 10000;
     if (!first.landed) problems.push('目标块没有真实呈现');
     if (anchorDrift === null || Math.abs(anchorDrift) > CONTENT_ALIGN_TOLERANCE_PX) problems.push(`anchor moved ${anchorDrift}px (> ${CONTENT_ALIGN_TOLERANCE_PX}px)`);
-    // 栅格残差量在相位对齐之前：那一步按滚动对位，只能对到物理像素栅格上；相位对齐带来的 ±2px 由随后的微调收掉
-    if (first.grid === null || Math.abs(first.grid) > GRID_ALIGN_TOLERANCE_PX) problems.push(`grid residual ${first.grid}px (> ${GRID_ALIGN_TOLERANCE_PX}px)`);
+    // 栅格残差量在相位对位之前：那一步按滚动对位，只能对到物理像素栅格上；相位对齐带来的 ±2px 由随后的微调收掉。
+    // 取内容已到位的末轮：首轮才滚到目标区域，视口邻域的惰性内容还在出图，对位途中版面整体位移（实测百余像素），
+    // 那一轮量到的是加载中的版面而不是滚动落点——125% 缩放下会以整格之差（0.8px）误报
+    if (last.grid === null || Math.abs(last.grid) > GRID_ALIGN_TOLERANCE_PX) problems.push(`grid residual ${last.grid}px (> ${GRID_ALIGN_TOLERANCE_PX}px)`);
     // 哪一侧没等到视口内容到位，就报哪一侧——不拿加载中的截图去比像素
     const unsettled = [['整篇呈现', item.hydration], ...rounds.map((round, index) => [`窗口开启第 ${index + 1} 轮`, round])]
       .filter(([, step]) => step && step.settled === false)
       .map(([side, step]) => ({ side, waitedMs: step.waitedMs, seenBusy: step.seenBusy, nearLoading: step.nearLoading, imagesBusy: step.imagesBusy }));
     if (unsettled.length) problems.push(`视口内容未到位：${JSON.stringify(unsettled)}`);
     parity.push({ theme: item.theme, position: item.position, anchor: item.anchor.index, identical, changed: diff.changed, maxChannelDelta: diff.maxChannelDelta, bbox: diff.bbox, problems,
-      gridResidual: first.grid, spacerShiftPx: first.shift, anchorDrift, rounds: rounds.length,
+      gridResidual: last.grid, firstRoundGridResidual: first.grid, spacerShiftPx: first.shift, anchorDrift, rounds: rounds.length,
       scrollTop: { on: first.scrollTop, off: item.scrollTop },
       hydration: { off: { waitedMs: item.hydration.waitedMs, settled: item.hydration.settled }, on: rounds.map(round => ({ waitedMs: round.waitedMs, settled: round.settled })) } });
   }

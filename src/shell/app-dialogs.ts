@@ -276,8 +276,12 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       document.body.append(mask);
     }).catch(err => flash(errorText(err)));
   }
-  /** 专项工具仅合并自己的配置字段，通用设置保存不会覆盖此面板。 */
-  function openImageHost(): void {
+  /** 打开图床专项面板；返回的 Promise 在面板关闭（保存、取消或 Esc）时落定，调用方据此刷新摘要。
+   *  专项工具仅合并自己的配置字段，通用设置保存不会覆盖此面板。 */
+  function openImageHost(): Promise<void> {
+    return new Promise<void>(resolve => openImageHostPanel(resolve));
+  }
+  function openImageHostPanel(onClosed: () => void): void {
     const body = document.createElement('div'); body.className = 'ov-body';
     const mkSel = (value: string, options: string[][]): HTMLSelectElement => {
       const sel = document.createElement('select');
@@ -549,7 +553,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     );
     updatePolicy();
     void refreshStatus();
-    mask = overlayDialog($t('act.imageHost'), body, () => void 0);
+    mask = overlayDialog($t('act.imageHost'), body, onClosed);
     document.body.append(mask);
   }
   function openSettings(options?: { group?: SettingsGroupId; focus?: string }): void {

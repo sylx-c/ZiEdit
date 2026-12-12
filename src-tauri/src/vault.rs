@@ -1016,7 +1016,7 @@ mod linux_secrets {
     fn call_error(error: zbus::Error) -> VaultError {
         use zbus::Error;
         let class = match &error {
-            Error::MethodError(name, _, _) => classify_dbus_error(Some(&name.to_string())),
+            Error::MethodError(name, _, _) => classify_dbus_error(Some(name)),
             // 连接层面的失败：会话总线连不上、套接字读写出错、握手或地址解析失败
             Error::InputOutput(_)
             | Error::Address(_)

@@ -1,19 +1,27 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dict, setLang, t } from '../src/common/i18n';
-import { DEFAULT_SETTINGS, trayAvailable, type Settings } from '../src/common/ipc';
+import { dict, setLang, t, tf } from '../src/common/i18n';
+import { DEFAULT_SETTINGS, s3CredentialsStatus, trayAvailable, type S3CredentialStatus, type Settings } from '../src/common/ipc';
 import { openSettingsDialog, type SettingsFormDraft, type SettingsGroupId } from '../src/shell/settings';
 import type { OverlayMask } from '../src/shell/chrome';
 
 vi.mock('../src/common/ipc', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/common/ipc')>();
-  return { ...actual, validateUserDir: vi.fn(async (path: string) => path), trayAvailable: vi.fn(async () => true) };
+  return {
+    ...actual,
+    validateUserDir: vi.fn(async (path: string) => path),
+    trayAvailable: vi.fn(async () => true),
+    s3CredentialsStatus: vi.fn(async (): Promise<S3CredentialStatus> => ({
+      configured: false, storageMode: 'memory-only', maskedAccessKey: null, targetMatched: true, corrupted: false, locked: false,
+    })),
+  };
 });
 
 const masks: OverlayMask[] = [];
 afterEach(() => {
   for (const mask of masks.splice(0).reverse()) mask.close();
   document.body.replaceChildren(); setLang('zh-CN');
+  delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
 });
 function fixture(initial: Settings = {}, options: { group?: SettingsGroupId; draft?: SettingsFormDraft; focus?: string } = {}) {
   let current: Settings = { ...DEFAULT_SETTINGS, ...initial };
@@ -22,6 +30,8 @@ function fixture(initial: Settings = {}, options: { group?: SettingsGroupId; dra
   const clearRemembered = vi.fn(() => { current = { ...current, rememberedCloseAction: undefined }; });
   const browseSnapshot = vi.fn<(path?: string) => Promise<string | null>>().mockResolvedValue(null);
   const importLocalFont = vi.fn(async () => { current = { ...current, editorFont: 'local' as const }; });
+  /** 专项工具（图床面板等）绕开通用保存、直接落盘的配置变化。 */
+  const setCurrent = (patch: Partial<Settings>): void => { current = { ...current, ...patch }; };
   const openImageHost = vi.fn();
   const openAbout = vi.fn();
   const mask = openSettingsDialog({
@@ -32,7 +42,7 @@ function fixture(initial: Settings = {}, options: { group?: SettingsGroupId; dra
   const input = (name: string) => mask.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
   const select = (name: string) => mask.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
   const button = (key: string) => [...mask.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === t(key))!;
-  return { mask, input, select, button, save, switchLanguage, clearRemembered, browseSnapshot, importLocalFont, openImageHost, current: () => current };
+  return { mask, input, select, button, save, switchLanguage, clearRemembered, browseSnapshot, importLocalFont, openImageHost, setCurrent, current: () => current };
 }
 function change(el: HTMLInputElement | HTMLSelectElement, value: string | boolean) {
   if (typeof value === 'boolean') (el as HTMLInputElement).checked = value;
@@ -409,5 +419,35 @@ describe('分类页签与搜索扁平模式', () => {
     const f = fixture({}, { group: 'files', focus: 'backupDir' });
     expect(visibleGroups(f.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpFiles'));
     expect(f.mask.querySelector('[data-setting="backupDir"]')?.classList.contains('settings-row-focus')).toBe(true);
+  });
+});
+
+describe('图床摘要行', () => {
+  const statusOf = (mask: HTMLElement): string =>
+    rowOf(mask, 'set.ihSummary')!.querySelector('.settings-status')!.textContent!;
+  const status = (patch: Partial<S3CredentialStatus>): S3CredentialStatus => ({
+    configured: false, storageMode: 'os-secret-service', maskedAccessKey: null, targetMatched: true, corrupted: false, locked: false, ...patch,
+  });
+
+  it('图床专项面板关闭后，摘要按落盘后的开关与凭据状态即时刷新（保存 / 锁定 / 停用）', async () => {
+    (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
+    vi.mocked(s3CredentialsStatus).mockResolvedValue(status({ configured: true, maskedAccessKey: 'WLAC…EY01' }));
+    const f = fixture();
+    expect(statusOf(f.mask)).toBe(t('set.ihOff'));
+    // 专项面板里启用图床并保存凭据（专项工具直接落盘）：关闭后摘要不再停在打开设置时的旧状态
+    f.openImageHost.mockImplementation(async () => { f.setCurrent({ imageHostEnabled: true }); });
+    f.button('set.ihConfigure').click();
+    await vi.waitFor(() => expect(statusOf(f.mask)).toBe([t('set.ihOn'), tf('set.ihCredSaved', 'WLAC…EY01')].join(' · ')));
+    // 钥匙串被锁定：提示解锁，不误报成未配置
+    vi.mocked(s3CredentialsStatus).mockResolvedValue(status({ locked: true }));
+    f.openImageHost.mockImplementation(async () => void 0);
+    f.button('set.ihConfigure').click();
+    await vi.waitFor(() => expect(statusOf(f.mask)).toBe([t('set.ihOn'), t('set.ihLocked')].join(' · ')));
+    // 面板里停用图床：摘要回到未启用，且不再查询凭据
+    const calls = vi.mocked(s3CredentialsStatus).mock.calls.length;
+    f.openImageHost.mockImplementation(async () => { f.setCurrent({ imageHostEnabled: false }); });
+    f.button('set.ihConfigure').click();
+    await vi.waitFor(() => expect(statusOf(f.mask)).toBe(t('set.ihOff')));
+    expect(vi.mocked(s3CredentialsStatus).mock.calls.length).toBe(calls);
   });
 });

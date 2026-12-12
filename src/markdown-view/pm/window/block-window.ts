@@ -194,6 +194,12 @@ export class BlockWindow {
   private readonly liveElements = new Set<Element>();
   /** 此刻在窗口里、异步内容还没到位的顶层块（见 noteSettled）：离开窗口时高度退回估算。 */
   private readonly pending = new Set<number>();
+  /**
+   * 按地址落位时目标块还没到位（图片还在加载、公式 / 图表还没出图）：块序号与落位那一刻的输入序号。
+   * 落点地址是在内容到位的版面上记下的，目标块到位、高度变了时视口顶落在它里面的深度占比不变（见 compensationShare）；
+   * 读者一滚动、换了导航或块数变了就作废。
+   */
+  private landedUnsettled = { index: -1, input: -1 };
   /** 离开窗口时留 在页面里等出图的块：块序号 → 到期时刻（见 holdUnsettled）。 */
   private readonly holds = new Map<number, number>();
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -260,7 +266,7 @@ export class BlockWindow {
    * 真实只差一个单位，读数就差整整一个设备像素。100% 缩放下一个设备像素正是 1px，撞上「变了 ≥1px 才补」的门槛：
    * 对齐前补一次、对齐后读数回到原值却不回滚，表格里每换一次窗内容就下移 1px（真机 single-table-400k）。
    */
-  private deferredContainers: Array<{ index: number; known: number }> = [];
+  private deferredContainers: Array<{ index: number; known: number; share: number }> = [];
   /** 贴底时自己写下的滚动位置：滚动事件带来的位置与它不同，就是用户或别的跳转在滚（见 sync）。 */
   private pinnedTop = -1;
   /** 各块类型实测到的外边距（px）：没量过的块按它补间隙。 */
@@ -518,6 +524,7 @@ export class BlockWindow {
       // 留块放开、名单清空、重估作废（新表已按当前系数写好）、区间收进新文档。
       this.releaseHolds();
       this.pending.clear();
+      this.landedUnsettled.index = -1;
       this.cancelReestimate();
       this.clampRanges();
     } else {
@@ -947,6 +954,7 @@ export class BlockWindow {
     if (!doc || !this.active) return 0;
     // 新的导航（地图、查找、大纲）：旧的锚点 / 贴底与排好的回调作废；视口落定后由随后的对齐记下新的
     this.epoch++;
+    this.landedUnsettled.index = -1;
     this.anchor = this.freeAnchor();
     const index = topBlockIndexAt(doc, position);
     this.ensureAround(index, position);
@@ -1020,6 +1028,9 @@ export class BlockWindow {
     } finally {
       // 落定（或落不下去）：记下此刻视口顶在读的地址
       this.rememberReading(true);
+      // 目标块此刻还没到位：记下它，到位后视口顶落在它里面的深度占比不变（见 compensationShare）
+      const element = this.blockElement(index);
+      this.landedUnsettled = { index: element?.isConnected && hasUnsettledContent(element) ? index : -1, input: userScrollVersion(this.scroller) };
     }
   }
 
@@ -1441,10 +1452,12 @@ export class BlockWindow {
     const before = this.table.height(index);
     this.table.set(index, height, this.table.gap(index));
     this.table.markHeightMeasured(index);
+    const landed = this.landedOnUnsettled(index);
     this.noteSettled(element, index, height);
     // 块在视口顶之上且此刻变矮 / 变高了：版面已经动了，尺寸通知一来看到布局表已是新值就不会再补——
-    // 补偿得在这里做（与 resized() 同一规则：顶边在视口顶之上的块变了高就补）
-    if (height !== before && before > 0 && rect.top < this.scroller.getBoundingClientRect().top - 0.5) this.compensate(height - before);
+    // 补偿得在这里做（与 resized() 同一规则，见 compensationShare）
+    const share = height !== before && before > 0 ? this.compensationShare(rect.top, before, landed, this.scroller.getBoundingClientRect().top) : 0;
+    if (share) this.compensate((height - before) * share);
   }
 
   /** 不再留任何块（回到整篇呈现、销毁、排版环境变了）：到期定时器一并清掉。 */
@@ -1776,7 +1789,8 @@ export class BlockWindow {
         if (previous >= 0 && previous === index - 1) {
           this.table.set(previous, previousHeight, snapToLayout(Math.max(0, y - previousTop - previousHeight), y), true);
         }
-        const known = this.table.height(index), knownMeasured = this.table.heightMeasured(index);
+        // 这一块是不是落位时还没到位的目标块（noteSettled 会在它到位时注销，得在它之前读）
+        const known = this.table.height(index), knownMeasured = this.table.heightMeasured(index), landed = this.landedOnUnsettled(index);
         this.table.set(index, height, this.table.gap(index));
         this.table.markHeightMeasured(index);
         this.noteSettled(element, index, height);
@@ -1785,11 +1799,14 @@ export class BlockWindow {
         // apply 的参照物补偿按 measureShift 扣掉它。start() 挂外壳前记的参照物已经是变高之后的位置，不补。
         // 只认此前量过的块：没量过的块刚随换窗进页面，它的估算差已经算在参照物的位移里（参照物补偿会补那一次），
         // 这里再补一次就是补两次——向上滚进没呈现过的区域时，视口内容按「估算差」整段跳走（jsdom：一块估高 400、实高 40，跳 360px）。
-        // 换窗流程里（updateSpacers）带二级窗口的容器例外：此刻合并占位行还没对齐，读数不作数，留到对齐之后（见 settleContainers）。
         // 别的入口不等对齐，照旧当场补；暂缓的条目只由同一次 updateSpacers 处理，不会留到下一次。
-        if (this.applying && knownMeasured && Math.abs(height - known) >= 1 && known > 0 && rect.top < viewportTop - 0.5) {
-          if (deferContainers && this.subs.size && this.isSubContainer(index)) deferred.push({ index, known });
-          else { this.scroller.scrollTop += height - known; this.measureShift += height - known; base = this.base(); }
+        // 补多少按 compensationShare（落位时没到位的目标块按视口顶落在它里面的深度占比）。
+        if (this.applying && knownMeasured && Math.abs(height - known) >= 1 && known > 0) {
+          const share = this.compensationShare(rect.top, known, landed, viewportTop);
+          if (share) {
+            if (deferContainers && this.subs.size && this.isSubContainer(index)) deferred.push({ index, known, share });
+            else { this.scroller.scrollTop += (height - known) * share; this.measureShift += (height - known) * share; base = this.base(); }
+          }
         }
         this.observe(element, -1, index);
         const estimate = this.estimateOf(doc.child(index));
@@ -1827,17 +1844,16 @@ export class BlockWindow {
   private settleContainers(): void {
     const doc = this.doc, pending = this.deferredContainers;
     if (!doc || !pending.length) return;
-    const viewportTop = this.scroller.getBoundingClientRect().top;
-    for (const { index, known } of pending) {
+    for (const { index, known, share } of pending) {
       const element = this.blockElement(index), rect = element?.getBoundingClientRect();
       if (!element || !rect || !(rect.height > 0)) continue;
       const height = snapToLayout(rect.height, rect.top - this.base());
       this.table.set(index, height, this.table.gap(index));
       this.table.markHeightMeasured(index);
       this.noteSettled(element, index, height);
-      if (Math.abs(height - known) < 1 || rect.top >= viewportTop - 0.5) continue;
-      this.scroller.scrollTop += height - known;
-      this.measureShift += height - known;
+      if (Math.abs(height - known) < 1 || !share) continue;
+      this.scroller.scrollTop += (height - known) * share;
+      this.measureShift += (height - known) * share;
     }
     pending.length = 0;
   }
@@ -1885,6 +1901,8 @@ export class BlockWindow {
     if (hasPendingContent(element)) { this.pending.add(index); return; }
     this.pending.delete(index);
     this.memory.remember(this.keyOf(index), height);
+    // 落位时还没到位的目标块到位了：按地址留在它里面的优待到此为止
+    if (index === this.landedUnsettled.index && !hasUnsettledContent(element)) this.landedUnsettled.index = -1;
   }
 
   /**
@@ -1924,7 +1942,7 @@ export class BlockWindow {
     // 刚换入窗口的新块在首次 observe 后会立刻收到一次初始 ResizeObserver 回调，高度与刚量完的布局表相等：跳过它们，
     // 且排序按布局表整数序号 (topIndex, childIndex) 做 O(1) 比较——不用 compareDocumentPosition（十万兄弟节点下是 O(N) 链表遍历，单次回调耗 30–54ms）。
     const doc = this.doc;
-    const changed: Array<{ entry: ResizeObserverEntry; parent: number; index: number; topIndex: number; childIndex: number; table: SlotTable; before: number; height: number }> = [];
+    const changed: Array<{ entry: ResizeObserverEntry; parent: number; index: number; topIndex: number; childIndex: number; table: SlotTable; before: number; height: number; landed: boolean }> = [];
     for (const entry of entries) {
       if (entry.target === this.scroller) { resizedScroller = true; continue; }
       const where = this.observed.get(entry.target);
@@ -1939,12 +1957,12 @@ export class BlockWindow {
       if (!table) continue;
       const before = table.height(where.index);
       if (height === before) {
-        if (where.parent < 0 && this.pending.has(where.index)) this.noteSettled(entry.target, where.index, height);
+        if (where.parent < 0 && (this.pending.has(where.index) || this.landedOnUnsettled(where.index))) this.noteSettled(entry.target, where.index, height);
         continue;
       }
       const topIndex = where.parent < 0 ? where.index : (doc ? topBlockIndexAt(doc, where.parent) : -1);
       const childIndex = where.parent < 0 ? -1 : where.index;
-      changed.push({ entry, parent: where.parent, index: where.index, topIndex, childIndex, table, before, height });
+      changed.push({ entry, parent: where.parent, index: where.index, topIndex, childIndex, table, before, height, landed: where.parent < 0 && this.landedOnUnsettled(where.index) });
     }
     if (!changed.length) {
       if (resizedScroller) this.relayout();
@@ -1966,7 +1984,7 @@ export class BlockWindow {
     // 文档顺序在它之前的块已经让后面的内容挪了多少：用它把通知到达时的顶边还原成变化前的
     let earlier = 0;
     for (const item of changed) {
-      const { entry, parent, index, table, before, height } = item;
+      const { entry, parent, index, table, before, height, landed } = item;
       table.set(index, height, table.gap(index));
       table.markHeightMeasured(index);
       // 异步内容到位后的高度才是这一块的真实高度：记进高度记忆（顶层的），下次呈现直接用上
@@ -1978,7 +1996,8 @@ export class BlockWindow {
       // 滚动位置就跟多少。原生滚动锚定已关（见 start），这里按它的锚点规则办——以视口顶之下开始的第一块为锚；
       // 只认「整块都在视口上面」会让跨着视口顶的图片出图（加载提示那一行撤掉）时，下面的内容跳一行（真机实测 20px）。
       // 顶边在视口里的块变了高，它下面的内容照常跟着挪——那是版面本身在变，不是位置被带走。
-      if (rect.top - earlier < viewportTop - 0.5) shift += delta;
+      // 按地址落位时还没到位的目标块按视口顶落在它里面的深度占比，见 compensationShare。
+      shift += delta * this.compensationShare(rect.top - earlier, before, landed, viewportTop);
       earlier += delta;
     }
     // 贴底中只保持底边（相对挪动会让随后的滚动事件把贴底当成别人在滚而结束）；
@@ -1987,6 +2006,30 @@ export class BlockWindow {
     else if (shift) this.scroller.scrollTop += shift;
     if (resizedScroller) { this.relayout(); return; }
     this.rememberReading();
+  }
+
+  /** 这一轮尺寸变化还记不记「落位时没到位的目标块」：读者滚过、换了导航或块数变了就不记（见 landedUnsettled）。 */
+  private landedOnUnsettled(index: number): boolean {
+    return this.landedUnsettled.index === index && this.landedUnsettled.input === userScrollVersion(this.scroller);
+  }
+
+  /**
+   * 视口顶之上的一块变了高，它的高度变化有几成要补进滚动位置（尺寸通知、换窗途中补量、暂缓的容器、留块到位共用这一条规则）。
+   * top、before 是这一块变化前的顶边（视口坐标）与高度。
+   * 顶边在视口里的块返回 0：它下面的内容照常跟着挪——那是版面本身在变，不是位置被带走。
+   * 顶边在视口顶之上（整块在上面，或者跨着视口顶）返回 1：它下面的内容才是读者正在读的，块高了或矮了多少，滚动位置就跟多少。
+   * 按地址落位时还没到位、此刻跨着视口顶的目标块（见 landedUnsettled）例外，返回视口顶落在这一块里的深度占比：
+   * 落点地址是在内容到位的版面上记下的（跳转前的位置、切换渲染面之前那一面显示的都是到位之后的样子），
+   * 落位时这一块还是源码占位、加载提示，高度不是内容的高度；地址说的是「视口顶在这一块的几分之几处」，
+   * 内容到位、高度变了就按同一个占比放。整段补或者整段不补都会把视口顶带离这个地址——
+   * 切换渲染面落位之后，行内公式的源码占位（约 120px）出图收成一行（约 25px）：整段补时视口顶被带向上面的块（真机漂约 4 行），
+   * 不补时越过这一块的底边落到下一块（真机漂约 3 行）。
+   */
+  private compensationShare(top: number, before: number, landed: boolean, viewportTop: number): number {
+    if (!(top < viewportTop - 0.5) || !(before > 0)) return 0;
+    const depth = viewportTop - top;
+    if (!landed || depth >= before - 0.5) return 1;
+    return Math.max(0, depth / before);
   }
 
   /** 读写窗口两端的合并占位：上方撑到窗口首块顶边，下方撑满窗口末块之后的高度。 */

@@ -1723,7 +1723,7 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   async function openAboutDialog(): Promise<void> { return dialogs.openAboutDialog(); }
   function openNormalizeDialog(): void { return dialogs.openNormalizeDialog(); }
   function openBackupDirectory(): void { return dialogs.openBackupDirectory(); }
-  function openImageHost(): void { return dialogs.openImageHost(); }
+  function openImageHost(): Promise<void> { return dialogs.openImageHost(); }
   function openSettings(): void { return dialogs.openSettings(); }
 
   // ---- 自动保存与恢复快照调度（ADR 012 v2，逻辑在 shell/autosave.ts） ----

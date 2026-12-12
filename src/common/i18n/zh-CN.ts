@@ -434,7 +434,7 @@ export const ZH_CN: Record<string, string> = {
   'export.warnings': '有 {0} 处内容未能嵌入，已用文字占位：',
   'export.moreWarnings': '……另有 {0} 处',
   'export.warn.imgMissing': '本地图片不存在：{0}',
-  'export.warn.imgForbidden': '图片不在文档所在目录内，已拒绝读取：{0}',
+  'export.warn.imgForbidden': '图片未被读取：文档没有可用的所在目录，或图片不在文档所在目录内：{0}',
   'export.warn.imgTooLarge': '图片超过 20MB 上限：{0}',
   'export.warn.imgUnsupported': '不支持的图片格式：{0}',
   'export.warn.imgDecode': '图片解码失败：{0}',

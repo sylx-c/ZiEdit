@@ -52,7 +52,8 @@ For keyboard shortcuts, credential storage details, encoding rules, and full wal
 </p>
 
 - **Windows x64**: Download the NSIS installer (`ZiEdit_<version>_x64-setup.exe`) with SHA-256 checksums from the [latest release](https://github.com/sylx-c/ZiEdit/releases/latest).
-- **macOS / Linux**: The same release includes `dmg`, `deb`, and `rpm` packages (CI builds, untested on real machines; only Windows has been verified on real hardware).
+- **macOS**: The same release includes a `dmg` package (CI build, untested on real hardware).
+- **Linux**: The same release includes `deb` and `rpm` packages (`.deb` verified on WSL2 Ubuntu 22.04; `.rpm` is a CI build, untested on real hardware).
 - **Website**: <https://sylx-c.github.io/ZiEdit/> (bilingual overview with light and dark screenshots).
 
 See [docs/CHANGELOG.md](docs/CHANGELOG.md) for version history.

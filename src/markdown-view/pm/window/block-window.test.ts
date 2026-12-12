@@ -196,6 +196,87 @@ describe('阅读锚点：延迟到达的高度', () => {
     } finally { observer.restore(); }
   });
 
+  it('跨着视口顶的块还没出图（源码占位比成图高）、出图后变矮：按地址落位——视口顶落在这一块里的深度占比不变，不整段补也不整段不补；上面已到位的块变矮照常补', async () => {
+    const observer = installResizeObserver();
+    try {
+      const { surface, scroller, view } = await open(paragraphs(400));
+      const window_ = internals(surface);
+      scroller.scrollTop = 200 * SLOT_PX;
+      await flush();
+      const straddling = childrenOf(view)[200]!, above = childrenOf(view)[198]!;
+      // 两块里各有一条还没出图的公式：源码占位比成图高（此刻分别量到 120 与 100），记成未到位的加载态高度
+      const placeholder = (block: HTMLElement, height: number): HTMLSpanElement => {
+        const pending = document.createElement('span'); pending.className = 'md-render-preview'; pending.dataset.renderState = 'pending';
+        block.append(pending); heightOverrides.set(block, height);
+        return pending;
+      };
+      const pendingTop = placeholder(straddling, 120), pendingAbove = placeholder(above, 100);
+      observer.resized([{ target: straddling }, { target: above }]);
+      await flush();
+      expect(window_.blockHeight(200)).toBe(120);
+      expect(window_.blockHeight(198)).toBe(100);
+      // 按地址落位（切换渲染面恢复阅读位置走的就是它）：视口顶落在第 200 块顶边之下 28px
+      expect(window_.scrollToBlock(200, 28)).toBe(true);
+      await flush();
+      expect(topOf(straddling)).toBeCloseTo(-28, 1);
+      expect(window_.readingAnchor).toMatchObject({ mode: 'anchored', index: 200 });
+      expect(window_.readingAnchor.offset).toBeCloseTo(28, 1);
+      const before = scroller.scrollTop, belowTop = topOf(childrenOf(view)[201]!);
+      expect(belowTop).toBeGreaterThan(90);
+      // 出图：两块都收到成图的高度（第 200 块只剩 20，比视口顶落在块内的深度还小）
+      pendingTop.remove(); pendingAbove.remove();
+      heightOverrides.set(straddling, 20); heightOverrides.set(above, BLOCK_PX);
+      observer.resized([{ target: straddling }, { target: above }]);
+      await flush();
+      expect(window_.blockHeight(200)).toBe(20);
+      expect(window_.blockHeight(198)).toBe(BLOCK_PX);
+      // 地址说的是「视口顶在这一块的几分之几处」（28 / 120）：出图收成 20 之后还是这个占比——块顶在视口顶上方约 4.67px；
+      // 上面那一块变矮的 60 照常整段补进滚动位置
+      expect(topOf(straddling)).toBeCloseTo(-28 * 20 / 120, 1);
+      expect(scroller.scrollTop).toBeCloseTo(before - 60 - (120 - 20) * 28 / 120, 1);
+      expect(topOf(childrenOf(view)[201]!)).toBeCloseTo(belowTop - 100 + (120 - 20) * 28 / 120, 1);
+      // 对照：已出图的块跨着视口顶变了高（变回 40、再矮 10）：照旧按「其下内容不动」补
+      heightOverrides.set(straddling, BLOCK_PX);
+      observer.resized([{ target: straddling }]);
+      await flush();
+      heightOverrides.set(straddling, BLOCK_PX - 10);
+      observer.resized([{ target: straddling }]);
+      await flush();
+      expect(topOf(childrenOf(view)[201]!)).toBeCloseTo(belowTop - 100 + (120 - 20) * 28 / 120, 1);
+      expect(topOf(straddling)).toBeCloseTo(-28 * 20 / 120 - 10, 1);
+    } finally { observer.restore(); }
+  });
+
+  it('落位目标块还没到位、但读者随后滚了一下：它到位时照旧按「其下内容不动」补，落位时的地址不再优待', async () => {
+    const observer = installResizeObserver();
+    try {
+      const { surface, scroller, view } = await open(paragraphs(400));
+      const window_ = internals(surface);
+      scroller.scrollTop = 200 * SLOT_PX;
+      await flush();
+      const straddling = childrenOf(view)[200]!;
+      const pending = document.createElement('span'); pending.className = 'md-render-preview'; pending.dataset.renderState = 'pending';
+      straddling.append(pending); heightOverrides.set(straddling, 120);
+      observer.resized([{ target: straddling }]);
+      await flush();
+      expect(window_.scrollToBlock(200, 28)).toBe(true);
+      expect(topOf(straddling)).toBeCloseTo(-28, 1);
+      // 读者滚了 10px（输入序号前进）：目标块仍跨着视口顶
+      markUserScroll(scroller);
+      scroller.scrollTop += 10;
+      await flush();
+      expect(topOf(straddling)).toBeCloseTo(-38, 1);
+      const belowTop = topOf(childrenOf(view)[201]!);
+      // 到位：变回 40。按通用规则补 80——这一块的底边与它下面的内容不动，块顶落到视口顶之下 42px
+      pending.remove();
+      heightOverrides.set(straddling, BLOCK_PX);
+      observer.resized([{ target: straddling }]);
+      await flush();
+      expect(topOf(childrenOf(view)[201]!)).toBeCloseTo(belowTop, 1);
+      expect(topOf(straddling)).toBeCloseTo(42, 1);
+    } finally { observer.restore(); }
+  });
+
   it('分批重估每批同时重写合并占位并按锚点补偿一次：视口顶在读的块不动，滚动条总长随布局表走，不引来二次换窗', async () => {
     useBatchedTimers();
     try {

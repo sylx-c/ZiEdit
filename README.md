@@ -52,7 +52,8 @@
 </p>
 
 - **Windows x64**：前往 [Releases 最新版](https://github.com/sylx-c/ZiEdit/releases/latest) 下载 NSIS 安装包（`ZiEdit_<版本>_x64-setup.exe`），附 SHA-256 校验值。
-- **macOS / Linux**：同一 Release 提供 `dmg`、`deb` 与 `rpm` 包（由 CI 构建，未经实机测试；目前仅 Windows 经实机验证）。
+- **macOS**：同一 Release 提供 `dmg` 包（由 CI 构建，未经实机验证）。
+- **Linux**：同一 Release 提供 `deb` 与 `rpm` 包（`.deb` 经 WSL2 Ubuntu 22.04 验证；`.rpm` 由 CI 构建、未经实机验证）。
 - **项目官网**：<https://sylx-c.github.io/ZiEdit/>（中英双语功能介绍与浅深色界面预览）。
 
 版本变化见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。

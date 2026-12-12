@@ -463,7 +463,7 @@ describe('009 源契约锁', () => {
     const app = shellSource('app');
     const dialogs = shellSource('app-dialogs');
     for (const src of shellSources()) expect(src).not.toContain("card('set.grpImageHost'");
-    expect(dialogs).toContain("function openImageHost()");
+    expect(dialogs).toContain('function openImageHost(');
     expect(app).toContain("action: 'tools.imageHost'");
     expect(dialogs).toContain("ihAk.type = 'password'");
     expect(dialogs).toContain("ihSk.type = 'password'");

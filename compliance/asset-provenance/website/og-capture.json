@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "capturedAt": "2026-12-11T03:52:05.917Z",
+  "capturedAt": "2026-12-12T02:37:25.153Z",
   "origin": "New real website first-viewport capture in this remediation session. No DOM/CSS injection, composition or image resampling.",
   "script": {
     "path": "scripts/capture-website-assets.mjs",
@@ -10,15 +10,15 @@
   },
   "browser": {
     "name": "msedge.exe",
-    "bytes": 5379952,
-    "sha256": "a650903e4105d1524e5e71aa19a38879699a803e9393bb60be5a5238c5ed85bd"
+    "bytes": 5405512,
+    "sha256": "16a60fd58dc3af1437acd28130f0b14e5bdeffb270ab2bebf2be5b40cdf7ff43"
   },
   "browserVersion": {
     "protocolVersion": "1.3",
-    "product": "Edg/158.0.4370.61",
-    "revision": "@933a6f1fcbadb6aa7d2048f66b7228145e38e68d",
-    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0",
-    "jsVersion": "15.8.13.5"
+    "product": "Edg/159.0.4402.55",
+    "revision": "@981554cd2b984e60274c04ab7a6cbaaa34d644c7",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+    "jsVersion": "15.9.17.4"
   },
   "viewport": {
     "width": 1262,
@@ -44,8 +44,8 @@
     },
     {
       "path": "website/index.html",
-      "bytes": 24909,
-      "sha256": "5bed9ac6dd54e8a3efa169d995cb429ff7e877f90415b5c17131133a7b7516e5"
+      "bytes": 25053,
+      "sha256": "27cb8ebf29fb9fb604c3799911ef375f1913237ae2872a269bcb63867ea8a170"
     },
     {
       "path": "website/shots/en/code-dark.png",
@@ -125,14 +125,14 @@
   ],
   "raw": {
     "path": "compliance/asset-provenance/website/raw/og.png",
-    "bytes": 106666,
-    "sha256": "8c9000f8720e106a900519592dd211daeae414d1bdec3da39e4275e6e0356283",
+    "bytes": 106726,
+    "sha256": "3f43dc21667705da3e8af394763ba53c962fb0b4da64ee09c479783dc432ef60",
     "width": 1262,
     "height": 624
   },
   "published": {
     "path": "website/og.png",
-    "bytes": 106666,
-    "sha256": "8c9000f8720e106a900519592dd211daeae414d1bdec3da39e4275e6e0356283"
+    "bytes": 106726,
+    "sha256": "3f43dc21667705da3e8af394763ba53c962fb0b4da64ee09c479783dc432ef60"
   }
 }

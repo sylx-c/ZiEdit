@@ -419,7 +419,7 @@ export const EN_US: Record<string, string> = {
   'export.warnings': '{0} item(s) could not be embedded and were replaced with placeholder text:',
   'export.moreWarnings': '… and {0} more',
   'export.warn.imgMissing': 'Local image not found: {0}',
-  'export.warn.imgForbidden': 'Image is outside the document folder and was not read: {0}',
+  'export.warn.imgForbidden': 'Image was not read: the document has no usable folder, or the image is outside the document folder: {0}',
   'export.warn.imgTooLarge': 'Image exceeds the 20 MB limit: {0}',
   'export.warn.imgUnsupported': 'Unsupported image format: {0}',
   'export.warn.imgDecode': 'Image could not be decoded: {0}',

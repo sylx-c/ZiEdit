@@ -35,8 +35,8 @@ export interface SettingsDialogContext {
   browseSnapshot(defaultPath?: string): Promise<string | null>;
   /** 「编辑与排版」分组的本地字体行：走编辑器已有的「导入本地字体」入口（不另做对话框）。 */
   importLocalFont(): void | Promise<void>;
-  /** 图床摘要卡的「配置图床…」按钮：复用已有的图床配置弹窗。 */
-  openImageHost(): void;
+  /** 图床摘要卡的「配置图床…」按钮：复用已有的图床配置弹窗；返回值落定（面板关闭）后按落盘的最新配置刷新摘要。 */
+  openImageHost(): void | Promise<void>;
   /** 「日志与诊断」分组的关于入口。 */
   openAbout(): void;
   /** 打开时直接展示的分组（未指定时取草稿分组或第一个分组）。 */
@@ -266,7 +266,9 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const imageHostControls = node('div', 'settings-controls');
   const imageHostStatus = node('span', 'settings-status', t(initial.imageHostEnabled ? 'set.ihOn' : 'set.ihOff'));
   const configureImageHost = button('set.ihConfigure');
-  configureImageHost.addEventListener('click', () => ctx.openImageHost());
+  configureImageHost.addEventListener('click', () => {
+    void Promise.resolve(ctx.openImageHost()).then(refreshImageHostStatus);
+  });
   imageHostControls.append(imageHostStatus, configureImageHost);
   imageHostRow.append(node('span', 'settings-label', t('set.ihSummary')), imageHostControls);
   group('markdown', 'set.grpMarkdown',
@@ -706,7 +708,14 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   refreshSnapshot();
   refreshBackup();
   refreshLog();
-  if (initial.imageHostEnabled && canInvoke()) {
+  refreshImageHostStatus();
+  return mask;
+
+  /** 图床摘要以落盘后的最新配置为准：打开设置时读一次，图床专项面板关闭后再读一次（面板里改了开关或凭据）。 */
+  function refreshImageHostStatus(): void {
+    const enabled = ctx.getSettings().imageHostEnabled;
+    imageHostStatus.textContent = t(enabled ? 'set.ihOn' : 'set.ihOff');
+    if (!enabled || !canInvoke()) return;
     try {
       void s3CredentialsStatus().then(status => {
         if (!mask.isConnected) return;
@@ -714,10 +723,8 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       }).catch(() => void 0);
     } catch { /* Web 预览下不触发 */ }
   }
-  return mask;
 
   function credentialSummary(status: S3CredentialStatus): string {
-    if (!initial.imageHostEnabled) return t('set.ihOff');
     const parts = [t('set.ihOn')];
     if (status.corrupted) parts.push(t('set.ihCorrupt'));
     else if (status.locked) parts.push(t('set.ihLocked'));
