@@ -311,8 +311,8 @@ mod tests {
     #[test]
     fn scope_rebuild_and_response() {
         let _scope_guard = SCOPE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("zasset-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        // 夹具放在构建目录下而不是系统临时目录：macOS 的临时目录位于核心系统目录之内，运行期资产授权按设计拒绝它。
+        let dir = crate::paths::storage_test_dir("zasset-test");
         let file = dir.join("test.png");
         std::fs::write(&file, b"png").unwrap();
         let request = || {
@@ -433,10 +433,8 @@ mod tests {
     #[test]
     fn read_does_not_block_allow_reset_and_other_reads() {
         let _scope_guard = SCOPE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("zasset-conc-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let other = std::env::temp_dir().join(format!("zasset-conc-other-{}", std::process::id()));
-        std::fs::create_dir_all(&other).unwrap();
+        let dir = crate::paths::storage_test_dir("zasset-conc");
+        let other = crate::paths::storage_test_dir("zasset-conc-other");
         let big = dir.join("big.png");
         std::fs::write(&big, b"big-png-bytes").unwrap();
         let other_file = other.join("other.png");
@@ -525,8 +523,7 @@ mod tests {
     #[test]
     fn scheduled_reads_run_on_bounded_pool_without_blocking_each_other() {
         let _scope_guard = SCOPE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("zasset-sched-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = crate::paths::storage_test_dir("zasset-sched");
         let big = dir.join("big.png");
         std::fs::write(&big, b"big-png-bytes").unwrap();
         let other_file = dir.join("other.png");

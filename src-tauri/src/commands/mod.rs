@@ -252,7 +252,7 @@ fn forget_linux_clipboard() {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 fn forget_linux_clipboard() {}
 
 #[cfg(any(windows, target_os = "linux"))]

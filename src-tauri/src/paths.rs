@@ -1182,11 +1182,22 @@ mod tests {
             let _ = std::fs::remove_dir_all(&base);
             return;
         }
-        // link/.. 的真实位置是那个系统目录本身，它下面的子目录必须拒绝
         let probe = link.join("..").join("ziedit-probe");
         let probe = probe.to_string_lossy().into_owned();
-        assert!(super::validate_storage_dir(&probe).is_err());
-        assert!(super::validate_document_dir(&probe).is_err());
+        // 类 Unix：link/.. 的真实位置是那个系统目录本身，它下面的子目录必须拒绝。
+        // Windows：系统解析路径时先按字面折叠「链接\..」再处理重解析点，链接\..\x 实际读写的就是链接所在目录下的 x；
+        // 裁决必须与之一致——校验的目录就是实际读写的目录，不能判成系统目录。
+        #[cfg(not(windows))]
+        {
+            assert!(super::validate_storage_dir(&probe).is_err());
+            assert!(super::validate_document_dir(&probe).is_err());
+        }
+        #[cfg(windows)]
+        {
+            let plain = std::fs::canonicalize(&base).unwrap().join("ziedit-probe");
+            assert_eq!(super::validate_storage_dir(&probe).unwrap(), plain);
+            assert!(super::validate_document_dir(&probe).is_ok());
+        }
         // 对照：不经链接的同名路径只是普通目录下的子目录，放行
         let plain = base.join("ziedit-probe");
         assert!(super::validate_storage_dir(plain.to_string_lossy().as_ref()).is_ok());
