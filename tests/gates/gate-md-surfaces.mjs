@@ -205,7 +205,10 @@ try {
       const finish = value => { done = true; cancelAnimationFrame(frameRequest); sampler.disconnect(); sentinel.remove(); resolve(value); };
       const tick = () => {
         frames++; if (node && !node.isConnected) lost = true;
-        if (node?.isConnected) maxDrift = Math.max(maxDrift, Math.abs(node.getBoundingClientRect().top - initial));
+        // 漂移 = 锚点在屏幕上的位移里，滚动位置解释不了的那一部分。平滑滚轮在最后一笔输入之后仍按设计继续减速约 220ms，
+        // 这段位移与滚动位置一一对应，不是阅读位置的跳动；真正的跳动（版面位移、换窗补偿、块高修正）发生在滚动位置不变时，
+        // 同一判据照常量到。取几何与读滚动位置在同一帧内完成。
+        if (node?.isConnected) maxDrift = Math.max(maxDrift, Math.abs((node.getBoundingClientRect().top - initial) + (sc.scrollTop - top)));
         if (${!!process.env.ZIEDIT_MD_TRACE}) {
           const y = node?.getBoundingClientRect().top;
           const neighborhood = [];
