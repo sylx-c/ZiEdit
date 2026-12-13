@@ -68,7 +68,8 @@ function runCheck(name, command, args) {
 }
 
 const startedAll = Date.now();
-const report = { started: new Date().toISOString(), platform: process.platform, sourceBefore: sourceSnapshot(root), checks: [] };
+// kind：发布放行汇总按报告种类核对其内容形态（见 release-acceptance.mjs），工程检查报告自报为 engineering。
+const report = { kind: 'engineering', started: new Date().toISOString(), platform: process.platform, sourceBefore: sourceSnapshot(root), checks: [] };
 const laneResults = await Promise.all(lanes.map(async lane => {
   const results = [];
   for (const [name, command, args] of lane) results.push(await runCheck(name, command, args));
