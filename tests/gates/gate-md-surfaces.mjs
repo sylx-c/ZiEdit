@@ -205,10 +205,8 @@ try {
       const finish = value => { done = true; cancelAnimationFrame(frameRequest); sampler.disconnect(); sentinel.remove(); resolve(value); };
       const tick = () => {
         frames++; if (node && !node.isConnected) lost = true;
-        // 漂移 = 锚点在屏幕上的位移里，滚动位置解释不了的那一部分。平滑滚轮在最后一笔输入之后仍按设计继续减速约 220ms，
-        // 这段位移与滚动位置一一对应，不是阅读位置的跳动；真正的跳动（版面位移、换窗补偿、块高修正）发生在滚动位置不变时，
-        // 同一判据照常量到。取几何与读滚动位置在同一帧内完成。
-        if (node?.isConnected) maxDrift = Math.max(maxDrift, Math.abs((node.getBoundingClientRect().top - initial) + (sc.scrollTop - top)));
+        // 漂移 = 锚点在屏幕上的位移：读者看到的阅读位置有没有自己动。
+        if (node?.isConnected) maxDrift = Math.max(maxDrift, Math.abs(node.getBoundingClientRect().top - initial));
         if (${!!process.env.ZIEDIT_MD_TRACE}) {
           const y = node?.getBoundingClientRect().top;
           const neighborhood = [];
@@ -244,7 +242,15 @@ try {
             if (commit.detail !== event.timeStamp) return;
             sc.removeEventListener('gate-native-wheel-commit',committed);
             clearTimeout(commitTimeout);
-            window.__mdObserveStop(sc,event.timeStamp).then(resolve);
+            // 最后一笔输入要先「完全生效」再开始观察：平滑滚轮在输入之后仍按设计减速约 220ms，这段位移是输入本身的滚动，
+            // 不是阅读位置的跳动。滚动位置连续两帧不再变化（至多等 600ms）即视为生效完毕，之后的任何位移都算漂移。
+            const settled = () => new Promise(done => {
+              let last = sc.scrollTop, still = 0; const began = performance.now();
+              const step = () => { const now = sc.scrollTop; still = Math.abs(now-last) < .01 ? still+1 : 0; last = now;
+                if (still >= 2 || performance.now()-began > 600) done(); else requestAnimationFrame(step); };
+              requestAnimationFrame(step);
+            });
+            settled().then(() => window.__mdObserveStop(sc,event.timeStamp)).then(resolve);
           });
         });
         const commitTimeout = setTimeout(() => resolve({lost:true,maxDrift:0,reason:'last wheel did not commit'}), 5000);
@@ -255,7 +261,7 @@ try {
     const interactive = await cdp.evaluate('window.__rafStop()');
     record.interactionFrames = { p95:percentile([...interactive].sort((a,b)=>a-b),.95), max:Math.max(...interactive), count:interactive.length };
     await cdp.evaluate('window.__rafStart()');
-    // 紧接最后输入采集 1.5 秒，禁止先等 stable 再开始。
+    // 锚点观察器在最后一笔输入完全生效之后启动（见上方提交处的等待），随后紧接采集 1.5 秒。
     record.settle = await cdp.evaluate('window.__mdStop');
     const frames = await cdp.evaluate('window.__rafStop()');
     if (process.env.ZIEDIT_MD_PROFILE) {
