@@ -9,9 +9,12 @@
 //! 全程不记录明文凭据。
 //! 上传前按真实魔数校验（拒绝伪装扩展名、AVIF 与未知格式），默认剥离 EXIF/GPS/XMP
 //! （JPEG 摆正方向后重编码、PNG 重编码、WebP RIFF 块过滤、GIF 块级去注释、SVG 白名单净化）。
+use super::s3_sigv4::{
+    EMPTY_SHA256, SigV4, amz_timestamps_from_unix, build_head_parts, build_put_parts, hex_lower,
+    parse_endpoint, sha256, sigv4_authorization,
+};
 use crate::vault::{
-    S3CredentialStatus, SecretString, Vault, VaultError, VaultRecord, secure_zero,
-    target_fingerprint,
+    S3CredentialStatus, SecretString, Vault, VaultError, VaultRecord, target_fingerprint,
 };
 use image::codecs::gif::GifDecoder;
 use image::codecs::jpeg::{JpegDecoder, JpegEncoder};
@@ -25,7 +28,6 @@ use quick_xml::events::attributes::Attribute;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, Writer};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::io::Cursor;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
@@ -45,156 +47,6 @@ pub const TEST_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_UPLOAD_DIMENSION: u32 = 16384;
 /// 上传解码内存上限
 const MAX_UPLOAD_ALLOC: u64 = 128 * 1024 * 1024;
-/// 空载荷 SHA-256（SigV4 HEAD 探针）
-const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-
-// ── 哈希基元（自研 HMAC-SHA256，零新依赖；sha2 已在依赖面） ──
-
-fn sha256(data: &[u8]) -> [u8; 32] {
-    let mut h = Sha256::new();
-    h.update(data);
-    h.finalize().into()
-}
-
-fn hex_lower(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
-}
-
-/// HMAC-SHA256（RFC 2104，块长 64；超长密钥先哈希）。内部密钥材料在返回前清零。
-fn hmac_sha256(key: &[u8], msg: &[u8]) -> [u8; 32] {
-    const B: usize = 64;
-    let mut k = [0u8; B];
-    if key.len() > B {
-        k[..32].copy_from_slice(&sha256(key));
-    } else {
-        k[..key.len()].copy_from_slice(key);
-    }
-    let (mut ipad, mut opad) = ([0x36u8; B], [0x5cu8; B]);
-    for i in 0..B {
-        ipad[i] ^= k[i];
-        opad[i] ^= k[i];
-    }
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(msg);
-    let ih = inner.finalize();
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(ih);
-    let result = outer.finalize().into();
-    secure_zero(&mut k);
-    secure_zero(&mut ipad);
-    secure_zero(&mut opad);
-    result
-}
-
-// ── AWS Signature Version 4（纯函数，官方向量锁单测） ──
-
-/// SigV4 签名入参：headers 为完整签名头集合（含 host / x-amz-date / 逐案追加头），
-/// 函数内部按名排序；payload_hash 为规范请求末行（S3 生产路径恒 UNSIGNED-PAYLOAD，
-/// 官方向量用实际哈希——两种口径都经此参数覆盖）。
-pub struct SigV4<'a> {
-    pub method: &'a str,
-    pub canonical_uri: &'a str,
-    pub query: &'a str,
-    pub headers: &'a [(String, String)],
-    pub payload_hash: &'a str,
-    pub amz_date: &'a str,
-    pub date_stamp: &'a str,
-    pub region: &'a str,
-    pub service: &'a str,
-    pub access_key: &'a str,
-    pub secret: &'a str,
-}
-
-/// 规范请求（调试与向量断言用）
-pub fn sigv4_canonical_request(r: &SigV4) -> String {
-    let mut hs = r.headers.to_vec();
-    hs.sort_by(|a, b| a.0.cmp(&b.0));
-    let canonical_headers: String = hs.iter().map(|(k, v)| format!("{k}:{v}\n")).collect();
-    let signed_headers = hs
-        .iter()
-        .map(|(k, _)| k.as_str())
-        .collect::<Vec<_>>()
-        .join(";");
-    format!(
-        "{}\n{}\n{}\n{}\n{}\n{}",
-        r.method, r.canonical_uri, r.query, canonical_headers, signed_headers, r.payload_hash
-    )
-}
-
-/// Authorization 头（AWS4-HMAC-SHA256 …）；日期/区域/服务/签名派生键用完即擦。
-pub fn sigv4_authorization(r: &SigV4) -> String {
-    let canonical = sigv4_canonical_request(r);
-    let cr_hash = hex_lower(&sha256(canonical.as_bytes()));
-    let mut signing_key = format!("AWS4{}", r.secret).into_bytes();
-    let mut k_date = hmac_sha256(&signing_key, r.date_stamp.as_bytes());
-    secure_zero(&mut signing_key);
-    let mut k_region = hmac_sha256(&k_date, r.region.as_bytes());
-    let mut k_service = hmac_sha256(&k_region, r.service.as_bytes());
-    let mut k_signing = hmac_sha256(&k_service, b"aws4_request");
-    let sts = format!(
-        "AWS4-HMAC-SHA256\n{}\n{}/{}/{}/aws4_request\n{}",
-        r.amz_date, r.date_stamp, r.region, r.service, cr_hash
-    );
-    let signature = hex_lower(&hmac_sha256(&k_signing, sts.as_bytes()));
-    secure_zero(&mut k_date);
-    secure_zero(&mut k_region);
-    secure_zero(&mut k_service);
-    secure_zero(&mut k_signing);
-    let mut hs = r.headers.to_vec();
-    hs.sort_by(|a, b| a.0.cmp(&b.0));
-    let signed_headers = hs
-        .iter()
-        .map(|(k, _)| k.as_str())
-        .collect::<Vec<_>>()
-        .join(";");
-    format!(
-        "AWS4-HMAC-SHA256 Credential={}/{}/{}/{}/aws4_request, SignedHeaders={}, Signature={}",
-        r.access_key, r.date_stamp, r.region, r.service, signed_headers, signature
-    )
-}
-
-/// SigV4 URI 编码：保留 A-Za-z0-9 - . _ ~；其余按 UTF-8 百分号大写十六进制。
-/// keep_slash=true（对象键路径模式）保留 '/'；false 时 '/' 亦编码（查询值模式）。
-pub fn uri_encode(s: &str, keep_slash: bool) -> String {
-    let mut out = String::with_capacity(s.len());
-    for &b in s.as_bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
-                out.push(b as char)
-            }
-            b'/' if keep_slash => out.push('/'),
-            _ => out.push_str(&format!("%{:02X}", b)),
-        }
-    }
-    out
-}
-
-/// UTC 时间 → x-amz-date（YYYYMMDDTHHMMSSZ）/ date_stamp（YYYYMMDD）。
-/// 手写民用历换算（Howard Hinnant civil_from_days），零时区依赖；本地时区的 {date}
-/// 命名模板由前端生成（Rust 侧只需 UTC 签名时间）。
-pub fn amz_timestamps_from_unix(secs: u64) -> (String, String) {
-    let days = (secs / 86400) as i64;
-    let rem = secs % 86400;
-    let (hh, mm, ss) = (rem / 3600, rem % 3600 / 60, rem % 60);
-    // civil_from_days：1970-03-01 起算的 Era 算法（避免闰年特判表）
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    (
-        format!("{:04}{:02}{:02}T{:02}{:02}{:02}Z", y, m, d, hh, mm, ss),
-        format!("{:04}{:02}{:02}", y, m, d),
-    )
-}
-
 fn now_unix() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -256,7 +108,8 @@ impl ImageHostConfig {
             allow_insecure: settings.s3_allow_insecure,
             public_base_url: settings.public_base_url.trim().to_string(),
             strip_metadata: settings.s3_strip_metadata.unwrap_or(true),
-            key_prefix: settings.s3_prefix.trim_end_matches(['/', '\\']).to_string(),
+            // 与前端 buildObjectKey 同口径：前缀统一剥离首尾 `/` 与 `\`，杜绝拼出 `//键`
+            key_prefix: settings.s3_prefix.trim_matches(['/', '\\']).to_string(),
         }
     }
 
@@ -277,6 +130,67 @@ impl ImageHostConfig {
         }
         Ok(())
     }
+
+    /// 公网基址是公开 URL 与受限取图的唯一根：空或非法 http(s) URL 都无法生成可访问的
+    /// 图片链接，必须在出网之前拒绝（后端兜底；前端弹窗有更友好的本地提示）。
+    fn require_public_base_url(&self) -> Result<(), String> {
+        let parsed = reqwest::Url::parse(&self.public_base_url)
+            .map_err(|_| "E6001:public-base-url".to_string())?;
+        if parsed.scheme() != "https" && parsed.scheme() != "http" {
+            return Err("E6001:public-base-url".into());
+        }
+        if parsed.host_str().is_none() {
+            return Err("E6001:public-base-url".into());
+        }
+        Ok(())
+    }
+}
+
+/// 阿里云 OSS 的 S3 兼容端点（`*.aliyuncs.com`）要求 SigV4 区域名不含 `oss-` 前缀
+/// （scope 形如 /cn-hangzhou/s3/…，写 `oss-cn-hangzhou` 会被直接判 403）。这里在出网前
+/// 拦下并给出去除前缀的明确指引；界面侧（图床弹窗）有同样的前置拦截与本地化文案。
+fn reject_oss_region_prefix(endpoint: &str, region: &str) -> Result<(), String> {
+    let host = parse_endpoint(endpoint)?.host_header;
+    let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
+    let region = region.trim();
+    if host.ends_with("aliyuncs.com") && region.to_ascii_lowercase().starts_with("oss-") {
+        return Err(format!(
+            "E6001:region:阿里云 OSS 的区域名须去掉 oss- 前缀（{region} → {}）",
+            region.trim_start_matches("oss-")
+        ));
+    }
+    Ok(())
+}
+
+/// 预处理可能改写输出格式：旋转 WebP 摆正后转码输出 PNG 时，落盘对象键后缀同步修正为
+/// `.png`，保证对象键扩展名与 Content-Type 严格一致（实际键经 S3PutResult.key 回传前端）。
+fn effective_object_key(key: &str, mime: &str) -> String {
+    let is_png = mime == "image/png";
+    // 对象键可含中文等多字节字符（命名模板带 {name} 时）：切末 5 个字节前先确认落在字符边界上，
+    // 否则 `截图.png` 这类键会在切片处 panic，整次上传失败
+    let at = key.len().saturating_sub(5);
+    if is_png && key.is_char_boundary(at) && key[at..].eq_ignore_ascii_case(".webp") {
+        return format!("{}.png", &key[..at]);
+    }
+    key.to_string()
+}
+
+/// 上传内容的解码与错误映射：有界解码（20 MiB 上限）在分配解码缓冲之前拦截超限输入
+/// ——超限 E6003（带精确字节数），非法 Base64 E6001:content:*（文案与历史口径逐字一致）。
+fn decode_upload_content(encoded: &str) -> Result<Vec<u8>, String> {
+    super::misc::base64_decode_bounded(encoded, MAX_OBJECT_BYTES).map_err(|e| match e {
+        super::misc::Base64DecodeError::TooLarge(bytes) => format!("E6003:{bytes}"),
+        other => format!("E6001:content:{other}"),
+    })
+}
+
+/// 凭据入库前的唯一校验口：先 trim 再判空——手工粘贴的 AK/SK 常带尾随换行或空格，
+/// 原样入库会让签名密钥含不可见字符（用户反复 403 却看不到原因）。
+fn validate_credentials(access_key_id: &str, secret_access_key: &str) -> Result<(), String> {
+    if access_key_id.trim().is_empty() || secret_access_key.trim().is_empty() {
+        return Err("E6001:credentials".into());
+    }
+    Ok(())
 }
 
 fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -449,90 +363,6 @@ fn guarded_client(
     builder.build().map_err(|e| format!("E6004:client:{e}"))
 }
 
-// ── 请求构造（纯函数，测试锁行为） ──
-
-/// 端点解析结果：scheme 与 host[:port]（非默认端口显式保留——Host 头与 URL 必须一致）
-pub struct ParsedEndpoint {
-    pub scheme: String,
-    pub host_header: String,
-    pub is_https: bool,
-}
-
-pub fn parse_endpoint(endpoint: &str) -> Result<ParsedEndpoint, String> {
-    let url = reqwest::Url::parse(endpoint).map_err(|e| format!("E6001:endpoint:{e}"))?;
-    let scheme = url.scheme().to_ascii_lowercase();
-    if scheme != "https" && scheme != "http" {
-        return Err(format!("E6001:endpoint:scheme {scheme}"));
-    }
-    let mut host_header = url.host_str().ok_or("E6001:endpoint:no host")?.to_string();
-    if let Some(p) = url.port() {
-        host_header.push(':');
-        host_header.push_str(&p.to_string());
-    }
-    let is_https = scheme == "https";
-    Ok(ParsedEndpoint {
-        scheme,
-        host_header,
-        is_https,
-    })
-}
-
-/// PUT 请求三要素：完整 URL / Host 头 / 规范 URI（对象键按 SigV4 编码）
-pub fn build_put_parts(
-    endpoint: &str,
-    bucket: &str,
-    key: &str,
-    address_style: &str,
-) -> Result<(String, String, String), String> {
-    let ep = parse_endpoint(endpoint)?;
-    let enc_key = uri_encode(key, true);
-    let bucket_ok = !bucket.is_empty() && !bucket.contains('/') && !bucket.contains('\\');
-    if !bucket_ok {
-        return Err("E6001:bucket".into());
-    }
-    let parts = match address_style {
-        "virtual-host" => {
-            let host = format!("{}.{}", bucket, ep.host_header);
-            (
-                format!("{}://{}/{}", ep.scheme, host, enc_key),
-                host,
-                format!("/{}", enc_key),
-            )
-        }
-        // 默认 path（MinIO/R2/自建端点兼容面最广）
-        _ => (
-            format!("{}://{}/{}/{}", ep.scheme, ep.host_header, bucket, enc_key),
-            ep.host_header,
-            format!("/{}/{}", bucket, enc_key),
-        ),
-    };
-    Ok(parts)
-}
-
-/// 桶级 HEAD 探针三要素（空载荷签名：path 风格 HEAD /{bucket}，virtual-host 风格 HEAD /）。
-fn build_head_parts(
-    endpoint: &str,
-    bucket: &str,
-    address_style: &str,
-) -> Result<(String, String, String), String> {
-    let ep = parse_endpoint(endpoint)?;
-    let bucket_ok = !bucket.is_empty() && !bucket.contains('/') && !bucket.contains('\\');
-    if !bucket_ok {
-        return Err("E6001:bucket".into());
-    }
-    Ok(match address_style {
-        "virtual-host" => {
-            let host = format!("{}.{}", bucket, ep.host_header);
-            (format!("{}://{}/", ep.scheme, host), host, "/".to_string())
-        }
-        _ => (
-            format!("{}://{}/{}", ep.scheme, ep.host_header, bucket),
-            ep.host_header,
-            format!("/{bucket}"),
-        ),
-    })
-}
-
 /// 上传前静态校验（发起任何连接之前拒绝；E6001/E6002/E6003）
 pub fn validate_put(endpoint: &str, allow_insecure: bool, size: usize) -> Result<(), String> {
     let ep = parse_endpoint(endpoint)?;
@@ -554,17 +384,11 @@ pub async fn s3_credentials_save(
     access_key_id: String,
     secret_access_key: String,
 ) -> Result<S3CredentialStatus, String> {
-    // 入参立刻收进离开作用域即擦除的容器：下面任何提前返回都不会把明文留在普通缓冲里原样释放
-    let access_key_id = SecretString::from_bytes(access_key_id.into_bytes());
-    let secret_access_key = SecretString::from_bytes(secret_access_key.into_bytes());
-    let blank = |value: &SecretString| value.expose().bytes().all(|b| b.is_ascii_whitespace());
-    if access_key_id.is_empty()
-        || secret_access_key.is_empty()
-        || blank(&access_key_id)
-        || blank(&secret_access_key)
-    {
-        return Err("E6001:credentials".into());
-    }
+    // 入参先 trim 再判空（validate_credentials 校验与下面的入库使用同一份归一化结果），
+    // 随后立刻收进离开作用域即擦除的容器：任何提前返回都不会把明文留在普通缓冲里原样释放
+    validate_credentials(&access_key_id, &secret_access_key)?;
+    let access_key_id = SecretString::from_bytes(access_key_id.trim().as_bytes().to_vec());
+    let secret_access_key = SecretString::from_bytes(secret_access_key.trim().as_bytes().to_vec());
     let config = ImageHostConfig::load(&settings_path(&app)?)?;
     config.require_s3_target(false)?;
     let record = VaultRecord {
@@ -620,6 +444,8 @@ pub struct S3TestResult {
 pub async fn s3_test_connection(app: tauri::AppHandle) -> Result<S3TestResult, String> {
     let config = ImageHostConfig::load(&settings_path(&app)?)?;
     config.require_s3_target(false)?;
+    // OSS 兼容端点下的 oss- 前缀区域在出网前拦截（含去除前缀的指引）
+    reject_oss_region_prefix(&config.endpoint, &config.region)?;
     validate_put(&config.endpoint, config.allow_insecure, 0)?;
     let (url, host_header, canonical_uri) =
         build_head_parts(&config.endpoint, &config.bucket, &config.style)?;
@@ -693,6 +519,9 @@ pub struct S3PutRequest {
 pub struct S3PutResult {
     pub status: u16,
     pub etag: Option<String>,
+    /// 1.0.2 可选：服务端实际落盘的对象键（旋转 WebP 摆正转 PNG 时后缀已同步修正）；
+    /// 与请求键一致时不回传，前端缺省沿用请求键构造公开 URL。
+    pub key: Option<String>,
 }
 
 /// 阶段标签（dns/connect/tls/write/read/timeout——reqwest 错误面按
@@ -723,24 +552,24 @@ fn response_error(status: u16) -> String {
     format!("{code}:{status}")
 }
 
-/// 对象键形态校验：空段、`.` / `..` 段、尾部斜杠一律拒绝（内核对这类键的请求路径与签名用的
-/// 规范 URI 不一致，或落到前缀之外）；配置了前缀时，键必须落在前缀之下——WebView 传来的键
-/// 不得决定前缀之外的目标。首斜杠容许：前端对带首斜杠的前缀会原样拼出 `/前缀/…`。
-fn validate_object_key(key: &str, prefix: &str) -> Result<(), String> {
-    let body = key.strip_prefix('/').unwrap_or(key);
+/// 对象键形态校验并归一化：键在参与 URL / 规范 URI 拼接之前强制剥离首尾 `/`（前端对带首斜杠
+/// 的前缀会拼出 `/前缀/键`，不归一就会产生 `//键`——客户端签名 URI 与服务端规范化 URI
+/// 不一致会直接 403），再校验非空、无空段、无 `.` / `..` 段；配置了前缀时，键必须落在
+/// 前缀之下——WebView 传来的键不得决定前缀之外的目标。返回归一化后的键供拼接复用。
+fn validate_object_key(key: &str, prefix: &str) -> Result<String, String> {
+    let body = key.trim_matches('/');
     if body.is_empty()
-        || key.ends_with('/')
         || body
             .split('/')
             .any(|segment| segment.is_empty() || segment == "." || segment == "..")
     {
         return Err("E6001:key".into());
     }
-    let prefix = prefix.trim_matches('/');
+    let prefix = prefix.trim_matches(['/', '\\']);
     if !prefix.is_empty() && !body.starts_with(&format!("{prefix}/")) {
         return Err("E6001:key-prefix".into());
     }
-    Ok(())
+    Ok(body.to_string())
 }
 
 #[tauri::command]
@@ -750,12 +579,14 @@ pub async fn s3_put_object(
 ) -> Result<S3PutResult, String> {
     let config = ImageHostConfig::load(&settings_path(&app)?)?;
     config.require_s3_target(true)?;
-    validate_object_key(&req.key, &config.key_prefix)?;
-    let bytes = super::misc::base64_decode(&req.content_base64)
-        .map_err(|e| format!("E6001:content:{e}"))?;
+    // 公网基址与 OSS 区域前缀在出网之前强校验：配置缺陷不产生任何网络动作
+    config.require_public_base_url()?;
+    reject_oss_region_prefix(&config.endpoint, &config.region)?;
+    let key = validate_object_key(&req.key, &config.key_prefix)?;
+    let bytes = decode_upload_content(&req.content_base64)?;
     validate_put(&config.endpoint, config.allow_insecure, bytes.len())?;
     let (url, host_header, canonical_uri) =
-        build_put_parts(&config.endpoint, &config.bucket, &req.key, &config.style)?;
+        build_put_parts(&config.endpoint, &config.bucket, &key, &config.style)?;
     // 先过端点安全防线（云元数据 / 链路本地 / 禁网段），再校验内容、取凭据：被禁端点无论凭据与内容如何一律 E6009
     let (host, addrs) = resolve_target(&url, REQ_TIMEOUT).await?;
     let vault = Vault::new(&app).map_err(|e| format!("E6011:{e}"))?;
@@ -767,6 +598,21 @@ pub async fn s3_put_object(
     if prepared.bytes.len() > MAX_OBJECT_BYTES {
         return Err(format!("E6003:{}", prepared.bytes.len()));
     }
+    // 预处理改写输出格式（旋转 WebP 摆正转 PNG）时，落盘键与请求三要素按实际键重算
+    let effective_key = effective_object_key(&key, prepared.mime);
+    let (url, host_header, canonical_uri) = if effective_key == key {
+        (url, host_header, canonical_uri)
+    } else {
+        build_put_parts(
+            &config.endpoint,
+            &config.bucket,
+            &effective_key,
+            &config.style,
+        )?
+    };
+    // PUT 用载荷真实十六进制小写 SHA-256（不再 UNSIGNED-PAYLOAD）：五家 S3 兼容服务商
+    // 100% 支持，明文 HTTP 内网与严格网关下也不拒收，并附带端到端防篡改校验。
+    let payload_hash = hex_lower(&sha256(&prepared.bytes));
     let client = guarded_client(&host, &addrs, REQ_TIMEOUT, REQ_TIMEOUT)?;
     let (amz_date, date_stamp) = amz_timestamps_from_unix(now_unix());
     let auth = sigv4_authorization(&SigV4 {
@@ -775,10 +621,10 @@ pub async fn s3_put_object(
         query: "",
         headers: &[
             ("host".into(), host_header),
-            ("x-amz-content-sha256".into(), "UNSIGNED-PAYLOAD".into()),
+            ("x-amz-content-sha256".into(), payload_hash.clone()),
             ("x-amz-date".into(), amz_date.clone()),
         ],
-        payload_hash: "UNSIGNED-PAYLOAD",
+        payload_hash: &payload_hash,
         amz_date: &amz_date,
         date_stamp: &date_stamp,
         region: &config.region,
@@ -790,7 +636,7 @@ pub async fn s3_put_object(
         .put(&url)
         .header("Authorization", auth)
         .header("x-amz-date", &amz_date)
-        .header("x-amz-content-sha256", "UNSIGNED-PAYLOAD")
+        .header("x-amz-content-sha256", &payload_hash)
         .header(reqwest::header::CONTENT_TYPE, prepared.mime)
         .body(prepared.bytes)
         .send()
@@ -805,7 +651,12 @@ pub async fn s3_put_object(
         .get(reqwest::header::ETAG)
         .and_then(|v| v.to_str().ok())
         .map(|s| s.trim_matches('"').to_string());
-    Ok(S3PutResult { status, etag })
+    // 实际落盘键仅在与请求键不一致（后缀已被修正）时回传；前端优先用它构造公开 URL
+    Ok(S3PutResult {
+        status,
+        etag,
+        key: (effective_key != key).then_some(effective_key),
+    })
 }
 
 // ── 读侧命令（普通 HTTPS GET + 磁盘缓存；非 S3 API，无签名） ──
@@ -1742,177 +1593,6 @@ mod tests {
         assert_eq!(response_error(500), "E6005:500");
     }
 
-    /// AWS General Reference 官方示例（sigv4-signed-request-examples）：
-    /// GET https://iam.amazonaws.com/?Action=ListUsers&Version=2010-05-08 全量锁——
-    /// 规范请求哈希 / 最终签名两段均为官方发布值。
-    #[test]
-    fn sigv4_official_iam_vector() {
-        let headers = vec![
-            (
-                "content-type".to_string(),
-                "application/x-www-form-urlencoded; charset=utf-8".to_string(),
-            ),
-            ("host".to_string(), "iam.amazonaws.com".to_string()),
-            ("x-amz-date".to_string(), "20150830T123600Z".to_string()),
-        ];
-        let r = SigV4 {
-            method: "GET",
-            canonical_uri: "/",
-            query: "Action=ListUsers&Version=2010-05-08",
-            headers: &headers,
-            payload_hash: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-            amz_date: "20150830T123600Z",
-            date_stamp: "20150830",
-            region: "us-east-1",
-            service: "iam",
-            access_key: "AKIDEXAMPLE",
-            secret: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
-        };
-        // 规范请求与待签串的官方发布哈希（两中间值一并对锁——签名碰撞时中间值定位错误层）
-        let canonical = sigv4_canonical_request(&r);
-        assert_eq!(
-            hex_lower(&sha256(canonical.as_bytes())),
-            "f536975d06c0309214f805bb90ccff089219ecd68b2577efef23edd43b7e1a59",
-            "canonical request hash (official)"
-        );
-        let auth = sigv4_authorization(&r);
-        assert!(
-            auth.ends_with(
-                ", Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7"
-            ),
-            "official signature, got: {auth}"
-        );
-        assert!(auth.starts_with(
-            "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request, SignedHeaders=content-type;host;x-amz-date,"
-        ));
-    }
-
-    /// 生产签名面冻结向量（S3 PUT + UNSIGNED-PAYLOAD，本仓 s3_put_object 实际头集）：
-    /// 输入构造与官方向量同一实现路径，期望值经独立 Python 参照实现（同规范步骤、
-    /// 官方向量校准）冻结；path 风格 / virtual-host 风格 / 含中文与空格对象键三形。
-    #[test]
-    fn sigv4_s3_put_frozen_vectors() {
-        let sign_put = |uri: &str, host: &str| {
-            let headers = vec![
-                ("host".to_string(), host.to_string()),
-                (
-                    "x-amz-content-sha256".to_string(),
-                    "UNSIGNED-PAYLOAD".to_string(),
-                ),
-                ("x-amz-date".to_string(), "20261017T083000Z".to_string()),
-            ];
-            sigv4_authorization(&SigV4 {
-                method: "PUT",
-                canonical_uri: uri,
-                query: "",
-                headers: &headers,
-                payload_hash: "UNSIGNED-PAYLOAD",
-                amz_date: "20261017T083000Z",
-                date_stamp: "20261017",
-                region: "cn-north-1",
-                service: "s3",
-                access_key: "AKIDEXAMPLE",
-                secret: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
-            })
-        };
-        assert!(
-            sign_put(
-                "/ZiEdit-bucket/2026-10-17/e3b0c44298fc.png",
-                "s3.example.local"
-            )
-            .ends_with(
-                "Signature=88bf04a7bf30705c6b436e5f5fd99251a2e6e1a64d8f8df2705b6de6d8acce44"
-            )
-        );
-        assert!(
-            sign_put(
-                "/img/2026-10-17/e3b0c44298fc.png",
-                "ZiEdit-bucket.s3.example.local"
-            )
-            .ends_with(
-                "Signature=0329ab41fc59482126a04dacf40a7643e5113077bab4c76be6aaae517f3712dc"
-            )
-        );
-        assert!(
-            sign_put(
-                "/ZiEdit-bucket/img/2026-10-17/%E6%88%AA%E5%9B%BE%20A.png",
-                "s3.example.local"
-            )
-            .ends_with(
-                "Signature=ddd6e68abcae9e90a42a510a44bafc8dd5f4e6670e539cbcb33e8303ed252c1d"
-            )
-        );
-    }
-
-    #[test]
-    fn uri_encode_sigv4_rules() {
-        // 非保留字符原样；空格 %20（非 '+'）；UTF-8 百分号大写；斜杠按模式
-        assert_eq!(uri_encode("aA1-._~", true), "aA1-._~");
-        assert_eq!(uri_encode("a b", true), "a%20b");
-        assert_eq!(uri_encode("截图 A.png", true), "%E6%88%AA%E5%9B%BE%20A.png");
-        assert_eq!(
-            uri_encode("img/截图.png", true),
-            "img/%E6%88%AA%E5%9B%BE.png"
-        );
-        assert_eq!(uri_encode("a/b", false), "a%2Fb");
-    }
-
-    #[test]
-    fn amz_timestamps_civil_calendar() {
-        // 期望值经 Python datetime（权威时区库）核对：纪元 / 闰日 / 2100 世纪非闰年
-        assert_eq!(
-            amz_timestamps_from_unix(0),
-            ("19700101T000000Z".into(), "19700101".into())
-        );
-        assert_eq!(
-            amz_timestamps_from_unix(951782400),
-            ("20000229T000000Z".into(), "20000229".into())
-        );
-        assert_eq!(
-            amz_timestamps_from_unix(4102444800),
-            ("21000101T000000Z".into(), "21000101".into())
-        );
-    }
-
-    #[test]
-    fn build_put_parts_styles_and_port() {
-        // path 风格（默认）：bucket 进路径
-        let (url, host, cu) = build_put_parts(
-            "https://s3.example.local",
-            "bucket",
-            "2026-10-17/ab.png",
-            "path",
-        )
-        .unwrap();
-        assert_eq!(url, "https://s3.example.local/bucket/2026-10-17/ab.png");
-        assert_eq!(host, "s3.example.local");
-        assert_eq!(cu, "/bucket/2026-10-17/ab.png");
-        // virtual-host：bucket 进 host
-        let (url, host, cu) = build_put_parts(
-            "https://s3.example.local",
-            "bucket",
-            "2026-10-17/ab.png",
-            "virtual-host",
-        )
-        .unwrap();
-        assert_eq!(url, "https://bucket.s3.example.local/2026-10-17/ab.png");
-        assert_eq!(host, "bucket.s3.example.local");
-        assert_eq!(cu, "/2026-10-17/ab.png");
-        // 非默认端口：Host 头与 URL 一致携带
-        let (url, host, _) =
-            build_put_parts("http://minio.local:9000", "b", "k.png", "path").unwrap();
-        assert_eq!(url, "http://minio.local:9000/b/k.png");
-        assert_eq!(host, "minio.local:9000");
-        // 对象键非 ASCII：URL 与规范 URI 同用 SigV4 编码
-        let (url, _, cu) =
-            build_put_parts("https://s3.example.local", "b", "截图 A.png", "path").unwrap();
-        assert_eq!(url, "https://s3.example.local/b/%E6%88%AA%E5%9B%BE%20A.png");
-        assert_eq!(cu, "/b/%E6%88%AA%E5%9B%BE%20A.png");
-        // 非法 bucket（空 / 含路径分隔符）拒绝
-        assert!(build_put_parts("https://s3.example.local", "", "k", "path").is_err());
-        assert!(build_put_parts("https://s3.example.local", "a/b", "k", "path").is_err());
-    }
-
     #[test]
     fn validate_put_guards_before_connection() {
         // E6002：明文 http 未豁免（校验发生在任何网络动作之前——纯函数即证明）
@@ -2162,6 +1842,25 @@ mod tests {
         .unwrap();
         assert!(!ImageHostConfig::load(&path).unwrap().strip_metadata);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// S3PutResult 的 key 字段序列化为 camelCase（与前端 S3PutResult.key 同名）
+    #[test]
+    fn s3_put_result_serializes_optional_key() {
+        let json = serde_json::to_value(S3PutResult {
+            status: 200,
+            etag: Some("abc".into()),
+            key: Some("img/a.png".into()),
+        })
+        .unwrap();
+        assert_eq!(json["key"], "img/a.png");
+        let json = serde_json::to_value(S3PutResult {
+            status: 200,
+            etag: None,
+            key: None,
+        })
+        .unwrap();
+        assert!(json.get("key").is_some_and(|v| v.is_null()));
     }
 
     #[test]
@@ -2479,6 +2178,46 @@ mod tests {
             .len()
     }
 
+    /// 带 EXIF Orientation 的 WebP 夹具：普通 VP8L 包成 VP8X + EXIF（TIFF IFD 携带 Orientation）。
+    fn webp_with_orientation(plain: &[u8], orientation: u16) -> Vec<u8> {
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(b"II");
+        tiff.extend_from_slice(&42u16.to_le_bytes());
+        tiff.extend_from_slice(&8u32.to_le_bytes());
+        tiff.extend_from_slice(&1u16.to_le_bytes());
+        tiff.extend_from_slice(&0x0112u16.to_le_bytes());
+        tiff.extend_from_slice(&3u16.to_le_bytes());
+        tiff.extend_from_slice(&1u32.to_le_bytes());
+        tiff.extend_from_slice(&orientation.to_le_bytes());
+        tiff.extend_from_slice(&0u16.to_le_bytes());
+        tiff.extend_from_slice(&0u32.to_le_bytes());
+        // WebP RIFF 的 EXIF 块数据是裸 TIFF（无 JPEG APP1 的 "Exif\0\0" 前缀）——
+        // image 0.25 的 Orientation::from_exif_chunk 直接按 TIFF 魔数解析
+        webp_with_exif(plain, &tiff)
+    }
+
+    /// 旋转 WebP 摆正后转码输出 PNG（image 0.25 仅支持无损 WebP 编码，转码是唯一
+    /// 摆正路径），落盘键后缀同步修正为 .png；未启用剥离时保持 .webp 不转码。
+    #[test]
+    fn rotated_webp_transcodes_to_png_and_key_suffix_syncs() {
+        let plain = webp_fixture(4, 2);
+        let tagged = webp_with_orientation(&plain, 6);
+        let prepared = prepare_upload(&tagged, true).unwrap();
+        assert_eq!(prepared.mime, "image/png", "orientation 6 必须转码 PNG");
+        let decoded = image::load_from_memory(&prepared.bytes).unwrap();
+        assert_eq!(decoded.dimensions(), (2, 4), "摆正后宽高互换");
+        assert_eq!(
+            effective_object_key("img/2026-12-13/shot.webp", prepared.mime),
+            "img/2026-12-13/shot.png"
+        );
+        let kept = prepare_upload(&tagged, false).unwrap();
+        assert_eq!(kept.mime, "image/webp", "关闭剥离：不转码、键不变");
+        assert_eq!(
+            effective_object_key("img/shot.webp", kept.mime),
+            "img/shot.webp"
+        );
+    }
+
     #[test]
     fn gif_comment_removal_preserves_all_frames() {
         let tagged = gif_with_comment();
@@ -2572,12 +2311,15 @@ mod tests {
     }
 
     #[test]
-    fn object_key_must_stay_inside_configured_prefix() {
-        assert_eq!(validate_object_key("img/2026/ab.png", "img/"), Ok(()));
+    fn object_key_is_normalized_and_stays_inside_configured_prefix() {
+        assert_eq!(
+            validate_object_key("img/2026/ab.png", "img/"),
+            Ok("img/2026/ab.png".into())
+        );
         assert_eq!(
             validate_object_key("/img/2026/ab.png", "/img/"),
-            Ok(()),
-            "带首斜杠的前缀照常通过"
+            Ok("img/2026/ab.png".into()),
+            "键与前缀的首尾斜杠统一剥离后再比对"
         );
         assert_eq!(
             validate_object_key("notes/ab.png", "img"),
@@ -2592,9 +2334,152 @@ mod tests {
             Err("E6001:key".into())
         );
         assert_eq!(
+            validate_object_key("///", "img"),
+            Err("E6001:key".into()),
+            "剥离首尾斜杠后为空仍拒绝"
+        );
+        assert_eq!(
             validate_object_key("index.html", ""),
-            Ok(()),
+            Ok("index.html".into()),
             "未配置前缀：只约束形态"
+        );
+    }
+
+    /// 阿里云 OSS 兼容端点下 `oss-` 前缀区域在出网前拦截，提示去除前缀；其余端点不受限
+    #[test]
+    fn oss_endpoints_reject_oss_prefixed_region() {
+        let err =
+            reject_oss_region_prefix("https://s3.oss-cn-hangzhou.aliyuncs.com", "oss-cn-hangzhou")
+                .unwrap_err();
+        assert!(err.starts_with("E6001:region:"), "{err}");
+        assert!(
+            err.contains("cn-hangzhou"),
+            "提示须包含去除前缀的指引：{err}"
+        );
+        assert!(err.contains("oss-"), "{err}");
+        // region 形态合法（无前缀）即放行
+        reject_oss_region_prefix("https://s3.oss-cn-hangzhou.aliyuncs.com", "cn-hangzhou").unwrap();
+        // 非 aliyuncs 端点（自建 MinIO 等）不做该约束
+        reject_oss_region_prefix("http://192.168.1.10:9000", "oss-cn-hangzhou").unwrap();
+        // 端点非法按端点错误报（不掩盖成 region 错误）
+        assert!(
+            reject_oss_region_prefix("https://bad/bucket", "oss-x")
+                .unwrap_err()
+                .starts_with("E6001:endpoint:")
+        );
+    }
+
+    /// 公网基址空 / 非法 http(s) 一律 E6001:public-base-url（上传出网前拦截）
+    #[test]
+    fn public_base_url_must_be_valid_http_url() {
+        let mut config = test_config("https://s3.example.local");
+        config.public_base_url = "".into();
+        assert_eq!(
+            config.require_public_base_url(),
+            Err("E6001:public-base-url".into())
+        );
+        config.public_base_url = "cdn.example.local".into();
+        assert_eq!(
+            config.require_public_base_url(),
+            Err("E6001:public-base-url".into())
+        );
+        config.public_base_url = "ftp://cdn.example.local".into();
+        assert_eq!(
+            config.require_public_base_url(),
+            Err("E6001:public-base-url".into())
+        );
+        config.public_base_url = "https://cdn.example.local/base/".into();
+        config.require_public_base_url().unwrap();
+    }
+
+    /// 旋转 WebP 摆正后转码输出 PNG：落盘键后缀同步修正为 `.png`，其余 MIME/键组合原样保留
+    #[test]
+    fn rotated_webp_key_suffix_syncs_to_png() {
+        assert_eq!(
+            effective_object_key("img/2026-12-13/shot.webp", "image/png"),
+            "img/2026-12-13/shot.png"
+        );
+        assert_eq!(
+            effective_object_key("img/2026-12-13/SHOT.WEBP", "image/png"),
+            "img/2026-12-13/SHOT.png",
+            "扩展名比对不区分大小写，替换保留原干"
+        );
+        // 非 PNG 输出（正常 WebP 过滤）或非 webp 键：原样保留
+        assert_eq!(
+            effective_object_key("img/a.webp", "image/webp"),
+            "img/a.webp"
+        );
+        assert_eq!(effective_object_key("img/a.png", "image/png"), "img/a.png");
+    }
+
+    /// 对象键含多字节字符：末 5 字节落在字符中间时不得 panic，键原样保留；`.webp` 后缀前是中文时照常改名
+    #[test]
+    fn object_key_with_multibyte_chars_never_panics() {
+        for key in [
+            "img/截图.png",
+            "截图.png",
+            "图.png",
+            "报告集.jpeg",
+            "截图",
+            "图",
+        ] {
+            assert_eq!(effective_object_key(key, "image/png"), key, "{key}");
+        }
+        assert_eq!(
+            effective_object_key("img/截图.webp", "image/png"),
+            "img/截图.png"
+        );
+        assert_eq!(effective_object_key("截图.WEBP", "image/png"), "截图.png");
+    }
+
+    /// 有界解码错误映射：超限 E6003（带精确解码字节数、零解码分配——判定顺序由
+    /// misc 侧单测锁定），非法 Base64 E6001:content:* 文案与历史口径逐字一致
+    #[test]
+    fn upload_content_decode_maps_bounded_errors() {
+        // 超过 20 MiB 编码上限：估计解码字节数进 E6003（零分配路径）
+        let max_encoded = MAX_OBJECT_BYTES.div_ceil(3) * 4;
+        let oversized = "A".repeat(max_encoded + 4);
+        let err = decode_upload_content(&oversized).unwrap_err();
+        assert!(err.starts_with("E6003:"), "{err}");
+        assert_eq!(
+            err,
+            format!("E6003:{}", (max_encoded + 4) / 4 * 3),
+            "估计解码字节数 = 编码长度/4*3"
+        );
+        // 恰好 20 MiB 的合法编码（尾块 1 个填充位）放行
+        let fit = format!("{}=", "A".repeat(max_encoded - 1));
+        assert_eq!(fit.len(), max_encoded);
+        let decoded = decode_upload_content(&fit).unwrap();
+        assert_eq!(decoded.len(), MAX_OBJECT_BYTES);
+        // 非法 Base64：字符集 / 长度 / 填充三类文案与 misc::base64_decode 一致
+        assert_eq!(
+            decode_upload_content("abc").unwrap_err(),
+            "E6001:content:length 3 not multiple of 4"
+        );
+        assert!(
+            decode_upload_content("a!*c")
+                .unwrap_err()
+                .starts_with("E6001:content:invalid base64 character")
+        );
+        assert_eq!(
+            decode_upload_content("=abc").unwrap_err(),
+            "E6001:content:misplaced padding"
+        );
+        // 空载荷合法（HEAD 探针之外，PUT 空内容同样可解码）
+        assert_eq!(decode_upload_content("").unwrap(), Vec::<u8>::new());
+    }
+
+    /// 凭据入库前 trim：尾随换行 / 空白清理后才判空；纯空白等同未填写
+    #[test]
+    fn credentials_are_trimmed_before_validation() {
+        assert!(validate_credentials("AKID", "sk\n").is_ok());
+        assert_eq!(
+            validate_credentials("AKID", "  \r\n "),
+            Err("E6001:credentials".into())
+        );
+        assert_eq!(
+            validate_credentials("", "sk"),
+            Err("E6001:credentials".into())
         );
     }
 

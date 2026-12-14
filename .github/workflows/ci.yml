@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   frontend:
-    name: 前端（tsc + vitest）
+    name: 前端（tsc + vitest + lint 基线 + 构建预算）
     strategy:
       fail-fast: false
       matrix:
@@ -39,8 +39,13 @@ jobs:
       - run: npm run typecheck
       - run: npm run typecheck:test
       - run: npm run lint
+      # 存量 warning 基线门禁：任何净增 warning 直接阻断（scripts/lint-baseline.json 为上限台账）
+      - run: npm run lint:baseline
       - run: npm test
-      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/bundle-budget.test.mjs scripts/verify-installer-licenses.test.mjs scripts/verify-deb-licenses.test.mjs scripts/cleanup-ci-failures.test.mjs scripts/verify-public-hygiene.test.mjs scripts/work-dir.test.mjs
+      # 生产构建 + 真实体积预算：PR 上就验证首屏/语言分片不超预算，不等到发版构建
+      - run: npm run build
+      - run: node scripts/bundle-budget.mjs
+      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/bundle-budget.test.mjs scripts/check-lint-baseline.test.mjs scripts/verify-installer-licenses.test.mjs scripts/verify-deb-licenses.test.mjs scripts/cleanup-ci-failures.test.mjs scripts/verify-public-hygiene.test.mjs scripts/work-dir.test.mjs
 
   rust:
     name: Rust（test + clippy -D warnings + fmt）

@@ -126,6 +126,18 @@ fn owned_backup_name(name: &str) -> bool {
         && !original.is_empty()
 }
 
+/// 备份文件名的归属前缀 `{16位hex}.{原文件名}.`：滚动备份与快照列举共用同一算法——
+/// 谁生成的备份谁能列出。原文件路径按字符串哈希（DefaultHasher 固定键，跨运行稳定）。
+fn backup_prefix(path: &Path) -> String {
+    let mut h = DefaultHasher::new();
+    path.to_string_lossy().hash(&mut h);
+    let name = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    format!("{:016x}.{name}.", h.finish())
+}
+
 /// 滚动备份核心（纯函数便于单测）：把 path 当前内容复制为 <dir>/<hash>.<name>.1.bak，
 /// 旧 .k 依次右移，超出 keep 的淘汰；path 不存在或 keep=0 不动。
 /// 失败安全：新一份先落到同目录临时文件（复制失败时既有备份链原封不动——keep=1 时不会只剩
@@ -137,14 +149,8 @@ pub(crate) fn backup_roll_to(dir: &Path, path: &Path, keep: u32) -> Result<(), Z
         return Ok(());
     }
     std::fs::create_dir_all(dir).map_err(|e| ZiEditError::Msg(format!("backup dir: {e}")))?;
-    let mut h = DefaultHasher::new();
-    path.to_string_lossy().hash(&mut h);
-    let tag = format!("{:016x}", h.finish());
-    let name = path
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let bak = |k: u32| dir.join(format!("{}.{}.{}.bak", tag, name, k));
+    let prefix = backup_prefix(path);
+    let bak = |k: u32| dir.join(format!("{prefix}{k}.bak"));
     // 临时名（k=0 + .tmp）不匹配 owned_backup_name：清空备份不会误删，也不会被当成一份备份；
     // 固定名让中断遗留的临时文件在下一次滚动时被覆盖带走
     let tmp = bak(0).with_extension("bak.tmp");
@@ -187,6 +193,136 @@ pub(crate) fn backup_roll_to(dir: &Path, path: &Path, keep: u32) -> Result<(), Z
         let _ = std::fs::remove_file(&tmp);
     }
     rotated
+}
+
+/// 本地历史快照：滚动备份文件 `{16hex}.{原名}.{k}.bak` 映射出的一条只读记录
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupSnapshotInfo {
+    /// 滚动代次（1 = 最近一次写前版本）
+    pub index: u32,
+    /// 快照文件路径（生效备份目录内）
+    pub backup_path: String,
+    pub size_bytes: u64,
+    /// 快照文件修改时间（Unix 毫秒；取不到为 0）
+    pub modified_ms: u64,
+}
+
+/// 快照读取上限：与编辑缓冲同口径（超限快照只留在磁盘，不读入内存）
+pub const SNAPSHOT_READ_LIMIT: u64 = READ_ALL_LIMIT;
+
+/// 列举 `dir` 里归属 `path` 的备份快照：只看一层目录，不跟随符号链接，只认本应用命名的普通文件——
+/// 自定义备份目录里用户自己的 .bak 一律不返回。按修改时间倒序、同时间按代次升序；目录不存在视为没有快照。
+fn list_snapshots_in(dir: &Path, path: &Path) -> Result<Vec<BackupSnapshotInfo>, ZiEditError> {
+    let prefix = backup_prefix(path);
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(ZiEditError::ctx("backup dir", e)),
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(k) = name
+            .strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix(".bak"))
+        else {
+            continue;
+        };
+        if !owned_backup_name(&name) {
+            continue;
+        }
+        // file_type / metadata 都不跟随符号链接：指向目录外文件的链接不被当成快照
+        let (Ok(file_type), Ok(meta)) = (entry.file_type(), entry.metadata()) else {
+            continue;
+        };
+        let Ok(index) = k.parse::<u32>() else {
+            continue;
+        };
+        if !file_type.is_file() || index == 0 {
+            continue;
+        }
+        out.push(BackupSnapshotInfo {
+            index,
+            backup_path: dir.join(&name).to_string_lossy().into_owned(),
+            size_bytes: meta.len(),
+            modified_ms: meta.modified().map(system_time_millis).unwrap_or(0),
+        });
+    }
+    out.sort_by(|a, b| {
+        b.modified_ms
+            .cmp(&a.modified_ms)
+            .then(a.index.cmp(&b.index))
+    });
+    Ok(out)
+}
+
+/// 读取一份归属 `target` 的快照文本（只读预览 / 恢复确认用）。三重校验：
+/// 1. `backup_path` 规范化后的父目录必须正好是规范化后的 `dir`（拦截 `..` 与符号链接越界读任意文件）；
+/// 2. 文件名是本应用命名且归属 `target`；
+/// 3. 体积不超过编辑缓冲上限（超限不读入内存）。
+fn read_snapshot_in(dir: &Path, target: &Path, backup_path: &Path) -> Result<String, ZiEditError> {
+    let dir = std::fs::canonicalize(dir).map_err(|e| ZiEditError::ctx("backup dir", e))?;
+    let file =
+        std::fs::canonicalize(backup_path).map_err(|e| ZiEditError::ctx("backup snapshot", e))?;
+    let name = file
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if file.parent() != Some(dir.as_path())
+        || !owned_backup_name(&name)
+        || !name.starts_with(&backup_prefix(target))
+    {
+        return Err(ZiEditError::Msg(
+            "BACKUP_NOT_OWNED: snapshot does not belong to this file".into(),
+        ));
+    }
+    let meta = std::fs::metadata(&file)?;
+    if meta.len() > SNAPSHOT_READ_LIMIT {
+        return Err(ZiEditError::TooLarge);
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    std::fs::File::open(&file)?
+        .take(SNAPSHOT_READ_LIMIT + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > SNAPSHOT_READ_LIMIT {
+        return Err(ZiEditError::TooLarge);
+    }
+    let encoding_name = encoding::detect(&file)
+        .map_err(|e| ZiEditError::Msg(e.to_string()))?
+        .name;
+    let (text, _) = encoding::decode(&bytes, &encoding_name);
+    Ok(text)
+}
+
+/// 列出某个文件的本地历史快照（滚动备份映射；只读）。目录不存在或没有备份返回空数组。
+#[tauri::command]
+pub async fn backup_list_for_file(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<Vec<BackupSnapshotInfo>, ZiEditError> {
+    crate::paths::reject_device_path(&path)?;
+    let dir = backups_dir(&app);
+    tauri::async_runtime::spawn_blocking(move || list_snapshots_in(&dir, Path::new(&path)))
+        .await
+        .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// 只读读取一份快照的文本内容（预览 / 恢复确认用）；只接受本应用为 `target_path` 生成的备份。
+#[tauri::command]
+pub async fn backup_read_snapshot(
+    app: tauri::AppHandle,
+    target_path: String,
+    backup_path: String,
+) -> Result<String, ZiEditError> {
+    crate::paths::reject_device_path(&target_path)?;
+    crate::paths::reject_device_path(&backup_path)?;
+    let dir = backups_dir(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        read_snapshot_in(&dir, Path::new(&target_path), Path::new(&backup_path))
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 读取全文件为文本（编辑缓冲用；超出上限报错）。async + spawn_blocking：
@@ -595,33 +731,92 @@ pub fn base64_encode(data: &[u8]) -> String {
     out
 }
 
+/// 有界 base64 解码的拒绝原因。`TooLarge` 的两个变体载荷都在分配解码缓冲之前得出。
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Base64DecodeError {
+    /// 编码长度不是 4 的倍数
+    InvalidLength(usize),
+    /// 解码后字节数超过上限（估计值或精确值）
+    TooLarge(usize),
+    /// 字符集或填充非法（文案与历史错误串逐字一致）
+    Invalid(String),
+}
+
+impl std::fmt::Display for Base64DecodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InvalidLength(len) => write!(f, "length {len} not multiple of 4"),
+            Self::TooLarge(bytes) => write!(f, "decoded size {bytes} exceeds the limit"),
+            Self::Invalid(reason) => f.write_str(reason),
+        }
+    }
+}
+
 /// base64 标准解码（自研实现，与 base64_encode 互逆；图床上传路径专用——
 /// 前端 FileReader 读图为 base64 过 IPC，Rust 侧解码后走 s3_put_object）。
 /// 严格校验：非法字符 / 长度非 4 倍数 / 填充位后仍有数据均报错（防静默截断）。
+/// 不设上限；IPC 入口一律改走 [`base64_decode_bounded`]。
 pub fn base64_decode(s: &str) -> Result<Vec<u8>, String> {
-    fn val(c: u8) -> Result<u32, String> {
+    base64_decode_bounded(s, usize::MAX).map_err(|e| e.to_string())
+}
+
+/// 有界 base64 标准解码：IPC 传入的编码串先过上限预检，再分配解码缓冲——
+/// 超限输入不产生任何解码分配。旧路径先全量解码再查上限，渲染层异常传入超大载荷时
+/// 峰值占用翻倍。判定顺序：
+/// 1. 空串 → 空；
+/// 2. 长度非 4 的倍数 → `InvalidLength`；
+/// 3. 编码长度超过 `max_decoded_bytes.div_ceil(3) * 4` → `TooLarge`（估计解码字节数）；
+/// 4. 按尾块填充算出精确解码长度，超上限 → `TooLarge`（精确值）；
+/// 5. 校验填充位置与字符集，按精确长度一次预分配后解码。
+pub(crate) fn base64_decode_bounded(
+    input: &str,
+    max_decoded_bytes: usize,
+) -> Result<Vec<u8>, Base64DecodeError> {
+    fn val(c: u8) -> Result<u32, Base64DecodeError> {
         match c {
             b'A'..=b'Z' => Ok((c - b'A') as u32),
             b'a'..=b'z' => Ok((c - b'a') as u32 + 26),
             b'0'..=b'9' => Ok((c - b'0') as u32 + 52),
             b'+' => Ok(62),
             b'/' => Ok(63),
-            _ => Err(format!("invalid base64 character: {}", c as char)),
+            _ => Err(Base64DecodeError::Invalid(format!(
+                "invalid base64 character: {}",
+                c as char
+            ))),
         }
     }
-    let bytes = s.as_bytes();
-    if !bytes.len().is_multiple_of(4) {
-        return Err(format!("length {} not multiple of 4", bytes.len()));
+    let bytes = input.as_bytes();
+    if bytes.is_empty() {
+        return Ok(Vec::new());
     }
-    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for (ci, chunk) in bytes.chunks(4).enumerate() {
+    if !bytes.len().is_multiple_of(4) {
+        return Err(Base64DecodeError::InvalidLength(bytes.len()));
+    }
+    if bytes.len() > max_decoded_bytes.div_ceil(3).saturating_mul(4) {
+        return Err(Base64DecodeError::TooLarge(bytes.len() / 4 * 3));
+    }
+    // 填充只可能出现在尾块：末 4 字节足以定出精确解码长度
+    let tail = &bytes[bytes.len() - 4..];
+    let tail_pad = tail.iter().rev().take_while(|&&c| c == b'=').count();
+    if tail_pad > 2 || tail[..4 - tail_pad].contains(&b'=') {
+        return Err(Base64DecodeError::Invalid("misplaced padding".into()));
+    }
+    let decoded_len = bytes.len() / 4 * 3 - tail_pad;
+    if decoded_len > max_decoded_bytes {
+        return Err(Base64DecodeError::TooLarge(decoded_len));
+    }
+    let mut out = Vec::with_capacity(decoded_len);
+    let chunks = bytes.len() / 4;
+    for (ci, chunk) in bytes.as_chunks::<4>().0.iter().enumerate() {
         let pad = chunk.iter().filter(|&&c| c == b'=').count();
         if pad > 2 || chunk[..4 - pad].contains(&b'=') {
-            return Err("misplaced padding".to_string());
+            return Err(Base64DecodeError::Invalid("misplaced padding".into()));
         }
         // 尾块外的 '=' 都是非法（填充只出现在末块）
-        if ci + 1 < bytes.len() / 4 && pad > 0 {
-            return Err("padding in non-final chunk".to_string());
+        if ci + 1 < chunks && pad > 0 {
+            return Err(Base64DecodeError::Invalid(
+                "padding in non-final chunk".into(),
+            ));
         }
         let n = (val(chunk[0])? << 18)
             | (val(chunk[1])? << 12)
@@ -653,6 +848,9 @@ fn write_new_all<W: std::io::Write>(
     Ok(())
 }
 
+/// 本地图片落盘上限（解码后字节；编码串在解码分配前先按此上限预检）
+pub const MAX_LOCAL_IMAGE_BYTES: usize = 32 * 1024 * 1024;
+
 /// 写图片文件（「保存为本地文件」分支：拖入/粘贴图片落盘到
 /// Markdown 同目录 assets/ 下，前端负责目标路径与撞名后缀）。不覆盖已存在文件。
 /// async + spawn_blocking：base64 解码与写盘不冻结主线程
@@ -661,10 +859,12 @@ pub async fn image_write(path: String, data_base64: String) -> Result<(), ZiEdit
     tauri::async_runtime::spawn_blocking(move || {
         crate::paths::reject_device_path(&path)?;
         let p = PathBuf::from(&path);
-        let bytes = base64_decode(&data_base64).map_err(|e| ZiEditError::Msg(e.to_string()))?;
-        if bytes.len() > 32 * 1024 * 1024 {
-            return Err(ZiEditError::TooLarge);
-        }
+        // 超限的编码串在分配解码缓冲之前即被拒；哨兵与旧实现一致（TOO_LARGE / 可读原因）
+        let bytes =
+            base64_decode_bounded(&data_base64, MAX_LOCAL_IMAGE_BYTES).map_err(|e| match e {
+                Base64DecodeError::TooLarge(_) => ZiEditError::TooLarge,
+                other => ZiEditError::Msg(other.to_string()),
+            })?;
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -1139,6 +1339,82 @@ mod tests {
     }
 
     #[test]
+    fn base64_decode_bounded_rejects_before_decoding() {
+        use super::{Base64DecodeError as E, base64_decode_bounded as decode};
+        let ok = |bytes: &[u8]| Ok(bytes.to_vec());
+        // 空串恒放行；恰好等于上限放行（无填充 / 1 个 / 2 个填充各一档）
+        assert_eq!(decode("", 0), ok(b""));
+        assert_eq!(decode("QUJD", 3), ok(b"ABC"));
+        assert_eq!(decode("QUI=", 2), ok(b"AB"));
+        assert_eq!(decode("QQ==", 1), ok(b"A"));
+        // 编码长度预检：超过 max_encoded 即拒，载荷为估计值（按满编估算，不扣除填充）
+        assert_eq!(decode("QUJDRA==", 3), Err(E::TooLarge(6)));
+        assert_eq!(decode("QQ==", 0), Err(E::TooLarge(3)));
+        // 编码长度仍在 max_encoded 内，精确解码长度越线：载荷为精确值
+        assert_eq!(decode("QUJDREVG", 4), Err(E::TooLarge(6)));
+        assert_eq!(decode("QUI=", 1), Err(E::TooLarge(2)));
+        // 对齐检查先于上限：超长的非 4 倍数输入报长度而非超限
+        assert_eq!(decode("QUJDRA==QUJDRA", 1), Err(E::InvalidLength(14)));
+        // 非法字符与填充位置
+        assert_eq!(
+            decode("QU!D", 1024),
+            Err(E::Invalid("invalid base64 character: !".into()))
+        );
+        assert_eq!(
+            decode("QQ==QUJD", 1024),
+            Err(E::Invalid("padding in non-final chunk".into()))
+        );
+        assert_eq!(
+            decode("QUJD====", 1024),
+            Err(E::Invalid("misplaced padding".into()))
+        );
+        assert_eq!(
+            decode("Q=JD", 1024),
+            Err(E::Invalid("misplaced padding".into()))
+        );
+    }
+
+    #[test]
+    fn base64_decode_bounded_keeps_legacy_error_messages() {
+        // 既有 IPC 错误口径不变：无上限解码的文案与有界实现逐字一致
+        for bad in [
+            "QUJ", "QU!D", "QU=DQUJD", "QQ==QUJD", "QUJD====", "Q=JD", "QQ=A",
+        ] {
+            assert_eq!(
+                super::base64_decode(bad).unwrap_err(),
+                super::base64_decode_bounded(bad, usize::MAX)
+                    .unwrap_err()
+                    .to_string(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn image_write_rejects_oversized_payload_without_creating_file() {
+        // "AAAA" 解码 3 字节：上限 / 3 组再补一组即越线，编码长度恰在上限内（预检放行，
+        // 由精确解码长度拦截）——目标文件不落地，哨兵不变
+        let dir =
+            std::env::temp_dir().join(format!("ziedit-image-write-limit-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("big.png").to_string_lossy().into_owned();
+        let groups = super::MAX_LOCAL_IMAGE_BYTES / 3;
+        let oversized = "AAAA".repeat(groups + 1);
+        let err = tauri::async_runtime::block_on(image_write(path.clone(), oversized)).unwrap_err();
+        assert!(matches!(err, ZiEditError::TooLarge), "{err:?}");
+        assert!(!std::fs::exists(&path).unwrap());
+        // 恰好等于上限：放行（"AAA=" 补足余数 2 字节）
+        assert_eq!(super::MAX_LOCAL_IMAGE_BYTES % 3, 2);
+        let exact = format!("{}AAA=", "AAAA".repeat(groups));
+        tauri::async_runtime::block_on(image_write(path.clone(), exact)).unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len(),
+            super::MAX_LOCAL_IMAGE_BYTES as u64
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn persistence_transactions_are_mutually_exclusive() {
         let tx = super::super::persistence_lock();
         let (send, recv) = std::sync::mpsc::channel();
@@ -1176,21 +1452,43 @@ mod tests {
     }
 
     #[test]
-    fn settings_load_normalizes_null_to_empty_object() {
+    fn settings_load_normalizes_non_object_to_empty_object() {
         // 缺失 settings.json 时 load_or_default::<Value> 给 Null
         assert_eq!(
             settings_value_or_object(serde_json::Value::Null),
             serde_json::json!({})
         );
-        // 正常对象与非 null 标量原样透传
+        // 正常对象原样保留
         assert_eq!(
             settings_value_or_object(serde_json::json!({ "fontSize": 14 })),
             serde_json::json!({ "fontSize": 14 })
         );
-        assert_eq!(
-            settings_value_or_object(serde_json::json!(3)),
-            serde_json::json!(3)
-        );
+        // 坏文件：非对象值（标量 / 字符串 / 数组）一律归一为空对象，启动按出厂默认起步并自愈
+        for bad in [
+            serde_json::json!(3),
+            serde_json::json!("{\"fontSize\":14}"),
+            serde_json::json!([1, 2]),
+            serde_json::json!(true),
+        ] {
+            assert_eq!(settings_value_or_object(bad), serde_json::json!({}));
+        }
+    }
+
+    /// 保存只接受 JSON 对象：非对象值在落盘之前拒绝，不留下让下次启动读不回对象的坏文件
+    #[test]
+    fn settings_save_rejects_non_object() {
+        assert!(require_settings_object(&serde_json::json!({ "fontSize": 14 })).is_ok());
+        for bad in [
+            serde_json::json!("{\"a\":1}"),
+            serde_json::json!(7),
+            serde_json::json!([1]),
+            serde_json::Value::Null,
+        ] {
+            assert_eq!(
+                require_settings_object(&bad).unwrap_err().to_string(),
+                "SETTINGS_INVALID: settings must be a JSON object"
+            );
+        }
     }
 
     #[test]
@@ -1262,15 +1560,25 @@ mod tests {
 
 // ---- 设置 ----
 
-/// settings.json 缺失/损坏时 `load_or_default::<Value>` 返回 `Value::Null`
-/// （`serde_json::Value` 的 `Default` 是 Null，非空对象）。前端启动序列把
-/// 返回值当对象解引用（app.ts 旧版凭据剔除），Null 会让首启直接崩溃——
-/// 这里统一归一化为空对象，与其余 load 命令（Vec/HashMap/结构体 Default）口径一致。
+/// 读取侧：设置只认 JSON 对象。settings.json 缺失时 `load_or_default::<Value>` 给 `Value::Null`
+/// （`serde_json::Value` 的 `Default` 是 Null）；文件损坏成非对象（标量 / 数组 / 整份被写成字符串）
+/// 同样归一为空对象——前端按出厂默认起步，下一次保存即自愈。原样透传非对象值会让启动序列在读取
+/// 字段时抛 TypeError，窗口停在空白且每次启动都复现。
 fn settings_value_or_object(v: serde_json::Value) -> serde_json::Value {
-    if v.is_null() {
-        serde_json::json!({})
+    match v {
+        object @ serde_json::Value::Object(_) => object,
+        _ => serde_json::json!({}),
+    }
+}
+
+/// 写入侧的形状校验：调用方误传字符串 / 标量时在落盘之前拒绝，不留下让下次启动读不回对象的坏文件。
+fn require_settings_object(settings: &serde_json::Value) -> Result<(), ZiEditError> {
+    if settings.is_object() {
+        Ok(())
     } else {
-        v
+        Err(ZiEditError::Msg(
+            "SETTINGS_INVALID: settings must be a JSON object".into(),
+        ))
     }
 }
 
@@ -1304,6 +1612,7 @@ pub fn settings_save(
 ) -> Result<(), ZiEditError> {
     let dir = crate::paths::config_dir(&app)?;
     let _tx = super::persistence_lock();
+    require_settings_object(&settings)?;
     crate::store::save_limited(
         &crate::store::config_file(&dir, "settings.json"),
         &settings,
@@ -1908,5 +2217,238 @@ mod image_probe_tests {
                 .unwrap()
                 .is_none()
         );
+    }
+}
+
+/// 本地历史快照（滚动备份映射）的边界：只认自己生成的备份、路径锁死在备份目录内、体积上限、恢复走标准保存。
+#[cfg(test)]
+mod snapshot_tests {
+    use super::{
+        BackupSnapshotInfo, SNAPSHOT_READ_LIMIT, backup_prefix, list_snapshots_in,
+        read_snapshot_in, text_save_impl,
+    };
+    use crate::error::ZiEditError;
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, SystemTime};
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("ziedit-snapshots-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// 连续保存四轮（v1 → v4，保留 3 份）：.1 = v3、.2 = v2、.3 = v1
+    fn saved_four_times(root: &Path) -> (PathBuf, PathBuf) {
+        let docs = root.join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        let backups = root.join("backups");
+        let path = docs.join("notes.md");
+        for text in ["v1", "v2", "v3", "v4"] {
+            text_save_impl(
+                path.to_str().unwrap(),
+                text.into(),
+                "UTF-8",
+                Some(3),
+                None,
+                Some(&backups),
+            )
+            .unwrap();
+        }
+        (path, backups)
+    }
+
+    fn indices(snaps: &[BackupSnapshotInfo]) -> Vec<u32> {
+        snaps.iter().map(|s| s.index).collect()
+    }
+
+    fn error_text(result: Result<String, ZiEditError>) -> String {
+        result.err().map(|e| e.to_string()).unwrap_or_default()
+    }
+
+    #[test]
+    fn backup_prefix_is_stable_and_path_sensitive() {
+        let path = Path::new(r"E:\docs\a.md");
+        let prefix = backup_prefix(path);
+        assert_eq!(prefix, backup_prefix(Path::new(r"E:\docs\a.md")));
+        assert_eq!(prefix, format!("{}.a.md.", &prefix[..16]));
+        assert_ne!(prefix, backup_prefix(Path::new(r"E:\other\a.md")));
+        assert_ne!(prefix, backup_prefix(Path::new(r"E:\docs\b.md")));
+    }
+
+    #[test]
+    fn lists_own_snapshots_and_reads_them() {
+        let root = scratch("list");
+        let (path, backups) = saved_four_times(&root);
+        let snaps = list_snapshots_in(&backups, &path).unwrap();
+        assert_eq!(
+            indices(&snaps),
+            [1, 2, 3],
+            "同修改时间按代次升序，最近一次写前版本在前"
+        );
+        for snap in &snaps {
+            assert_eq!(
+                Path::new(&snap.backup_path).parent(),
+                Some(backups.as_path())
+            );
+            assert_eq!(snap.size_bytes, 2);
+        }
+        let text = |k: u32| {
+            read_snapshot_in(
+                &backups,
+                &path,
+                Path::new(&snaps[k as usize - 1].backup_path),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            (text(1), text(2), text(3)),
+            ("v3".into(), "v2".into(), "v1".into())
+        );
+        // 修改时间更新的快照排到最前
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&snaps[2].backup_path)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(3_600))
+            .unwrap();
+        assert_eq!(
+            indices(&list_snapshots_in(&backups, &path).unwrap()),
+            [3, 1, 2]
+        );
+    }
+
+    #[test]
+    fn ignores_files_the_app_did_not_create() {
+        let root = scratch("foreign");
+        let (path, backups) = saved_four_times(&root);
+        let prefix = backup_prefix(&path);
+        for name in [
+            "notes.bak",
+            "my.bak",
+            "notes.md",
+            "0123456789abcdef.other.1.bak",
+            "0123456789abcdef.1.bak",
+            "0123456789abcdef..1.bak",
+            "0123456789ABCDEF.notes.1.bak",
+        ] {
+            std::fs::write(backups.join(name), b"x").unwrap();
+        }
+        std::fs::write(backups.join(format!("{prefix}0.bak")), b"x").unwrap();
+        std::fs::write(backups.join(format!("{prefix}x.bak")), b"x").unwrap();
+        std::fs::write(backups.join(format!("{prefix}1.bak.tmp")), b"x").unwrap();
+        std::fs::create_dir_all(backups.join(format!("{prefix}9.bak"))).unwrap();
+        std::fs::create_dir_all(backups.join("nested")).unwrap();
+        std::fs::write(backups.join("nested").join(format!("{prefix}5.bak")), b"x").unwrap();
+        assert_eq!(
+            indices(&list_snapshots_in(&backups, &path).unwrap()),
+            [1, 2, 3],
+            "非本应用命名 / 代次非法 / 临时文件 / 目录 / 子目录一律不认"
+        );
+        assert!(
+            list_snapshots_in(&backups, &path.with_file_name("notes.md.bak"))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn refuses_snapshots_outside_the_backup_dir_or_of_another_file() {
+        let root = scratch("traversal");
+        let (path, backups) = saved_four_times(&root);
+        let newest = list_snapshots_in(&backups, &path).unwrap().remove(0);
+        let newest = PathBuf::from(newest.backup_path);
+        let name = newest.file_name().unwrap();
+        // 目录外的同名文件（内容就是那份快照）：拒
+        let elsewhere = root.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let smuggled = elsewhere.join(name);
+        std::fs::copy(&newest, &smuggled).unwrap();
+        assert!(
+            error_text(read_snapshot_in(&backups, &path, &smuggled)).contains("BACKUP_NOT_OWNED")
+        );
+        // 经 .. 折回备份目录的路径仍指向那份快照：放行
+        std::fs::create_dir_all(backups.join("nested")).unwrap();
+        let dotted = backups.join("nested").join("..").join(name);
+        assert_eq!(read_snapshot_in(&backups, &path, &dotted).unwrap(), "v3");
+        // 属于别的文件的快照：拒
+        let other = path.with_file_name("other.md");
+        assert!(
+            error_text(read_snapshot_in(&backups, &other, &newest)).contains("BACKUP_NOT_OWNED")
+        );
+        assert!(read_snapshot_in(&backups, &path, &backups.join("missing.bak")).is_err());
+        // 指向目录外文件的符号链接：规范化后父目录不在备份目录内——拒，也不被列举（建不了链接的平台跳过）
+        let link = backups.join(format!("{}7.bak", backup_prefix(&path)));
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&smuggled, &link);
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&smuggled, &link);
+        if linked.is_ok() {
+            assert!(
+                error_text(read_snapshot_in(&backups, &path, &link)).contains("BACKUP_NOT_OWNED")
+            );
+            assert!(!indices(&list_snapshots_in(&backups, &path).unwrap()).contains(&7));
+        }
+    }
+
+    #[test]
+    fn refuses_to_read_snapshots_over_the_edit_limit() {
+        let root = scratch("limit");
+        let (path, backups) = saved_four_times(&root);
+        let prefix = backup_prefix(&path);
+        let oversized = backups.join(format!("{prefix}4.bak"));
+        std::fs::write(&oversized, vec![b'a'; SNAPSHOT_READ_LIMIT as usize + 1]).unwrap();
+        assert_eq!(
+            list_snapshots_in(&backups, &path).unwrap()[0].index,
+            4,
+            "超限快照仍可列出（只留在磁盘，不读入内存）"
+        );
+        assert!(matches!(
+            read_snapshot_in(&backups, &path, &oversized),
+            Err(ZiEditError::TooLarge)
+        ));
+        let exact = backups.join(format!("{prefix}5.bak"));
+        std::fs::write(&exact, vec![b'a'; SNAPSHOT_READ_LIMIT as usize]).unwrap();
+        assert_eq!(
+            read_snapshot_in(&backups, &path, &exact).unwrap().len() as u64,
+            SNAPSHOT_READ_LIMIT,
+            "恰好等于上限：放行"
+        );
+    }
+
+    #[test]
+    fn restore_goes_through_save_and_keeps_a_backup_of_the_replaced_text() {
+        let root = scratch("restore");
+        let (path, backups) = saved_four_times(&root);
+        let oldest = list_snapshots_in(&backups, &path)
+            .unwrap()
+            .into_iter()
+            .find(|s| s.index == 3)
+            .unwrap();
+        let restored = read_snapshot_in(&backups, &path, Path::new(&oldest.backup_path)).unwrap();
+        assert_eq!(restored, "v1");
+        // 恢复 = 走标准保存：写前把被替换的当前版本再滚一份备份
+        text_save_impl(
+            path.to_str().unwrap(),
+            restored,
+            "UTF-8",
+            Some(3),
+            None,
+            Some(&backups),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "v1");
+        let snaps = list_snapshots_in(&backups, &path).unwrap();
+        assert_eq!(indices(&snaps), [1, 2, 3]);
+        let replaced = read_snapshot_in(&backups, &path, Path::new(&snaps[0].backup_path)).unwrap();
+        assert_eq!(replaced, "v4", "恢复前的版本可回看");
+    }
+
+    #[test]
+    fn missing_backup_dir_means_no_snapshots() {
+        let root = scratch("missing");
+        let snaps = list_snapshots_in(&root.join("absent"), &root.join("a.md")).unwrap();
+        assert!(snaps.is_empty());
     }
 }

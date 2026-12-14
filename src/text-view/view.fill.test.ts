@@ -6,7 +6,7 @@ import { TextView } from './view';
 
 function fixture() {
   const view = new TextView(document.createElement('div'), 'app.log', {
-    onStatus: () => {}, onScrollPersist: () => {}, onBookmarksChange: () => {}, restoreScroll: 0,
+    onStatus: () => {}, onScrollPersist: () => {}, restoreScroll: 0,
   });
   const inner = view as unknown as {
     buildDom: () => void;

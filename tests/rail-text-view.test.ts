@@ -31,7 +31,7 @@ interface Inner {
 function fixture() {
   const onRailSync = vi.fn();
   const view = new TextView(document.createElement('div'), 'large.log', {
-    onStatus: () => {}, onScrollPersist: () => {}, onBookmarksChange: () => {}, restoreScroll: 0, onRailSync,
+    onStatus: () => {}, onScrollPersist: () => {}, restoreScroll: 0, onRailSync,
   });
   const inner = view as unknown as Inner;
   inner.scroller = document.createElement('div');
@@ -139,7 +139,7 @@ const range = (from: number, text: (no: number) => string = TEXT, to = from): Te
 function sparse(path: string, totalLines: number, budgetBytes = 32 * 1024 * 1024) {
   const onRailSync = vi.fn();
   const view = new TextView(document.createElement('div'), path, {
-    onStatus: () => {}, onScrollPersist: () => {}, onBookmarksChange: () => {}, restoreScroll: 0, onRailSync,
+    onStatus: () => {}, onScrollPersist: () => {}, restoreScroll: 0, onRailSync,
   });
   const inner = view as unknown as SparseInner;
   inner.scroller = document.createElement('div');
@@ -347,7 +347,7 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
       newline: 'lf', mixed: false, totalLines: 0, indexReady: false,
     });
     const view = new TextView(document.createElement('div'), 'idx.log', {
-      onStatus: () => {}, onScrollPersist: () => {}, onBookmarksChange: () => {}, restoreScroll: 0, onRailSync: vi.fn(),
+      onStatus: () => {}, onScrollPersist: () => {}, restoreScroll: 0, onRailSync: vi.fn(),
     });
     await view.mount();
     const inner = view as unknown as SparseInner;

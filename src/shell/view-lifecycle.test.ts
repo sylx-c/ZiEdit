@@ -236,7 +236,7 @@ describe('真实路由：迟到挂载与暂存恢复的所有权', () => {
     };
     await startShell();
     for (const name of ['a', 'b', 'c', 'd', 'e', 'f']) {
-      shell.store.open({ path: 'C:\\' + name + '.txt', route: 'text', language: null, scroll: 0, bookmarks: [] });
+      shell.store.open({ path: 'C:\\' + name + '.txt', route: 'text', language: null, scroll: 0 });
       await settle();
     }
     expect(made).toHaveLength(6);

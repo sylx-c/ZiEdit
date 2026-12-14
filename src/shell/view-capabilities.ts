@@ -1,14 +1,14 @@
 /** 当前视图能力：菜单/工具栏/快捷键的启用与执行共用的轻量判决。
  *  这里只识别结构能力，不包含具体实例；app.ts 的动作执行仍持有具体视图。 */
 export type ViewKind = 'text' | 'edit' | 'ir' | 'preview' | 'csv' | 'compare' | 'image' | 'pdf' | 'rich' | 'slides' | 'prose' | 'none';
-export type ViewCapability = 'edit' | 'sourceEdit' | 'find' | 'replace' | 'goto' | 'bookmark' | 'minimap' | 'save' | 'format';
+export type ViewCapability = 'edit' | 'sourceEdit' | 'find' | 'replace' | 'goto' | 'minimap' | 'save' | 'format';
 
 const COMMON: Readonly<Record<ViewCapability, boolean>> = {
-  edit: false, sourceEdit: false, find: false, replace: false, goto: false, bookmark: false, minimap: false, save: false, format: false,
+  edit: false, sourceEdit: false, find: false, replace: false, goto: false, minimap: false, save: false, format: false,
 };
 const BY_KIND: Readonly<Record<ViewKind, Readonly<Record<ViewCapability, boolean>>>> = {
-  text: { ...COMMON, find: true, goto: true, bookmark: true, minimap: true },
-  edit: { ...COMMON, edit: true, sourceEdit: true, find: true, replace: true, goto: true, bookmark: true, minimap: true, save: true },
+  text: { ...COMMON, find: true, goto: true, minimap: true },
+  edit: { ...COMMON, edit: true, sourceEdit: true, find: true, replace: true, goto: true, minimap: true, save: true },
   ir: { ...COMMON, edit: true, find: true, replace: true, goto: true, minimap: true, save: true, format: true },
   preview: { ...COMMON, find: true, goto: true },
   csv: { ...COMMON, find: true, save: true }, compare: { ...COMMON, find: true }, image: { ...COMMON }, pdf: { ...COMMON, minimap: true }, rich: { ...COMMON, minimap: true }, slides: { ...COMMON, find: true, goto: true, minimap: true }, prose: { ...COMMON, find: true, goto: true }, none: COMMON,
@@ -17,7 +17,7 @@ const BY_KIND: Readonly<Record<ViewKind, Readonly<Record<ViewCapability, boolean
 export function viewCapabilities(kind: ViewKind, options: { markdown?: boolean; preview?: boolean } = {}): Readonly<Record<ViewCapability, boolean>> {
   const base = BY_KIND[kind];
   if (!options.markdown || kind !== 'edit') return base;
-  return { ...base, format: !options.preview, bookmark: !options.preview, edit: !options.preview, sourceEdit: !options.preview, replace: !options.preview };
+  return { ...base, format: !options.preview, edit: !options.preview, sourceEdit: !options.preview, replace: !options.preview };
 }
 
 export function hasViewCapability(kind: ViewKind, capability: ViewCapability, options: { markdown?: boolean; preview?: boolean } = {}): boolean {
@@ -45,8 +45,6 @@ export interface ViewCompareProvider { frozen: boolean }
 export interface ViewZoomProvider { get: () => number; set: (size: number) => void }
 /** 右轨参与者：由 rail-host 按既有协议读取几何与适配器；为空即不占有右轨。 */
 export interface ViewRailProvider { participant: object | null }
-/** 列标尺：等宽文本的滚动容器；为空即隐藏标尺整行。 */
-export interface ViewRulerProvider { target: HTMLElement | null }
 /** 跨标签暂存：暂存时撤销活动监听，恢复时重绑。 */
 export interface ViewParkingProvider { park: () => void; resume: () => void }
 /** 工具栏双态开关的读数（自动折行 / 仅看差异 / 修订抽屉等）：选中态与取反切换都读活动描述的当前值，
@@ -66,7 +64,6 @@ export interface WorkbenchViewProviders {
   compare?: ViewCompareProvider;
   zoom?: ViewZoomProvider;
   rail?: ViewRailProvider;
-  ruler?: ViewRulerProvider;
   parking?: ViewParkingProvider;
   toggles?: ViewToggleProvider;
 }

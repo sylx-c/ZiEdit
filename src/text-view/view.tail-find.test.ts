@@ -6,7 +6,7 @@ import { TextView } from './view';
 
 function fixture() {
   const view = new TextView(document.createElement('div'), 'app.log', {
-    onStatus: () => {}, onScrollPersist: () => {}, onBookmarksChange: () => {}, restoreScroll: 0,
+    onStatus: () => {}, onScrollPersist: () => {}, restoreScroll: 0,
   });
   // jsdom 无布局：几何量按固定值供给；绘制与填充 / 上报调度与贴底判定无关，换成空实现
   let contentHeight = 10_000;

@@ -38,7 +38,6 @@ export const ICONS = {
   theme: '<circle cx="8" cy="8" r="5.4"/><path class="fill" d="M8 2.6a5.4 5.4 0 010 10.8z"/>',
   folder: '<path d="M1.9 3.9h4.7l1.5 1.9h6v8.3H1.9z"/><path class="sec" d="M1.9 7.1h12.2"/>',
   star: '<path d="M8 1.8l1.9 4 4.3.6-3.1 3 .7 4.3L8 11.6l-3.8 2.1.7-4.3-3.1-3 4.3-.6z"/>',
-  clock: '<circle cx="8" cy="8" r="5.6"/><path d="M8 4.6V8l2.4 1.6"/>',
   swap: '<path d="M3 5.4h8.6"/><path class="solid" d="M11.4 3.2l2.4 2.2-2.4 2.2z"/><path class="sec" d="M13 10.6H4.4"/><path class="solid" d="M4.6 8.4l-2.4 2.2 2.4 2.2z"/>',
   settings: '<circle cx="8" cy="8" r="2.2"/><path class="sec" d="M8 1.6v2M8 12.4v2M1.6 8h2M12.4 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4"/>',
   // 视图模式/装饰图标（原先共用 text/find，命令面板不可辨）
@@ -46,7 +45,6 @@ export const ICONS = {
   mdPreview: '<path class="body" d="M4.2 1.9h5l3.2 3.1v9.1H4.2z"/><path class="fold" d="M9.2 1.9v3.1h3.2z"/><path class="sec" d="M6 8.4h4M6 10.2h4"/><path class="solid" d="M6 12.4h2.6"/>',
   mdWysiwyg: '<path class="body" d="M4.2 1.9h5l3.2 3.1v9.1H4.2z"/><path class="fold" d="M9.2 1.9v3.1h3.2z"/><path class="sec" d="M6 8h3.6M6 10h2.2"/><path class="sec" d="M7.6 12.6l3.8-3.8 1.6 1.6-3.8 3.8-2 .6z"/>',
   minimap: '<path d="M2.4 3.2h7.2v9.6H2.4z"/><path class="sec" d="M3.6 5.2h3.6M3.6 7.2h2.6M3.6 9.2h3.2M3.6 11.2h2"/><path class="body" d="M11.2 3.2h2.4M11.2 6h2.4M11.2 8.8h2.4M11.2 11.6h2.4"/>',
-  ruler: '<path d="M2.2 5.8h11.6v4.8H2.2z"/><path class="sec" d="M4.6 5.8v1.9M7 5.8v1.9M9.4 5.8v1.9M11.8 5.8v1.9"/>',
   tableRemove: '<path class="body" d="M3.2 4.4h9.6"/><path d="M6.2 4.4V2.8h3.6v1.6"/><path d="M4.4 4.4l.7 8.8h5.8l.7-8.8"/><path class="sec" d="M6.7 6.8v4.4M9.3 6.8v4.4"/>',
   invisible: '<path d="M1.8 8s2.4-4 6.2-4 6.2 4 6.2 4-2.4 4-6.2 4S1.8 8 1.8 8z"/><circle class="sec" cx="8" cy="8" r="1.8"/>',
   editMode: '<path class="body" d="M2.8 2.8h10.4v10.4H2.8z"/><path class="sec" d="M8 5v6M6.4 5h3.2M6.4 11h3.2"/>',

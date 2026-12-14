@@ -9,13 +9,11 @@
  * 依赖方向：app → view-router → 各 *-view 模块（懒加载经 ctx 取绑定）、shell/view-lifecycle、shell/mount-epoch；不 import 其它壳层装配模块。
  * 本模块不保存文档状态：缓冲、脏标、编码、基线都在文档会话（ctx.documents），这里只管视图对象的生命周期。
  */
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { WYSIWYG_LIMIT, type ViewMode } from '../common/mode';
 import { csvClose, xlsxOpen, zassetAllow, textOpen, textReadAll, type CsvRecordPatch, type TabState, type SessionState, type Settings } from '../common/ipc';
 import type { EditView as EditViewT, EditStatus } from '../text-view/edit';
 import type { PdfView } from '../pdf-view/view';
 import { snapshotCompareSource } from '../compare-view/source';
-import { TailBoard, type TailStatus } from '../text-view/tailboard';
 import { dlgAlert, dlgConfirm, dlgPrompt, flash, type CtxMenuItem } from './chrome';
 import { errorText, pptxLimitLabel, t as $t, tf as $tf } from '../common/i18n';
 import { comparePair, isConflictCompare } from '../common/tab-title';
@@ -75,6 +73,7 @@ export interface MountViewCtx {
   cmpStatus: CompareStatus | null;
   cmpView: CompareViewT | null;
   conflictCompareText: Map<string, string>;
+  compareLabels: Map<string, { a: string; b: string }>;
   csvDelimiters: Map<string, string>;
   currentEncoding: (path: string) => Promise<string>;
   currentMarkdown: MarkdownSurfaceT | undefined;
@@ -85,7 +84,6 @@ export interface MountViewCtx {
   // filled after the action registry exists
   currentViewKey: string;
   destroyParked: (p: ParkedView) => void;
-  detachMarkerScroll: () => void;
   dirtyPaths: SessionField<"dirty">;
   discardedBuffers: SessionFlag;
   diskBaseline: (path: string) => DiskBaseline | null;
@@ -122,7 +120,6 @@ export interface MountViewCtx {
   markdownSaves: MarkdownSaveQueue;
   /** 渲染面的右键菜单：由壳层菜单模块按落点上下文组装（即时渲染完整菜单 / 渲染预览严格只读）。 */
   markdownSurfaceMenu: (surface: MarkdownSurfaceT, hit: MarkdownContextHit, x: number, y: number) => void;
-  markerOverlay: HTMLDivElement | null;
   menu: (items: CtxMenuItem[], x: number, y: number) => HTMLElement;
   modeOf: (tab: TabState) => ViewMode;
   /** 「列编号」结构化弹窗（宿主渲染）：读源码编辑面的矩形行数并按参数生成预览；返回 null = 取消。 */
@@ -160,11 +157,8 @@ export interface MountViewCtx {
   syncPmOutlineCurrent: () => void;
   syncRail: () => void;
   tabLock: Set<string>;
-  tailBoard: TailBoard | null;
-  tailStatus: TailStatus | null;
   textViewMenu: (tab: TabState, x: number, y: number) => void;
   toggleMode: (m: 'csv') => void;
-  updateMarkers: () => void;
   updateOutlineCur: (line: number) => void;
   uploadForUrl: (bytes: Uint8Array, mime: string, name: string) => Promise<string | null>;
   viewStatus: TextViewStatus | null;
@@ -317,12 +311,10 @@ export function createMountView(ctx: MountViewCtx) {
     csvActivity.set(csv, entry);
     return entry;
   };
-  const sourceProviders = (tab: TabState, view: EditViewT): WorkbenchViewProviders => ({
+  const sourceProviders = (tab: TabState): WorkbenchViewProviders => ({
     context: () => (tab.language === 'Markdown' ? markdownContext() : textContext()),
     edit: { get canEdit() { return !tabLocked(tab); }, reasonKey: 'action.readOnly' },
     zoom: fontZoom(),
-    // 源码面是等宽文本——列标尺的目标是编辑器的滚动容器（内核就绪前为空，宿主据此收起标尺整行）
-    ruler: { get target(): HTMLElement | null { return view.view?.scrollDOM ?? null; } },
   });
   async function mountView(tab: TabState, mode: ViewMode, seq = mountEpoch.value, stage: StagedSwap | null = null): Promise<void> {
     const documentSession = ctx.documents.ensure(tab.path);
@@ -371,7 +363,7 @@ export function createMountView(ctx: MountViewCtx) {
             ctx.settings.cmpWrap = prefs.cmpWrap;
             ctx.settingsSave();
           },
-        }, false, false, snapshotCompareSource(memoryText, diskPath, { a: $t('cmp.currentEdit'), b: $t('cmp.diskSnapshot') }));
+        }, false, false, snapshotCompareSource(memoryText, diskPath, ctx.compareLabels.get(tab.path) ?? { a: $t('cmp.currentEdit'), b: $t('cmp.diskSnapshot') }));
         // 先登记所有权再收尾——挂载期间切标签由 destroyView 释放它，迟到的续体只释放自身
         const conflictActivity = ctx.activity.open({
           tabKey: viewKey(tab, mode), instance: cv, epoch: seq,
@@ -475,28 +467,9 @@ export function createMountView(ctx: MountViewCtx) {
         cv.setFontSize(ctx.settings.fontSize ?? 12); // 对比视图行距随字号派生（初始带上保存值）
         return;
       }
-      // 尾随台伪标签
+      // 历史会话里的尾随台伪标签（尾随日志看板已下线）：无可重建的视图，如实关掉这一个标签。
       if (tab.path === 'tail://') {
-        const tailHost = document.createElement('div');
-        tailHost.className = 'view-host';
-        ctx.viewarea.appendChild(tailHost);
-        const tb = new TailBoard(tailHost, {
-          onPick: async () => ((await openDialog({ multiple: false })) as string | null) ?? null,
-          intervalMs: 1200, // 轮询间隔固定值（不提供设置项）
-          onStatus: s => {
-            ctx.tailStatus = s;
-            ctx.scheduleStatusRender();
-          },
-        });
-        // 尾随台也有一份活动描述——多源 / 暂停 / 跟随是它自己的板内动作，没有文档能力：中段为空、
-        // 不声明编辑控制（改写类动作说明「不支持」）、无字号 / 右轨 / 标尺。释放经登记表，与其它视图同一条路。
-        if (stale()) { tb.destroy(); tailHost.remove(); return; }
-        ctx.tailBoard = tb;
-        ctx.activity.activate(ctx.activity.open({
-          tabKey: viewKey(tab, mode), instance: tb, epoch: seq,
-          providers: { context: () => [] },
-          hooks: { release: () => { tb.destroy(); tailHost.remove(); if (ctx.tailBoard === tb) ctx.tailBoard = null; } },
-        }));
+        ctx.store.closeByPath(tab.path);
         return;
       }
       // 恢复与新开共用此入口；文件级授权必须早于任何字节 fetch。
@@ -511,7 +484,7 @@ export function createMountView(ctx: MountViewCtx) {
           ctx.viewarea.appendChild(pdfHost);
           const pv = new PdfView(pdfHost, tab.path, path => ctx.store.setRoute(path, 'text'));
           // 加载等待期就登记所有权（切标签即中止并销毁，不等挂载完成）；挂载完成且代次仍有效才接管壳层。
-          // PDF 保留自己的阅读导航与相对缩放（中段动作），不是字号偏好；分页右轨给选页小地图、无列标尺。
+          // PDF 保留自己的阅读导航与相对缩放（中段动作），不是字号偏好；分页右轨给选页小地图。
           pv.onRailChange = () => ctx.reconcileRail(); // 文档就绪 / 页数变化 → 右轨重新对账
           pv.onRailSync = () => ctx.syncRail(); // 当前页变化 → 右轨按帧同步
           pdfActivity = ctx.activity.open({
@@ -791,8 +764,6 @@ export function createMountView(ctx: MountViewCtx) {
           onRailSync: () => ctx.syncRail(), // 滚动与语法解析器就位 → 请求右轨同步
           selectionHl: ctx.settings.selectionHl !== false,
           invisibleOn: ctx.settings.showInvisible === true,
-          restoreBookmarks: tab.bookmarks,
-          onBookmarksChange: (p: string, bm: number[]) => ctx.store.setBookmarks(p, bm),
           onStatus: (s: EditStatus) => {
             if (!ctx.documents.isCurrent(documentSession)) return;
             if (self && ctx.currentView !== self) { // 暂存中的视图：只记标签脏标，不写当前视图的全局状态
@@ -826,8 +797,6 @@ export function createMountView(ctx: MountViewCtx) {
           onSaved: (p: string, stat?: { len: number; modifiedMs: number }, clean?: boolean) => ctx.noteSaved(p, stat, clean, documentSession),
           // 挂载完成回调：编辑器内核就绪后对账右轨——源码编辑面只提供数据，缩略图组件由壳层的右轨宿主创建。
           onReady: () => {
-            // 编辑面列标尺：视图就绪后重建（构造期 view 尚未创建，早调会拿不到滚动容器）。
-            ctx.updateMarkers();
             ctx.reconcileRail();
             // 带行号打开的定位要等内核：被更新的挂载取代的迟到回调不碰。
             if (seq === mountEpoch.value) runLineJump(tab.path, seq);
@@ -842,7 +811,7 @@ export function createMountView(ctx: MountViewCtx) {
           else if (ov && ov !== 'auto') ev.setLanguage(ov);
         }
         const sourceEntry = ctx.activity.open({
-          tabKey: viewKey(tab, mode), instance: ev, epoch: seq, providers: sourceProviders(tab, ev),
+          tabKey: viewKey(tab, mode), instance: ev, epoch: seq, providers: sourceProviders(tab),
           hooks: { release: () => { ev.destroy(); editHost.remove(); } },
         });
         if (!ctx.activity.activate(sourceEntry)) { editHost.remove(); return; } // 迟到：实例已自行销毁
@@ -1139,10 +1108,8 @@ export function createMountView(ctx: MountViewCtx) {
           ctx.updateOutlineCur(s.visibleLine);
         },
         onScrollPersist: (p: string, sc: number) => ctx.store.setScroll(p, sc),
-        onBookmarksChange: (p: string, bm: number[]) => ctx.store.setBookmarks(p, bm),
         onContextMenu: (x: number, y: number) => ctx.textViewMenu(tab, x, y),
         restoreScroll: tab.scroll,
-        restoreBookmarks: tab.bookmarks ?? [],
         language: tab.language,
         onRailSync: () => ctx.syncRail(), // 滚动与填充完成 → 请求右轨同步
         showLineNumbers: ctx.settings.showLineNumbers !== false,
@@ -1151,7 +1118,7 @@ export function createMountView(ctx: MountViewCtx) {
         onNotice: (msg: string) => flash(msg),
       });
       // 实例一创建就登记所有权——挂载期间切标签由 destroyView 经登记表释放，迟到的续体只释放自身。
-      // 流式面是右轨参与者；它是等宽文本，列标尺的目标是查看面的滚动容器（宿主据此显示标尺整行）。
+      // 流式面是右轨参与者（缩略图）：只提供数据，组件由壳层的右轨宿主创建。
       // 挂载中途被释放时先摘宿主、等挂载续体收尾再销毁：索引监听在挂载中才建立，提前销毁会漏摘。
       let tvMounted = false;
       const streamActivity = ctx.activity.open({
@@ -1161,7 +1128,6 @@ export function createMountView(ctx: MountViewCtx) {
           edit: { canEdit: false, reasonKey: 'action.readOnly' },
           zoom: fontZoom(),
           rail: { participant: tv },
-          ruler: { get target(): HTMLElement | null { return tv.scrollEl ?? null; } },
         },
         hooks: { release: () => { tvHost.remove(); if (tvMounted) tv.destroy(); } },
       });
@@ -1172,7 +1138,6 @@ export function createMountView(ctx: MountViewCtx) {
       ctx.currentView = tv;
       ctx.applyHlOverride(tv, tab.path);
       if (ctx.settings.showInvisible === true) tv.setInvisibleVisible(true);
-      ctx.updateMarkers();
     } finally {
       if (!stale() && reloadText.get(documentSession) === reloaded) reloadText.delete(documentSession);
       modeLock.set(tab.path, false);
@@ -1554,7 +1519,6 @@ export function createMountView(ctx: MountViewCtx) {
           hooks: { release: () => void 0 },
         });
         ctx.activity.activate(emptyActivity);
-        ctx.updateMarkers();
         ctx.reconcileRail(); // 空态：没有参与者，右轨释放并隐藏
         return;
       }
@@ -1603,10 +1567,7 @@ export function createMountView(ctx: MountViewCtx) {
   function destroyView(): void {
     ctx.currentMarkdown?.destroy();
     ctx.currentMarkdown = undefined;
-    ctx.detachMarkerScroll();
-    ctx.markerOverlay?.remove();
-    ctx.markerOverlay = null;
-    // 全部视图经登记表单一释放（空态、两类对比、源码、Word 富预览、流式、旧文档、表格、PDF、图片、幻灯片、尾随台）——
+    // 全部视图经登记表单一释放（空态、两类对比、源码、Word 富预览、流式、旧文档、表格、PDF、图片、幻灯片）——
     // 活动与挂载中的实例各释放一次，迟到的续体再释放也无副作用；暂存中的实例留给暂存池。PM 渲染面在上面直接销毁。
     ctx.activity.releaseAll();
     ctx.currentView = null;
@@ -1614,7 +1575,6 @@ export function createMountView(ctx: MountViewCtx) {
     ctx.editStatus = null;
     ctx.cmpStatus = null;
     ctx.cmpView = null;
-    ctx.tailStatus = null;
     ctx.reconcileRail(); // 任何视图被拆除之后，右轨不残留上一面的组件
   }
   /**

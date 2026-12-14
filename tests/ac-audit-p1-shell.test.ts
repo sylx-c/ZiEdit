@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { shellSource } from './shell-sources';
-const mocks = vi.hoisted(() => ({ open: vi.fn(), stat: vi.fn(), save: vi.fn(), norm: vi.fn(), enc: vi.fn() }));
-vi.mock('../src/common/ipc', async importOriginal => ({ ...await importOriginal<object>(), compareOpen: mocks.open, fileStat: mocks.stat, normalizeSave: mocks.norm, encodeConvertSave: mocks.enc }));
-vi.mock('@tauri-apps/plugin-dialog', () => ({ save: mocks.save }));
+import { shell, startShell, settle } from './shell-behavior-harness';
+import { buildMenus } from '../src/shell/app';
+import type { MenuEntry } from '../src/shell/chrome';
 import { CompareView } from '../src/compare-view/view';
+import { compareOpen, fileStat } from '../src/common/ipc';
 import { normalizeSaveDialog, encodeConvertDialog, sameSavePath } from '../src/shell/panels';
 import { t } from '../src/common/i18n';
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
@@ -16,12 +16,29 @@ const create = (onClose = vi.fn(), readOnly = false, flash = vi.fn()) => {
   view = new CompareView(host, '/a', '/b', { onClose, onStatus: vi.fn(), flash, isReadOnly: () => readOnly });
   return host;
 };
-it('菜单和注册表接入编码另存、大纲及前后书签，编码另存受只读闸约束', () => {
-  // 壳层拆分（006 T070）：菜单结构在 app.ts，动作定义与只读统一包装在 action-registry。
-  expect(shellSource('app')).toContain("{ action: 'edit.encSave' }");
-  const actions = shellSource('action-registry');
-  for (const id of ['view.outline', 'nav.prevBookmark', 'nav.nextBookmark']) expect(actions).toContain(`id: '${id}'`);
-  expect(actions).toMatch(/normalize\|nlSave\|encSave/);
+it('注册表接入编码另存与大纲，编码另存受只读闸约束；三连另存与书签不再进顶层菜单', async () => {
+  // 壳层拆分（006 T070）：动作定义与只读统一包装在 action-registry。
+  await startShell();
+  await settle();
+  for (const id of ['edit.normalize', 'edit.nlSave', 'edit.encSave', 'view.outline']) {
+    expect(shell.actions.get(id), id).toBeTruthy();
+  }
+  shell.actions.run('view.readOnly');
+  expect(shell.actions.isEnabled('edit.encSave')).toBe(false);
+  shell.actions.run('view.readOnly');
+  // 三连另存（规范化 / 编码 / 换行）只走命令面板；书签已随行书签功能下线——都不再进顶层菜单。
+  const menus = buildMenus(() => [], () => false, { docx: () => false, pptx: () => false });
+  const ids: string[] = [];
+  const walk = (entries: MenuEntry[]): void => {
+    for (const en of entries) {
+      if (en.action) ids.push(en.action);
+      if ('children' in en && en.children) walk(en.children());
+    }
+  };
+  for (const m of menus) walk(m.entries());
+  for (const id of ['edit.normalize', 'edit.nlSave', 'edit.encSave', 'nav.prevBookmark', 'nav.nextBookmark']) {
+    expect(ids, id).not.toContain(id);
+  }
 });
 it('路径规范化拒绝同源目标', () => {
   expect(sameSavePath('C:\\a\\b.txt', 'c:/a/./x/../b.txt')).toBe(true);
@@ -34,17 +51,16 @@ for (const kind of ['normalize', 'encoding']) {
   it(`${kind} 对话框只读拒绝且不弹保存`, async () => {
     const error = vi.fn(); const body = dialog(true, error);
     (body.querySelector('.primary') as HTMLButtonElement).click(); await flush();
-    expect(error).toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();
-    expect(mocks.norm).not.toHaveBeenCalled(); expect(mocks.enc).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalled(); expect(shell.saveDialog).not.toHaveBeenCalled();
   });
   it(`${kind} 对话框同源目标不写盘`, async () => {
-    mocks.save.mockResolvedValue('/./a'); const error = vi.fn(); const body = dialog(false, error);
+    shell.saveDialog.mockResolvedValue('/./a'); const error = vi.fn(); const body = dialog(false, error);
     (body.querySelector('.primary') as HTMLButtonElement).click(); await flush();
-    expect(error).toHaveBeenCalled(); expect(mocks.norm).not.toHaveBeenCalled(); expect(mocks.enc).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalled();
   });
 }
 it('二进制输入不渲染文本差异（提示后仅保留关闭）', async () => {
-  mocks.open.mockResolvedValue({ ...result(), binary: true, blocks: [{ kind: 'replace', aStart: 1, aEnd: 1, bStart: 1, bEnd: 1 }] });
+  vi.mocked(compareOpen).mockResolvedValue({ ...result(), binary: true, blocks: [{ kind: 'replace', aStart: 1, aEnd: 1, bStart: 1, bEnd: 1 }] } as never);
   const flash = vi.fn();
   const host = create(undefined, false, flash); await flush();
   expect(host.querySelector('.cmp-row')).toBeNull();
@@ -52,16 +68,17 @@ it('二进制输入不渲染文本差异（提示后仅保留关闭）', async (
   expect([...host.querySelectorAll('button')].map(b => b.textContent)).toEqual([t('common.close')]);
 });
 it('双端 stat 变化出现重比入口，点击重新打开相同路径', async () => {
-  vi.useFakeTimers(); mocks.open.mockResolvedValue(result()); mocks.stat.mockResolvedValue({ modifiedMs: 2, len: 1 });
+  vi.useFakeTimers(); vi.mocked(compareOpen).mockResolvedValue(result() as never); vi.mocked(fileStat).mockResolvedValue({ modifiedMs: 2, len: 1 } as never);
   const host = create(undefined, true); await flush();
   expect([...host.querySelectorAll('button')].find(b => b.textContent === t('act.encSave'))?.disabled).toBe(true);
   await vi.advanceTimersByTimeAsync(2000);
   const reload = [...host.querySelectorAll('button')].find(b => b.textContent === t('cmp.inputsChanged'))!;
-  expect(reload).toBeTruthy(); reload.click(); await flush(); expect(mocks.open).toHaveBeenCalledTimes(2);
+  expect(reload).toBeTruthy(); reload.click(); await flush(); expect(compareOpen).toHaveBeenCalledTimes(2);
 });
 it('加载期取消关闭并丢弃迟到结果', async () => {
-  let resolve!: (value: unknown) => void; mocks.open.mockReturnValue(new Promise(r => { resolve = r; }));
+  const { promise, resolve } = Promise.withResolvers<Awaited<ReturnType<typeof compareOpen>>>(); vi.mocked(compareOpen).mockReturnValue(promise);
   const close = vi.fn(); const host = create(close);
-  [...host.querySelectorAll('button')].find(b => b.textContent === t('common.cancel'))!.click();
-  resolve(result()); await flush(); expect(close).toHaveBeenCalledOnce(); expect(host.children.length).toBe(0);
+  const cancel = [...host.querySelectorAll('button')].find(b => b.textContent === t('common.cancel')) as HTMLButtonElement;
+  cancel.click();
+  resolve(result() as never); await flush(); expect(close).toHaveBeenCalledOnce(); expect(host.children.length).toBe(0);
 });

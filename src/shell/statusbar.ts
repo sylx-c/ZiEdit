@@ -36,7 +36,6 @@ import type { PdfView } from '../pdf-view/view';
 import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
 import type { SessionField, SourceBuffers, SessionFlag, DocumentSessionStore } from './document-session';
 import { TabStore } from '../common/state';
-import type { TailStatus } from '../text-view/tailboard';
 import type { ScrollFrameSnapshot } from './view-capabilities';
 
 // ---- ctx 类型（依据 app.ts 的注入字面量生成，成员随拆分自动更新；改名/收窄请改 app.ts 的绑定）----
@@ -104,7 +103,6 @@ export interface StatusbarCtx {
   statusbar: HTMLElement;
   store: TabStore;
   tabLock: Set<string>;
-  tailStatus: TailStatus | null;
   toggleFollow: () => void;
   toggleMode: (m: 'csv') => void;
   uploadActive: number;
@@ -156,8 +154,6 @@ export function createStatusbar(ctx: StatusbarCtx) {
         ctx.viewStatus?.rect ? 'vr' : '', // 流式矩形激活 → 增/删「N 行 × M 列」格（buildStatusbar 门控分支）
         ctx.editStatus ? 'e' : '',
         ctx.cmpStatus ? 'c' : '',
-        ctx.tailStatus ? 't' : '',
-        ctx.viewStatus && ctx.viewStatus.bookmarks.length > 0 ? 'bm' : '',
         ctx.viewStatus?.indexing ? 'idx' : '',
         isMd && (ctx.fileSizes.get(tab!.path) ?? 0) <= ctx.EDIT_LIMIT ? 'mded' : '', // md 快捷格三形态对称：mode 已在键内，仅随可选格变化
         isMd && ctx.wysiwygEligible(tab!) ? 'mdsp' : '',
@@ -269,10 +265,8 @@ export function createStatusbar(ctx: StatusbarCtx) {
       let wySave: HTMLElement | null = null;
       let wyCount: HTMLElement | null = null;
       let editSel: HTMLElement | null = null;
-      let bmCell: HTMLElement | null = null;
       let followCell: HTMLElement | null = null;
       let cmpDiffCell: HTMLElement | null = null;
-      let tailCell: HTMLElement | null = null;
       /** 静态文本快捷格（布局签名门控，无动态文本） */
       const quick = (label: string, title: string, fn: () => void): void => {
         clickable(cell('', title), () => fn()).textContent = label;
@@ -296,7 +290,6 @@ export function createStatusbar(ctx: StatusbarCtx) {
           editSel = cell('mono', $t('st.tip.sel'));
         }
         if (ctx.viewStatus) {
-          if (ctx.viewStatus.bookmarks.length > 0) bmCell = cell('mono', $t('st.tip.bm'));
           // 日志跟随格只对 Log/txt 显示（Markdown/JSON 等非日志不显示"日志跟随：关"）
           if (tab.language === 'Log' || tab.language == null) {
             followCell = clickable(cell('', $t('st.tip.follow')), () => ctx.toggleFollow());
@@ -306,9 +299,6 @@ export function createStatusbar(ctx: StatusbarCtx) {
         } else if (ctx.cmpStatus) {
           cell('', ctx.cmpStatus.degraded ? $t('st.cmp.degraded') : $t('st.cmp.six')).textContent = $t('st.mode.compare');
           cmpDiffCell = cell('mono', $t('st.tip.cmpDiff'));
-        } else if (ctx.tailStatus) {
-          cell('', $t('st.tip.tail')).textContent = $t('tab.tailboard');
-          tailCell = cell('mono', $t('st.tip.tail'));
         }
         // CSV 源码包括编辑面与流式查看面，两者都保留返回表格的入口。
         if (realText && (tab.language === 'CSV' || tab.language === 'TSV') && mode !== 'csv') {
@@ -414,7 +404,6 @@ export function createStatusbar(ctx: StatusbarCtx) {
         let modeName = '';
         if (t) {
           if (t.path.startsWith('compare://') || isConflictCompare(t.path)) modeName = $t('st.mode.compare');
-          else if (t.path === 'tail://') modeName = $t('tab.tailboard');
           else
             switch (m) {
               // md 源码即编辑面：显示形态名「源码」而非通用「编辑」（三形态一致）
@@ -486,10 +475,8 @@ export function createStatusbar(ctx: StatusbarCtx) {
         if (editSel && !ctx.editStatus && ctx.viewStatus?.rect) {
           setTxt(editSel, $tf('st.rectSize', ctx.viewStatus.rect.lines, ctx.viewStatus.rect.cols));
         }
-        if (bmCell && ctx.viewStatus) setTxt(bmCell, $tf('st.bmInfo', ctx.viewStatus.bookmarks.length));
         setTxt(followCell, ctx.viewStatus ? (ctx.viewStatus.follow ? $t('st.followOn') : $t('st.followOff')) : '');
         if (cmpDiffCell && ctx.cmpStatus) setTxt(cmpDiffCell, $tf('cmp.diffCount', ctx.cmpStatus.diffs));
-        if (tailCell && ctx.tailStatus) setTxt(tailCell, $tf('st.tailInfo', ctx.tailStatus.sources, ctx.tailStatus.rows));
         if (colCell) colCell.classList.toggle('on', ctx.editStatus?.columnMode ?? false);
         // 可写灯：绿=可写；黄+「只读」=文件带只读属性；无文件=熄灭
         const readonly = !!t && ctx.fileReadonly.has(t.path);

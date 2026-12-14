@@ -1,16 +1,15 @@
 // @vitest-environment jsdom
-// 010 US3 T032：窗口头部双布局经「实际头部 DOM」的契约（spec FR-008 / FR-009 / SC-002；contracts/workbench.md「顶部与侧栏」）。
-// 同时补上 007 T059 的结构回归：一体化标题菜单栏（独立菜单行消失）、品牌与文件名内层不接收指针事件、
-// 窗口控件与分隔条提示取自 i18n 并随语言切换更新、「视图 → 外观」为二级菜单。
-// 三段：① index.html 的真实骨架 × 真实构建器（initTitlebar / applyHeaderLayout / buildMenubar）；
-//      ② 壳层启动夹具（首次绘制、两个偏好入口、快速连切、保存失败反馈、焦点与选区）；
+// 窗口头部经「实际头部 DOM」的契约：单行合并标题栏（品牌 / 六个主菜单 / 窗口控制同在一行，工具栏紧随其后），
+// 顶栏不显示当前文档名，系统窗口标题恒带文档名；历史配置里的双行布局与其余已下线的视觉开关读入即忽略。
+// 三段：① index.html 的真实骨架 × 真实构建器（initTitlebar / buildMenubar）；
+//      ② 壳层启动夹具（历史配置兼容、外观菜单、设置面板、保存失败反馈、焦点与选区）；
 //      ③ 设置写入的串行落盘（ipc）。
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { shell, startShell, settle, tabNames } from './shell-behavior-harness';
 import { settingsLoad, settingsSave } from '../src/common/ipc';
-import { dict, setLang, t, tf } from '../src/common/i18n';
+import { setLang, t, tf } from '../src/common/i18n';
 import type { MenuDef } from '../src/shell/menubar-toolbar';
 import type { TitlebarState } from '../src/shell/titlebar';
 
@@ -24,7 +23,6 @@ const BASE_CSS = read('src/styles.css');
 const LAYOUT_ATTR = 'data-header-layout';
 const DRAG_ATTR = 'data-tauri-drag-region';
 const root = (): HTMLElement => document.documentElement;
-const layout = (): string | null => root().getAttribute(LAYOUT_ATTR);
 /** styles.css 的单条规则正文（如 .titlebar-text{...}） */
 const baseRule = (selector: string): string => new RegExp('\\' + selector + '\\{([^}]*)\\}').exec(BASE_CSS)![1]!;
 const rect = (top: number, bottom: number, left = 12, right = 60): DOMRect =>
@@ -35,117 +33,63 @@ afterEach(() => {
   localStorage.clear();
   setLang('zh-CN');
   shell.invoke.mockImplementation(async () => null);
-  // 标题栏把刷新钩子挂在 window 上：清掉，免得下一个用例切换布局时调到上一个用例的闭包
+  // 标题栏把刷新钩子挂在 window 上：清掉，免得下一个用例刷新标题时调到上一个用例的闭包
   delete (window as unknown as { __ZiEditTitleRefresh?: unknown }).__ZiEditTitleRefresh;
   delete (window as unknown as { __ZiEditChromeTitles?: unknown }).__ZiEditChromeTitles;
   document.title = '';
 });
 
 // ───────── ① 真实骨架 × 真实构建器 ─────────
-describe('头部骨架：一套菜单、标题与窗口控件，两种排布', () => {
+describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
   let chrome: typeof import('../src/shell/chrome');
   let ctl: ReturnType<typeof chrome.buildMenubar> | null = null;
   const mount = (): HTMLElement => {
     document.body.innerHTML = INDEX_BODY;
-    root().setAttribute(LAYOUT_ATTR, new RegExp(LAYOUT_ATTR + '="([^"]*)"').exec(HTML_TAG)![1]!);
     return document.getElementById('menubar')!;
   };
   beforeAll(async () => { chrome = await vi.importActual<typeof import('../src/shell/chrome')>('../src/shell/chrome'); });
   afterEach(() => { ctl?.dispose(); ctl = null; });
 
-  it('index.html：<html> 静态默认 compact；菜单栏挂在标题栏内、独立菜单行消失；依次为 品牌 / 菜单栏 / 标题 / 窗口控制，工具栏紧随其后', () => {
-    expect(HTML_TAG).toMatch(/data-header-layout="compact"/);
+  it('index.html：只有一种头部排布（根节点不带布局属性）；菜单栏挂在标题栏内、独立菜单行消失；依次为 品牌 / 菜单栏 / 标题 / 窗口控制，工具栏紧随其后', () => {
+    expect(HTML_TAG).not.toMatch(/data-header-layout/);
     expect(INDEX_BODY).not.toMatch(/class="menubar"/);
     const menubar = mount();
     const bar = menubar.parentElement!;
     expect(bar.classList.contains('titlebar')).toBe(true);
     expect([...bar.children].map(el => el.id || el.className)).toEqual(['titlebar-icon', 'menubar', 'titleText', 'win-controls']);
     expect(bar.nextElementSibling?.id).toBe('toolbar');
-    // 三件头各只有一份：两种布局共用，不建第二份
+    // 三件头各只有一份
     expect(document.querySelectorAll('#menubar, #titleText, .win-controls')).toHaveLength(3);
     expect([...bar.querySelectorAll('.win-ctrl')].map(b => b.id)).toEqual(['winMin', 'winMax', 'winClose']);
     expect(baseRule('.titlebar')).toMatch(/height:32px/);
   });
 
-  it('拖动区只在标题栏空白：标题栏 / 品牌 / 标题 / （紧凑下的）菜单栏容器带拖拽属性；菜单项与窗口按钮不带，内层不接收指针事件', () => {
+  it('双行布局不再有任何承载：首帧引导脚本已删除，两份样式表里没有按布局属性分支的规则', () => {
+    expect(existsSync(path.resolve('public/boot-header-layout.js'))).toBe(false);
+    expect(INDEX_HTML).not.toContain('boot-header-layout');
+    expect(BASE_CSS).not.toMatch(/data-header-layout/);
+    expect(REFINEMENT_CSS).not.toMatch(/data-header-layout/);
+  });
+
+  it('拖动区只在标题栏空白：标题栏 / 品牌 / 标题 / 菜单栏容器带拖拽属性；菜单项与窗口按钮不带，内层不接收指针事件', () => {
     const menubar = mount();
     const bar = menubar.parentElement!;
     for (const el of [bar, bar.querySelector('.titlebar-icon')!, document.getElementById('titleText')!]) {
       expect(el.hasAttribute(DRAG_ATTR), el.className || el.id).toBe(true);
     }
-    expect(menubar.hasAttribute(DRAG_ATTR)).toBe(true); // 静态默认即紧凑
+    expect(menubar.hasAttribute(DRAG_ATTR)).toBe(true);
     ctl = chrome.buildMenubar(menubar, MENUS, new chrome.ActionRegistry());
     for (const el of menubar.querySelectorAll('.menu-item')) expect(el.hasAttribute(DRAG_ATTR)).toBe(false);
     for (const el of bar.querySelectorAll('.win-ctrl')) expect(el.hasAttribute(DRAG_ATTR)).toBe(false);
     expect(BASE_CSS).toContain('.titlebar-icon *, .titlebar-text *{pointer-events:none}');
   });
 
-  it('规范读取：缺字段 / 非法值取 compact，只有 classic 是经典', () => {
-    expect(chrome.normalizeHeaderLayout(undefined)).toBe('compact');
-    expect(chrome.normalizeHeaderLayout(null)).toBe('compact');
-    expect(chrome.normalizeHeaderLayout('compact')).toBe('compact');
-    expect(chrome.normalizeHeaderLayout('classic')).toBe('classic');
-    for (const bad of ['dense', '', 'CLASSIC', 1, true, {}]) expect(chrome.normalizeHeaderLayout(bad)).toBe('compact');
-  });
-
-  it('默认排列：无属性 / 非法值 → 根节点 compact，菜单栏留在标题栏行内并可拖动空白', () => {
-    const menubar = mount();
-    root().removeAttribute(LAYOUT_ATTR);
-    expect(chrome.applyHeaderLayout(undefined)).toBe('compact');
-    expect(layout()).toBe('compact');
-    expect(menubar.hasAttribute(DRAG_ATTR)).toBe(true);
-    expect(menubar.parentElement!.classList.contains('titlebar')).toBe(true);
-    expect(chrome.applyHeaderLayout('dense')).toBe('compact');
-    expect(layout()).toBe('compact');
-  });
-
-  it('经典排列：根节点切到 classic，同一批节点原地换排布（不重建菜单 / 标题 / 窗口控件），菜单行摘掉拖拽属性', () => {
-    const menubar = mount();
-    ctl = chrome.buildMenubar(menubar, MENUS, new chrome.ActionRegistry());
-    const items = [...menubar.children];
-    const title = document.getElementById('titleText')!;
-    const controls = document.querySelector<HTMLElement>('.win-controls')!;
-    const buttons = [...controls.children];
-    chrome.applyHeaderLayout('classic');
-    expect(layout()).toBe('classic');
-    expect(document.getElementById('menubar')).toBe(menubar);
-    expect([...menubar.children]).toEqual(items);
-    expect(document.getElementById('titleText')).toBe(title);
-    expect(document.querySelector('.win-controls')).toBe(controls);
-    expect([...controls.children]).toEqual(buttons);
-    expect(menubar.hasAttribute(DRAG_ATTR)).toBe(false);
-    for (const el of [menubar.parentElement!, menubar.parentElement!.querySelector('.titlebar-icon')!, title]) {
-      expect(el.hasAttribute(DRAG_ATTR)).toBe(true);
-    }
-    // 切回紧凑：属性原样恢复
-    chrome.applyHeaderLayout('compact');
-    expect(menubar.hasAttribute(DRAG_ATTR)).toBe(true);
-  });
-
-  it('经典三行由样式切换：标题栏变两行网格（品牌 | 标题 | 窗口控制，菜单栏通栏），标题列可缩到 0；紧凑不另加规则', () => {
-    const block = /html\[data-header-layout=['"]classic['"]\]\s+\.titlebar\s*\{([^}]*)\}/.exec(REFINEMENT_CSS)?.[1];
-    expect(block, '缺少经典布局的 .titlebar 规则').toBeTruthy();
-    expect(block).toMatch(/display:\s*grid/);
-    expect(block).toMatch(/grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto/);
-    expect(block).toMatch(/grid-template-rows:\s*32px 32px/);
-    expect(block).toMatch(/grid-template-areas:\s*['"]icon title controls['"]\s*['"]menus menus menus['"]/);
-    for (const [selector, area] of [['.titlebar-icon', 'icon'], ['.titlebar-text', 'title'], ['.win-controls', 'controls'], ['.titlebar-menus', 'menus']] as const) {
-      const rule = new RegExp('html\\[data-header-layout=[\'"]classic[\'"]\\]\\s+' + selector + '\\s*\\{([^}]*)\\}').exec(REFINEMENT_CSS)?.[1];
-      expect(rule, `缺少 ${selector} 的经典布局规则`).toMatch(new RegExp('grid-area:\\s*' + area + '\\b'));
-    }
-    // 经典规则全部以 classic 为前缀：紧凑布局沿用 styles.css 的既有排布
-    const scoped = REFINEMENT_CSS.match(/data-header-layout=['"]([a-z]+)['"]/g) ?? [];
-    expect(scoped.length).toBeGreaterThan(0);
-    expect(scoped.every(s => s.includes('classic'))).toBe(true);
-  });
-
-  it('窄窗优先省略标题：菜单栏与窗口控制不收缩，标题弹性、可缩到 0 且超长省略（两种布局同一口径）', () => {
+  it('窄窗优先省略标题：菜单栏与窗口控制不收缩，标题弹性、可缩到 0 且超长省略', () => {
     expect(baseRule('.titlebar-menus')).toMatch(/flex-shrink:0/);
     expect(baseRule('.win-controls')).toMatch(/flex-shrink:0/);
     const text = baseRule('.titlebar-text');
     expect(text).toMatch(/flex:1;min-width:0/);
     expect(text).toMatch(/overflow:hidden;text-overflow:ellipsis/);
-    expect(REFINEMENT_CSS).toMatch(/grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto/);
   });
 
   const state = (displayName: string | null, dirty = false, fullPath: string | null = null): TitlebarState => ({ displayName, dirty, fullPath });
@@ -154,18 +98,8 @@ describe('头部骨架：一套菜单、标题与窗口控件，两种排布', (
     const title = document.getElementById('titleText')!;
     return { brand: title.querySelector(':scope > b')?.textContent ?? null, doc: title.querySelector('.titlebar-doc')?.textContent ?? null };
   };
-  const classicRule = (selector: string): string => new RegExp('html\\[data-header-layout=[\'"]classic[\'"]\\]\\s+' + selector + '\\s*\\{([^}]*)\\}').exec(REFINEMENT_CSS)![1]!;
 
-  it('经典布局：品牌名紧随图标、文档名在后（ZiEdit — 文档名），标题左对齐', () => {
-    mount();
-    chrome.applyHeaderLayout('classic');
-    chrome.initTitlebar(() => state('笔记.md'));
-    expect(titleParts()).toEqual({ brand: 'ZiEdit', doc: '笔记.md' });
-    expect(titleText()).toBe('ZiEdit — 笔记.md');
-    expect(classicRule('.titlebar-text')).toMatch(/text-align:\s*left/);
-  });
-
-  it('紧凑布局：拖拽区不显示任何文字（文档名与品牌名都不显示，文件名由标签栏承载）', () => {
+  it('顶栏不显示任何文字（文档名与品牌名都不显示，文件名由标签栏承载），系统标题照常带文档名', () => {
     mount();
     chrome.initTitlebar(() => state('笔记.md'));
     expect(titleParts()).toEqual({ brand: null, doc: null });
@@ -175,65 +109,58 @@ describe('头部骨架：一套菜单、标题与窗口控件，两种排布', (
     const title = document.getElementById('titleText')!;
     expect(title.hasAttribute(DRAG_ATTR)).toBe(true);
     expect([...title.querySelectorAll('*')].some(el => el.hasAttribute(DRAG_ATTR))).toBe(false);
+    expect(document.title).toBe('ZiEdit — 笔记.md');
   });
 
-  it('切换布局：同一份标题数据按新语序原地重排（节点仍是同一个）；系统标题不随布局变化', () => {
+  it('旧页面缓存在标题区留下的文字（早期双行布局的「应用名 — 文档名」）在初始化时清空，不设悬停路径', () => {
     mount();
     const title = document.getElementById('titleText')!;
-    chrome.initTitlebar(() => state('a.md', true, 'C:\\docs\\a.md'));
+    const brand = document.createElement('b');
+    brand.textContent = 'ZiEdit';
+    title.append(brand, ' — 旧笔记.md');
+    title.title = 'C:\\docs\\旧笔记.md';
+    chrome.initTitlebar(() => state('旧笔记.md', false, 'C:\\docs\\旧笔记.md'));
     expect(titleText()).toBe('');
-    chrome.applyHeaderLayout('classic');
-    expect(titleText()).toBe('ZiEdit — ● a.md');
-    chrome.applyHeaderLayout('compact');
-    expect(titleText()).toBe('');
-    expect(document.getElementById('titleText')).toBe(title);
-    expect(document.title).toBe('ZiEdit — ● a.md');
+    expect(title.childElementCount).toBe(0);
+    expect(title.title).toBe('');
+    expect(title.hasAttribute(DRAG_ATTR)).toBe(true);
   });
 
-  it('空状态：紧凑布局留空，经典布局只显示 ZiEdit；系统标题还原为应用名，悬停提示为空', () => {
-    mount();
-    chrome.initTitlebar(() => state(null));
-    for (const mode of ['compact', 'classic']) {
-      chrome.applyHeaderLayout(mode);
-      expect(titleParts(), mode).toEqual({ brand: mode === 'classic' ? 'ZiEdit' : null, doc: null });
-      expect(document.getElementById('titleText')!.title).toBe('');
-    }
-    expect(document.title).toBe('ZiEdit');
-  });
-
-  it('文件名按纯文本字面量显示：&amp;、&#60;、<tag>、<script> 不被当成实体或标签', () => {
+  it('文件名里的 &amp;、&#60;、<tag>、<script> 只进系统标题：顶栏不生成任何元素，也不把完整路径作悬停提示', () => {
     const name = 'a&amp;b &#60; <tag> <script>x</script>.md';
     mount();
     let current = state(name, false, `C:\\docs\\${name}`);
     chrome.initTitlebar(() => current);
     const title = document.getElementById('titleText')!;
-    // 紧凑布局不展示文档名，也不把完整路径作悬停提示
     expect(titleText()).toBe('');
     expect(title.title).toBe('');
-    chrome.applyHeaderLayout('classic');
-    expect(titleText()).toBe(`ZiEdit — ${name}`);
     expect(title.querySelectorAll('tag, script')).toHaveLength(0);
-    expect(title.title).toBe(`C:\\docs\\${name}`);
-    current = state('草稿'); // 伪标签：没有磁盘路径，悬停提示清空
+    expect(document.title).toBe(`ZiEdit — ${name}`);
+    current = state('草稿'); // 伪标签：没有磁盘路径
     chrome.refreshTitlebar();
-    expect(title.title).toBe('');
+    expect(document.title).toBe('ZiEdit — 草稿');
+    expect(titleText()).toBe('');
   });
 
-  it('未保存圆点：紧凑布局不在顶栏出现，经典布局前置在文档名前；系统标题始终带脏标记', () => {
+  it('未保存圆点：顶栏不出现，系统标题始终带脏标记并随脏态刷新', () => {
     mount();
     let current = state('a.md', true);
     chrome.initTitlebar(() => current);
     expect(titleText()).toBe('');
     expect(document.querySelector('#titleText .titlebar-dot')).toBeNull();
     expect(document.title).toBe('ZiEdit — ● a.md');
-    chrome.applyHeaderLayout('classic');
-    expect(titleText()).toBe('ZiEdit — ● a.md');
-    expect(document.querySelector('#titleText .titlebar-dot')!.textContent).toBe('●');
     current = state('a.md');
     chrome.refreshTitlebar();
-    expect(titleText()).toBe('ZiEdit — a.md');
-    expect(document.querySelector('#titleText .titlebar-dot')).toBeNull();
+    expect(titleText()).toBe('');
     expect(document.title).toBe('ZiEdit — a.md');
+  });
+
+  it('空状态：顶栏留空、悬停提示为空，系统标题还原为应用名', () => {
+    mount();
+    chrome.initTitlebar(() => state(null));
+    expect(titleParts()).toEqual({ brand: null, doc: null });
+    expect(document.getElementById('titleText')!.title).toBe('');
+    expect(document.title).toBe('ZiEdit');
   });
 
   it('纯 Web 环境：以页面初始标题为基准（Tauri 环境的原生窗口同步见 ac-019-titlebar-native）', () => {
@@ -243,17 +170,12 @@ describe('头部骨架：一套菜单、标题与窗口控件，两种排布', (
     expect(document.title).toBe('ZiEdit Dev — a.md');
   });
 
-  it('窗口控制贴齐右上角：标题栏右内边距为 0、经典布局整体无内边距；关闭键是最右一个节点（两种布局共用同一批节点，切换零位移）', () => {
+  it('窗口控制贴齐右上角：标题栏右内边距为 0，关闭键是最右一个节点', () => {
     expect(baseRule('.titlebar')).toMatch(/padding:0 0 0 12px/);
-    expect(classicRule('.titlebar')).toMatch(/padding:\s*0\s*;/);
     mount();
     const controls = document.querySelector<HTMLElement>('.win-controls')!;
     expect(controls.parentElement!.lastElementChild).toBe(controls);
     expect([...controls.children].map(el => el.id)).toEqual(['winMin', 'winMax', 'winClose']);
-    const before = controls.children[0]!.getBoundingClientRect(); // jsdom 无排版：锁住的是「同一批节点 + 右缘无内边距」这两个几何前提
-    chrome.applyHeaderLayout('classic');
-    expect(document.querySelector('.win-controls')).toBe(controls);
-    expect(controls.children[0]!.getBoundingClientRect()).toEqual(before);
   });
 
   it('窗口三键：type=button，无障碍名称与提示同源，并随语言切换更新', () => {
@@ -268,33 +190,21 @@ describe('头部骨架：一套菜单、标题与窗口控件，两种排布', (
     expect(labels()).toEqual(['Minimize|Minimize', 'Maximize|Maximize', 'Close|Close']);
   });
 
-  it('窗口控件与分隔条的提示取自 i18n，并随语言切换更新（007 T059 回归）', () => {
+  it('窗口控件与分隔条的提示取自 i18n，并随语言切换更新', () => {
     mount();
     chrome.initTitlebar(() => state(null));
     const of = (id: string): string | null => document.getElementById(id)!.getAttribute('title');
     expect([of('winMin'), of('winMax'), of('winClose'), of('sbResize')]).toEqual([t('win.min'), t('win.max'), t('win.close'), t('win.dragResize')]);
     setLang('en-US');
     chrome.refreshTitlebar();
-    expect([of('winMin'), of('winMax'), of('winClose'), of('sbResize')]).toEqual([dict('en-US')['win.min'], 'Maximize', 'Close', dict('en-US')['win.dragResize']]);
+    expect([of('winMin'), of('winMax'), of('winClose'), of('sbResize')]).toEqual(['Minimize', 'Maximize', 'Close', 'Drag to resize']);
   });
 
-  it('首次绘制早于设置读取：initTitlebar 先按上次应用的布局落根节点，没有记录时取 compact', () => {
-    mount();
-    chrome.initTitlebar(() => state(null));
-    expect(layout()).toBe('compact');
-    chrome.applyHeaderLayout('classic');
-    root().setAttribute(LAYOUT_ATTR, 'compact'); // 模拟静态首帧
-    document.body.innerHTML = INDEX_BODY;
-    chrome.initTitlebar(() => state(null));
-    expect(layout()).toBe('classic');
-  });
-
-  it('菜单弹层：两种布局下都紧贴菜单项下沿、左对齐，子菜单向右展开', () => {
+  it('菜单弹层：紧贴菜单项下沿、左对齐，子菜单向右展开，Escape 收起', () => {
     const menubar = mount();
     ctl = chrome.buildMenubar(menubar, MENUS, new chrome.ActionRegistry());
     const view = menubar.children[3] as HTMLElement;
     const dropdown = view.querySelector<HTMLElement>(':scope > .menu-dropdown')!;
-    // 紧凑：菜单在首行（0–32）
     view.getBoundingClientRect = () => rect(0, 32);
     view.click();
     expect(view.getAttribute('aria-expanded')).toBe('true');
@@ -307,15 +217,9 @@ describe('头部骨架：一套菜单、标题与窗口控件，两种排布', (
     expect(appearance.querySelector<HTMLElement>(':scope > .menu-dropdown.sub')!.style.left).toBe('244px');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(view.getAttribute('aria-expanded')).toBe('false');
-    // 经典：菜单在第二行（32–64）
-    chrome.applyHeaderLayout('classic');
-    view.getBoundingClientRect = () => rect(32, 64);
-    view.click();
-    expect(dropdown.style.top).toBe('67px');
-    expect(dropdown.style.left).toBe('12px');
   });
 
-  it('助记键：六个主菜单标注 Alt+F/E/S/V/T/H，两种布局、两种语言下都是同一批节点', () => {
+  it('助记键：六个主菜单标注 Alt+F/E/S/V/T/H，两种语言下都是同一批节点', () => {
     const menubar = mount();
     ctl = chrome.buildMenubar(menubar, MENUS, new chrome.ActionRegistry());
     const expectMnemonics = (): void => {
@@ -325,19 +229,16 @@ describe('头部骨架：一套菜单、标题与窗口控件，两种排布', (
       expect(items[3]!.getAttribute('aria-label')).toBe(t('menu.viewF'));
     };
     expectMnemonics();
-    chrome.applyHeaderLayout('classic');
-    expectMnemonics();
     setLang('en-US'); // 英文标签不带括号助记符，仍须回退到固定助记键
     ctl.dispose();
     menubar.innerHTML = ''; // 与语言切换时的 mountChrome 同口径：就地重建，节点是同一批标签
     ctl = chrome.buildMenubar(menubar, MENUS, new chrome.ActionRegistry());
-    expect(layout()).toBe('classic'); // 重建菜单栏（语言切换）不动布局
     expectMnemonics();
   });
 });
 
-// ───────── ② 壳层启动：首次绘制与两个偏好入口 ─────────
-describe('壳层：首次绘制、「视图 → 外观」与设置面板两个入口', () => {
+// ───────── ② 壳层启动：历史配置兼容与外观入口 ─────────
+describe('壳层：历史配置兼容、「视图 → 外观」与设置面板', () => {
   beforeEach(async () => {
     shell.realMenubar = true;
     shell.realToolbar = false;
@@ -363,11 +264,6 @@ describe('壳层：首次绘制、「视图 → 外观」与设置面板两个�
     return el!;
   };
   const openAppearance = (): HTMLElement => menubarSub(openMenubarMenu(t('menu.viewF')), t('menu.appearance'));
-  const checkStates = (): (string | null)[] => {
-    const sub = openAppearance();
-    return [control(sub, 'view.headerLayoutCompact'), control(sub, 'view.headerLayoutClassic')].map(el => el.getAttribute('aria-checked'));
-  };
-  const savedLayouts = (): unknown[] => vi.mocked(settingsSave).mock.calls.map(call => (call[0] as Record<string, unknown>).headerLayout);
   /** 夹具的文件树替身缺少 setShowAllFiles（真实 FileTree 有）；设置面板的保存回调会经过它，补上空实现。 */
   const settingsMask = (): HTMLElement => {
     if (shell.tree && typeof shell.tree.setShowAllFiles !== 'function') shell.tree.setShowAllFiles = async () => {};
@@ -377,61 +273,66 @@ describe('壳层：首次绘制、「视图 → 外观」与设置面板两个�
     const mask = settingsMask();
     mask.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
   };
+  /** 历史配置：早期版本的双行标题栏、四项视觉开关、标尺与列标线，外加几项仍然有效的偏好。 */
+  const LEGACY = {
+    theme: 'black', fontSize: 13, cmpLayout: 'unified', docxPaper: 'white',
+    headerLayout: 'classic', tintedToolbarIcons: true, uiDensity: 'comfortable', sidebarTabs: 'all',
+    mdTableHeaderDark: true, columnMarkers: [80, 120], showRuler: false,
+  };
+  const RETIRED_KEYS = ['headerLayout', 'tintedToolbarIcons', 'uiDensity', 'sidebarTabs', 'mdTableHeaderDark', 'mdTableHeaderDarkMigrated', 'columnMarkers', 'showRuler'];
+  const savedPayloads = (): Array<Record<string, unknown>> => vi.mocked(settingsSave).mock.calls.map(call => call[0] as Record<string, unknown>);
 
-  it.each([
-    ['首次启动（缺字段）', 'compact', {}],
-    ['已保存经典', 'classic', { headerLayout: 'classic' }],
-    ['非法字符串', 'compact', { headerLayout: 'dense' }],
-    ['非法类型', 'compact', { headerLayout: 1 }],
-    ['空值', 'compact', { headerLayout: null }],
-  ])('首次绘制：%s → 根节点 %s', async (_label, expected, loaded) => {
-    vi.mocked(settingsLoad).mockResolvedValue(loaded as never);
+  it('历史配置里的已下线字段读入即丢弃：启动不报错，有效偏好保留，之后的每次落盘都不再带上它们', async () => {
+    vi.mocked(settingsLoad).mockResolvedValue(LEGACY as never);
     await startShell();
-    expect(layout()).toBe(expected);
-    expect(shell.getSettings().headerLayout).toBe(expected);
+    const current = shell.getSettings() as Record<string, unknown>;
+    expect(current).toMatchObject({ theme: 'black', fontSize: 13, cmpLayout: 'unified', docxPaper: 'white' });
+    for (const key of RETIRED_KEYS) expect(current).not.toHaveProperty(key);
+    // 界面只有一种出厂形态：根节点不带布局属性与密度类名，骨架里没有列标尺
+    expect(root().hasAttribute(LAYOUT_ATTR)).toBe(false);
+    expect(root().classList.contains('ui-comfortable')).toBe(false);
+    expect(document.querySelector('.ruler')).toBeNull();
+    // 任何一次落盘（启动迁移或用户保存）都不把旧字段写回磁盘
+    vi.mocked(settingsSave).mockClear();
+    shell.runAction('tools.settings');
+    const mask = settingsMask();
+    saveSettings();
+    expect(savedPayloads().length).toBeGreaterThan(0);
+    for (const payload of savedPayloads()) {
+      expect(payload).toMatchObject({ theme: 'black', docxPaper: 'white' });
+      for (const key of RETIRED_KEYS) expect(payload).not.toHaveProperty(key);
+    }
+    expect(mask.isConnected).toBe(false);
   });
 
-  it('「视图 → 外观」：两项单选随设置打勾；选经典后立即切换、菜单节点原地不动，并连同其余设置字段写盘', async () => {
-    vi.mocked(settingsLoad).mockResolvedValue({ theme: 'black', fontSize: 13, cmpLayout: 'unified' } as never);
-    await startShell();
-    const menubar = document.getElementById('menubar')!;
-    const items = [...menubar.children];
-    expect(checkStates()).toEqual(['true', 'false']);
-    expect(layout()).toBe('compact');
-    const sub = openAppearance();
-    expect(control(sub, 'view.headerLayoutCompact').getAttribute('role')).toBe('menuitemcheckbox');
-    control(sub, 'view.headerLayoutClassic').click();
-    expect(layout()).toBe('classic');
-    expect(shell.getSettings().headerLayout).toBe('classic');
-    expect([...menubar.children]).toEqual(items); // 不重建菜单栏
-    expect(savedLayouts().at(-1)).toBe('classic');
-    expect(vi.mocked(settingsSave).mock.calls.at(-1)![0]).toMatchObject({ theme: 'black', fontSize: 13, cmpLayout: 'unified' });
-    expect(checkStates()).toEqual(['false', 'true']);
+  it('已下线的入口不再注册：标尺、书签步进、日志尾随台、双行标题栏单选都不在动作表里', () => {
+    for (const id of ['view.toggleRuler', 'nav.prevBookmark', 'nav.nextBookmark', 'view.tailboard', 'view.headerLayoutCompact', 'view.headerLayoutClassic']) {
+      expect(shell.actions.get(id), id).toBeUndefined();
+    }
   });
 
-  it('外观子菜单仍是二级：主题之后是两项头部布局，再接字号与字体，无三级级联；四行同构、行间无分隔线', async () => {
+  it('外观子菜单仍是二级：主题之后是字号与字体，没有头部布局单选，无三级级联', async () => {
     const { buildMenus } = await import('../src/shell/app');
     const viewMenu = buildMenus(() => []).find(m => m.label === 'menu.viewF')!;
     const appearance = viewMenu.entries().find(e => e.label === 'menu.appearance')!;
     expect(appearance.children!().map(c => c.action)).toEqual([
       'view.theme',
-      'view.headerLayoutCompact', 'view.headerLayoutClassic',
       'view.zoomIn', 'view.zoomOut', 'view.zoomReset',
       'tools.importFont', 'tools.fontReset',
     ]);
     expect(appearance.children!().some(c => c.children)).toBe(false);
   });
 
-  it('「视图 → 外观」同类动作并成一行：主题 / 标题栏 / 字号 / 字体四组（标签列对齐），字号不再平铺三行', async () => {
+  it('「视图 → 外观」同类动作并成一行：主题 / 字号 / 字体三组（标签列对齐），字号不平铺三行', () => {
     const sub = openAppearance();
     const groups = [...sub.querySelectorAll<HTMLElement>('.menu-group')];
     expect(groups.map(g => g.querySelector('.ma-group-label')?.textContent)).toEqual([
-      t('menu.groupTheme'), t('menu.groupTitleBar'), t('menu.groupFontSize'), t('menu.groupFont'),
+      t('menu.groupTheme'), t('menu.groupFontSize'), t('menu.groupFont'),
     ]);
     expect(groups[0]!.querySelector<HTMLElement>('.menu-action')?.dataset.action).toBe('view.theme');
-    expect([...groups[2]!.querySelectorAll<HTMLElement>('.menu-action')].map(el => el.dataset.action))
+    expect([...groups[1]!.querySelectorAll<HTMLElement>('.menu-action')].map(el => el.dataset.action))
       .toEqual(['view.zoomOut', 'view.zoomReset', 'view.zoomIn']);
-    // 四项都只在组行里（主题也是「组名 + 更换按钮」的一行），标签列与另外三行对齐
+    // 三项都只在组行里（主题也是「组名 + 更换按钮」的一行），标签列与另外两行对齐
     expect([...sub.children].filter(el => el.classList.contains('menu-action'))).toHaveLength(0);
     expect(sub.querySelectorAll('.menu-sep')).toHaveLength(0);
     for (const id of ['view.zoomIn', 'view.zoomOut', 'view.zoomReset']) {
@@ -440,57 +341,53 @@ describe('壳层：首次绘制、「视图 → 外观」与设置面板两个�
     }
     // 组内控件不显示快捷键列；出厂字号下重置置灰
     expect(sub.querySelectorAll('.menu-group .ma-shortcut')).toHaveLength(0);
-    expect(control(groups[2]!, 'view.zoomReset').getAttribute('aria-disabled')).toBe('true');
+    expect(control(groups[1]!, 'view.zoomReset').getAttribute('aria-disabled')).toBe('true');
   });
 
-  it('设置面板：下拉框读同一份设置，保存后立即生效并写盘；两个入口来回切换读数一致', async () => {
+  it('设置面板：不再有已下线的开关；主题下拉框读同一份设置，保存后立即生效并写盘；与菜单入口读数一致', async () => {
+    vi.mocked(settingsLoad).mockResolvedValue({ theme: 'black', docxPaper: 'white' } as never);
+    await startShell();
     shell.runAction('tools.settings');
     const mask = settingsMask();
-    const select = mask.querySelector<HTMLSelectElement>('select[name="headerLayout"]')!;
-    expect(select.value).toBe('compact');
-    expect([...select.options].map(o => [o.value, o.textContent])).toEqual([['compact', t('act.headerLayoutCompact')], ['classic', t('act.headerLayoutClassic')]]);
-    expect(select.labels?.[0]?.textContent).toBe(t('set.headerLayout'));
-    select.value = 'classic';
+    for (const name of ['headerLayout', 'uiDensity', 'sidebarTabs', 'tintedToolbarIcons', 'mdTableHeaderDark', 'columnMarkers', 'docxPaper']) {
+      expect(mask.querySelector(`[name="${name}"]`), `设置面板不应再有 ${name}`).toBeNull();
+    }
+    expect(mask.textContent).not.toContain(t('set.docxPaper')); // Word 纸张只在 DOCX 视图活动态的上下文里切换
+    const select = mask.querySelector<HTMLSelectElement>('select[name="theme"]')!;
+    expect(select.value).toBe('black');
+    expect(select.labels?.[0]?.textContent).toBe(t('set.theme'));
+    select.value = 'graphite';
     saveSettings();
-    expect(layout()).toBe('classic');
     expect(mask.isConnected).toBe(false);
-    expect(shell.getSettings().headerLayout).toBe('classic');
-    expect(savedLayouts().at(-1)).toBe('classic');
-    // 回到菜单入口切回紧凑，再打开设置面板：读数跟着同一份设置走
-    control(openAppearance(), 'view.headerLayoutCompact').click();
-    expect(layout()).toBe('compact');
+    expect(shell.getSettings().theme).toBe('graphite');
+    expect(shell.getSettings().docxPaper).toBe('white'); // 面板没有的偏好原样保留
+    expect(root().classList.contains('th-graphite')).toBe(true);
+    expect(savedPayloads().at(-1)).toMatchObject({ theme: 'graphite', docxPaper: 'white' });
     shell.runAction('tools.settings');
-    expect(document.querySelector<HTMLSelectElement>('select[name="headerLayout"]')!.value).toBe('compact');
-  });
-
-  it('快速连切：三次选择按序写盘，以最后一次为准', async () => {
-    shell.runAction('view.headerLayoutClassic');
-    shell.runAction('view.headerLayoutCompact');
-    shell.runAction('view.headerLayoutClassic');
-    expect(layout()).toBe('classic');
-    expect(shell.getSettings().headerLayout).toBe('classic');
-    expect(savedLayouts()).toEqual(['classic', 'compact', 'classic']);
-    expect(checkStates()).toEqual(['false', 'true']);
-    // 点已选中项：不重复写盘
-    const before = savedLayouts().length;
-    shell.runAction('view.headerLayoutClassic');
-    expect(savedLayouts()).toHaveLength(before);
+    expect(document.querySelector<HTMLSelectElement>('select[name="theme"]')!.value).toBe('graphite');
   });
 
   it('保存失败显式提示：界面已切换、内存设置已更新，状态栏给出带错误码的提示；之后的保存不受影响', async () => {
     vi.mocked(settingsSave).mockRejectedValueOnce(new Error('EACCES'));
-    shell.runAction('view.headerLayoutClassic');
+    shell.runAction('tools.settings');
+    const mask = settingsMask();
+    mask.querySelector<HTMLSelectElement>('select[name="theme"]')!.value = 'pine';
+    saveSettings();
     await settle();
-    expect(layout()).toBe('classic');
-    expect(shell.getSettings().headerLayout).toBe('classic');
+    expect(mask.isConnected).toBe(false);
+    expect(shell.getSettings().theme).toBe('pine');
+    expect(root().classList.contains('th-pine')).toBe(true);
     expect(shell.flash).toHaveBeenCalledWith(tf('err.settingsSaveFail', 'EACCES'));
     expect(tf('err.settingsSaveFail', 'EACCES')).toMatch(/^\[E1011\] /);
-    shell.runAction('view.headerLayoutCompact');
+    shell.runAction('tools.settings');
+    settingsMask().querySelector<HTMLSelectElement>('select[name="theme"]')!.value = 'paper';
+    saveSettings();
     await settle();
-    expect(layout()).toBe('compact');
+    expect(shell.getSettings().theme).toBe('paper');
+    expect(savedPayloads().at(-1)).toMatchObject({ theme: 'paper' });
   });
 
-  it('焦点：焦点在编辑区时切换维持选区；从菜单发起则依关闭菜单逻辑归还焦点，设置面板关闭后同样归还', () => {
+  it('焦点：设置面板关闭后归还焦点；从菜单发起的操作收起菜单时同样归还', () => {
     const cm = document.createElement('div');
     cm.className = 'cm-content';
     cm.setAttribute('contenteditable', 'true');
@@ -515,30 +412,22 @@ describe('壳层：首次绘制、「视图 → 外观」与设置面板两个�
     selection.addRange(range);
     expect(selectedText()).toBe('world');
 
-    // 焦点留在编辑区时切换：只改根节点属性，编辑器节点、焦点与选区原样不动
-    shell.runAction('view.headerLayoutClassic');
-    expect(layout()).toBe('classic');
-    expect(document.activeElement).toBe(cm);
-    expect(selectedText()).toBe('world');
-    expect(window.getSelection()!.anchorOffset).toBe(6);
-    expect(cm.parentElement).toBe(editor);
-    expect(viewarea.firstElementChild).toBe(editor);
-
-    // 从菜单发起（Alt+V → 外观 → 另一项）：关闭菜单时把焦点还给编辑区
+    // 从键盘打开菜单（Alt+V）再收起：关闭菜单时把焦点还给编辑区
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', altKey: true, bubbles: true, cancelable: true }));
     const viewItem = document.querySelector<HTMLElement>('#menubar .menu-item[aria-expanded="true"]')!;
     expect(viewItem.getAttribute('aria-label')).toBe(t('menu.viewF'));
-    control(menubarSub(viewItem, t('menu.appearance')), 'view.headerLayoutCompact').click();
-    expect(layout()).toBe('compact');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(viewItem.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(cm);
 
-    // 设置面板：保存即关闭并归还焦点
+    // 设置面板：保存即关闭并归还焦点，编辑区节点原样
     shell.runAction('tools.settings');
     const mask = settingsMask();
-    mask.querySelector<HTMLSelectElement>('select[name="headerLayout"]')!.value = 'classic';
+    mask.querySelector<HTMLSelectElement>('select[name="theme"]')!.value = 'graphite';
     saveSettings();
-    expect(layout()).toBe('classic');
     expect(document.activeElement).toBe(cm);
+    expect(cm.parentElement).toBe(editor);
+    expect(viewarea.firstElementChild).toBe(editor);
   });
 
   it('标题与标签栏同源：同名标签附父目录、真实文件给完整路径；脏态一变就刷新标题（不必等下一次整体渲染）', async () => {
@@ -578,13 +467,13 @@ describe('ipc：设置快速连切按序落盘，失败不阻塞后续', () => {
   beforeEach(() => { shell.invoke.mockClear(); });
   it('第二次写入等待第一次完成；磁盘最终值与最后一次选择一致；快照原样透传（保留其余字段）', async () => {
     const ipc = await vi.importActual<typeof import('../src/common/ipc')>('../src/common/ipc');
-    expect(ipc.DEFAULT_SETTINGS.headerLayout).toBe('compact');
+    expect(ipc.DEFAULT_SETTINGS).not.toHaveProperty('headerLayout');
     const pending: Array<(value: unknown) => void> = [];
     shell.invoke.mockImplementation(() => new Promise(resolve => { pending.push(resolve); }) as never);
     const writes = [
-      ipc.settingsSave({ headerLayout: 'classic', theme: 'black' }),
-      ipc.settingsSave({ headerLayout: 'compact', theme: 'black' }),
-      ipc.settingsSave({ headerLayout: 'classic', theme: 'black' }),
+      ipc.settingsSave({ theme: 'black', cmpLayout: 'unified' }),
+      ipc.settingsSave({ theme: 'graphite', cmpLayout: 'unified' }),
+      ipc.settingsSave({ theme: 'black', cmpLayout: 'unified' }),
     ];
     /** 排队写入经微任务推进；每一拍只放行一次落盘 */
     const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -600,15 +489,15 @@ describe('ipc：设置快速连切按序落盘，失败不阻塞后续', () => {
     for (const done of pending.splice(0)) done(null);
     await Promise.all(writes);
     expect(shell.invoke.mock.calls.map(call => call[0])).toEqual(['settings_save', 'settings_save', 'settings_save']);
-    expect(shell.invoke.mock.calls.map(call => (call[1] as { settings: Record<string, unknown> }).settings.headerLayout)).toEqual(['classic', 'compact', 'classic']);
-    expect(shell.invoke.mock.calls[2]![1]).toEqual({ settings: { headerLayout: 'classic', theme: 'black' } });
+    expect(shell.invoke.mock.calls.map(call => (call[1] as { settings: Record<string, unknown> }).settings.theme)).toEqual(['black', 'graphite', 'black']);
+    expect(shell.invoke.mock.calls[2]![1]).toEqual({ settings: { theme: 'black', cmpLayout: 'unified' } });
   });
 
   it('一次失败向调用方返回错误，后续写入照常排队', async () => {
     const ipc = await vi.importActual<typeof import('../src/common/ipc')>('../src/common/ipc');
     shell.invoke.mockRejectedValueOnce(new Error('disk full'));
-    const first = ipc.settingsSave({ headerLayout: 'classic' });
-    const second = ipc.settingsSave({ headerLayout: 'compact' });
+    const first = ipc.settingsSave({ theme: 'black' });
+    const second = ipc.settingsSave({ theme: 'paper' });
     await expect(first).rejects.toThrow('disk full');
     await second;
     expect(shell.invoke).toHaveBeenCalledTimes(2);
@@ -622,56 +511,3 @@ const MENUS: MenuDef[] = ['menu.fileF', 'menu.editF', 'menu.searchF', 'menu.view
     ? [{ action: 'view.toggleTree' }, { label: 'menu.appearance', children: () => [{ action: 'view.theme' }, { sep: true }, { action: 'view.zoomIn' }] }]
     : []),
 }));
-
-// 010：首帧绘制之前落布局——原生实测里经典用户冷启动会先见一帧紧凑（根节点出厂属性是 compact，
-// 而壳层脚本要到首帧之后才执行）。引导脚本必须是同源外联（页面 CSP 的 script-src 只有 'self'）且在样式表之前。
-describe('首帧前的头部布局引导脚本', () => {
-  const boot = readFileSync(path.resolve('public/boot-header-layout.js'), 'utf8');
-  const html = readFileSync(path.resolve('index.html'), 'utf8');
-
-  it('以同源外联脚本在样式表之前加载，不用内联脚本', () => {
-    const tag = html.indexOf('src="/boot-header-layout.js"');
-    expect(tag).toBeGreaterThan(0);
-    expect(tag).toBeLessThan(html.indexOf('<link rel="stylesheet"'));
-    expect(html).not.toMatch(/<script(?![^>]*src=)[^>]*>[^<]*\S/); // 没有带内容的内联 script
-  });
-
-  it('与壳层读写同一个缓存键', () => {
-    const titlebarSource = readFileSync(path.resolve('src/shell/titlebar.ts'), 'utf8');
-    const key = /const HEADER_LAYOUT_CACHE = '([^']+)'/.exec(titlebarSource)![1];
-    expect(boot).toContain(`'${key}'`);
-  });
-
-  it('缓存为经典时在任何绘制之前把根节点置为经典；其它取值一律保持出厂的紧凑布局', () => {
-    const root = document.documentElement;
-    root.setAttribute('data-header-layout', 'compact');
-    localStorage.setItem('ZiEdit-header-layout', 'classic');
-    new Function(boot)();
-    expect(root.getAttribute('data-header-layout')).toBe('classic');
-    for (const value of ['bogus', 'compact', '']) {
-      root.setAttribute('data-header-layout', 'compact');
-      localStorage.setItem('ZiEdit-header-layout', value);
-      new Function(boot)();
-      expect(root.getAttribute('data-header-layout')).toBe('compact');
-    }
-    localStorage.removeItem('ZiEdit-header-layout');
-  });
-
-  it('缓存为经典时在首帧前摘掉菜单栏的拖拽属性（经典布局的菜单行不是标题栏）；其它取值保留', () => {
-    document.body.innerHTML = INDEX_BODY;
-    const menubar = document.getElementById('menubar')!;
-    expect(menubar.hasAttribute(DRAG_ATTR)).toBe(true); // 静态骨架按出厂的紧凑布局书写
-    localStorage.setItem('ZiEdit-header-layout', 'classic');
-    new Function(boot)();
-    document.dispatchEvent(new Event('DOMContentLoaded')); // 脚本在 <head> 执行时正文未解析，须等文档就绪
-    expect(menubar.hasAttribute(DRAG_ATTR)).toBe(false);
-    for (const value of ['bogus', 'compact', '']) {
-      menubar.setAttribute(DRAG_ATTR, '');
-      localStorage.setItem('ZiEdit-header-layout', value);
-      new Function(boot)();
-      document.dispatchEvent(new Event('DOMContentLoaded'));
-      expect(menubar.hasAttribute(DRAG_ATTR), value).toBe(true);
-    }
-    localStorage.removeItem('ZiEdit-header-layout');
-  });
-});

@@ -93,11 +93,10 @@ describe('系统窗口标题同步', () => {
     refreshTitlebar(); // 重复刷新不重复下发
     await settleNative();
     expect(native.titles).toEqual(['ZiEdit Gates — ● a.md', 'ZiEdit Gates — b.md']);
-    // 切换头部布局只改标题栏语序，系统标题不变 → 不下发
-    document.documentElement.setAttribute('data-header-layout', 'classic');
+    // 标题数据没变时的例行刷新（如切换语言后）不重复下发；顶栏标题区始终不显示文字
     refreshTitlebar();
     await settleNative();
-    expect(document.getElementById('titleText')!.textContent).toBe('ZiEdit — b.md');
+    expect(document.getElementById('titleText')!.textContent).toBe('');
     expect(native.titles).toHaveLength(2);
     current = state(null);
     refreshTitlebar();

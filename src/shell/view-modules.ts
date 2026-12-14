@@ -10,6 +10,7 @@
  * Markdown 渲染预览 / 即时渲染的 PM 内核不在这里：它由 view-router 在挂载分支里直接动态 import（../markdown-view/pm/view）。
  */
 import { flash } from './chrome';
+import { background } from '../common/background';
 import { t as $t } from '../common/i18n';
 import type { MdFormatCmd } from '../markdown-view/md-commands';
 import type { EditorState } from '@codemirror/state';
@@ -86,7 +87,7 @@ export const loadTextView = (): Promise<TextViewModule> =>
     TextView = m.TextView;
     // 伴生绑定后台就位：生产环境 highlight 随主模块同图（静态依赖）已被求值，此 import 为
     // 缓存命中（微任务级）；不阻塞挂载链
-    void import('../text-view/highlight').then(hl => { HIGHLIGHT_LANGS = hl.HIGHLIGHT_LANGS; }).catch(reportCompanionFailure('highlight'));
+    void background(import('../text-view/highlight').then(hl => { HIGHLIGHT_LANGS = hl.HIGHLIGHT_LANGS; }).catch(reportCompanionFailure('highlight')));
     return m;
   }), () => { textViewPromise = null; }));
 let editPromise: Promise<EditModule> | null = null;
@@ -98,7 +99,9 @@ export const loadEdit = (): Promise<EditModule> =>
     // 伴生模块（highlight/mdformat/commands/imagehost）均为 edit 的静态依赖——
     // 主模块就位时其模块体已求值，下列 import 只取缓存引用（微任务级），后台补绑定即可：
     // 菜单/撤销深度/滚动定位/粘贴入稿都发生在挂载完成之后，不存在同挂载链的同步依赖
-    void Promise.all([
+    // 登记为后台加载：测试环境收尾前会等在途加载落定（否则用例先结束时，迟到的 import 撞上环境拆除
+    // 会被当成伴生加载失败记下来）；产品逻辑不变，照旧不等待
+    void background(Promise.all([
       import('../text-view/highlight'),
       import('../markdown-view/mdformat'),
       import('@codemirror/commands'),
@@ -111,7 +114,7 @@ export const loadEdit = (): Promise<EditModule> =>
       MD_BLOCK_COMMANDS = md.MD_BLOCK_COMMANDS;
       undoDepth = cmd.undoDepth;
       redoDepth = cmd.redoDepth;
-    }).catch(reportCompanionFailure('highlight / mdformat / @codemirror/commands / imagehost'));
+    }).catch(reportCompanionFailure('highlight / mdformat / @codemirror/commands / imagehost')));
     return m;
   }), () => { editPromise = null; }));
 type MdCommandsModule = typeof import('../markdown-view/md-commands');

@@ -1,7 +1,12 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
-import { shell, startShell, settle } from './shell-behavior-harness';
+import { EditorState } from '@codemirror/state';
+import { history, undoDepth } from '@codemirror/commands';
+import { MODULE_LOAD_WAIT_MS, shell, startShell, settle } from './shell-behavior-harness';
 import { t, tf, setLang } from '../src/common/i18n';
+import { viewModules } from '../src/shell/view-modules';
+import * as mdformat from '../src/markdown-view/mdformat';
+import * as imagehost from '../src/markdown-view/imagehost';
 
 /** 断言动作已登记再取出：壳层启动期应注册全部内置动作，未登记说明测试环境破缺，不应静默续跑。 */
 function mustAction(id: string) {
@@ -169,4 +174,28 @@ describe('草稿格式与标签编辑锁', () => {
     await settle();
     expect(shell.saveDialog).toHaveBeenCalledWith(expect.objectContaining({ defaultPath: `文本${no2}.txt` }));
   });
+});
+
+describe('编辑面伴生命令绑定', () => {
+  it('编辑面就位后撤销深度、Markdown 格式命令与图片模块换成真实实现，且不报伴生加载失败', async () => {
+    await startShell();
+    shell.actions.run('file.newDraft');
+    await settle();
+    await vi.waitFor(() => expect(shell.edit).not.toBeNull(), { timeout: 10000 });
+    // 伴生绑定在编辑面模块就位后后台补加载。占位实现的特征：命令清单是空表、撤销深度恒 0、
+    // 图片模块为空——等清单非空再逐项对照真实模块
+    await vi.waitFor(() => expect(viewModules.MD_INLINE_COMMANDS.length).toBeGreaterThan(0), { timeout: MODULE_LOAD_WAIT_MS });
+    expect(viewModules.runMdFormat).toBe(mdformat.runMdFormat);
+    expect(viewModules.MD_INLINE_COMMANDS).toBe(mdformat.MD_INLINE_COMMANDS);
+    expect(viewModules.MD_BLOCK_COMMANDS).toBe(mdformat.MD_BLOCK_COMMANDS);
+    expect(viewModules.imagehostMod).toBe(imagehost);
+    expect(viewModules.mimeOfPath('shot.png')).toBe('image/png');
+    expect(viewModules.bytesToBase64(new Uint8Array([65, 66]))).toBe('QUI=');
+    // 撤销深度：占位恒 0，真实实现读历史寄存器
+    const state = EditorState.create({ doc: 'x', extensions: [history()] });
+    const edited = state.update({ changes: { from: 1, insert: 'y' } }).state;
+    expect(viewModules.undoDepth(edited)).toBe(1);
+    expect(viewModules.undoDepth(edited)).toBe(undoDepth(edited));
+    expect(shell.flash).not.toHaveBeenCalledWith(t('msg.editorCompanionsFailed'));
+  }, 15000);
 });

@@ -94,7 +94,10 @@ describe('007 对比配色对比度', () => {
     expect(palette).toContain('--c-red-wash');
   });
 
-  it('次要说明文字（关于框元信息、对比图例说明）用 --muted，四套主题在正文底与壳层底上都不低于 4.5:1', () => {
+  // 语法色沿用经典的 GitHub 风格配色：关键字、字符串、数字、函数、类型、注释六个通道（浅色系里数字与类型同色）
+  const SYNTAX = ['--syn-kw', '--syn-str', '--syn-num', '--syn-fn', '--syn-ty', '--syn-cm'];
+
+  it('次要说明文字（关于框元信息、对比图例说明）用 --muted，六套主题在正文底与壳层底上都不低于 4.5:1', () => {
     for (const theme of themes) {
       const body = block(theme);
       for (const surface of ['--bg', '--chrome']) {
@@ -117,11 +120,49 @@ describe('007 对比配色对比度', () => {
     expect(contrast(token(body, '--accent-fg'), token(body, '--accent')), theme).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token(body, '--accent-fg'), token(body, '--accent-hover')), theme).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token(body, '--fg'), token(body, '--selection'), token(body, '--bg')), `${theme} selection`).toBeGreaterThanOrEqual(4.5);
-    for (const surface of ['--bg', '--surface-2']) {
+    for (const surface of ['--bg', '--surface-2', '--md-code-bg']) {
       const bg = token(body, surface);
-      for (const syntax of ['--syn-kw', '--syn-str', '--syn-cm', '--syn-fn', '--syn-ty', '--syn-num']) {
+      for (const syntax of SYNTAX) {
         expect(contrast(token(body, syntax), bg, bg), `${theme} ${syntax}/${surface}`).toBeGreaterThanOrEqual(4.5);
       }
+    }
+  });
+
+  it.each(['.th-paper{', '.th-graphite{', '.th-black{'])('%s 的正文、辅助文字、交互色、按钮文字与语法色均不低于 4.5:1', theme => {
+    const body = block(theme);
+    for (const surface of ['--bg', '--chrome', '--surface-2']) {
+      const bg = token(body, surface);
+      for (const ink of ['--fg', '--muted', '--accent']) {
+        expect(contrast(token(body, ink), bg, bg), `${theme} ${ink}/${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(contrast(token(body, '--accent-fg'), token(body, '--accent')), theme).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token(body, '--accent-fg'), token(body, '--accent-hover')), theme).toBeGreaterThanOrEqual(4.5);
+    for (const surface of ['--bg', '--surface-2', '--md-code-bg']) {
+      const bg = token(body, surface);
+      for (const syntax of SYNTAX) {
+        expect(contrast(token(body, syntax), bg, bg), `${theme} ${syntax}/${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('关键字、字符串、函数、类型、注释五类语法色在每套皮肤里互不相同；浅色系数字与类型同色，深色系数字另成琥珀色', () => {
+    for (const theme of themes) {
+      const body = block(theme);
+      expect(new Set(['--syn-kw', '--syn-str', '--syn-fn', '--syn-ty', '--syn-cm'].map(syntax => token(body, syntax))).size, theme).toBe(5);
+    }
+    for (const theme of ['.th-paper{', '.th-warm{', '.th-classic{']) expect(token(block(theme), '--syn-num'), theme).toBe(token(block(theme), '--syn-ty'));
+    for (const theme of ['.th-graphite{', '.th-black{', '.th-pine{']) expect(token(block(theme), '--syn-num'), theme).not.toBe(token(block(theme), '--syn-ty'));
+  });
+
+  it('深色皮肤的外壳色与原生启动底色逐通道一致（首帧不闪色差）', () => {
+    const lib = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
+    const startup = /fn startup_background[\s\S]*?\n\}/.exec(lib)?.[0] ?? '';
++    expect(startup).toContain('Color(');
+    const to255 = (value: string): number[] => toRgb(value).map(n => Math.round(n * 255));
+    for (const [theme, rgb] of [['.th-graphite{', [25, 31, 40]], ['.th-black{', [25, 25, 27]], ['.th-pine{', [38, 34, 32]], ['.th-paper{', [250, 250, 249]]] as const) {
+      expect(to255(token(block(theme), '--chrome')), theme).toEqual(rgb);
+      expect(startup).toContain(`Color(${rgb.join(', ')}, 255)`);
     }
   });
 

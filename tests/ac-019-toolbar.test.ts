@@ -309,7 +309,7 @@ async function open(path: string): Promise<void> {
 /** 普通对比标签：compare://A|B（两个路径各自由 encodeURIComponent 编码）。 */
 async function openCompare(): Promise<Record<string, any>> {
   const before = cmp.views.length;
-  shell.store.open({ path: COMPARE, route: 'text', language: null, scroll: 0, bookmarks: [] });
+  shell.store.open({ path: COMPARE, route: 'text', language: null, scroll: 0 });
   await settleUntil(() => cmp.views.length > before && shell.actions.isEnabled('tbcmp.side'), '普通对比应挂上');
   return cmp.views.at(-1)!;
 }

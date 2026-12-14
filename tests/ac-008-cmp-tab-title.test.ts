@@ -43,10 +43,9 @@ describe('008/001 AC：标签显示名（标题栏与标签栏同源）', () => 
     expect(() => tabDisplayName({ path: CONFLICT_COMPARE_PREFIX })).not.toThrow();
   });
 
-  it('真实文件取文件名；尾随台与草稿走各自文案', () => {
+  it('真实文件取文件名；草稿走各自文案', () => {
     expect(tabDisplayName({ path: 'E:\\work\\a.md' })).toBe('a.md');
     expect(tabDisplayName({ path: 'E:/work/sub/b.txt' })).toBe('b.txt');
-    expect(tabDisplayName({ path: 'tail://' })).toBe(t('tab.tailboard'));
     expect(tabDisplayName({ path: 'draft://scratch-1' })).toBe(tf('tab.draft', 'scratch-1'));
   });
 

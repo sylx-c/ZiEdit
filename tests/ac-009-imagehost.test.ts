@@ -11,6 +11,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { shellSource, shellSources, withOptionalCtx } from './shell-sources';
+import {
+  endpointProblem, findPreset, publicBaseUrlProblem, regionAfterPresetSwitch,
+  S3_PRESET_ORDER, S3_PROVIDER_PRESETS,
+} from '../src/markdown-view/s3-presets';
 
 const {
   imageHostConfigOf,
@@ -143,9 +147,9 @@ describe('009 规则 5 命名与 URL', () => {
     });
     expect(spaced).toBe('My Shot.png');
     const fallback = buildObjectKey({ s3Prefix: '', s3NameTemplate: '{name}' }, {
-      date: 'd', hash: 'h', name: '???.bmp', mime: 'image/bmp',
+      date: 'd', hash: 'h', name: '???', mime: 'image/gif',
     });
-    expect(fallback).toBe('image.bmp');
+    expect(fallback).toBe('image.gif');
     expect(sanitizeName(undefined)).toBe('image');
   });
 
@@ -188,10 +192,11 @@ describe('009 规则 4③ findImageRefRange（上传后回填定位）', () => {
 });
 
 describe('009 规则 3 扩展名单源', () => {
-  it('mimeOfPath：六扩展正反查；avif 与其它非图片 null', () => {
+  it('mimeOfPath：五扩展正反查；BMP、avif 与其它非图片 null（上传白名单前后端统一，不含 BMP）', () => {
     expect(Object.keys(MIME_EXT).sort()).toEqual(
-      ['image/bmp', 'image/gif', 'image/jpeg', 'image/png', 'image/svg+xml', 'image/webp'].sort()
+      ['image/gif', 'image/jpeg', 'image/png', 'image/svg+xml', 'image/webp'].sort()
     );
+    expect(mimeOfPath('/x/a.bmp')).toBeNull();
     expect(mimeOfPath('E:\\a\\b\\c.PNG')).toBe('image/png');
     expect(mimeOfPath('/x/shot.jpeg')).toBe('image/jpeg');
     expect(mimeOfPath('/x/a.svg')).toBe('image/svg+xml');
@@ -276,6 +281,30 @@ describe('009 规则 7/8 上传器（put 替身，零网络）', () => {
     await expect(u.upload(big, 'image/png', 'x.png', CFG())).rejects.toMatchObject({ code: 'E6003' });
     await expect(u.upload(new Uint8Array(4), 'application/zip', 'x.zip', CFG())).rejects.toMatchObject({ code: 'E6001' });
     expect(put).not.toHaveBeenCalled();
+  });
+
+  it('BMP 在前端即拒绝；公网基址为空或不合法时不发起请求（与后端同一口径）', async () => {
+    const put = vi.fn(async () => ({ status: 200, etag: null }));
+    const u = createUploader({ put, hashHex: hashByLen });
+    await expect(u.upload(new Uint8Array(4), 'image/bmp', 'x.bmp', CFG())).rejects.toMatchObject({ code: 'E6001' });
+    for (const base of ['', '   ', 'cdn.example.com', 'ftp://cdn.example.com', 'javascript:alert(1)']) {
+      await expect(u.upload(new Uint8Array(4), 'image/png', 'x.png', CFG({ publicBaseUrl: base })))
+        .rejects.toMatchObject({ code: 'E6001', message: 'public-base-url' });
+    }
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('后端改写了输出格式时（旋转 WebP 摆正转 PNG），公开地址指向返回的实际对象键', async () => {
+    const put = vi.fn(async () => ({ status: 200, etag: 'ET', key: '2026-10-17/000000000002.png' }));
+    const u = createUploader({ put, hashHex: hashByLen, now: () => new Date(2026, 9, 17) });
+    const out = await u.upload(new Uint8Array([104, 105]), 'image/webp', 'shot.webp', CFG());
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(out.key).toBe('2026-10-17/000000000002.png');
+    expect(out.url).toBe('https://cdn.example.local/2026-10-17/000000000002.png');
+    // 后端不返回键（未改写格式）时仍按请求键拼地址
+    const plain = createUploader({ put: async () => ({ status: 200, etag: null }), hashHex: hashByLen, now: () => new Date(2026, 9, 17) });
+    expect((await plain.upload(new Uint8Array([104, 105]), 'image/webp', 'shot.webp', CFG())).url)
+      .toBe('https://cdn.example.local/2026-10-17/000000000002.webp');
   });
 
   it('E6xxx 错误串包装（Rust 前缀透传；非 E6 串归 E6004 兜底）', async () => {
@@ -505,5 +534,155 @@ describe('009 源契约锁', () => {
     expect(en).toContain("'act.imageHost': 'Image host…'");
     expect(en).toContain("'ctx.uploadImage': 'Upload image to image host'");
     expect(en).toContain("'ih.uploading': 'Uploading…'");
+  });
+});
+
+describe('五家服务商预设与协议边界', () => {
+  const readText = (rel: string): string => readFileSync(resolvePath(rel), 'utf8');
+
+  it('预设顺序与各家的官方 S3 兼容端点、默认 Region、寻址风格、明文豁免', () => {
+    expect(S3_PRESET_ORDER).toEqual(['s3', 'oss', 'cos', 'r2', 'minio', 'custom']);
+    const byId = Object.fromEntries(S3_PROVIDER_PRESETS.map(p => [p.id, p]));
+    expect(byId.s3).toMatchObject({ endpointPlaceholder: 'https://s3.us-east-1.amazonaws.com', defaultRegion: 'us-east-1', defaultAddressStyle: 'virtual-host', allowInsecureDefault: false });
+    // 阿里云 OSS：S3 兼容端点带 s3. 前缀，Region 不带 oss- 前缀
+    expect(byId.oss).toMatchObject({ endpointPlaceholder: 'https://s3.oss-cn-hangzhou.aliyuncs.com', defaultRegion: 'cn-hangzhou', defaultAddressStyle: 'virtual-host', allowInsecureDefault: false });
+    expect(byId.oss.defaultRegion).not.toMatch(/^oss-/);
+    // 腾讯云 COS：桶名须含 APPID 后缀
+    expect(byId.cos).toMatchObject({ endpointPlaceholder: 'https://cos.ap-guangzhou.myqcloud.com', defaultRegion: 'ap-guangzhou', defaultAddressStyle: 'virtual-host', bucketPlaceholder: 'mybucket-1250000000' });
+    expect(byId.r2).toMatchObject({ endpointPlaceholder: 'https://<account-id>.r2.cloudflarestorage.com', defaultRegion: 'auto', defaultAddressStyle: 'path', allowInsecureDefault: false });
+    expect(byId.minio).toMatchObject({ endpointPlaceholder: 'https://minio.example.com:9000', defaultRegion: 'us-east-1', defaultAddressStyle: 'path', allowInsecureDefault: true });
+    expect(byId.custom).toMatchObject({ endpointPlaceholder: 'https://s3.example.com', defaultRegion: 'us-east-1', defaultAddressStyle: 'path', allowInsecureDefault: false });
+    for (const preset of S3_PROVIDER_PRESETS) expect(typeof preset.hintKey, preset.id).toBe('string');
+    expect(findPreset('no-such-preset').id).toBe('custom');
+    expect(findPreset(undefined).id).toBe('custom');
+  });
+
+  /** 取某预设对给定参数生成的策略文本；该服务商没有 JSON 策略时直接判失败 */
+  const policyOf = (id: 's3' | 'oss' | 'cos' | 'minio' | 'custom', ctx: Parameters<NonNullable<(typeof S3_PROVIDER_PRESETS)[number]['policyExample']>>[0]): string => {
+    const build = findPreset(id).policyExample;
+    if (!build) throw new Error(`${id} has no policy example`);
+    return build(ctx);
+  };
+
+  it('Amazon S3 / MinIO / 自定义：IAM 策略两条 Statement（桶级 ListBucket + 对象前缀 PutObject / GetObject）', () => {
+    for (const id of ['s3', 'minio', 'custom'] as const) {
+      const policy = JSON.parse(policyOf(id, { bucket: 'my-bucket', prefix: '/img/', region: 'us-east-1' }));
+      expect(policy.Version, id).toBe('2012-10-17');
+      expect(policy.Statement, id).toEqual([
+        { Sid: 'ZiEditListBucket', Effect: 'Allow', Action: 's3:ListBucket', Resource: 'arn:aws:s3:::my-bucket' },
+        { Sid: 'ZiEditImageHost', Effect: 'Allow', Action: ['s3:PutObject', 's3:GetObject'], Resource: 'arn:aws:s3:::my-bucket/img/*' },
+      ]);
+      // 只授权单桶单前缀：没有删桶、改策略、列举全部桶等权限
+      expect(JSON.stringify(policy), id).not.toMatch(/Delete|PutBucketPolicy|ListAllMyBuckets/);
+    }
+  });
+
+  it('阿里云 OSS：RAM 策略（Version 1、acs:oss 资源、oss:* 动作），不含 AWS 的 arn:aws:s3', () => {
+    const text = policyOf('oss', { bucket: 'my-bucket', prefix: 'img', region: 'cn-hangzhou' });
+    expect(text).not.toContain('arn:aws:s3');
+    expect(text).not.toContain('s3:');
+    expect(JSON.parse(text)).toEqual({
+      Version: '1',
+      Statement: [
+        { Effect: 'Allow', Action: ['oss:GetBucketInfo', 'oss:ListObjects'], Resource: 'acs:oss:*:*:my-bucket' },
+        { Effect: 'Allow', Action: ['oss:PutObject', 'oss:GetObject'], Resource: 'acs:oss:*:*:my-bucket/img/*' },
+      ],
+    });
+  });
+
+  it('腾讯云 COS：CAM 策略 2.0，资源六段式带区域与 APPID（APPID 取桶名后缀）', () => {
+    const policy = JSON.parse(policyOf('cos', { bucket: 'img-1250000000', prefix: 'img', region: 'ap-guangzhou' }));
+    expect(policy).toEqual({
+      version: '2.0',
+      statement: [
+        { effect: 'allow', action: ['name/cos:HeadBucket'], resource: 'qcs::cos:ap-guangzhou:uid/1250000000:img-1250000000' },
+        { effect: 'allow', action: ['name/cos:PutObject', 'name/cos:GetObject'], resource: 'qcs::cos:ap-guangzhou:uid/1250000000:img-1250000000/img/*' },
+      ],
+    });
+    expect(JSON.stringify(policy)).not.toContain('arn:aws');
+  });
+
+  it('Cloudflare R2 不给 JSON 策略：面板在同一个折叠区给控制台令牌指引', () => {
+    expect(findPreset('r2').policyExample).toBeUndefined();
+    const dialogs = shellSource('app-dialogs');
+    expect(dialogs).toContain("$t('ih.policyR2')");
+    for (const lang of ['zh-CN', 'en-US']) {
+      expect(readText(`src/common/i18n/${lang}.ts`)).toMatch(/'ih\.policyR2': '[^']*(Object Read & Write)[^']*'/);
+    }
+  });
+
+  it('预设切换的区域联动：区域为空、或仍是上一预设的默认区域时跟随新预设；用户改过的区域保留', () => {
+    const aws = findPreset('s3'), oss = findPreset('oss');
+    expect(regionAfterPresetSwitch('', aws, oss)).toBe('cn-hangzhou');
+    expect(regionAfterPresetSwitch('  ', aws, oss)).toBe('cn-hangzhou');
+    expect(regionAfterPresetSwitch('us-east-1', aws, oss)).toBe('cn-hangzhou');
+    expect(regionAfterPresetSwitch('ap-southeast-1', aws, oss)).toBe('ap-southeast-1');
+    // 上一预设的默认区域恰好等于新预设的默认区域时结果不变
+    expect(regionAfterPresetSwitch('auto', findPreset('r2'), findPreset('r2'))).toBe('auto');
+    const dialogs = shellSource('app-dialogs');
+    expect(dialogs).toContain('ihRegion.value = regionAfterPresetSwitch(ihRegion.value, appliedPreset, preset);');
+    // 切换预设时同步刷新端点 / 桶名 / 公网基址占位、填写要点、寻址风格、明文豁免与策略
+    for (const fragment of ['ihEndpoint.placeholder = preset.endpointPlaceholder;', 'ihBucket.placeholder = preset.bucketPlaceholder;', 'ihBase.placeholder = preset.publicBasePlaceholder;', 'ihHint.textContent = $t(preset.hintKey);', 'ihStyleSel.value = preset.defaultAddressStyle;', 'ihInsecureCb.checked = preset.allowInsecureDefault;']) {
+      expect(dialogs).toContain(fragment);
+    }
+  });
+
+  it('端点只能到主机：带路径段、查询串、锚点或非 http(s) 的写法都不接受；空值单独报告', () => {
+    expect(endpointProblem('https://s3.us-east-1.amazonaws.com')).toBeNull();
+    expect(endpointProblem('  https://minio.example.com:9000/  ')).toBeNull();
+    expect(endpointProblem('http://192.168.1.10:9000')).toBeNull();
+    expect(endpointProblem('')).toBe('empty');
+    // 末尾单个斜杠只是「到主机」的另一种写法，不算路径段
+    expect(endpointProblem('https://s3.example.com/')).toBeNull();
+    for (const bad of ['https://s3.example.com/bucket', 'https://s3.example.com/a/b/', 'https://s3.example.com?x=1', 'https://s3.example.com#frag', 'ftp://s3.example.com', 's3.example.com', 'https://user:pw@s3.example.com']) {
+      expect(endpointProblem(bad), bad).toBe('path');
+    }
+  });
+
+  it('公网基址：非空且合法的 http(s) 地址才通过', () => {
+    expect(publicBaseUrlProblem('https://cdn.example.com')).toBe(false);
+    expect(publicBaseUrlProblem('http://192.168.1.10:9000/bucket')).toBe(false);
+    for (const bad of ['', '  ', 'cdn.example.com', 'ftp://cdn.example.com', 'javascript:alert(1)', 'https://']) {
+      expect(publicBaseUrlProblem(bad), bad).toBe(true);
+    }
+    // 面板保存前先拦：端点带路径、启用图床时公网基址不合法
+    const dialogs = shellSource('app-dialogs');
+    expect(dialogs).toContain("if (next.s3Endpoint && endpointProblem(next.s3Endpoint) === 'path') {");
+    expect(dialogs).toContain("if (next.imageHostEnabled && publicBaseUrlProblem(next.publicBaseUrl ?? '')) {");
+  });
+
+  it('前导斜杠的前缀不拼出双斜杠；中文与空格键名按 RFC3986 编码', () => {
+    const key = buildObjectKey({ s3Prefix: '/img/', s3NameTemplate: '{date}/{hash}' }, { date: '2026-10-17', hash: 'abcdef012345', mime: 'image/png' });
+    expect(key).toBe('img/2026-10-17/abcdef012345.png');
+    expect(key.startsWith('/')).toBe(false);
+    expect(buildPublicUrl('https://cdn.example.local', key)).toBe('https://cdn.example.local/img/2026-10-17/abcdef012345.png');
+    expect(buildPublicUrl('https://cdn.example.local', buildObjectKey({ s3Prefix: '\\\\shots\\\\', s3NameTemplate: '{name}' }, { date: 'd', hash: 'h', name: '截图 A.png', mime: 'image/png' })))
+      .toBe('https://cdn.example.local/shots/%E6%88%AA%E5%9B%BE%20A.png');
+    expect(encodePath('img/截图 A.png')).toBe('img/%E6%88%AA%E5%9B%BE%20A.png');
+  });
+
+  it('密钥按行粘贴带尾随换行时先清理再入库；面板不回显已保存的明文凭据', () => {
+    const dialogs = shellSource('app-dialogs');
+    expect(dialogs).toContain('const sk = ihSk.value.trim();');
+    expect(dialogs).not.toContain('const sk = ihSk.value;');
+  });
+
+  it('Rust 侧离线黄金向量覆盖五家（真实载荷哈希、作用域、主机头、编码），签名不再使用未签名载荷', () => {
+    const sigv4 = readText('src-tauri/src/commands/s3_sigv4.rs');
+    for (const name of ['golden_aws_put_real_payload_sha256', 'golden_oss_put_virtual_host_scope', 'golden_cos_put_appid_bucket_host', 'golden_r2_put_path_style_auto_region', 'golden_minio_put_host_with_port_real_hash', 'golden_head_empty_payload_both_styles', 'golden_cjk_and_space_key_rfc3986_encoded']) {
+      expect(sigv4, name).toContain(`fn ${name}()`);
+    }
+    expect(sigv4).toContain('mybucket.s3.oss-cn-hangzhou.aliyuncs.com');
+    expect(sigv4).toContain('/cn-hangzhou/s3/aws4_request');
+    expect(sigv4).toContain('img-1250000000.cos.ap-guangzhou.myqcloud.com');
+    expect(sigv4).toContain('/mybucket/img/');
+    expect(sigv4).toContain('/auto/s3/aws4_request');
+    expect(sigv4).toContain('host:192.168.1.10:9000');
+    expect(sigv4).toContain('img/2026-12-13/%E6%88%AA%E5%9B%BE%20A.png');
+    const s3 = readText('src-tauri/src/commands/s3.rs');
+    expect(s3).not.toContain('"UNSIGNED-PAYLOAD"');
+    expect(s3).toContain('let payload_hash = hex_lower(&sha256(&prepared.bytes));');
+    expect(s3).toContain('fn credentials_are_trimmed_before_validation()');
+    expect(s3).toContain('fn rotated_webp_transcodes_to_png_and_key_suffix_syncs()');
   });
 });

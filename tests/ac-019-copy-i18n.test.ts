@@ -150,13 +150,23 @@ describe('应用内帮助与实际交互一致', () => {
     expect(en).toContain('Interpreted HTML');
   });
 
-  it('对比与设置：提到左段「比较文件」按钮与窗口头部双布局，保留既有说明', () => {
+  it('对比与设置：提到左段「比较文件」按钮；设置说明只列仍在面板里的选项', () => {
     const zh = dict('zh-CN'), en = dict('en-US');
     expect(zh['help.b.compare']).toContain('工具栏左段的「比较文件」按钮');
     expect(zh['help.b.compare']).toContain('自动折行');
     expect(en['help.b.compare']).toContain('Compare Files button on the left of the toolbar');
     expect(en['help.b.compare']).toContain('cannot swap sides');
-    for (const text of [zh['help.b.settings']!, en['help.b.settings']!]) expect(text).toMatch(/单行标题栏|single-row/);
+    // 标题栏布局 / 界面密度 / 表头深色 / 列标记 / Word 纸张这些低频开关已下线：帮助不能再教用户去设置面板里找它们
+    for (const text of [zh['help.b.settings']!, en['help.b.settings']!]) {
+      expect(text).not.toMatch(/标题栏布局|界面密度|深色表头|参考线|Word 纸张|title bar layout|interface density|dark table headers|guide column|Word paper/);
+    }
+    // 三连另存与列标记同理：入口只剩命令面板，参考线不再渲染
+    expect(zh['help.b.save']).toContain('命令面板');
+    expect(zh['help.b.save']).not.toContain('文件菜单「转换另存」');
+    expect(en['help.b.save']).toContain('command palette');
+    expect(en['help.b.save']).not.toContain('File → Convert and Save As');
+    expect(zh['help.b.edit']).not.toContain('代码参考线');
+    expect(en['help.b.edit']).not.toContain('Column guides');
     expect(zh['help.b.settings']).toContain('默认保存位置');
     // Ctrl+0 在即时渲染里是「转为普通段落」：帮助不能只说它恢复字号
     expect(zh['help.b.settings']).toMatch(/即时渲染内 Ctrl\+0[^。]*普通段落/);

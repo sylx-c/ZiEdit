@@ -32,7 +32,6 @@ export interface TabState {
   route: ViewRoute;
   language: string | null;
   scroll: number;
-  bookmarks?: number[];
   mdMode?: MarkdownTabMode;
   /** 源码编辑面的软换行（按标签记忆，随会话持久化；缺省关） */
   wrap?: boolean;
@@ -595,6 +594,25 @@ export const backupStats = () => invoke<StorageDirStats>('backup_stats');
 export const backupClearAll = () => invoke<ClearDirResult>('backup_clear_all');
 /** 安全创建当前生效的备份目录并返回规范路径（「立即创建并打开」引导用）。 */
 export const backupEnsureDir = () => invoke<string>('backup_ensure_dir');
+
+/** 当前文件的本地历史快照：由滚动备份 `{16hex}.{原名}.{k}.bak` 映射出的只读记录。 */
+export interface BackupSnapshotInfo {
+  /** 滚动代次（.1.bak 为最近一次写前版本） */
+  index: number;
+  /** 规范化绝对路径，位于当前生效的备份目录内 */
+  backupPath: string;
+  sizeBytes: number;
+  /** 快照文件修改时间（Unix 毫秒） */
+  modifiedMs: number;
+}
+/** 列出某个文件在本应用备份目录里的全部快照（按修改时间倒序、代次升序）。目录不存在或无备份返回空数组；
+ *  自定义备份目录里不属于该文件的 .bak 一律不返回。 */
+export const backupListForFile = (path: string) =>
+  invoke<BackupSnapshotInfo[]>('backup_list_for_file', { path });
+/** 只读读取一份快照的文本内容（预览 / 恢复确认用）。只接受本应用为该文件生成的备份；
+ *  超出编辑上限报 TOO_LARGE。 */
+export const backupReadSnapshot = (targetPath: string, backupPath: string) =>
+  invoke<string>('backup_read_snapshot', { targetPath, backupPath });
 /** 即时校验用户选择的自定义快照 / 备份目录，返回规范化路径；拒绝盘符根 / 系统目录 / 设备路径 / 普通文件
  *  （错误哨兵 DIR_FORBIDDEN_ROOT / DIR_FORBIDDEN_SYSTEM / DIR_NOT_DIRECTORY，经 errorText 本地化）。 */
 export const validateUserDir = (path: string) => invoke<string>('validate_user_dir', { path });
@@ -743,6 +761,9 @@ export interface S3PutRequest {
 export interface S3PutResult {
   status: number;
   etag: string | null;
+  /** 服务端实际落盘的对象键：预处理改变了输出格式时后缀已同步修正（如旋转 WebP 转码为 PNG）；
+   *  出现时前端优先用它构造公开 URL。旧后端不返回该字段。 */
+  key?: string;
 }
 /** S3 兼容 PUT Object（后端自读配置与保险库凭据签名；错误串 E6xxx 前缀） */
 export const s3PutObject = (req: S3PutRequest) =>
@@ -763,7 +784,10 @@ export interface Settings {
   closeAutoSave?: boolean;
   /** 用户主动只读，独立于磁盘权限，默认关闭。 */
   readOnlyMode?: boolean;
+  /** 已退役：源码列标线。历史配置里的值读入即忽略，不再渲染、不再下发。 */
   columnMarkers?: number[];
+  /** 已退役：标尺可见性。历史配置里的值读入即忽略，标尺整体不再渲染。 */
+  showRuler?: boolean;
   /** 行号可见性（默认开可切；查看面/编辑面一致） */
   showLineNumbers?: boolean;
   /** 选中词高亮相同词（可关；编辑面 CM highlightSelectionMatches） */
@@ -772,14 +796,12 @@ export interface Settings {
   theme?: 'paper' | 'warm' | 'classic' | 'graphite' | 'black' | 'pine' | (string & {});
   /** 缩略图可见性 */
   showMinimap?: boolean;
-  /** 工具栏图标静止时用分组色（缺省单色；悬停与点亮不随此项变） */
+  /** 已退役：工具栏图标分组色。历史配置里的值读入即忽略，图标体系出厂统一。 */
   tintedToolbarIcons?: boolean;
   /** 不可见字符高亮 */
   showInvisible?: boolean;
   /** 列（矩形）选择模式（源码编辑面；默认关）。工具栏、状态栏 COL 灯与 Alt+C 三处入口共用，切换即写盘，重启后沿用 */
   columnMode?: boolean;
-  /** 标尺可见性（视图菜单：切换标尺） */
-  showRuler?: boolean;
   /** 自动保存间隔秒（ADR 012：激活标签脏标后触发，0=关，默认 15） */
   autoSaveSec?: number;
   /** 自动保存目标（ADR 012 v2）：'sidecar'=恢复快照旁路文件（出厂，原文件仅在
@@ -848,14 +870,9 @@ export interface Settings {
   pasteImageAction?: 'auto' | 'ask' | 'upload' | 'local';
   /** Markdown preview reading column width; absent values retain current standard width. */
   mdReadingWidth?: 'narrow' | 'standard' | 'wide';
-  /** Markdown 表格使用深色表头（opt-in）；缺失或非布尔值一律按柔和表头处理。 */
-  mdTableHeaderDark?: boolean;
-  /** 表格表头偏好的一次性静默迁移标记：缺失的旧配置在启动时切回柔和表头并写回 true，
-   *  此后用户手动开关均永久保留。 */
-  mdTableHeaderDarkMigrated?: boolean;
-  /** Use larger chrome and navigation hit targets. */
+  /** 已退役：界面密度切换。历史配置里的值读入即忽略，出厂统一一套精调密度。 */
   uiDensity?: 'compact' | 'comfortable';
-  /** 侧栏页签的排布：`split` 两组（文件/大纲 ⇄ 最近/收藏）轮换，`all` 四个并排。 */
+  /** 已退役：侧栏页签排布。历史配置里的值读入即忽略，出厂统一结构。 */
   sidebarTabs?: 'split' | 'all';
   /** Hide the minimap when the entire document fits in the editor viewport. */
   minimapAutoHideShort?: boolean;
@@ -874,13 +891,21 @@ export interface Settings {
   newDocSaveDir?: string | null;
   /** 无目录上下文时把自定义目录挂为文件视图根 */
   newDocDirAsRoot?: boolean;
-  /** 窗口头部布局：compact=紧凑合并标题栏（出厂默认）/ classic=经典独立菜单栏。
-   *  缺字段、非法值与首次启动都取 compact（规范读取见 shell/chrome.ts 的 normalizeHeaderLayout） */
+  /** 已退役：窗口头部布局。现恒为单行合并标题栏，历史值里的 classic 读入即忽略
+   *  （规范读取见 shell/chrome.ts 的 normalizeHeaderLayout，恒返 compact）。 */
   headerLayout?: HeaderLayoutMode;
 }
-/** 窗口头部布局取值：每个用户配置一个值，随设置持久化 */
+/** 窗口头部布局取值（仅存于历史配置；当前恒为 compact） */
 export type HeaderLayoutMode = 'compact' | 'classic';
-export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, columnMarkers: [], theme: 'paper', uiDensity: 'compact', sidebarTabs: 'split', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, headerLayout: 'compact', mdAllowRemoteImages: true, mdReadingWidth: 'standard', mdTableHeaderDark: false, mdTableHeaderDarkMigrated: true, minimapAutoHideShort: false, showMinimap: true, showRuler: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false };
+/** 已下线、读取即丢弃的设置键：界面只保留一套出厂视觉（单行合并标题栏、统一密度与侧栏结构、
+ *  克制的图标与表头配色、无列标尺与列标线）。历史 settings.json 里的这些字段，连同更早版本废止的
+ *  文档版式 / 对比配色 / 大纲颜色，既不生效，也不再随保存写回。 */
+export const RETIRED_SETTING_KEYS = [
+  'legacyDocLayout', 'diffColors', 'outlineCur',
+  'headerLayout', 'tintedToolbarIcons', 'uiDensity', 'sidebarTabs', 'mdTableHeaderDark', 'mdTableHeaderDarkMigrated',
+  'columnMarkers', 'showRuler',
+] as const;
+export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, theme: 'paper', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, mdAllowRemoteImages: true, mdReadingWidth: 'standard', minimapAutoHideShort: false, showMinimap: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false };
 
 /** 本地受控资源地址。协议形态由平台决定：Windows / Android 的 WebView 把自定义 scheme 映射为
  *  http://<scheme>.localhost，macOS 与 Linux 则是 <scheme>://localhost —— 交给 Tauri 运行时的

@@ -15,7 +15,7 @@ import {
   setSaveDefaults, settingsSave as settingsSaveRaw, traySetLanguage, type Settings, type TabState,
 } from '../common/ipc';
 import { writeClipboardText } from '../common/clipboard';
-import { findPreset, S3_PROVIDER_PRESETS } from '../markdown-view/s3-presets';
+import { endpointProblem, findPreset, publicBaseUrlProblem, regionAfterPresetSwitch, S3_PROVIDER_PRESETS, type S3ProviderTemplate } from '../markdown-view/s3-presets';
 import { brandSvg, closeTopOverlay, flash, overlayDialog, type OverlayMask } from './chrome';
 import { ensureLang, errorText, t as $t, tf as $tf, getLang, setLang, type Lang } from '../common/i18n';
 import { isRealFilePath } from '../common/paths';
@@ -62,7 +62,6 @@ export interface AppDialogsCtx {
   sidebarCtl: SidebarCtl;
   tabLock: Set<string>;
   tree: FileTree | null;
-  updateMarkers: () => void;
 }
 // ---- ctx 类型结束 ----
 export function createAppDialogs(ctx: AppDialogsCtx) {
@@ -319,7 +318,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     const ihEnabledCb = ihCheck(ctx.settings.imageHostEnabled === true, 'ih-enabled');
     const rowIhOn = row($t('set.ihEnabled'), ihEnabledCb);
 
-    // 服务商预设：只填充端点占位、默认区域、寻址风格与明文豁免建议，不决定请求协议或签名。
+    // 服务商预设：只填充端点与桶名占位、默认区域、寻址风格、明文豁免建议与填写要点，不决定请求协议或签名。
     const initialPreset = findPreset(ctx.settings.s3ProviderPreset);
     const presetSel = mkSel(initialPreset.id, S3_PROVIDER_PRESETS.map(p => [p.id, $t(p.labelKey)]));
     presetSel.className = 'ih-preset';
@@ -329,9 +328,9 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     ihEndpoint.className = 'ih-endpoint';
     const ihRegion = ihText(ctx.settings.s3Region ?? '', initialPreset.defaultRegion);
     ihRegion.className = 'ih-region';
-    const ihBucket = ihText(ctx.settings.s3Bucket ?? '');
+    const ihBucket = ihText(ctx.settings.s3Bucket ?? '', initialPreset.bucketPlaceholder);
     ihBucket.className = 'ih-bucket';
-    const ihBase = ihText(ctx.settings.publicBaseUrl ?? '', 'https://cdn.example.com');
+    const ihBase = ihText(ctx.settings.publicBaseUrl ?? '', initialPreset.publicBasePlaceholder);
     ihBase.className = 'ih-base';
     const ihPrefix = ihText(ctx.settings.s3Prefix ?? '', 'img');
     ihPrefix.className = 'ih-prefix';
@@ -396,21 +395,39 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     policyCopy.className = 'dlg-btn ih-policy-copy';
     policyCopy.textContent = $t('set.ihPolicyCopy');
     policy.append(policySummary, policyCode, policyCopy);
+    // 当前预设的填写要点：端点形态、桶名命名、公网基址该怎么填（随预设切换）
+    const ihHint = note($t(initialPreset.hintKey));
+    ihHint.className = 'dialog-note ih-hint';
+    // 没有 JSON 策略的服务商（R2 用控制台 Token）在同一个折叠区里给授权指引
+    const ihPolicyR2 = $t('ih.policyR2');
     const updatePolicy = (): void => {
-      policyCode.textContent = findPreset(presetSel.value).policyExample(ihBucket.value, ihPrefix.value);
+      const preset = findPreset(presetSel.value);
+      policyCode.textContent = preset.policyExample
+        ? preset.policyExample({ bucket: ihBucket.value, prefix: ihPrefix.value, region: ihRegion.value })
+        : ihPolicyR2;
     };
-
+    /** 上一预设的默认值仍在表单里生效：切换预设时据此判断区域是否跟随。 */
+    let appliedPreset = initialPreset;
+    const applyPresetHints = (preset: S3ProviderTemplate): void => {
+      ihEndpoint.placeholder = preset.endpointPlaceholder;
+      ihBucket.placeholder = preset.bucketPlaceholder;
+      ihBase.placeholder = preset.publicBasePlaceholder;
+      ihHint.textContent = $t(preset.hintKey);
+    };
     const presetChanged = (): void => {
       const preset = findPreset(presetSel.value);
-      ihEndpoint.placeholder = preset.endpointPlaceholder;
-      if (!ihRegion.value.trim()) ihRegion.value = preset.defaultRegion;
+      ihRegion.value = regionAfterPresetSwitch(ihRegion.value, appliedPreset, preset);
       ihStyleSel.value = preset.defaultAddressStyle;
       ihInsecureCb.checked = preset.allowInsecureDefault;
+      applyPresetHints(preset);
+      appliedPreset = preset;
       updatePolicy();
     };
+    applyPresetHints(initialPreset);
     presetSel.addEventListener('change', presetChanged);
     ihBucket.addEventListener('input', updatePolicy);
     ihPrefix.addEventListener('input', updatePolicy);
+    ihRegion.addEventListener('input', updatePolicy);
 
     const testResult = document.createElement('span');
     testResult.className = 'ih-test-result';
@@ -431,6 +448,9 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     const actions = document.createElement('div');
     actions.className = 'ov-row';
     actions.append(cancel, saveBtn);
+    const foot = document.createElement('div');
+    foot.className = 'ih-foot';
+    foot.append(toolsRow, actions);
 
     let mask: OverlayMask | null = null;
     const collect = (): Settings => ({
@@ -460,6 +480,16 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     /** 严格串行：先落盘配置，再提交凭据（后端按已落盘端点计算绑定指纹），最后清空输入并刷新状态。 */
     const persist = async (): Promise<boolean> => {
       const next = collect();
+      // 端点只能到主机（可带端口）：带路径段、查询串或锚点的写法在这里就拦下，不等到请求时才报错
+      if (next.s3Endpoint && endpointProblem(next.s3Endpoint) === 'path') {
+        flash($t('msg.ihEndpointInvalid'));
+        return false;
+      }
+      // 公网基址是必填项：启用图床时必须是非空且合法的 http(s) 地址（上传结果的地址由它拼出）
+      if (next.imageHostEnabled && publicBaseUrlProblem(next.publicBaseUrl ?? '')) {
+        flash($t('msg.ihPublicBaseUrlInvalid'));
+        return false;
+      }
       // 这里走的是原始落盘接口，绕过了 app.ts 的写回守卫：读取失败后表单里是默认值，
       // 一旦文件恢复可写就会把用户的真实配置整体覆盖
       if (ctx.settingsWriteBlocked) {
@@ -474,8 +504,9 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       }
       // 保存成功才替换内存设置：失败时表单仍算脏，测试连接也不会去探未落盘的端点。
       ctx.settings = next;
+      // 密钥按行粘贴时尾部常带换行：首尾空白一并清掉再入库（后端同样会清理）
       const ak = ihAk.value.trim();
-      const sk = ihSk.value;
+      const sk = ihSk.value.trim();
       if (ak && sk) {
         try {
           await s3CredentialsSave(ak, sk);
@@ -540,6 +571,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       row($t('set.ihSecretKey'), ihSk, ihClearCreds),
       note($t('set.ihCredsHint')),
       row($t('set.ihBaseUrl'), ihBase),
+      ihHint,
       row($t('set.ihPrefix'), ihPrefix),
       row($t('set.ihTemplate'), ihTpl),
       note($t('set.ihTemplateHint')),
@@ -548,8 +580,8 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       row($t('set.ihStripMetadata'), ihStripCb),
       row($t('set.ihPasteAction'), ihPasteSel),
       policy,
-      toolsRow,
-      actions,
+      // 表单较长时正文在框内滚动：测试连接与保存 / 取消钉在滚动区底部，不必滚到底才够得着
+      foot,
     );
     updatePolicy();
     void refreshStatus();
@@ -610,7 +642,6 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
         void ctx.tree?.setShowAllFiles(ctx.settings.fileTreeShowAll === true);
         void ctx.settingsSave(ctx.settings as Record<string, unknown>);
         if (ctx.RichDocxView && ctx.currentView instanceof ctx.RichDocxView) ctx.currentView.setPaper(ctx.settings.docxPaper === 'white' ? 'white' : 'theme');
-        ctx.updateMarkers();
         ctx.applyFontSize(next.fontSize ?? 12);
         if (picked) {
           switchLanguage(picked, {

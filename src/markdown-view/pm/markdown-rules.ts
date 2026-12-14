@@ -372,10 +372,27 @@ export function configureMarkdownTokens(md: MarkdownIt): MarkdownIt {
   return md;
 }
 
-export function getCalloutMarker(content: string): { type: CalloutType; rest: string } | null {
-  const match = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i.exec(content);
+/** 提示块标记：类型名（规范化为大写，可以是五种高频类型之外的任意合法名）、折叠标记（'' / '+' / '-'）、
+ *  自定义标题（省略为空串）与标记行之后的正文。 */
+export interface CalloutMarker {
+  type: string;
+  fold: string;
+  title: string;
+  rest: string;
+}
+
+/** 引用块首段首行的提示块标记：`[!类型]`、可选的折叠标记与同一行上的自定义标题。 */
+const CALLOUT_HEAD = /^\[!([A-Za-z][A-Za-z0-9_-]*)\]([+-])?(?:[ \t]+([^\n]*))?(?:\n|$)/;
+
+export function getCalloutMarker(content: string): CalloutMarker | null {
+  const match = CALLOUT_HEAD.exec(content);
   if (!match) return null;
-  return { type: match[1]!.toUpperCase() as CalloutType, rest: content.slice(match[0].length) };
+  return {
+    type: match[1]!.toUpperCase(),
+    fold: match[2] ?? '',
+    title: (match[3] ?? '').trimEnd(),
+    rest: content.slice(match[0].length),
+  };
 }
 
 export function getTaskMarker(content: string): { checked: boolean; rest: string } | null {

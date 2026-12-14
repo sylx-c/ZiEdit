@@ -36,7 +36,8 @@
 <nav class="nav-links" id="nav-links" aria-label="主导航 / Main navigation">
 <a href="#features"><span class="lang-zh">核心能力</span><span class="lang-en">Capabilities</span></a>
 <a href="#formats"><span class="lang-zh">支持格式</span><span class="lang-en">Formats</span></a>
-<a href="#privacy"><span class="lang-zh">本地运行</span><span class="lang-en">Local &amp; Privacy</span></a>
+<a href="#privacy"><span class="lang-zh">架构与安全</span><span class="lang-en">Architecture</span></a>
+<a href="#ecosystem"><span class="lang-zh">开放生态</span><span class="lang-en">Ecosystem</span></a>
 <a class="nav-mobile-only" href="#download"><span class="lang-zh">下载</span><span class="lang-en">Download</span></a>
 </nav>
 <div class="nav-actions">
@@ -64,12 +65,19 @@ Full copies: third-party-licenses.txt -->
 <main>
 <section class="hero" aria-labelledby="hero-title">
 <div class="shell hero-copy">
+<p class="hero-eyebrow"><span class="version">v1.0.2</span> · Tauri 2 + Rust · <span class="lang-zh">本地优先</span><span class="lang-en">Local-First</span> · MIT</p>
 <h1 id="hero-title"><span class="lang-zh">桌面文档与代码编辑器</span><span class="lang-en">Desktop document and code editor</span></h1>
 <p class="lead"><span class="lang-zh">在同一窗口内阅读、编辑与比对大文本、源代码、Markdown、表格、Office 文档及 PDF。<br class="br-wide">全程本地运行，支持 Windows、macOS 与 Linux，基于 MIT 协议开源。</span><span class="lang-en">Read, edit and compare large logs, source code, Markdown, tables, Office documents and PDFs in one window. Runs locally for Windows, macOS and Linux under the MIT License.</span></p>
 <div class="actions">
-<a class="button button--primary" href="https://github.com/sylx-c/ZiEdit/releases/latest" target="_blank" rel="noopener noreferrer"><span class="lang-zh">下载 ZiEdit</span><span class="lang-en">Download ZiEdit</span> <span class="version">v1.0.1</span></a>
+<a class="button button--primary" href="https://github.com/sylx-c/ZiEdit/releases/latest" target="_blank" rel="noopener noreferrer"><span class="lang-zh">下载 ZiEdit</span><span class="lang-en">Download ZiEdit</span> <span class="version">v1.0.2</span></a>
 <a class="button button--ghost" href="https://github.com/sylx-c/ZiEdit" target="_blank" rel="noopener noreferrer"><span class="lang-zh">GitHub 源码</span><span class="lang-en">Source on GitHub</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
 </div>
+<ul class="metrics-band" aria-label="工程指标 / Engineering metrics">
+<li><strong>≈388 KB</strong><span class="lang-zh">首屏静态 JS</span><span class="lang-en">initial static JS</span></li>
+<li><strong>2,000+</strong><span class="lang-zh">自动化测试用例</span><span class="lang-en">automated tests</span></li>
+<li><strong>64 KB</strong><span class="lang-zh">Rust 分块引擎</span><span class="lang-en">Rust chunk engine</span></li>
+<li><strong>0</strong><span class="lang-zh">遥测 · 默认出网请求</span><span class="lang-en">telemetry · outbound requests by default</span></li>
+</ul>
 </div>
 
 <fieldset class="shell showcase">
@@ -100,12 +108,21 @@ Full copies: third-party-licenses.txt -->
 <figure class="shot panel-code panel-light lang-en"><div class="shot-frame"><img src="shots/en/code.png" alt="ZiEdit TypeScript source code view (light theme)" width="1280" height="832"></div><figcaption>Source view · Syntax highlighting and automatic encoding detection</figcaption></figure>
 <figure class="shot panel-code panel-dark lang-zh"><div class="shot-frame"><img src="shots/zh/code-dark.png" alt="ZiEdit TypeScript 源代码视图（深色主题）" width="1280" height="832"></div><figcaption>源代码视图 · 语法高亮与编码自动识别</figcaption></figure>
 <figure class="shot panel-code panel-dark lang-en"><div class="shot-frame"><img src="shots/en/code-dark.png" alt="ZiEdit TypeScript source code view (dark theme)" width="1280" height="832"></div><figcaption>Source view · Syntax highlighting and automatic encoding detection</figcaption></figure>
-<figure class="shot panel-text panel-light lang-zh"><div class="shot-frame"><img src="shots/zh/text.png" alt="ZiEdit 纯文本视图（浅色主题）" width="1280" height="832"></div><figcaption>纯文本视图 · 行号、列标尺与右侧缩略图</figcaption></figure>
-<figure class="shot panel-text panel-light lang-en"><div class="shot-frame"><img src="shots/en/text.png" alt="ZiEdit plain-text view (light theme)" width="1280" height="832"></div><figcaption>Plain-text view · Line numbers, column ruler and minimap</figcaption></figure>
-<figure class="shot panel-text panel-dark lang-zh"><div class="shot-frame"><img src="shots/zh/text-dark.png" alt="ZiEdit 纯文本视图（深色主题）" width="1280" height="832"></div><figcaption>纯文本视图 · 行号、列标尺与右侧缩略图</figcaption></figure>
-<figure class="shot panel-text panel-dark lang-en"><div class="shot-frame"><img src="shots/en/text-dark.png" alt="ZiEdit plain-text view (dark theme)" width="1280" height="832"></div><figcaption>Plain-text view · Line numbers, column ruler and minimap</figcaption></figure>
+<figure class="shot panel-text panel-light lang-zh"><div class="shot-frame"><img src="shots/zh/text.png" alt="ZiEdit 纯文本视图（浅色主题）" width="1280" height="832"></div><figcaption>纯文本视图 · 行号与右侧缩略图</figcaption></figure>
+<figure class="shot panel-text panel-light lang-en"><div class="shot-frame"><img src="shots/en/text.png" alt="ZiEdit plain-text view (light theme)" width="1280" height="832"></div><figcaption>Plain-text view · Line numbers and minimap</figcaption></figure>
+<figure class="shot panel-text panel-dark lang-zh"><div class="shot-frame"><img src="shots/zh/text-dark.png" alt="ZiEdit 纯文本视图（深色主题）" width="1280" height="832"></div><figcaption>纯文本视图 · 行号与右侧缩略图</figcaption></figure>
+<figure class="shot panel-text panel-dark lang-en"><div class="shot-frame"><img src="shots/en/text-dark.png" alt="ZiEdit plain-text view (dark theme)" width="1280" height="832"></div><figcaption>Plain-text view · Line numbers and minimap</figcaption></figure>
 </div>
 </fieldset>
+
+<div class="shell skin-strip" aria-label="六套界面皮肤色彩预览 / Six theme color previews">
+<div class="skin-card skin-paper"><span class="skin-swatches"><i class="sw-bg"></i><i class="sw-chrome"></i><i class="sw-accent"></i></span><strong><span class="lang-zh">简洁白</span><span class="lang-en">Paper</span></strong><span class="skin-tag"><span class="lang-zh">浅色</span><span class="lang-en">Light</span></span></div>
+<div class="skin-card skin-warm"><span class="skin-swatches"><i class="sw-bg"></i><i class="sw-chrome"></i><i class="sw-accent"></i></span><strong><span class="lang-zh">冷锋蓝</span><span class="lang-en">Frost Blue</span></strong><span class="skin-tag"><span class="lang-zh">浅色 · 重新设计</span><span class="lang-en">Light · Redesigned</span></span></div>
+<div class="skin-card skin-classic"><span class="skin-swatches"><i class="sw-bg"></i><i class="sw-chrome"></i><i class="sw-accent"></i></span><strong><span class="lang-zh">复古白</span><span class="lang-en">Vintage Paper</span></strong><span class="skin-tag"><span class="lang-zh">浅色 · 重新设计</span><span class="lang-en">Light · Redesigned</span></span></div>
+<div class="skin-card skin-graphite"><span class="skin-swatches"><i class="sw-bg"></i><i class="sw-chrome"></i><i class="sw-accent"></i></span><strong><span class="lang-zh">石墨</span><span class="lang-en">Graphite</span></strong><span class="skin-tag"><span class="lang-zh">深色 · 重新设计</span><span class="lang-en">Dark · Redesigned</span></span></div>
+<div class="skin-card skin-black"><span class="skin-swatches"><i class="sw-bg"></i><i class="sw-chrome"></i><i class="sw-accent"></i></span><strong><span class="lang-zh">曜石黑</span><span class="lang-en">Onyx</span></strong><span class="skin-tag"><span class="lang-zh">深色</span><span class="lang-en">Dark</span></span></div>
+<div class="skin-card skin-pine"><span class="skin-swatches"><i class="sw-bg"></i><i class="sw-chrome"></i><i class="sw-accent"></i></span><strong><span class="lang-zh">松烟</span><span class="lang-en">Pine Smoke</span></strong><span class="skin-tag"><span class="lang-zh">深色</span><span class="lang-en">Dark</span></span></div>
+</div>
 </section>
 
 <section class="section shell" id="features" aria-labelledby="features-title">
@@ -114,10 +131,10 @@ Full copies: third-party-licenses.txt -->
 <article class="pillar">
 <span class="pillar-index">01</span>
 <h3><span class="lang-zh">大文件与多编码编辑</span><span class="lang-en">Large files &amp; encoding</span></h3>
-<p><span class="lang-zh">10 MiB 以内直接编辑；超大日志自动切换为分块流式只读，滚动、检索与书签定位保持流畅。</span><span class="lang-en">Edit files up to 10 MiB directly. Larger logs open in chunked streaming read-only mode so scrolling, search and bookmarks remain responsive.</span></p>
+<p><span class="lang-zh">10 MiB 以内直接编辑；超大日志自动切换为分块流式只读，滚动与检索保持流畅。</span><span class="lang-en">Edit files up to 10 MiB directly. Larger logs open in chunked streaming read-only mode so scrolling and search remain responsive.</span></p>
 <ul class="pillar-points">
 <li><span class="lang-zh">自动识别 UTF-8、GBK、Big5、Shift_JIS 等编码，支持转码另存</span><span class="lang-en">Automatic detection for UTF-8, GBK, Big5, Shift_JIS and more, with encoding conversion</span></li>
-<li><span class="lang-zh">支持矩形列选区、列编辑、正则批量替换与多源日志实时跟随</span><span class="lang-en">Column selection, regex search and replace, and multi-source log tailing</span></li>
+<li><span class="lang-zh">支持矩形列选区、列编辑与正则批量替换</span><span class="lang-en">Column selection, column editing and regex search and replace</span></li>
 </ul>
 </article>
 <article class="pillar">
@@ -154,7 +171,7 @@ Full copies: third-party-licenses.txt -->
 </div>
 <ul class="format-table">
 <li>
-<div class="format-info"><strong><span class="lang-zh">纯文本与日志</span><span class="lang-en">Plain text &amp; logs</span></strong><span><span class="lang-zh">流式大文件、正则查找、日志尾随</span><span class="lang-en">Streaming large files, regex find, log tailing</span></span></div>
+<div class="format-info"><strong><span class="lang-zh">纯文本与日志</span><span class="lang-en">Plain text &amp; logs</span></strong><span><span class="lang-zh">流式大文件、正则查找、编码识别</span><span class="lang-en">Streaming large files, regex find, encoding detection</span></span></div>
 <code>.txt .log</code>
 </li>
 <li>
@@ -205,24 +222,54 @@ Full copies: third-party-licenses.txt -->
 
 <section class="privacy" id="privacy" aria-labelledby="privacy-title">
 <div class="shell">
-<h2 id="privacy-title"><span class="lang-zh">本地运行与数据安全</span><span class="lang-en">Local execution &amp; data safety</span></h2>
+<h2 id="privacy-title"><span class="lang-zh">工程架构与安全</span><span class="lang-en">Engineering architecture &amp; security</span></h2>
+<div class="arch-stack" aria-label="分层架构 / Layered architecture">
+<div class="arch-layer"><strong><span class="lang-zh">Rust 引擎层</span><span class="lang-en">Rust engine</span></strong><span><span class="lang-zh">64 KB 分块读取 · 编码探测 · 有界文档提取 · 差异引擎 · 文件类型路由</span><span class="lang-en">64 KB chunked reading · encoding detection · bounded extraction · diff engine · file-type routing</span></span></div>
+<div class="arch-link"><span class="lang-zh">薄 IPC 边界：细粒度命令与明确的数据契约</span><span class="lang-en">Thin IPC boundary: fine-grained commands with explicit data contracts</span></div>
+<div class="arch-layer"><strong><span class="lang-zh">双内核懒加载前端</span><span class="lang-en">Lazy-loaded dual-kernel front end</span></strong><span><span class="lang-zh">CodeMirror 6 编辑内核 + ProseMirror Markdown 内核；导出、PDF 等重模块首次用到时加载</span><span class="lang-en">CodeMirror 6 editing kernel + ProseMirror Markdown kernel; heavy modules such as export and PDF load on first use</span></span></div>
+</div>
 <div class="privacy-grid">
 <div class="privacy-item">
 <h3><span class="lang-zh">无需账号</span><span class="lang-en">No account</span></h3>
 <p><span class="lang-zh">安装后直接运行，无登录门槛、无订阅限制，个人与团队均可免费使用。</span><span class="lang-en">Run immediately after installation with no login or subscription, free for personal and commercial use.</span></p>
 </div>
 <div class="privacy-item">
-<h3><span class="lang-zh">离线工作</span><span class="lang-en">Offline by default</span></h3>
-<p><span class="lang-zh">文件与配置均保存在本机。仅在你自行配置 S3 图床或开启 Markdown 远程图片加载时联网。</span><span class="lang-en">Files and settings stay on your machine. Network access occurs only for a user-configured S3 host or Markdown remote images.</span></p>
+<h3><span class="lang-zh">零遥测 · 受控出网</span><span class="lang-en">Zero telemetry · controlled network</span></h3>
+<p><span class="lang-zh">不采集、不上传任何使用数据。仅在你自行配置 S3 图床或开启 Markdown 远程图片加载时联网；图床请求内置云元数据黑名单、私网地址校验与 DNS 解析后复检，抵御 SSRF 与 DNS 重绑定。</span><span class="lang-en">No usage data is collected or uploaded. Network access occurs only for a user-configured S3 host or Markdown remote images; those requests carry a cloud-metadata blocklist, private-address checks and post-DNS re-validation against SSRF and DNS rebinding.</span></p>
 </div>
 <div class="privacy-item">
-<h3><span class="lang-zh">崩溃恢复快照</span><span class="lang-en">Recovery snapshots</span></h3>
-<p><span class="lang-zh">编辑内容自动写入独立恢复快照，不覆盖原文件；如遇异常退出，重启即可找回。</span><span class="lang-en">Edits are written to separate recovery snapshots without altering original files, allowing recovery after an unexpected exit.</span></p>
+<h3><span class="lang-zh">加密凭据保险库</span><span class="lang-en">Encrypted credential vault</span></h3>
+<p><span class="lang-zh">图床访问凭据保存在操作系统用户级加密保险库（DPAPI / 钥匙串 / Secret Service），界面不回显明文密钥；本地图床协议只放行当前打开文件所在目录。</span><span class="lang-en">Image-host credentials live in the OS user-level encrypted vault (DPAPI / Keychain / Secret Service); the UI never echoes the secret key, and the local protocol only exposes the open file's folder.</span></p>
 </div>
 <div class="privacy-item">
-<h3><span class="lang-zh">MIT 开源</span><span class="lang-en">MIT open source</span></h3>
-<p><span class="lang-zh">源代码与第三方许可清单托管于 GitHub，程序行为与构建过程均可核查。</span><span class="lang-en">Source code and third-party license notices are published on GitHub so every build and behavior can be verified.</span></p>
+<h3><span class="lang-zh">崩溃恢复与本地历史</span><span class="lang-en">Recovery &amp; local history</span></h3>
+<p><span class="lang-zh">编辑内容自动写入独立恢复快照，不覆盖原文件；文档历史版本可只读预览、一键对比与安全恢复。</span><span class="lang-en">Edits are written to separate recovery snapshots without altering original files; document history can be previewed read-only, compared and restored safely.</span></p>
 </div>
+</div>
+</div>
+</section>
+
+<section class="section shell" id="ecosystem" aria-labelledby="ecosystem-title">
+<div class="section-header">
+<h2 id="ecosystem-title"><span class="lang-zh">开放生态与数据保护</span><span class="lang-en">Open ecosystem &amp; data protection</span></h2>
+<p class="section-lead"><span class="lang-zh">文件格式就是契约：内容以标准纯文本与开放格式保存，随时可以带走。</span><span class="lang-en">File formats are the contract: content stays in standard plain text and open formats, ready to leave at any time.</span></p>
+</div>
+<div class="privacy-grid privacy-grid--light">
+<div class="privacy-item">
+<h3><span class="lang-zh">纯文本互通</span><span class="lang-en">Plain-text interop</span></h3>
+<p><span class="lang-zh">Markdown 始终保存为纯文本，与主流 Markdown 笔记和编辑器互换文件不丢样式：高亮标记、分隔线与表格内换行按惯例写回。</span><span class="lang-en">Markdown is always saved as plain text and swaps cleanly with mainstream Markdown note apps and editors: highlight marks, dividers and in-table line breaks round-trip by convention.</span></p>
+</div>
+<div class="privacy-item">
+<h3><span class="lang-zh">历史快照对比</span><span class="lang-en">History snapshots</span></h3>
+<p><span class="lang-zh">本地历史快照基于普通文件目录，可一键与当前内容拉起双文件对比，安全恢复前先看清楚差异。</span><span class="lang-en">Local history snapshots live in an ordinary file folder; launch a two-file comparison against the current content with one click and review the differences before restoring.</span></p>
+</div>
+<div class="privacy-item">
+<h3><span class="lang-zh">图床凭据隔离</span><span class="lang-en">Isolated image-host credentials</span></h3>
+<p><span class="lang-zh">五家 S3 兼容图床预设（AWS S3、阿里云 OSS、腾讯云 COS、Cloudflare R2、MinIO / 自建）各配最小权限策略示例；凭据存于操作系统保险库，按端点隔离，换端点即解绑。</span><span class="lang-en">Five S3-compatible image-host presets (AWS S3, Alibaba Cloud OSS, Tencent Cloud COS, Cloudflare R2, MinIO / self-hosted) each ship a least-privilege policy example; credentials live in the OS vault, scoped per endpoint and unbound when the endpoint changes.</span></p>
+</div>
+<div class="privacy-item">
+<h3><span class="lang-zh">导出零联网</span><span class="lang-en">Offline export</span></h3>
+<p><span class="lang-zh">导出 Word 与 PDF 全程不产生网络请求；本地图片只读取文档所在目录，取消导出不留半成品。</span><span class="lang-en">Exporting to Word or PDF makes no network requests; local images are read only from the document folder, and cancelling leaves no partial file.</span></p>
 </div>
 </div>
 </section>
@@ -230,7 +277,7 @@ Full copies: third-party-licenses.txt -->
 <section class="section shell download" id="download" aria-labelledby="download-title">
 <div class="download-copy">
 <h2 id="download-title"><span class="lang-zh">下载</span><span class="lang-en">Download</span></h2>
-<p class="section-lead"><span class="lang-zh">当前版本</span><span class="lang-en">Current release</span> <span class="version">v1.0.1</span><span class="lang-zh"> · 遵循 MIT 开源协议。</span><span class="lang-en"> · Licensed under MIT.</span></p>
+<p class="section-lead"><span class="lang-zh">当前版本</span><span class="lang-en">Current release</span> <span class="version">v1.0.2</span><span class="lang-zh"> · 遵循 MIT 开源协议。</span><span class="lang-en"> · Licensed under MIT.</span></p>
 <div class="actions">
 <a class="button button--primary" href="https://github.com/sylx-c/ZiEdit/releases/latest" target="_blank" rel="noopener noreferrer"><span class="lang-zh">下载最新版</span><span class="lang-en">Download latest</span><svg class="icon" aria-hidden="true"><use href="#icon-arrow"/></svg></a>
 </div>

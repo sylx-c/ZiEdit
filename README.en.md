@@ -1,16 +1,25 @@
+<div align="center">
+
+<img src="website/favicon.svg" width="72" alt="ZiEdit icon">
+
 # ZiEdit
 
-[中文](README.md) | **[English](README.en.md)**
+**Cross-platform · Offline-first desktop file viewer and editor**
 
-A cross-platform, offline-first desktop file viewer and editor for Windows, macOS, and Linux. Open large text files, source code, Markdown, CSV/TSV, images, PDFs, and Office documents in one window — with deep two-file comparison built in.
-
-Everything runs locally with no account required and no telemetry. Network access is strictly optional and limited to two features: a self-configured S3-compatible image host, and remote Markdown image loading over HTTP(S) (can be disabled in Settings).
+Open large text files, source code, Markdown, CSV/TSV, images, PDFs, and Office documents in one window — with deep two-file comparison built in. Everything runs locally with no account required and no telemetry.
 
 [![Latest release](https://img.shields.io/github/v/release/sylx-c/ZiEdit)](https://github.com/sylx-c/ZiEdit/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/sylx-c/ZiEdit/ci.yml?label=CI)](https://github.com/sylx-c/ZiEdit/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](https://github.com/sylx-c/ZiEdit/releases/latest)
 
-[Download](#download) · [Website](https://sylx-c.github.io/ZiEdit/) · [User Guide](docs/USER-GUIDE.md#ziedit-user-guide) · [Changelog](docs/CHANGELOG.md)
+[中文](README.md) | **[English](README.en.md)**
+
+[Capabilities](#highlights) · [Architecture & Security](#architecture--security-in-depth) · [Formats](#supported-formats) · [Download](#download) · [Build from Source](#build-from-source) · [License](#license)
+
+Network access is strictly optional and limited to two features: a self-configured S3-compatible image host, and remote Markdown image loading over HTTP(S) (can be disabled in Settings). Beyond these there is no outbound channel and no telemetry.
+
+</div>
 
 <div align="center">
 <picture>
@@ -26,18 +35,47 @@ Everything runs locally with no account required and no telemetry. Network acces
 
 ## Highlights
 
-- **Large files & multi-encoding editing**: Open log-scale files instantly via virtual scrolling and chunked reading, with live log tailing, rectangular column editing, batch replace, bookmarks, and find-in-files. Staged encoding detection covers GBK, GB18030, UTF-8/16/32, Big5, Shift_JIS, and more, with save-as encoding conversion and Unicode normalization.
-- **Three-mode Markdown & offline export**: Switch cleanly across `Source | Preview | Instant` (files open in Preview by default; new files open in Instant Rendering). Preview and Instant share one rendering kernel — no reparsing, no flash, and scroll position stays intact. Includes offline MathJax math, Mermaid diagrams, syntax-highlighted code blocks, editable GFM tables, `[TOC]`, front matter, footnotes, offline export to Word (`.docx`) and PDF, and optional S3 image-host upload.
-- **Deep two-file comparison**: Side-by-side and unified views with side swap and wrapping. Beyond standard line edits, differences are classified across encoding, homoglyphs, Unicode normalization, invisible characters, trailing whitespace, and BOM. Word and Excel files can also be compared directly by text content.
-- **Lightweight workbench & crash safety**: File tree, Recent and Favorites panels, command palette, light and dark themes, custom font import, single-row or two-row title bar layouts, document minimap and page thumbnails, autosave with crash-recovery snapshots, and a bilingual interface (`zh-CN` / `en-US`).
+### 1 · Lossless three-mode Markdown with ecosystem interop
+
+- **`Source | Preview | Instant` modes** with one-click switching: Preview and Instant Rendering share one kernel — no reparsing, no flash, and reading position plus outline highlight stay intact. New documents open directly in Instant Rendering.
+- Offline MathJax math, Mermaid diagrams, syntax highlighting in code blocks (the same colors in preview and when you click in to edit), editable GFM tables, `[TOC]`, front matter and footnotes; offline export to Word (`.docx`) and PDF with zero network requests.
+- **Plain-text interop with mainstream Markdown note apps and editors**: unambiguous `==highlight==` marks round-trip, dividers default to `---`, line breaks inside table cells round-trip as `<br>`, and callouts support more common types with custom titles and `+` / `-` fold markers, both rendering and writing back faithfully.
+- Optional S3-compatible image hosting (preset templates and least-privilege policy examples for mainstream cloud providers and self-hosted services).
+
+### 2 · Rust-chunked large text with column editing
+
+- A Rust engine reads in 64 KB chunks with virtual scrolling — log-scale files open instantly. Files up to 10 MiB edit directly; larger ones stream read-only.
+- Staged encoding detection covers GBK, GB18030, UTF-8/16/32, Big5, Shift_JIS and more, with save-as encoding conversion and Unicode normalization.
+- Full rectangular selection and column editing: synchronized typing on every line (including IME input), column fill and numbering, case changes, sort and de-duplication, alignment and sums — all aligned by visual column.
+- Regex find & replace, batch replace, and search across files (respects `.gitignore`, scans folders concurrently).
+
+### 3 · Local history snapshots and deep two-file comparison
+
+- **Local history snapshots**: a visual per-document history list with time and size, read-only preview, one-click two-file comparison and safe restore — no private database or proprietary format.
+- Side-by-side and unified views with side swap and wrapping. Beyond standard line edits, differences are classified across encoding, homoglyphs, Unicode normalization, invisible characters, trailing whitespace, and BOM.
+- Word and Excel files compare directly by text content; normalization and encoding repairs are previewed and saved to a new file, leaving the originals untouched.
+
+### 4 · Multi-format viewing on demand
+
+- One window reads CSV/TSV tables, images, PDFs, Word, Excel, presentations and legacy Office documents. When none of a format is open, its dedicated menus, toolbar buttons and settings stay hidden, keeping the writing surface clean.
+- Six light and dark themes (Paper, Frost Blue, Vintage Paper, Graphite, Onyx, Pine Smoke) uniformly cover the editor, Markdown, syntax highlighting and diff views, with all text and interaction contrast meeting WCAG AA (4.5:1).
+- File tree, Recent and Favorites panels, command palette, custom font import, minimap and page thumbnails, autosave with crash-recovery snapshots, and a bilingual interface (`zh-CN` / `en-US`).
+
+## Architecture & Security in Depth
+
+- **Layered architecture**: a Rust engine layer (chunked reading, encoding detection, bounded document extraction, diff engine, file-type routing) ↔ thin IPC ↔ a lazy-loaded dual-kernel front end (a CodeMirror 6 editing kernel plus a ProseMirror Markdown kernel; heavy modules such as export and the PDF reader load on first use). The initial static JS payload is about 388 KB and language boot bundles about 454–458 KB, well below the 687.5 KB build budget.
+- **Automated test scale**: 2,000+ frontend test cases (vitest) and nearly 500 Rust unit tests, backed by native performance gates and build-size budget checks.
+- **Encrypted vault**: image-host credentials live in an OS user-level encrypted vault (Windows DPAPI, macOS Keychain, Linux Secret Service); without an available keychain they stay in session memory only, with a notice. The UI never echoes the secret key.
+- **Outbound defenses**: no outbound channel beyond the two optional features above. Image-host requests carry a cloud-metadata blocklist, private and link-local address checks, post-DNS re-validation and connection timeouts against SSRF and DNS rebinding. The local custom protocol for image-host pictures only exposes the open file's folder, and the grant is revoked when the tab closes.
+- **Zero telemetry**: nothing is collected or uploaded, no crash reporting, no accounts.
 
 ## Supported Formats
 
 | Format | Mode | Capabilities |
 |---|---|---|
-| Plain text & logs | Edit / Large-file read-only | Direct editing up to 10 MiB; chunked read-only streaming for huge files, encoding detection, column editing, regex find/replace, live log tailing |
+| Plain text & logs | Edit / Large-file read-only | Direct editing up to 10 MiB; chunked read-only streaming for huge files, encoding detection, column editing, regex find/replace |
 | Source code & configs | Edit / Large-file read-only | Syntax highlighting, code folding, column editing, JSON/XML formatting, and system file associations for 20 source-code extensions |
-| Markdown | Preview / Instant / Source | Live rich formatting, offline MathJax & Mermaid, editable tables, Focus & Typewriter modes, word count, offline Word / PDF export |
+| Markdown | Preview / Instant / Source | Live rich formatting, offline MathJax & Mermaid, editable tables, Focus & Typewriter modes, word count, offline Word / PDF export, local history snapshots |
 | CSV / TSV | Table edit / Source | In-place cell editing up to 10 MiB, switchable delimiters, rectangular selection, and in-table search; larger files open read-only |
 | Images | Read-only | Zoom, rotate, and original-file copy for PNG, JPG, GIF, WebP, BMP, and SVG |
 | PDF | Read-only | Continuous full-page rendering, selectable text layer, full-text search, bookmark outlines, zoom, rotation, and page thumbnails |
@@ -51,7 +89,7 @@ For keyboard shortcuts, credential storage details, encoding rules, and full wal
 <a href="https://github.com/sylx-c/ZiEdit/releases/latest"><img src="https://img.shields.io/badge/Download-Windows_x64-2ea44f?style=for-the-badge" alt="Download the Windows x64 installer (latest release)"></a>
 </p>
 
-- **Windows x64**: Download the NSIS installer (`ZiEdit_<version>_x64-setup.exe`) with SHA-256 checksums from the [latest release](https://github.com/sylx-c/ZiEdit/releases/latest).
+- **Windows x64**: Download the NSIS installer (`ZiEdit_<version>_x64-setup.exe`) with SHA-256 checksums from the [latest release](https://github.com/sylx-c/ZiEdit/releases/latest). Verified on real hardware.
 - **macOS**: The same release includes a `dmg` package (CI build, untested on real hardware).
 - **Linux**: The same release includes `deb` and `rpm` packages (`.deb` verified on WSL2 Ubuntu 22.04; `.rpm` is a CI build, untested on real hardware).
 - **Website**: <https://sylx-c.github.io/ZiEdit/> (bilingual overview with light and dark screenshots).
@@ -60,7 +98,7 @@ See [docs/CHANGELOG.md](docs/CHANGELOG.md) for version history.
 
 ## Build from Source
 
-Built with Tauri 2, Rust, and CodeMirror 6; Markdown Instant Rendering is powered by ProseMirror. Engineering version 1.0.1.
+Built with Tauri 2, Rust, and CodeMirror 6; Markdown Instant Rendering is powered by ProseMirror. Engineering version 1.0.2.
 
 Requirements:
 
@@ -81,7 +119,7 @@ Set `ZIEDIT_CHANNEL=release` when building a release-channel installer (otherwis
 
 ## Development & Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development commands, test organization, and pre-submit checks, and [.github/workflows/ci.yml](.github/workflows/ci.yml) for CI definitions.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development commands, test organization, and pre-submit checks, and [.github/workflows/ci.yml](.github/workflows/ci.yml) for CI definitions. CI runs on every push and pull request: frontend and Rust tests, type and format checks, production build budget checks (initial static JS and language boot JS at or below 687.5 KB, single entry at or below 500 KB), and license and public-content checks.
 
 ```bash
 npm test                                                # frontend tests (vitest)

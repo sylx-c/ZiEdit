@@ -13,8 +13,8 @@ import { yieldToBrowser } from '../common/yield';
 import { safeSyntaxLanguage } from './language-guard';
 import { compositionGuard, isComposing } from '../common/composition';
 import { attachSmoothWheel } from '../common/smooth-wheel';
-import { Compartment, EditorState, Prec, StateEffect, StateField, RangeSet, findClusterBreak, type Extension } from '@codemirror/state';
-import { EditorView, keymap, lineNumbers, gutter, GutterMarker, drawSelection, rectangularSelection, crosshairCursor, highlightActiveLine, ViewPlugin, Decoration, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Compartment, EditorState, Prec, findClusterBreak, type Extension } from '@codemirror/state';
+import { EditorView, keymap, lineNumbers, drawSelection, rectangularSelection, crosshairCursor, highlightActiveLine, ViewPlugin, Decoration, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, redoSelection, selectAll, toggleComment, undo, undoSelection } from '@codemirror/commands';
 import { foldGutter, foldKeymap, syntaxHighlighting } from '@codemirror/language';
 import { classHighlighter } from '@lezer/highlight';
@@ -54,16 +54,6 @@ import { findQueryChanged, matchHighlighter, MATCH_LINE_CHARS, MATCH_LINE_HITS, 
 export { cmScrollSurface } from '../common/scroll-surface';
 
 export const EDIT_LIMIT = 10 * 1024 * 1024; // CM6 文档实际上限（与编辑缓冲口径一致：10MB）
-
-const toggleBookmark = StateEffect.define<number>();
-const bookmarkMarker = new class extends GutterMarker {
-  toDOM(): HTMLElement {
-    const el = document.createElement('span');
-    el.className = 'cm-bookmark-marker';
-    el.textContent = '•';
-    return el;
-  }
-}();
 
 /** 不可见字符装饰构建：视口内 INVISIBLE_RE 命中字符逐段打标，
  *  悬停 title 显码位（与查看面 renderLineHtml 同一判据与文案）。 */
@@ -173,22 +163,8 @@ export class EditView {
   private overwrite = false;
   private dirty = false;
   private saveQueue: Promise<void> = Promise.resolve();
-  private restoredBookmarks: number[] = [];
-  private onBookmarksChange?: (path: string, bookmarks: number[]) => void;
   private locationHistory: number[] = [];
   private locationIndex = -1;
-  private bookmarkState = StateField.define<readonly number[]>({
-    create: state => this.restoredBookmarks.filter(n => n >= 1 && n <= state.doc.lines).map(n => state.doc.line(n).from),
-    update: (positions, tr) => {
-      let next = positions;
-      if (tr.docChanged) next = [...new Set(positions.map(p => tr.newDoc.lineAt(tr.changes.mapPos(p, 1)).from))].sort((a, b) => a - b);
-      for (const effect of tr.effects) {
-        if (effect.is(toggleBookmark)) next = next.includes(effect.value)
-          ? next.filter(p => p !== effect.value) : [...next, effect.value].sort((a, b) => a - b);
-      }
-      return next;
-    },
-  });
   private encoding: string;
   private path: string | null;
   private expectedDisk: { len: number; modifiedMs: number } | null = null; // null = 草稿标签
@@ -281,8 +257,6 @@ export class EditView {
       onReady?: (view: EditView) => void;
       /** 文档变更信号（docChanged；壳层据此推进文档会话版本、脏标与源码大纲重绘） */
       onDocChange?: (update: ViewUpdate) => void;
-      restoreBookmarks?: number[];
-      onBookmarksChange?: (path: string, bookmarks: number[]) => void;
       /** 「列编号」参数弹窗（宿主渲染）；返回 null = 取消。缺省时 cmdNumbering 须显式传入参数。 */
       onColumnNumbering?: () => Promise<ColumnNumberingOptions | null>;
       /** 首帧定位：把该源码行（1 起）滚到视口顶，优先于缓冲携带的滚动位置与锚点。 */
@@ -316,8 +290,6 @@ export class EditView {
     this.onColumnNumbering = opts.onColumnNumbering;
     this.initialLine = opts.initialLine;
     this.fileMeta = opts.fileMeta;
-    this.restoredBookmarks = [...new Set(opts.restoreBookmarks ?? [])].sort((a, b) => a - b);
-    this.onBookmarksChange = opts.onBookmarksChange;
     this.wrapOn = !!opts.wrap;
     this.onColumnModeChange = opts.onColumnModeChange;
     this.buffer = opts.buffer;
@@ -507,17 +479,6 @@ export class EditView {
         selection: this.buffer?.state.selection,
         extensions: [
           this.lnComp.of(this.initShowLineNumbers ? this.lineNumberExtension() : []),
-          this.bookmarkState,
-          gutter({
-            class: 'cm-bookmarks',
-            markers: view => RangeSet.of(view.state.field(this.bookmarkState).map(p => bookmarkMarker.range(p))),
-            lineMarkerChange: u => u.startState.field(this.bookmarkState) !== u.state.field(this.bookmarkState),
-            domEventHandlers: { mousedown: (view, line, e) => {
-              if ((e as MouseEvent).button !== 0) return false;
-              view.dispatch({ effects: toggleBookmark.of(line.from) });
-              return true;
-            } },
-          }),
           foldGutter(),
           drawSelection(),
           // CM6 baseTheme 聚焦选区为 6 类选择器 #d7d4f0，应用侧单类 var(--selection) 在顺序与特异性
@@ -542,8 +503,6 @@ export class EditView {
           // 自己的面板打开时渲染，本应用 FindBar 是自绘的，故用自建视口高亮器（详见文件头）
           matchHighlighter(() => this.findQuery),
           Prec.high(keymap.of([
-            { key: 'Ctrl-F2', preventDefault: true, run: () => { this.toggleBookmark(); return true; } },
-            { key: 'F2', preventDefault: true, run: () => { this.nextBookmark(); return true; } },
             { key: 'Alt-ArrowLeft', preventDefault: true, run: () => { this.historyBack(); return true; } },
             { key: 'Alt-ArrowRight', preventDefault: true, run: () => { this.historyForward(); return true; } },
             { key: 'Mod-f', preventDefault: true, run: () => { this.openFindBar(); return true; } },
@@ -661,9 +620,6 @@ export class EditView {
               this.docVer++; // 缩略图密度条重建信号
               this.mmSpanVersion++;
               this.onDocChange?.(u);
-            }
-            if (u.startState.field(this.bookmarkState) !== u.state.field(this.bookmarkState) && this.path) {
-              this.onBookmarksChange?.(this.path, u.state.field(this.bookmarkState).map(p => u.state.doc.lineAt(p).number));
             }
             if (this.colSession.imeColumn && this.colSession.imeEnding && u.docChanged) this.colSession.queueColumnCompositionSync();
             if (u.selectionSet && rectSelectionCleared(this.colSession.preserveRect, this.colSession.dragAnchor != null || this.colSession.imeColumn != null)) {
@@ -1360,27 +1316,6 @@ export class EditView {
 
   historyForward(): void {
     if (this.locationIndex < this.locationHistory.length - 1) this.navigateTo(this.locationHistory[++this.locationIndex]!, undefined, false);
-  }
-
-  toggleBookmark(): void {
-    if (!this.view) return;
-    this.view.dispatch({ effects: toggleBookmark.of(this.view.state.doc.lineAt(this.view.state.selection.main.head).from) });
-  }
-
-  nextBookmark(): void {
-    if (!this.view) return;
-    const marks = this.view.state.field(this.bookmarkState);
-    const cur = this.view.state.selection.main.head;
-    const next = marks.find(p => p > cur) ?? marks[0];
-    if (next !== undefined) this.navigateTo(next);
-  }
-
-  prevBookmark(): void {
-    if (!this.view) return;
-    const marks = this.view.state.field(this.bookmarkState);
-    const cur = this.view.state.selection.main.head;
-    const prev = [...marks].reverse().find(p => p < cur) ?? marks[marks.length - 1];
-    if (prev !== undefined) this.navigateTo(prev);
   }
 
   // ---- shell 菜单/工具栏接线入口（chrome：编辑组动作仅编辑模式可用） ----

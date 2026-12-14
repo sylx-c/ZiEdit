@@ -7,6 +7,7 @@ pub mod misc;
 pub mod ooxml;
 pub mod recovery;
 pub mod s3;
+pub mod s3_sigv4;
 pub mod text;
 
 use crate::error::ZiEditError;

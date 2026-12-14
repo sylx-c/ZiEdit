@@ -115,17 +115,20 @@ export function computeImpactPlan(rawFiles, options = {}) {
       if (base.endsWith('.test.ts')) {
         upgradeVitest('files', f);
       } else if (/^gate-.*\.mjs$/.test(base) && !SHARED_GATE_LIBS.has(base)) {
+        // 门禁脚本随功能下线被删除时无从自检：不登记试跑（传入的 fileExists 由命令行接磁盘；默认不查，保持纯函数）
+        if (options.fileExists && !options.fileExists(f)) continue;
         if (SELF_RUN_UNSUPPORTED.has(base)) {
           // fail-closed 之外还得说清楚：直接试跑只会打印用法退出，报错误导
           plan.notes.push(`${base} 需要 <corpus.md> <out.json> 两个位置参数，不能单独试跑：请经 run-all.mjs 或手动指定语料验证`);
           continue;
         }
-        // 只改了某一个门禁脚本本身：0 秒重编产品，只试跑该门禁验证脚本自身
+        // 只改了某一个门禁脚本本身：0 秒重编产品，只试跑该门禁验证脚本自身。
+        // 脚本路径按相对 tests/gates 的位置传（audit/ 等子目录里的门禁不能用文件名）
         const defaultCorpus = base === 'gate-md-navigation.mjs' ? ['corpus/navigation-headings.md']
           : base === 'gate-md-surfaces.mjs' || base === 'gate-md-early-input.mjs' || base === 'gate-ir-scroll.mjs' ? ['corpus/dense-500k.md']
           : [];
         const selfEnv = base === 'gate-md-navigation.mjs' ? { ...NAV_FAST_ENV } : {};
-        addGate(`self:${base}`, `验证修改的门禁脚本 ${base}`, base, defaultCorpus, selfEnv);
+        addGate(`self:${base}`, `验证修改的门禁脚本 ${base}`, f.slice('tests/gates/'.length), defaultCorpus, selfEnv);
       } else {
         // 共享量具与矩阵 / 构建脚本：静态契约测试通过读取源码验证它们，需走全量单测；
         // 三个共享量具再追加一个最便宜的原生冒烟（快速采样）——改坏它们要到下次有人跑门禁才暴露
@@ -163,12 +166,6 @@ export function computeImpactPlan(rawFiles, options = {}) {
         || f.startsWith('src/markdown-view/pm/window/')) {
         addGate('nav:rail', '右轨地图跳转取证门禁（最小：每态每目标 3 次）', 'gate-md-navigation.mjs', ['corpus/navigation-headings.md'],
           { ZIEDIT_NAV_ONLY: 'rail', ZIEDIT_NAV_REPEAT: '3', ZIEDIT_NAV_SELFCHECK: '2' });
-      }
-
-      // 010 US4：列标尺整行与右轨行的几何（标尺模块、骨架与两份样式）——任何一处改动都可能让标尺与
-      // 轨道的交界错位、多出第二道线或色块。最小的原生用例是标尺定向门禁：六主题 × 100/125/150% × 地图开关。
-      if (f === 'src/shell/ruler.ts' || f === 'index.html' || f === 'src/styles.css' || f === 'src/shell/workbench-refinement.css') {
-        addGate('ruler-rail', '标尺整行与右轨交界门禁（六主题 × 100/125/150% × 地图开关）', 'gate-ruler-rail.mjs');
       }
 
       // 随包的 MathJax 组件与数学字体：线程与主线程共用同一份，变了要核对两侧仍然逐像素一致
@@ -297,7 +294,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
   }
 
   const changed = manualFiles ?? detectChangedFiles(baseRef);
-  const plan = computeImpactPlan(changed, { fullUnit });
+  const plan = computeImpactPlan(changed, { fullUnit, fileExists: file => fs.existsSync(path.join(REPO_ROOT, file)) });
   const runDir = process.env.ZIEDIT_GATE_RUN_DIR ? path.resolve(process.env.ZIEDIT_GATE_RUN_DIR) : workDir('gates-run');
   const manifestPath = path.join(runDir, 'native-gate-build/gate-build.json');
   const manifest = readManifest(manifestPath);

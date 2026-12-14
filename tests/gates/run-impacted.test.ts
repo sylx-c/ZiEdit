@@ -45,6 +45,11 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     const plan = computeImpactPlan(['tests/gates/gate-md-window-editing.mjs']);
     expect(plan.buildMode).toBe('none');
     expect(plan.nativeGates.map(g => g.id)).toEqual(['self:gate-md-window-editing.mjs']);
+    expect(plan.nativeGates[0]?.script).toBe('gate-md-window-editing.mjs');
+    // audit/ 等子目录里的门禁：试跑路径带子目录，不能只传文件名
+    const audit = computeImpactPlan(['tests/gates/audit/gate-audit-controls-actions.mjs']);
+    expect(audit.nativeGates.map(g => g.id)).toEqual(['self:gate-audit-controls-actions.mjs']);
+    expect(audit.nativeGates[0]?.script).toBe('audit/gate-audit-controls-actions.mjs');
   });
 
   it('修改公式后台线程时走 frontend-only 快更，且只跑 math-worker 门禁（不跑 20 分钟写作与全矩阵）', () => {
@@ -78,23 +83,27 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     expect(computeImpactPlan(['src/shell/statusbar.ts']).nativeGates.map(g => g.id)).toEqual(['scroll-position']);
   });
 
-  it('010 US4：改标尺模块、骨架或两份样式时命中标尺定向门禁（不拉写作与全矩阵）；只改门禁脚本时零构建自检', () => {
-    for (const file of ['src/shell/ruler.ts', 'index.html', 'src/styles.css', 'src/shell/workbench-refinement.css']) {
-      const plan = computeImpactPlan([file]);
-      expect(plan.buildMode, file).toBe('frontend-only');
-      expect(plan.nativeGates.map(g => g.id), file).toContain('ruler-rail');
-      expect(plan.nativeGates.map(g => g.id), file).not.toContain('writing-20min');
+  it('列标尺下线后不再有标尺定向门禁；被删除的门禁脚本不登记自检', () => {
+    // 骨架与总样式不再牵动标尺门禁：总样式不带任何原生门禁，壳层精调样式照旧带上位置保持门禁
+    for (const file of ['index.html', 'src/styles.css', 'src/shell/workbench-refinement.css']) {
+      const ids = computeImpactPlan([file]).nativeGates.map(g => g.id);
+      expect(ids, file).not.toContain('ruler-rail');
+      expect(ids, file).not.toContain('writing-20min');
     }
-    // 骨架与总样式只牵动标尺整行；壳层目录下的文件照旧带上位置保持门禁
-    expect(computeImpactPlan(['index.html']).nativeGates.map(g => g.id)).toEqual(['ruler-rail']);
-    expect(computeImpactPlan(['src/styles.css']).nativeGates.map(g => g.id)).toEqual(['ruler-rail']);
-    expect(computeImpactPlan(['src/shell/ruler.ts']).nativeGates.map(g => g.id)).toEqual(['ruler-rail', 'scroll-position']);
-    expect(computeImpactPlan(['src/shell/workbench-refinement.css']).nativeGates.map(g => g.id)).toEqual(['ruler-rail', 'scroll-position']);
-    const gate = computeImpactPlan(['tests/gates/gate-ruler-rail.mjs']);
+    expect(computeImpactPlan(['index.html'])).toMatchObject({ buildMode: 'none', nativeGates: [] });
+    expect(computeImpactPlan(['src/styles.css'])).toMatchObject({ buildMode: 'none', nativeGates: [] });
+    expect(computeImpactPlan(['src/shell/workbench-refinement.css']).nativeGates.map(g => g.id)).toEqual(['scroll-position']);
+    // 门禁脚本随功能下线被删除：默认不查磁盘（纯函数），命令行传入存在性判断后不再登记自检
+    const deleted = 'tests/gates/gate-ruler-rail.mjs';
+    expect(computeImpactPlan([deleted])).toMatchObject({ buildMode: 'none', runVitest: false, runCargoTest: false });
+    expect(computeImpactPlan([deleted]).nativeGates.map(g => g.id)).toEqual(['self:gate-ruler-rail.mjs']);
+    expect(computeImpactPlan([deleted], { fileExists: () => false }).nativeGates).toEqual([]);
+    // 只改一个仍在的门禁脚本：0 秒重编产品，只试跑该门禁验证脚本自身
+    const gate = computeImpactPlan(['tests/gates/gate-md-navigation.mjs'], { fileExists: () => true });
     expect(gate).toMatchObject({ buildMode: 'none', runVitest: false });
-    expect(gate.nativeGates.map(g => g.id)).toEqual(['self:gate-ruler-rail.mjs']);
-    expect(gate.nativeGates[0]!.args).toEqual([]);
-    // 与标尺无关的壳层改动不带该门禁
+    expect(gate.nativeGates.map(g => g.id)).toEqual(['self:gate-md-navigation.mjs']);
+    expect(gate.nativeGates[0]!.args).toEqual(['corpus/navigation-headings.md']);
+    // 与标尺无关的壳层改动照旧只带位置保持门禁
     expect(computeImpactPlan(['src/shell/statusbar.ts']).nativeGates.map(g => g.id)).toEqual(['scroll-position']);
   });
 

@@ -9,6 +9,7 @@ import { fontRead, fileStat, imageWrite, zassetAllow, zassetUrl, s3GetImage, s3P
 import { writeClipboardText } from '../common/clipboard';
 import type { EditorView } from '@codemirror/view';
 import type { ImageHostConfig, IngestPlan, trackImageTarget } from '../markdown-view/imagehost';
+import { publicBaseUrlProblem } from '../markdown-view/s3-presets';
 import { flash, overlayDialog, type OverlayMask } from './chrome';
 import { errorText, t as $t, tf as $tf } from '../common/i18n';
 import { dirOf, isRealFilePath } from '../common/paths';
@@ -170,7 +171,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
       );
       return null;
     }
-    if (!cfg.publicBaseUrl) {
+    if (publicBaseUrlProblem(cfg.publicBaseUrl)) {
       needBaseUrlDialog();
       return null;
     }

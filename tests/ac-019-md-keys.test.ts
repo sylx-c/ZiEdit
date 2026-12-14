@@ -153,17 +153,14 @@ describe('Ctrl+0 的作用边界', () => {
 });
 
 describe('快捷键提示与实际按键一致', () => {
-  it('格式按钮与「下一个书签」的快捷键定义真实可用，悬停提示只保留标签与原因；没有按键的「上一个书签」不编造', async () => {
+  it('格式按钮的快捷键定义真实可用，悬停提示只保留标签与原因', async () => {
     await openMd(); // 这里打开可编辑的 Markdown 让动作可用
     const hint = (id: string): string => shell.actions.title(id);
     expect(shell.actions.get('tbmd.bold')?.shortcut).toBe('Ctrl+B');
     expect(shell.actions.get('tbmd.italic')?.shortcut).toBe('Ctrl+I');
     expect(shell.actions.get('tbmd.link')?.shortcut).toBe('Ctrl+K');
     expect(shell.actions.get('tbmd.inlineCode')?.shortcut).toBe('Ctrl+Shift+K');
-    expect(shell.actions.get('nav.nextBookmark')?.shortcut).toBe('F2');
-    expect(shell.actions.get('nav.prevBookmark')?.shortcut).toBeUndefined();
     expect(hint('tbmd.bold')).not.toContain('Ctrl+B');
-    expect(hint('nav.nextBookmark')).not.toContain('F2');
     // 帮助里记载的互切快捷键在动作表里真的存在
     expect(dict('zh-CN')['help.b.md']).toContain('Ctrl+/');
     expect(shell.actions.get('view.toggleInstant')?.shortcut).toBe('Ctrl+/');

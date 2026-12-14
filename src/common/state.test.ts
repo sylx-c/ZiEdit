@@ -4,7 +4,7 @@ import { TabStore } from './state';
 import type { SessionState, TabState } from './ipc';
 
 function tab(path: string, route: 'text' | 'image' = 'text'): TabState {
-  return { path, route, language: route === 'text' ? 'JSON' : null, scroll: 0, bookmarks: [] };
+  return { path, route, language: route === 'text' ? 'JSON' : null, scroll: 0 };
 }
 
 describe('Markdown 会话模式', () => {

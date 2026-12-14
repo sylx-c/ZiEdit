@@ -38,8 +38,6 @@ export interface SidebarOpts {
   showMenu: (items: Array<[string, () => void]>, x: number, y: number) => void;
   /** 文本输入对话框（Tauri webview 无 window.prompt，由 app 侧 dlgPrompt 提供） */
   promptText: (msg: string) => Promise<string | null>;
-  /** 页签排布：true 为四个并排；缺省两组轮换。每次重排时读取，设置变更后调 refreshTabsMode()。 */
-  tabsAll?: () => boolean;
 }
 
 const SVG_X = '<svg class="ic s10" viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
@@ -137,11 +135,6 @@ export class SidebarCtl {
     this.body.append(mainPane, this.recentHost, this.favHost);
     container.appendChild(this.body);
 
-    this.apply();
-  }
-
-  /** 页签排布设置变更后重排页签行（不重建面板、不动当前页） */
-  refreshTabsMode(): void {
     this.apply();
   }
 
@@ -428,13 +421,12 @@ export class SidebarCtl {
     const avail = this.opts.outlineAvailable();
     // 只露当前 side 的两页签；另一对隐藏
     const showLeft = this.side === 'left';
-    // 四个并排：页签全露、翻转按钮收起；两组轮换：只露当前 side 的一对
-    const all = this.opts.tabsAll?.() === true;
-    this.swapBtn.style.display = all ? 'none' : '';
-    this.tabFiles.style.display = all || showLeft ? '' : 'none';
-    this.tabOutline.style.display = all || showLeft ? '' : 'none';
-    this.tabRecent.style.display = all || !showLeft ? '' : 'none';
-    this.tabFav.style.display = all || !showLeft ? '' : 'none';
+    // 两组轮换：只露当前 side 的一对页签，翻转按钮在两组之间切换
+    this.swapBtn.style.display = '';
+    this.tabFiles.style.display = showLeft ? '' : 'none';
+    this.tabOutline.style.display = showLeft ? '' : 'none';
+    this.tabRecent.style.display = !showLeft ? '' : 'none';
+    this.tabFav.style.display = !showLeft ? '' : 'none';
     this.tabFiles.setAttribute('aria-pressed', String(this.pane === 'files'));
     this.tabOutline.setAttribute('aria-pressed', String(this.pane === 'outline'));
     this.tabRecent.setAttribute('aria-pressed', String(this.pane === 'recent'));

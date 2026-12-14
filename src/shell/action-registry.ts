@@ -18,7 +18,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 
 import { WYSIWYG_LIMIT, lineBatchAllowed, type ViewMode } from '../common/mode';
 
-import { fontRead, formatJson, formatXml, fileStat, textReadAll, type TabState, type Settings } from '../common/ipc';
+import { backupListForFile, backupReadSnapshot, fontRead, formatJson, formatXml, fileStat, textReadAll, type TabState, type Settings } from '../common/ipc';
 
 import { convertEol, nlSaveName, NL_PRESETS, type NlId } from '../common/text';
 
@@ -45,6 +45,7 @@ import { clampFontSize } from '../common/fontSize';
 import { dirOf, isRealFilePath, isVirtualTab } from '../common/paths';
 
 import { CONFLICT_COMPARE_PREFIX } from '../common/tab-title';
+import { openSnapshotHistory } from './snapshot-history';
 
 import { applyViewFontSize, contextState, type ProviderState } from './view-capabilities';
 import type { ViewActivity } from './view-lifecycle';
@@ -76,12 +77,13 @@ export interface ActionRegistryCtx {
   TextView: import('./view-modules').ViewModules['TextView'];
   activeName: () => string | null;
   activeTab: () => TabState | null;
-  applyRulerVisible: () => void;
   closeAllTabs: () => void;
   closeTabGuarded: (i: number, after?: () => void) => Promise<boolean>;
   cmpView: CompareViewT | null;
   conflictBars: Map<string, ConflictBar>;
   conflictCompareText: Map<string, string>;
+  /** 冻结对比伪标签的两侧标签；没有登记的沿用「当前编辑 / 磁盘快照」。 */
+  compareLabels: Map<string, { a: string; b: string }>;
   conflictSlot: HTMLElement;
   csvDelimiters: Map<string, string>;
   currentEncoding: (path: string) => Promise<string>;
@@ -147,7 +149,6 @@ export interface ActionRegistryCtx {
   remountView: (tab: TabState, mode: ViewMode) => void;
   workbookState?: (path: string) => { formulas: boolean };
   undoDepth: import('./view-modules').ViewModules['undoDepth'];
-  updateMarkers: () => void;
   viewStatus: TextViewStatus | null;
   withEdit: (fn: (v: EditViewT) => void) => void;
   wrapMap: Map<string, boolean>;
@@ -207,11 +208,6 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     shorts: { 'view.theme': 'tb.themePick' },
   });
   reg.defineInlineGroup({
-    label: 'menu.groupTitleBar',
-    actions: ['view.headerLayoutCompact', 'view.headerLayoutClassic'],
-    shorts: { 'view.headerLayoutCompact': 'tb.titleSingle', 'view.headerLayoutClassic': 'tb.titleDouble' },
-  });
-  reg.defineInlineGroup({
     label: 'menu.groupFontSize',
     actions: ['view.zoomOut', 'view.zoomReset', 'view.zoomIn'],
     // 中间的按钮直接显示当前字号（出厂为 12）：既是读数也是「点一下回到出厂字号」的入口
@@ -263,11 +259,6 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
   };
 
   reg.add({ id: 'view.outline', label: 'act.outline', group: 'view', run: () => ctx.sidebarCtl.show(ctx.sidebarCtl.isOutlineShown() ? 'files' : 'outline') });
-  // 渲染预览的隐藏源缓冲不暴露书签：书签能力只认活动实例上的上一/下一书签入口（源码与流式面）。
-  const canBookmark = (): boolean => hasMethod('prevBookmark') && hasMethod('nextBookmark');
-  reg.add({ id: 'nav.prevBookmark', label: 'act.prevBookmark', group: 'view', enabled: canBookmark, run: () => { if (canBookmark()) callMethod('prevBookmark'); } });
-  // F2 = 下一书签（源码编辑器自己的键位；这里登记只为提示与编辑器之外的派发）。「上一个书签」没有按键，不编造提示。
-  reg.add({ id: 'nav.nextBookmark', label: 'act.nextBookmark', shortcut: 'F2', group: 'view', enabled: canBookmark, run: () => { if (canBookmark()) callMethod('nextBookmark'); } });
   /** 比较视图在场且有差异（差异步进键位放行判决 无差异即禁用） */
   const hasDiffs = () => !!ctx.cmpView && ctx.cmpView.diffCount() > 0;
   const isMdActive = () => {
@@ -337,7 +328,6 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       route: 'text',
       language: null,
       scroll: 0,
-      bookmarks: [],
     });
     ctx.render();
   }
@@ -586,8 +576,75 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     }
     const pseudo = CONFLICT_COMPARE_PREFIX + encodeURIComponent(path);
     ctx.conflictCompareText.set(pseudo, content); // 再次点击即以最新内存文本重新冻结
-    ctx.store.open({ path: pseudo, route: 'text', language: null, scroll: 0, bookmarks: [] });
+    ctx.compareLabels.delete(pseudo); // 冲突对比用默认标签
+    ctx.store.open({ path: pseudo, route: 'text', language: null, scroll: 0 });
     ctx.render();
+  }
+
+  /** 历史快照面板只对可编辑的真实文件开放：草稿与各类伪标签没有磁盘历史。 */
+  function snapshotHistoryAvailable(tab: TabState | null): boolean {
+    return !!tab && tab.route === 'text' && isRealFilePath(tab.path) && (ctx.fileSizes.get(tab.path) ?? 0) <= ctx.EDIT_LIMIT;
+  }
+
+  /** 历史快照写回文档：源码编辑面整篇替换后走正常保存（保存前自动再滚一份备份，被替换的当前版本仍留在
+   *  历史里，恢复本身可以再被恢复）；原本在渲染 / 表格形态的文档，保存后回到原形态。 */
+  async function restoreSnapshotText(path: string, text: string): Promise<boolean> {
+    const tab = ctx.activeTab();
+    if (!tab || tab.path !== path || ctx.settings.readOnlyMode === true || ctx.tabLock.has(path)) return false;
+    const mode = ctx.modeOf(tab);
+    const back = (): void => {
+      if (mode !== 'edit' && ctx.activeTab()?.path === path) ctx.setMode(tab, mode);
+    };
+    if (mode !== 'edit') ctx.setMode(tab, 'edit');
+    // 挂载是异步的：等源码编辑面就位（与「渲染预览发起替换」同一口径），超时如实失败
+    const started = Date.now();
+    while (!(ctx.currentView instanceof ctx.EditView) && ctx.activeTab()?.path === path && Date.now() - started < 2500) {
+      await new Promise<void>(resolve => setTimeout(resolve, 50));
+    }
+    const view = ctx.currentView instanceof ctx.EditView ? ctx.currentView : null;
+    // 文档有未保存修改时先保存一次：确认框承诺「未保存的修改会先留存在历史里」，而写前备份只留磁盘上的
+    // 旧版本——不先保存，这批修改会随整篇替换一起丢掉。保存失败时保存路径已给出提示，这里如实回报。
+    if (view !== null && ctx.dirtyPaths.get(path) === true) {
+      await view.save();
+      if (ctx.dirtyPaths.get(path) === true) {
+        back();
+        return false;
+      }
+    }
+    // applyFormatted 在内容完全相同时返回 false：那本身就是「已是该版本」的状态
+    const applied = view !== null && (view.applyFormatted(text) || view.getContent() === text);
+    if (!applied) {
+      back();
+      return false;
+    }
+    await view.save();
+    const saved = ctx.dirtyPaths.get(path) !== true; // 保存失败时保存路径已给出提示，这里只如实回报结果
+    back();
+    return saved;
+  }
+
+  function openSnapshotHistoryPanel(): void {
+    const tab = ctx.activeTab();
+    if (!tab || !snapshotHistoryAvailable(tab)) return;
+    const path = tab.path;
+    openSnapshotHistory({
+      path,
+      list: () => backupListForFile(path),
+      read: backupPath => backupReadSnapshot(path, backupPath),
+      isDirty: () => ctx.dirtyPaths.get(path) === true,
+      memoryText: () => memoryTextOf(path),
+      compareFiles: (snapshotPath, currentPath) => openCompare(snapshotPath, currentPath),
+      // 未保存内容与快照文件并排：A 侧是冻结的内存文本，B 侧是磁盘上的快照（复用冻结对比的伪标签通道）
+      compareMemory: (memoryText, snapshotPath, label) => {
+        const pseudo = CONFLICT_COMPARE_PREFIX + encodeURIComponent(snapshotPath);
+        ctx.conflictCompareText.set(pseudo, memoryText);
+        ctx.compareLabels.set(pseudo, { a: $t('snap.currentEdit'), b: label });
+        ctx.store.open({ path: pseudo, route: 'text', language: null, scroll: 0 });
+        ctx.render();
+      },
+      canRestore: () => snapshotHistoryAvailable(ctx.activeTab()) && ctx.settings.readOnlyMode !== true && !ctx.tabLock.has(path),
+      restore: text => restoreSnapshotText(path, text),
+    });
   }
 
   async function checkExternal(path: string): Promise<void> {
@@ -665,7 +722,6 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     syncFsWidget();
     applyViewFontSize(activeInstance(), v);
     syncMdFontSize();
-    ctx.updateMarkers(); // 列标记/标尺随字符宽联动
   }
   /** 活动视图挂载 / 切换后按已保存偏好补齐字号：出厂 12 不派发（不改默认外观），其余按基准映射补齐。 */
   function syncViewFontSize(): void {
@@ -1466,17 +1522,6 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
   reg.add({ id: 'tbcmp.expandAll', label: 'cmp.expandAll', group: 'view', icon: 'expandAll', tint: 'blue', enabled: isCmp, run: () => { cmp()?.expandAll(); } });
   reg.add({ id: 'tbcmp.collapseAll', label: 'cmp.collapseAll', group: 'view', icon: 'collapseAll', tint: 'blue', enabled: isCmp, run: () => { cmp()?.collapseAll(); } });
   reg.add({
-    id: 'view.tailboard', label: 'act.tailboard', group: 'view', icon: 'clock',
-    run: () => {
-      if (ctx.store.tabs.some((t) => t.path === 'tail://')) {
-        ctx.store.activate(ctx.store.tabs.findIndex((t) => t.path === 'tail://'));
-        return;
-      }
-      ctx.store.open({ path: 'tail://', route: 'text', language: null, scroll: 0, bookmarks: [] });
-      ctx.render();
-    },
-  });
-  reg.add({
     id: 'edit.normalize', label: 'act.normalize', group: 'edit', icon: 'replace',
     enabled: () => {
       const t = ctx.activeTab();
@@ -1514,15 +1559,6 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     },
   });
   reg.add({
-    id: 'view.toggleRuler', label: 'act.toggleRuler', group: 'view', icon: 'ruler',
-    checked: () => ctx.settings.showRuler !== false,
-    run: () => {
-      ctx.settings = { ...ctx.settings, showRuler: ctx.settings.showRuler === false };
-      void ctx.settingsSave(ctx.settings);
-      ctx.applyRulerVisible();
-    },
-  });
-  reg.add({
     id: 'view.theme', label: 'act.theme', group: 'view', icon: 'theme',
     run: () => openThemeDialog(ctx.settings.theme ?? 'paper', key => {
       applyTheme(key);
@@ -1542,6 +1578,11 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     },
   });
   reg.add({ id: 'tools.palette', label: 'act.commandPalette', shortcut: 'Ctrl+Shift+P', group: 'tools', icon: 'cmd', run: () => openPalette(reg, ctx.paletteFileSource()) });
+  reg.add({
+    id: 'tools.snapshotHistory', label: 'act.snapshotHistory', group: 'tools',
+    enabled: () => snapshotHistoryAvailable(ctx.activeTab()),
+    run: openSnapshotHistoryPanel,
+  });
   reg.add({ id: 'tools.imageHost', label: 'act.imageHost', group: 'tools', run: ctx.openImageHost });
   reg.add({ id: 'tools.openBackup', label: 'set.openBak', group: 'tools', run: ctx.openBackupDirectory });
   reg.add({ id: 'tools.settings', label: 'act.settings', shortcut: 'Ctrl+,', group: 'tools', icon: 'settings', run: () => ctx.openSettings() });
@@ -1553,5 +1594,5 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
   });
   // 命名会话动态条目（文件菜单）：注册表按 id 覆盖式更新
   
-  return { reg, registerAction, isEditActive, isTextActive, activeReader, isFindActive, canBookmark, hasDiffs, isMdActive, mdMode, openCompare, deletedPaths, captureReloadTarget, reloadDocument, externalChanges, noteLoaded, keepRecoveryOnReload, showConflictBar, removeConflictBar, syncConflictBars, keepConflictEdits, memoryTextOf, reloadConflicting, openConflictCompare, checkExternal, reloadActiveTab, fsInputEl, syncFsWidget, syncMdFontSize, applyFontSize, LOCAL_FONT_FAMILY, registerLocalFont, applyEditorFontOverride, applyLineHlOverride, importLocalFont, hasHistory, nlConvertSave, openNlConvertDialog, LINE_BATCH, editableSurface, isMdFile, editLit, applyTabLock, isCsvMode, canFormatMarkdown, formatMarkdown, syncViewFontSize, wyBtn, mdSeg };
+  return { reg, registerAction, isEditActive, isTextActive, activeReader, isFindActive, hasDiffs, isMdActive, mdMode, openCompare, deletedPaths, captureReloadTarget, reloadDocument, externalChanges, noteLoaded, keepRecoveryOnReload, showConflictBar, removeConflictBar, syncConflictBars, keepConflictEdits, memoryTextOf, reloadConflicting, openConflictCompare, checkExternal, reloadActiveTab, fsInputEl, syncFsWidget, syncMdFontSize, applyFontSize, LOCAL_FONT_FAMILY, registerLocalFont, applyEditorFontOverride, applyLineHlOverride, importLocalFont, hasHistory, nlConvertSave, openNlConvertDialog, LINE_BATCH, editableSurface, isMdFile, editLit, applyTabLock, isCsvMode, canFormatMarkdown, formatMarkdown, syncViewFontSize, wyBtn, mdSeg };
 }

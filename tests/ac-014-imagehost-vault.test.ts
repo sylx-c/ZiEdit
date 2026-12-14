@@ -241,7 +241,7 @@ describe('图床配置弹窗：零明文与串行保存', () => {
     expect((ipcMocks.settingsSave.mock.calls[0]![0] as Record<string, unknown>).s3ProviderPreset).toBe('minio');
   });
 
-  it('最小权限策略仅授权当前桶 / 前缀的 PutObject + GetObject，并可一键复制', () => {
+  it('最小权限策略只授权当前桶的 ListBucket 与当前桶 / 前缀的 PutObject + GetObject，并可一键复制', () => {
     const { mask } = openDialog();
     const bucket = field<HTMLInputElement>(mask, '.ih-bucket');
     const prefix = field<HTMLInputElement>(mask, '.ih-prefix');
@@ -252,13 +252,15 @@ describe('图床配置弹窗：零明文与串行保存', () => {
 
     const code = field<HTMLElement>(mask, '.ih-policy-code');
     const parsed = JSON.parse(code.textContent!) as {
-      Statement: Array<{ Effect: string; Action: string[]; Resource: string }>;
+      Statement: Array<{ Effect: string; Action: string | string[]; Resource: string }>;
     };
-    expect(parsed.Statement).toHaveLength(1);
-    expect(parsed.Statement[0]!.Effect).toBe('Allow');
-    expect(parsed.Statement[0]!.Action.sort()).toEqual(['s3:GetObject', 's3:PutObject']);
-    expect(parsed.Statement[0]!.Resource).toBe('arn:aws:s3:::my-bucket/img/*');
-    expect(code.textContent).not.toMatch(/DeleteObject|ListBucket|PutBucket|s3:\*/);
+    // 桶级列举（连接测试的 HeadBucket 需要）+ 对象前缀读写，各一条，范围都不出当前桶
+    expect(parsed.Statement).toHaveLength(2);
+    expect(parsed.Statement[0]).toEqual({ Sid: 'ZiEditListBucket', Effect: 'Allow', Action: 's3:ListBucket', Resource: 'arn:aws:s3:::my-bucket' });
+    expect(parsed.Statement[1]!.Effect).toBe('Allow');
+    expect(parsed.Statement[1]!.Action).toEqual(['s3:PutObject', 's3:GetObject']);
+    expect(parsed.Statement[1]!.Resource).toBe('arn:aws:s3:::my-bucket/img/*');
+    expect(code.textContent).not.toMatch(/DeleteObject|PutBucket|s3:\*/);
 
     field<HTMLButtonElement>(mask, '.ih-policy-copy').click();
     expect(clipboard.write).toHaveBeenCalledWith(code.textContent);

@@ -45,11 +45,11 @@ describe('002 AC-29：非 Markdown 所选快照应用到编辑缓冲', () => {
     vi.mocked(recoveryList).mockResolvedValueOnce({ crashed: true, items: [{ key: path, ts: 100, bytes: 38, draft: false }] });
     vi.mocked(recoveryRead).mockResolvedValueOnce({ key: path, content, mtime: 100, len: 10, draft: false, ts: 100 });
     await startShell();
-    shell.store.open({ path, route: 'text', language: null, scroll: 0, bookmarks: [] });
+    shell.store.open({ path, route: 'text', language: null, scroll: 0 });
     await settle();
     shell.edit.view = { state: EditorState.create({ doc: '磁盘基础文本' }), scrollDOM: { scrollTop: 0 } };
     if (background) {
-      shell.store.open({ path: 'C:\\work\\other.txt', route: 'text', language: null, scroll: 0, bookmarks: [] });
+      shell.store.open({ path: 'C:\\work\\other.txt', route: 'text', language: null, scroll: 0 });
       await settle();
     }
     clickText('.dlg-btn', t('rec.restore'));
@@ -170,7 +170,7 @@ describe('002 AC-29：保存失败与恢复回归锁（FR-018/019/020）', () =>
 
   it('超限未保存恢复草稿（FR-018）：只读挂载、明确告知，且另存能逐字节取回原文', async () => {
     const big = 'x'.repeat(10 * 1024 * 1024 + 1);
-    vi.mocked(loadSession).mockResolvedValueOnce({ tabs: [{ path: 'draft://9', route: 'text', language: null, scroll: 0, bookmarks: [], draftContent: big }], activeIndex: 0 });
+    vi.mocked(loadSession).mockResolvedValueOnce({ tabs: [{ path: 'draft://9', route: 'text', language: null, scroll: 0, draftContent: big }], activeIndex: 0 });
     await startShell();
     // 只读挂载 + 一次性明确告知（不放宽 10MB 上限的只读保护）
     expect(shell.edit?.opts?.readOnly).toBe(true);
@@ -214,14 +214,14 @@ describe('002 AC-29：保存失败与恢复回归锁（FR-018/019/020）', () =>
     await startShell();
     expect(shell.flash).toHaveBeenCalledWith(t('err.sessionUnreadable'));
     vi.mocked(saveSession).mockClear();
-    shell.store.open({ path: 'C:\\changed.txt', route: 'text', language: null, scroll: 0, bookmarks: [] });
+    shell.store.open({ path: 'C:\\changed.txt', route: 'text', language: null, scroll: 0 });
     await settle();
     await vi.advanceTimersByTimeAsync(600); // 会话保存节流 500ms：改坏前这里必然触发一次写回
     expect(vi.mocked(saveSession)).not.toHaveBeenCalled(); // 反例：把坏会话当空会话写回覆盖
     // 对照组仍由同一组假定时器驱动：正常会话下同一操作会写回，证明静默来自守卫而非测试装置。
     await startShell();
     vi.mocked(saveSession).mockClear();
-    shell.store.open({ path: 'C:\\changed2.txt', route: 'text', language: null, scroll: 0, bookmarks: [] });
+    shell.store.open({ path: 'C:\\changed2.txt', route: 'text', language: null, scroll: 0 });
     await settle();
     await vi.advanceTimersByTimeAsync(600);
     expect(vi.mocked(saveSession)).toHaveBeenCalled();

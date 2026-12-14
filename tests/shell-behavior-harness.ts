@@ -106,8 +106,6 @@ export interface ShellTestBridge {
   getMarkdownSurface: () => { kernel?: unknown } | undefined;
   /** app.ts boot 后回填：右轨归属判定。 */
   getRailOwner: () => unknown;
-  /** app.ts boot 后回填：标尺目标元素。 */
-  getRulerTarget: () => HTMLElement | null;
   /** app.ts boot 后回填：以动作 id 直接触发命令。 */
   runAction: (id: string) => void;
   /** app.ts boot 后回填：Markdown 内核缓存。 */
@@ -140,7 +138,6 @@ const shell = vi.hoisted((): ShellTestBridge => ({
   getMode: null as unknown as ShellTestBridge['getMode'],
   getMarkdownSurface: null as unknown as ShellTestBridge['getMarkdownSurface'],
   getRailOwner: null as unknown as ShellTestBridge['getRailOwner'],
-  getRulerTarget: null as unknown as ShellTestBridge['getRulerTarget'],
   runAction: null as unknown as ShellTestBridge['runAction'],
   markdownKernels: null as unknown as MarkdownKernelCache,
   dirtyPaths: null as unknown as Map<string, boolean>,
@@ -259,7 +256,9 @@ vi.mock('../src/common/ipc', async importOriginal => {
     cliTakePending: vi.fn(async () => []), cliTakeMissing: vi.fn(async () => []),
     onCliOpen: vi.fn(async (cb: (paths: string[]) => void) => { shell.cli = cb; return () => {}; }),
     onCliMissing: vi.fn(async (cb: (paths: string[]) => void) => { shell.cliMissing = cb; return () => {}; }),
-    recentList: vi.fn(async () => []), favoritesList: vi.fn(async () => []),
+    recentList: vi.fn(async () => []),
+    // 与 favorites_list 的返回契约同形（{ items, groups }）：数组形状会让侧栏加载在 favs.items 上抛错
+    favoritesList: vi.fn(async () => ({ items: [], groups: [] })),
     recoveryList: vi.fn(async () => ({ crashed: false, items: [] })),
     // 现实里 `name:12` 这种以「:行[:列]」结尾的串不是磁盘上的文件（NTFS 不允许这类文件名，类 Unix 上也极罕见）：
     // 缺省按不存在处理；要演练「整串本身就是文件名」的用例单独对那一个路径放行

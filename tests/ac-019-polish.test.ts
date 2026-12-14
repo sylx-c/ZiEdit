@@ -83,7 +83,11 @@ describe('弹窗控件对齐与说明', () => {
     const before = JSON.stringify(shell.getSettings());
     shell.runAction('tools.imageHost');
     await settle();
-    const rows = [...document.querySelectorAll<HTMLElement>('.ov-mask .ov-body > .ov-row')];
+    // 表单较长时正文在框内滚动：测试连接与保存 / 取消钉在滚动区底部，不必滚到底才够得着
+    const foot = document.querySelector<HTMLElement>('.ov-mask .ov-body > .ih-foot');
+    if (!foot) throw new Error('图床设置的测试连接与保存 / 取消应钉在 .ih-foot 底栏里');
+    expect(rule('.ih-foot')).toMatch(/position:sticky/);
+    const rows = [...foot.querySelectorAll<HTMLElement>(':scope > .ov-row')];
     const row = rows.find(r => [...r.querySelectorAll('button.dlg-btn')].some(button => button.textContent === t('ed.save')));
     expect(row, '图床设置的保存 / 取消应在 .ov-row 底栏里').not.toBeNull();
     const labels = [...row!.querySelectorAll('button.dlg-btn')].map(button => button.textContent);

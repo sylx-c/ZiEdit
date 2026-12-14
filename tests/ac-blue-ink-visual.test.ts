@@ -9,7 +9,7 @@ const rule = (selector: string): string => css.match(new RegExp('(?:^|\\n)' + se
 describe('工作台美术细节 · 保留原布局与六主题', () => {
   afterEach(() => { document.body.innerHTML = ''; });
 
-  it('美术细节不改变工具栏、侧栏、标签、状态栏和标尺几何', () => {
+  it('美术细节不改变工具栏、侧栏、标签、状态栏几何', () => {
     expect(rule('.toolbar')).toContain('height:32px');
     expect(rule('.sidebar')).toContain('width:232px');
     expect(rule('.panel-head')).toContain('height:27px');
@@ -38,13 +38,12 @@ describe('工作台美术细节 · 保留原布局与六主题', () => {
         expect(css).not.toMatch(new RegExp(`\\.th-${th}\\{[^}]*${gone}:`));
       }
     }
-    expect(rule('.ruler')).toContain('height:19px');
-    // 010 US4：标尺整行占正文与右轨上方、共享主题底色并只有自己的一条底边线；轨道从下一行起算，
-    // 不再负 margin 上穿尺子行（无标尺的视图按 .no-ruler 计几何，功能件顶 inset 10）
-    expect(rule('.ruler')).toContain('background:var(--ruler-bg)');
-    expect(rule('.ruler')).toContain('border-bottom:1px solid var(--border)');
+    // 列标尺已下线：样式表里不再有它的规则与令牌，编辑器列只有冲突条与视口行
+    expect(rule('.ruler')).toBe('');
+    expect(css.replace(/\/\*[\s\S]*?\*\//g, '')).not.toMatch(/--ruler-/);
+    // 右轨从视口行顶部起算，不上穿到冲突条所在的行
     expect(rule('.editor-rail')).not.toContain('margin-top:-');
-    // 010 US4：轨道自标尺底线起算，轨内功能件统一自线下 10px 起算（不再按有无标尺切 29 / 10）
+    // 轨内功能件统一自轨顶 10px 起算
     expect(rule('.mm-viewport')).toContain('top:10px');
     expect(rule('.minimap')).toContain('padding:10px 9px 10px');
   });

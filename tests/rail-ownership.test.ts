@@ -299,8 +299,8 @@ describe('US4 切换形态、标签与视图时右轨始终属于当前视图', 
     shell.actions.run('view.mdPreview');
     await settle();
     expect(rail().style.display).toBe('');
-    // 日志尾随台不实现视图协议：没有名单，它自然不使用右轨
-    shell.store.open({ path: 'tail://', route: 'text', language: null, scroll: 0, bookmarks: [] });
+    // 图片视图不实现右轨协议：没有名单，它自然不使用右轨
+    shell.store.open({ path: 'C:\\a.png', route: 'image', language: null, scroll: 0 });
     await settle();
     expect(shell.getRailOwner()).toBeNull();
     expect(rail().style.display).toBe('none');

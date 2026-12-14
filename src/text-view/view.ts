@@ -74,7 +74,6 @@ export interface TextViewStatus {
   visibleLine: number;
   indexing: boolean;
   follow: boolean;
-  bookmarks: number[];
   highlighted: boolean;
   /** 当前生效的高亮语言名（未启用为 null） */
   language: string | null;
@@ -382,9 +381,6 @@ export class TextView {
   private hlSpanMap: Map<number, Span[]> | null = null;
   private hlLoadLang: string | null = null;
   private hlLoadSeq = 0;
-  private bookmarks = new Set<number>();
-  /** bookmarks 升序缓存（set 变化时才重排，滚动上报路径零拷贝排序） */
-  private sortedBookmarksCache: number[] | null = null;
   /** 滚动上报 rAF 句柄（每帧至多一次 reportStatus + 右轨同步请求） */
   private scrollReportRaf = 0;
   private history: number[] = [];
@@ -510,9 +506,7 @@ export class TextView {
     private opts: {
       onStatus: (s: TextViewStatus) => void;
       onScrollPersist: (path: string, scrollTop: number) => void;
-      onBookmarksChange: (path: string, bookmarks: number[]) => void;
       restoreScroll: number;
-      restoreBookmarks?: number[];
       language?: string | null;
       /** 右轨同步请求：滚动与填充完成时调用；创建与拆除缩略图在壳层的右轨宿主 */
       onRailSync?: () => void;
@@ -531,10 +525,6 @@ export class TextView {
     this.host = host;
     this.path = path;
     this.fontSize = opts.fontSize ?? 12;
-    if (opts.restoreBookmarks) {
-      for (const b of opts.restoreBookmarks) this.bookmarks.add(b);
-      this.sortedBookmarksCache = null; // restore 改动了 set：排序缓存失效
-    }
     this.showLn = opts.showLineNumbers !== false;
   }
 
@@ -1031,13 +1021,6 @@ export class TextView {
     } else if (e.ctrlKey && (e.key === 'g' || e.key === 'G')) {
       e.preventDefault();
       this.showBar('goto');
-    } else if (e.ctrlKey && e.key === 'F2') {
-      e.preventDefault();
-      this.toggleBookmark(this.currentLine());
-    } else if (e.key === 'F2') {
-      // 吃掉按键：壳层全局快捷键表里「下一个书签」也绑在 F2 上，冒泡过去会再跳一次（源码编辑面同样自行处理）
-      e.preventDefault();
-      this.nextBookmark();
     } else if (e.altKey && e.key === 'ArrowLeft') {
       e.preventDefault();
       this.historyBack();
@@ -1113,37 +1096,6 @@ export class TextView {
     this.gutterW = 0; // 与 charW 同步失效，根样式若变下次 posAt 重读
     this.scroller?.style.setProperty('--tv-fs', `${v}px`);
     this.render(true);
-  }
-
-  // ---- 书签----
-  private toggleBookmark(line: number): void {
-    if (this.bookmarks.has(line)) this.bookmarks.delete(line);
-    else this.bookmarks.add(line);
-    this.sortedBookmarksCache = null;
-    this.opts.onBookmarksChange(this.path, this.sortedBookmarks());
-    this.render(true);
-    this.reportStatus();
-  }
-
-  nextBookmark(): void {
-    const cur = this.currentLine();
-    const sorted = this.sortedBookmarks();
-    if (sorted.length === 0) return;
-    const next = sorted.find(b => b > cur) ?? sorted[0];
-    void this.goToLine(next, undefined, true);
-  }
-
-  prevBookmark(): void {
-    const cur = this.currentLine();
-    const asc = this.sortedBookmarks();
-    if (!asc.length) return;
-    // 升序缓存复用：从尾向前找第一个小于当前行的书签（等价原降序 find）；
-    // 无更小书签时环绕到最大书签（等价原降序数组首元素）
-    let target = asc[asc.length - 1];
-    for (let i = asc.length - 1; i >= 0; i--) {
-      if (asc[i] < cur) { target = asc[i]; break; }
-    }
-    void this.goToLine(target, undefined, true);
   }
 
   // ---- 位置历史----
@@ -1259,14 +1211,6 @@ export class TextView {
       this.reportStatus();
       this.opts.onRailSync?.();
     });
-  }
-
-  /** bookmarks 升序数组（缓存；set 变化处负责失效，另带 size 兜底——直接替换字段等旁路写入也能自愈） */
-  private sortedBookmarks(): number[] {
-    if (this.sortedBookmarksCache && this.sortedBookmarksCache.length === this.bookmarks.size) {
-      return this.sortedBookmarksCache;
-    }
-    return (this.sortedBookmarksCache = [...this.bookmarks].sort((a, b) => a - b));
   }
 
   private scheduleFill(): void {
@@ -1609,13 +1553,9 @@ export class TextView {
     return {
       heading,
       rowClass: 'tv-row' + (long ? ' tv-long' : '') + (findRanges && findRanges.length > 0 ? ' hit' : ''),
-      lnClass: 'tv-ln' + (this.bookmarks.has(n) ? ' bm' : '') + (heading ? ' foldable' : ''),
+      lnClass: 'tv-ln' + (heading ? ' foldable' : ''),
       lnText: (heading ? (this.folded.has(n) ? '▸' : '▾') : '') + String(n),
-      lnTitle: this.bookmarks.has(n)
-        ? t('tv.bookmark')
-        : heading
-          ? t('tv.foldToggle')
-          : '',
+      lnTitle: heading ? t('tv.foldToggle') : '',
       txHtml: renderLineHtml(
         text,
         this.hlLang ? this.hlSpanMap?.get(n) : undefined,
@@ -1740,7 +1680,6 @@ export class TextView {
       visibleLine: this.currentLine(),
       indexing: this.indexing,
       follow: this.follow,
-      bookmarks: this.sortedBookmarks(),
       highlighted: !!this.hlLang,
       language: this.hlLang,
     });

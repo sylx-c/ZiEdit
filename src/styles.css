@@ -102,19 +102,10 @@
   --outline-cur:oklch(0.374 0.009 67.558 / 0.28);
   --hover:oklch(0.216 0.006 56.043 / 0.05);
   --hover-strong:oklch(0.216 0.006 56.043 / 0.1);
-  --ruler-bg:oklch(0.991 0.001 106.423);
-  --ruler-tick:oklch(0.825 0.008 73.731);
-  --ruler-tick-strong:oklch(0.63 0.014 75.305);
   --gutter-bg:oklch(0.994 0.001 106.423);
   --shadow-sm:0 1px 2px oklch(0.28 0.01 258 / 0.08);
   --shadow-md:0 2px 6px oklch(0.28 0.01 258 / 0.09),0 8px 20px oklch(0.28 0.01 258 / 0.08);
   --shadow-lg:0 3px 8px oklch(0.28 0.01 258 / 0.11),0 18px 44px oklch(0.28 0.01 258 / 0.15);
-  --syn-kw:oklch(0.566 0.185 20.502);
-  --syn-str:oklch(0.311 0.101 255.87);
-  --syn-cm:oklch(0.541 0.019 250.982);
-  --syn-fn:oklch(0.502 0.188 294.988);
-  --syn-ty:oklch(0.495 0.18 257.601);
-  --syn-num:oklch(0.495 0.18 257.601);
   --line-hl:oklch(0.97 0.001 106.424);
   --selection:oklch(0.716 0.009 56.259 / 0.55);
   --scrollbar:oklch(0.374 0.009 67.558 / 0.24);
@@ -128,161 +119,162 @@
   --md-table-stripe-bg:oklch(0.991 0.001 106.423);
   --md-table-border:oklch(0.923 0.003 48.717);
   --md-code-bg:oklch(0.979 0 0);
+  /* 语法高亮：关键字、字符串、注释、函数、类型、数字（浅色系数字与类型同色） */
+  --syn-kw:oklch(0.566 0.185 20.502);
+  --syn-str:oklch(0.311 0.101 255.87);
+  --syn-cm:oklch(0.541 0.019 250.982);
+  --syn-fn:oklch(0.502 0.188 294.988);
+  --syn-ty:oklch(0.495 0.18 257.601);
+  --syn-num:oklch(0.495 0.18 257.601);
   --md-code-border:oklch(0.936 0.005 247.879);
   --md-code-fg:oklch(0.279 0.013 253.036);
   --md-code-radius:3px;
 }
 
-/* ── Theme · 冷锋蓝：冷白画布 + 冷灰蓝外壳，钢蓝强调 ── */
+/* ── Theme · 冷锋蓝：净白微冰画布 + 清透银冰外壳，沉稳深海蓝强调 ── */
 .th-warm{
   color-scheme:light;
-  --bg:oklch(0.99 0.005 250);
-  --chrome:oklch(0.955 0.014 255);
-  --chrome-2:oklch(0.93 0.018 255);
-  --surface:oklch(0.994 0.003 250);
-  --surface-2:oklch(0.965 0.01 254);
-  --fg:oklch(0.22 0.025 262);
-  --muted:oklch(0.47 0.02 258);
-  --faint:oklch(0.51 0.016 258);
-  --border:oklch(0.888 0.014 254);
-  --border-strong:oklch(0.815 0.02 254);
-  --accent:oklch(0.52 0.15 258);
-  --accent-soft:oklch(0.52 0.15 258 / 0.11);
-  --accent-hover:oklch(0.46 0.16 260);
-  --accent-fg:oklch(1 0 0);
-  --outline-cur:oklch(0.52 0.15 258 / 0.30);
-  --hover:oklch(0.28 0.03 256 / 0.070);
-  --hover-strong:oklch(0.28 0.03 256 / 0.120);
-  --ruler-bg:oklch(0.975 0.007 252);
-  --ruler-tick:oklch(0.780 0.012 254);
-  --ruler-tick-strong:oklch(0.640 0.016 254);
-  --gutter-bg:oklch(0.970 0.006 252);
+  --bg:oklch(0.996 0.003 240);
+  --chrome:oklch(0.968 0.008 242);
+  --chrome-2:oklch(0.945 0.011 243);
+  --surface:oklch(0.99 0.004 241);
+  --surface-2:oklch(0.958 0.009 243);
+  --fg:oklch(0.24 0.028 262);
+  --muted:oklch(0.455 0.022 258);
+  --faint:oklch(0.5 0.018 258);
+  --border:oklch(0.905 0.012 244);
+  --border-strong:oklch(0.83 0.018 246);
+  --accent:oklch(0.47 0.125 258);
+  --accent-soft:oklch(0.47 0.125 258 / 0.11);
+  --accent-hover:oklch(0.41 0.12 260);
+  --accent-fg:oklch(0.985 0.005 240);
+  --outline-cur:oklch(0.47 0.125 258 / 0.30);
+  --hover:oklch(0.24 0.028 262 / 0.070);
+  --hover-strong:oklch(0.24 0.028 262 / 0.120);
+  --gutter-bg:oklch(0.996 0.003 240);
   --shadow-sm:0 1px 2px oklch(0.25 0.02 256 / 0.07);
   --shadow-md:0 2px 6px oklch(0.25 0.02 256 / 0.08),0 8px 20px oklch(0.25 0.02 256 / 0.08);
   --shadow-lg:0 3px 8px oklch(0.25 0.02 256 / 0.10),0 18px 44px oklch(0.25 0.02 256 / 0.15);
-  --syn-kw:oklch(0.500 0.160 260);
-  --syn-str:oklch(0.500 0.110 160);
-  --syn-cm:oklch(0.535 0.016 258);
-  --syn-fn:oklch(0.500 0.140 305);
-  --syn-ty:oklch(0.520 0.110 70);
-  --syn-num:oklch(0.530 0.130 42);
-  --line-hl:oklch(0.52 0.15 258 / 0.12);
-  --selection:oklch(0.52 0.15 258 / 0.50);
-  --scrollbar:oklch(0.28 0.03 256 / 0.22);
-  --scrollbar-hover:oklch(0.28 0.03 256 / 0.36);
-  --bevel-dk:oklch(0.815 0.012 254);
+  --line-hl:oklch(0.47 0.125 258 / 0.12);
+  --selection:oklch(0.47 0.125 258 / 0.50);
+  --scrollbar:oklch(0.24 0.028 262 / 0.22);
+  --scrollbar-hover:oklch(0.24 0.028 262 / 0.36);
+  --bevel-dk:oklch(0.83 0.018 246);
   --bevel-lt:oklch(1 0 0 / 0.78);
   --diff-add:oklch(0.545 0.120 152 / 0.13);
   --diff-del:oklch(0.545 0.170 27 / 0.10);
   --diff-chg:oklch(0.575 0.120 68 / 0.15);
-  --md-table-head-bg:oklch(0.968 0.009 253);
-  --md-table-stripe-bg:oklch(0.982 0.005 251);
-  --md-table-border:oklch(0.878 0.012 254);
-  --md-code-bg:oklch(0.97 0.007 252);
-  --md-code-border:oklch(0.91 0.012 254);
-  --md-code-fg:oklch(0.27 0.018 258);
+  --md-table-head-bg:oklch(0.968 0.008 242);
+  --md-table-stripe-bg:oklch(0.984 0.005 241);
+  --md-table-border:oklch(0.905 0.012 244);
+  --md-code-bg:oklch(0.962 0.008 243);
+  /* 语法高亮：关键字、字符串、注释、函数、类型、数字（浅色系数字与类型同色） */
+  --syn-kw:oklch(0.556 0.185 20.502);
+  --syn-str:oklch(0.311 0.101 255.87);
+  --syn-cm:oklch(0.536 0.019 250.982);
+  --syn-fn:oklch(0.502 0.188 294.988);
+  --syn-ty:oklch(0.495 0.18 257.601);
+  --syn-num:oklch(0.495 0.18 257.601);
+  --md-code-border:oklch(0.895 0.014 245);
+  --md-code-fg:oklch(0.28 0.028 260);
 }
 
-/* ── Theme · 复古白：浅灰纸画布 + 灰壳，墨蓝强调 ── */
+/* ── Theme · 复古白：温润宣纸暖米白画布 + 浅亚麻暖壳，古铜赭墨强调 ── */
 .th-classic{
   color-scheme:light;
-  --bg:oklch(0.967 0.003 264.542);
-  --chrome:oklch(0.928 0.006 264.531);
-  --chrome-2:oklch(0.9 0.008 260.732);
-  --surface:oklch(1 0 0);
-  --surface-2:oklch(0.939 0.005 258.325);
-  --fg:oklch(0.278 0.03 256.848);
-  --muted:oklch(0.446 0.026 256.802);
-  --faint:oklch(0.491 0.025 252.671);
-  --border:oklch(0.872 0.009 258.338);
-  --border-strong:oklch(0.802 0.015 254.624);
-  --accent:oklch(0.346 0.074 256.04);
-  --accent-soft:oklch(0.346 0.074 256.04 / 0.12);
-  --accent-hover:oklch(0.284 0.06 256.834);
-  --accent-fg:oklch(1 0 0);
-  --outline-cur:oklch(0.346 0.074 256.04 / 0.28);
-  --hover:oklch(0.278 0.03 256.848 / 0.055);
-  --hover-strong:oklch(0.278 0.03 256.848 / 0.105);
-  --ruler-bg:oklch(0.954 0.003 247.859);
-  --ruler-tick:oklch(0.822 0.011 256.704);
-  --ruler-tick-strong:oklch(0.677 0.022 257.492);
-  --gutter-bg:oklch(0.976 0.002 247.839);
+  --bg:oklch(0.978 0.011 82);
+  --chrome:oklch(0.952 0.015 80);
+  --chrome-2:oklch(0.93 0.018 78);
+  --surface:oklch(0.99 0.008 85);
+  --surface-2:oklch(0.94 0.018 80);
+  --fg:oklch(0.27 0.03 55);
+  --muted:oklch(0.47 0.035 60);
+  --faint:oklch(0.52 0.034 58);
+  --border:oklch(0.88 0.022 76);
+  --border-strong:oklch(0.805 0.03 72);
+  --accent:oklch(0.46 0.095 48);
+  --accent-soft:oklch(0.46 0.095 48 / 0.12);
+  --accent-hover:oklch(0.4 0.09 45);
+  --accent-fg:oklch(0.985 0.01 82);
+  --outline-cur:oklch(0.46 0.095 48 / 0.28);
+  --hover:oklch(0.27 0.03 55 / 0.055);
+  --hover-strong:oklch(0.27 0.03 55 / 0.105);
+  --gutter-bg:oklch(0.978 0.011 82);
   --shadow-sm:0 1px 2px oklch(0.28 0.01 258 / 0.08);
   --shadow-md:0 2px 6px oklch(0.28 0.01 258 / 0.09),0 8px 20px oklch(0.28 0.01 258 / 0.08);
   --shadow-lg:0 3px 8px oklch(0.28 0.01 258 / 0.11),0 18px 44px oklch(0.28 0.01 258 / 0.15);
-  --syn-kw:oklch(0.469 0.131 289.691);
-  --syn-str:oklch(0.467 0.082 152.448);
-  --syn-cm:oklch(0.491 0.025 252.671);
-  --syn-fn:oklch(0.515 0.121 342.549);
-  --syn-ty:oklch(0.474 0.067 211.939);
-  --syn-num:oklch(0.52 0.108 60.84);
-  --line-hl:oklch(0.939 0.005 258.325);
-  --selection:oklch(0.632 0.037 257.866 / 0.55);
-  --scrollbar:oklch(0.278 0.03 256.848 / 0.24);
-  --scrollbar-hover:oklch(0.278 0.03 256.848 / 0.4);
-  --bevel-dk:oklch(0.802 0.015 254.624);
+  --line-hl:oklch(0.948 0.018 80);
+  --selection:oklch(0.46 0.095 48 / 0.55);
+  --scrollbar:oklch(0.27 0.03 55 / 0.24);
+  --scrollbar-hover:oklch(0.27 0.03 55 / 0.4);
+  --bevel-dk:oklch(0.805 0.03 72);
   --bevel-lt:oklch(1 0 0 / 0.92);
   --diff-add:oklch(0.545 0.125 152 / 0.13);
   --diff-del:oklch(0.545 0.175 27 / 0.1);
   --diff-chg:oklch(0.575 0.125 68 / 0.15);
-  --md-table-head-bg:oklch(0.939 0.005 258.325);
-  --md-table-stripe-bg:oklch(0.979 0.002 247.839);
-  --md-table-border:oklch(0.884 0.008 253.859);
-  --md-code-bg:oklch(0.948 0.005 258.325);
-  --md-code-border:oklch(0.896 0.008 253.858);
-  --md-code-fg:oklch(0.315 0.036 260.096);
+  --md-table-head-bg:oklch(0.952 0.015 80);
+  --md-table-stripe-bg:oklch(0.966 0.013 81);
+  --md-table-border:oklch(0.88 0.022 76);
+  --md-code-bg:oklch(0.944 0.017 79);
+  /* 语法高亮：关键字、字符串、注释、函数、类型、数字（浅色系数字与类型同色） */
+  --syn-kw:oklch(0.546 0.185 20.502);
+  --syn-str:oklch(0.311 0.101 255.87);
+  --syn-cm:oklch(0.521 0.019 250.982);
+  --syn-fn:oklch(0.502 0.188 294.988);
+  --syn-ty:oklch(0.495 0.18 257.601);
+  --syn-num:oklch(0.495 0.18 257.601);
+  --md-code-border:oklch(0.865 0.026 74);
+  --md-code-fg:oklch(0.3 0.034 58);
   --c-green:oklch(0.536 0.08 144.882);
   --c-green-wash:oklch(0.536 0.08 144.882 / 0.13);
 }
 
-/* ── Theme · 石墨（暗）：石板蓝深底，柔和的浅蓝强调 ── */
+/* ── Theme · 石墨（暗）：深空石板蓝画布 + 清晰分层外壳，明快冰青蓝强调 ── */
 .th-graphite{
   color-scheme:dark;
-  --bg:oklch(0.252 0.025 263.984);
-  --chrome:oklch(0.285 0.028 263.984);
-  --chrome-2:oklch(0.269 0.026 265.386);
-  --surface:oklch(0.317 0.031 263.984);
-  --surface-2:oklch(0.351 0.032 262.981);
-  --fg:oklch(0.899 0.013 262.377);
-  --muted:oklch(0.742 0.023 259.193);
-  --faint:oklch(0.718 0.026 257.661);
-  --border:oklch(0.369 0.029 258.358);
-  --border-strong:oklch(0.436 0.035 259.517);
-  --accent:oklch(0.781 0.064 252.31);
-  --accent-soft:oklch(0.781 0.064 252.31 / 0.16);
-  --accent-hover:oklch(0.836 0.05 253.104);
-  --accent-fg:oklch(0.241 0.031 256.868);
-  --outline-cur:oklch(0.781 0.064 252.31 / 0.3);
-  --hover:oklch(1 0 0 / 0.06);
-  --hover-strong:oklch(1 0 0 / 0.11);
-  --ruler-bg:oklch(0.277 0.028 263.955);
-  --ruler-tick:oklch(0.447 0.033 260.227);
-  --ruler-tick-strong:oklch(0.566 0.031 258.372);
-  --gutter-bg:oklch(0.252 0.025 263.984);
+  --bg:oklch(0.205 0.018 258);
+  --chrome:oklch(0.238 0.02 258);
+  --chrome-2:oklch(0.222 0.019 258);
+  --surface:oklch(0.262 0.021 258);
+  --surface-2:oklch(0.295 0.022 258);
+  --fg:oklch(0.92 0.012 255);
+  --muted:oklch(0.76 0.02 255);
+  --faint:oklch(0.72 0.022 255);
+  --border:oklch(0.31 0.022 258);
+  --border-strong:oklch(0.38 0.026 258);
+  --accent:oklch(0.8 0.1 215);
+  --accent-soft:oklch(0.8 0.1 215 / 0.16);
+  --accent-hover:oklch(0.86 0.085 218);
+  --accent-fg:oklch(0.21 0.03 250);
+  --outline-cur:oklch(0.8 0.1 215 / 0.3);
+  --hover:oklch(0.92 0.012 255 / 0.06);
+  --hover-strong:oklch(0.92 0.012 255 / 0.11);
+  --gutter-bg:oklch(0.205 0.018 258);
   --shadow-sm:0 1px 2px oklch(0 0 0 / 0.32);
   --shadow-md:0 2px 6px oklch(0 0 0 / 0.36),0 8px 20px oklch(0 0 0 / 0.34);
   --shadow-lg:0 3px 8px oklch(0 0 0 / 0.42),0 18px 44px oklch(0 0 0 / 0.52);
-  --syn-kw:oklch(0.796 0.092 298.638);
-  --syn-str:oklch(0.825 0.066 148.297);
-  --syn-cm:oklch(0.718 0.026 257.661);
-  --syn-fn:oklch(0.796 0.079 340.579);
-  --syn-ty:oklch(0.826 0.054 212.685);
-  --syn-num:oklch(0.833 0.086 72.563);
-  --line-hl:oklch(0.781 0.064 252.31 / 0.12);
-  --selection:oklch(0.781 0.064 252.31 / 0.21);
-  --scrollbar:oklch(0.899 0.013 262.377 / 0.22);
-  --scrollbar-hover:oklch(0.899 0.013 262.377 / 0.34);
-  --bevel-dk:oklch(0.436 0.035 259.517);
+  --line-hl:oklch(0.8 0.1 215 / 0.12);
+  --selection:oklch(0.8 0.1 215 / 0.21);
+  --scrollbar:oklch(0.92 0.012 255 / 0.22);
+  --scrollbar-hover:oklch(0.92 0.012 255 / 0.34);
+  --bevel-dk:oklch(0.38 0.026 258);
   --bevel-lt:oklch(1 0 0 / 0.1);
   --diff-add:oklch(0.78 0.105 152 / 0.17);
   --diff-del:oklch(0.7 0.15 25 / 0.14);
   --diff-chg:oklch(0.8 0.105 72 / 0.17);
-  --md-table-head-bg:oklch(0.351 0.032 262.981);
-  --md-table-stripe-bg:oklch(0.264 0.024 264.028);
-  --md-table-border:oklch(0.369 0.029 258.358);
-  --md-code-bg:oklch(0.268 0.026 262.618);
-  --md-code-border:oklch(0.369 0.029 258.358);
-  --md-code-fg:oklch(0.899 0.013 262.377);
+  --md-table-head-bg:oklch(0.295 0.022 258);
+  --md-table-stripe-bg:oklch(0.222 0.019 258);
+  --md-table-border:oklch(0.31 0.022 258);
+  --md-code-bg:oklch(0.168 0.016 258);
+  /* 语法高亮：关键字、字符串、注释、函数、类型、数字（浅色系数字与类型同色） */
+  --syn-kw:oklch(0.792 0.074 296.131);
+  --syn-str:oklch(0.818 0.061 148.66);
+  --syn-cm:oklch(0.698 0.01 286.135);
+  --syn-fn:oklch(0.803 0.064 340.874);
+  --syn-ty:oklch(0.827 0.046 212.187);
+  --syn-num:oklch(0.826 0.075 76.483);
+  --md-code-border:oklch(0.31 0.022 258);
+  --md-code-fg:oklch(0.92 0.012 255);
 }
 
 /* ── Theme · 曜石黑（暗）：中性近黑，雾青强调 ── */
@@ -305,19 +297,10 @@
   --outline-cur:oklch(0.791 0.033 196.496 / 0.3);
   --hover:oklch(1 0 0 / 0.07);
   --hover-strong:oklch(1 0 0 / 0.12);
-  --ruler-bg:oklch(0.197 0.004 286.029);
-  --ruler-tick:oklch(0.369 0.009 285.978);
-  --ruler-tick-strong:oklch(0.477 0.011 285.97);
   --gutter-bg:oklch(0.178 0.004 285.981);
   --shadow-sm:0 1px 2px oklch(0 0 0 / 0.42);
   --shadow-md:0 2px 6px oklch(0 0 0 / 0.48),0 8px 20px oklch(0 0 0 / 0.44);
   --shadow-lg:0 3px 8px oklch(0 0 0 / 0.54),0 18px 44px oklch(0 0 0 / 0.62);
-  --syn-kw:oklch(0.792 0.074 296.131);
-  --syn-str:oklch(0.818 0.061 148.66);
-  --syn-cm:oklch(0.698 0.01 286.135);
-  --syn-fn:oklch(0.803 0.064 340.874);
-  --syn-ty:oklch(0.827 0.046 212.187);
-  --syn-num:oklch(0.826 0.075 76.483);
   --line-hl:oklch(0.791 0.033 196.496 / 0.12);
   --selection:oklch(0.791 0.033 196.496 / 0.16);
   --scrollbar:oklch(0.855 0.004 286.313 / 0.2);
@@ -331,6 +314,13 @@
   --md-table-stripe-bg:oklch(0.206 0.006 285.871);
   --md-table-border:oklch(0.311 0.009 285.874);
   --md-code-bg:oklch(0.206 0.006 285.871);
+  /* 语法高亮：关键字、字符串、注释、函数、类型、数字（浅色系数字与类型同色） */
+  --syn-kw:oklch(0.792 0.074 296.131);
+  --syn-str:oklch(0.818 0.061 148.66);
+  --syn-cm:oklch(0.698 0.01 286.135);
+  --syn-fn:oklch(0.803 0.064 340.874);
+  --syn-ty:oklch(0.827 0.046 212.187);
+  --syn-num:oklch(0.826 0.075 76.483);
   --md-code-border:oklch(0.307 0.007 285.974);
   --md-code-fg:oklch(0.855 0.004 286.313);
 }
@@ -355,19 +345,10 @@
   --outline-cur:oklch(0.756 0.11 78.178 / 0.32);
   --hover:oklch(0.923 0.003 48.717 / 0.06);
   --hover-strong:oklch(0.923 0.003 48.717 / 0.11);
-  --ruler-bg:oklch(0.243 0.007 48.407);
-  --ruler-tick:oklch(0.444 0.015 63.632);
-  --ruler-tick-strong:oklch(0.587 0.02 64.724);
   --gutter-bg:oklch(0.216 0.006 56.043);
   --shadow-sm:0 1px 2px oklch(0 0 0 / 0.3);
   --shadow-md:0 3px 8px oklch(0 0 0 / 0.38);
   --shadow-lg:0 10px 28px oklch(0 0 0 / 0.48);
-  --syn-kw:oklch(0.81 0.075 301.447);
-  --syn-str:oklch(0.833 0.056 141.006);
-  --syn-cm:oklch(0.697 0.013 67.612);
-  --syn-fn:oklch(0.813 0.072 341.743);
-  --syn-ty:oklch(0.831 0.043 207.567);
-  --syn-num:oklch(0.842 0.073 74.703);
   --line-hl:oklch(0.756 0.11 78.178 / 0.11);
   --selection:oklch(0.756 0.11 78.178 / 0.25);
   --scrollbar:oklch(0.923 0.003 48.717 / 0.2);
@@ -381,6 +362,13 @@
   --md-table-stripe-bg:oklch(0.237 0.007 67.465);
   --md-table-border:oklch(0.334 0.011 55.98);
   --md-code-bg:oklch(0.256 0.007 48.427);
+  /* 语法高亮：关键字、字符串、注释、函数、类型、数字（浅色系数字与类型同色） */
+  --syn-kw:oklch(0.81 0.075 301.447);
+  --syn-str:oklch(0.833 0.056 141.006);
+  --syn-cm:oklch(0.697 0.013 67.612);
+  --syn-fn:oklch(0.813 0.072 341.743);
+  --syn-ty:oklch(0.831 0.043 207.567);
+  --syn-num:oklch(0.842 0.073 74.703);
   --md-code-border:oklch(0.334 0.011 55.98);
   --md-code-fg:oklch(0.923 0.003 48.717);
 }
@@ -447,8 +435,7 @@ button{font:inherit}
 .g-view{--g1:var(--c-amber);--g2:var(--c-amber-2);--gw:var(--c-amber-wash)}
 
 /* ── Title bar（自绘） ──
-   右内边距为 0：窗口控制贴齐右上角，最大化时屏幕最右上角的像素直接落在关闭键上；
-   经典布局的整体内边距见 workbench-refinement.css（同为 0），两种布局切换时窗口三键零位移。 */
+   右内边距为 0：窗口控制贴齐右上角，最大化时屏幕最右上角的像素直接落在关闭键上。 */
 .titlebar{
   display:flex;align-items:center;height:32px;
   padding:0 0 0 12px;background:var(--chrome);
@@ -463,15 +450,12 @@ button{font:inherit}
 .titlebar-menus{display:flex;align-items:center;height:32px;flex-shrink:0}
 .titlebar-icon svg{width:15px;height:15px}
 .titlebar-icon .brand{width:15px;height:15px}
-/* 紧凑布局（出厂）：拖拽区不显示任何文字（品牌名与文档名都不进顶栏，标签栏已经承载文件名）；
-   经典布局改为左对齐「ZiEdit — 文档名」，覆盖写在 workbench-refinement.css。 */
+/* 拖拽区不显示任何文字（品牌名与文档名都不进顶栏，标签栏已经承载文件名）。 */
 .titlebar-text{
   flex:1;min-width:0;font-size:12px;color:var(--muted);font-weight:450;
   letter-spacing:0.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
   text-align:center;
 }
-.titlebar-text b{color:var(--fg);font-weight:550}
-.titlebar-dot{color:var(--accent)}
 .win-controls{display:flex;flex-shrink:0}
 .win-ctrl{
   width:40px;height:32px;display:flex;align-items:center;justify-content:center;
@@ -540,8 +524,6 @@ button{font:inherit}
   display:none;top:-5px;left:calc(100% - 6px);margin-top:0;min-width:212px;
 }
 .menu-action.has-sub[aria-expanded="true"] > .menu-dropdown.sub{display:block}
-.cm-bookmarks{min-width:10px;color:var(--accent);cursor:pointer}
-.cm-bookmark-marker{display:inline-block;width:10px;text-align:center}
 
 /* ── Toolbar ──
    窄窗（960px）与高缩放（150%）保护常驻：按钮与分组都不收缩，放不下时整条横向滚动且不显示滚动条，
@@ -572,9 +554,6 @@ button{font:inherit}
 /* 颜色只表达状态：保存按钮仅在当前文档有未保存修改时取强调色（根节点 data-dirty 由壳层维护），平时与其余图标一样单色 */
 html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent);--g2:var(--accent)}
 .tb.toggle-on,.tb.tinted.toggle-on{--g1:var(--accent);--g2:var(--accent);--gw:var(--accent-soft);background:var(--gw);color:var(--g1)}
-/* 设置「工具栏图标用分组色」开启：静止时也取分组色；悬停与点亮规则在后、特异度更高，照常生效 */
-:where(.ui-tinted-icons) .tb.tinted{--g1:var(--tint-1);--g2:var(--tint-2);--gw:var(--tint-wash)}
-:where(.ui-tinted-icons) .seg .tb.seg-t{--g1:var(--tint-1);--g2:var(--tint-2);--gw:var(--tint-wash)}
 .tb-sep{width:1px;height:14px;background:var(--border);margin:0 5px;flex-shrink:0}
 .tb-spacer{flex:1}
 .toolbar-right{display:flex;align-items:center;gap:1px}
@@ -647,14 +626,6 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 /* 不支持 color-mix() 的旧渲染内核的回退约定：同一属性先写一条标准声明，后面的 color-mix() 不被识别时整条丢弃、前者生效。全文同此写法。 */
 .statusbar .st-cell.ext-del{background:transparent;background:color-mix(in srgb,var(--c-red) 12%,var(--chrome));border-color:var(--c-red)}
 .statusbar .st-cell.ext-mod{background:transparent;background:color-mix(in srgb,var(--c-amber) 12%,var(--chrome));border-color:var(--c-amber)}
-:root.ui-comfortable .toolbar{height:38px}
-:root.ui-comfortable .toolbar .tb{height:30px;min-width:30px}
-:root.ui-comfortable .seg .tb{height:26px}
-:root.ui-comfortable .panel-seg{min-height:30px}
-:root.ui-comfortable .sidebar-tab{height:26px}
-:root.ui-comfortable .tr{height:26px}
-:root.ui-comfortable .statusbar{height:32px}
-:root.ui-comfortable .st-cell{height:24px}
 @media(max-width:760px){.toolbar{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}.toolbar::-webkit-scrollbar{height:6px}.toolbar::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:3px}.toolbar>*,.toolbar-left>*,.toolbar-context>*{flex-shrink:0}.toolbar .tb-spacer{flex:0 0 8px}.toolbar-right{margin-left:auto}.sidebar{width:200px}.statusbar{gap:2px}.st-cell{padding:0 4px}.st-hint{max-width:20%}}
 .sidebar-body{flex:1;overflow-y:auto;padding:6px 6px 10px}
 
@@ -849,27 +820,14 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .tab-overflow.show{display:grid}
 .tab-overflow:hover{color:var(--fg);background:var(--surface-2)}
 
-/* ── Ruler（列标尺：占正文与右轨上方的整行） ──
-   标尺设置开启且当前活动视图提供等宽列目标时才占行（src/shell/ruler.ts 按活动描述显隐）：
-   整行共享主题底色 --ruler-bg 与单一下边线；无目标时 display:none、该行高度为零，
-   下方的视口行（正文 + 右轨）与轨道的边界随之同样对齐。 */
-.ruler{
-  height:19px;flex-shrink:0;background:var(--ruler-bg);
-  border-bottom:1px solid var(--border);
-  overflow:hidden;position:relative;
-}
-.ruler::before{
-  content:'';position:absolute;left:0;top:0;bottom:0;width:var(--gutter-w);
-  background:var(--gutter-bg);box-shadow:inset -1px 0 0 var(--border);
-}
-/* ── Editor 列（标尺整行 + 视口行的纵向布局） ── */
-/* 编辑器列：纵向流（标尺行 + 视口行）。曾改成两行网格 grid-template-rows:var(--ruler-h,0px) 1fr，
-   但 --ruler-h 从未被赋值且子项没有显式网格定位：尺子隐藏时 .ruler/.conflict-slot 都是 display:none、
+/* ── Editor 列（冲突条 + 视口行的纵向布局） ── */
+/* 编辑器列：纵向流。曾改成两行网格 grid-template-rows:var(--ruler-h,0px) 1fr，
+   但 --ruler-h 从未被赋值且子项没有显式网格定位：顶部的行隐藏时 .conflict-slot 是 display:none、
    不参与网格布局，.editor-body 被自动放进第 1 行（0px），整个视图区高度塌成 0（真机实测）。
-   纵向流下标尺整行在上、视口行（正文 + 右轨）在下，右轨从标尺的下一行起算（见下方 .editor-rail）。 */
+   纵向流下冲突条在上、视口行（正文 + 右轨）在下，右轨从冲突条的下一行起算（见下方 .editor-rail）。 */
 .editor-col{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
 /* ── 外部修改冲突条（编辑器顶部的非模态横幅）：占文档流、不遮正文、不夺焦点 ──
-   槽为空时不占高；有冲突条时标尺与视口整体下移，用户仍可继续编辑。 */
+   槽为空时不占高；有冲突条时视口整体下移，用户仍可继续编辑。 */
 .conflict-slot{flex:none;position:relative;z-index:3}
 .conflict-slot:empty{display:none}
 .conflict-bar{
@@ -889,30 +847,6 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .conflict-btn:hover{border-color:var(--accent)}
 .conflict-btn.conflict-compare{border-color:var(--c-amber);border-color:color-mix(in srgb,var(--c-amber) 70%,var(--border));color:var(--c-amber)}
 .conflict-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.ruler-marks{
-  position:absolute;inset:0;
-  margin-left:calc(var(--gutter-w) + 16px);
-  display:flex;
-  font-family:var(--mono);
-  font-size:12px;
-  background-image:
-    repeating-linear-gradient(90deg,var(--ruler-tick-strong) 0 1px,transparent 1px 10ch),
-    repeating-linear-gradient(90deg,var(--ruler-tick) 0 1px,transparent 1px 1ch);
-  background-repeat:repeat-x;
-  background-size:10ch 7px,1ch 4px;
-  background-position:left bottom,left bottom;
-}
-.ruler-cell{width:10ch;height:100%;position:relative;flex-shrink:0}
-.ruler-label{
-  position:absolute;left:3px;bottom:8px;
-  font-size:9px;line-height:1;color:var(--muted);
-  font-family:var(--mono);
-  user-select:none;
-}
-.ruler-marker{
-  position:absolute;top:0;bottom:0;width:1px;background:var(--c-red);opacity:0.55;
-}
-
 /* ── View area（各视图宿主） ── */
 .view{flex:1;position:relative;overflow:hidden;background:var(--bg);user-select:text}
 /* 可暂存视图（源码编辑面/即时渲染面）的独立宿主：填满视图区；切标签时 hidden 整块隐藏、切回原样显示 */
@@ -1081,10 +1015,6 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .fs-input:focus{border-color:var(--accent)}
 .fs-input::-webkit-inner-spin-button{display:none}
 
-/* 书签行号标记 */
-.tv-ln.bm{color:var(--accent);font-weight:bold}
-.tv-ln.bm::before{content:"●";font-size:8px;margin-right:3px;vertical-align:1px}
-
 .tok-keyword{color:var(--tok-keyword)}
 .tok-string,.tok-string2{color:var(--tok-string)}
 .tok-number{color:var(--tok-number)}
@@ -1093,10 +1023,10 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .tok-variableName,.tok-variableName2{color:var(--tok-var)}
 .tok-definition,.tok-function{color:var(--tok-def)}
 .tok-typeName,.tok-className,.tok-namespace{color:var(--tok-type)}
-.tok-propertyName,.tok-labelName{color:var(--tok-prop)}
+.tok-propertyName,.tok-labelName,.tok-attributeName{color:var(--tok-prop)}
 .tok-operator{color:var(--tok-op)}
 .tok-punctuation,.tok-bracket{color:var(--tok-punct)}
-.tok-meta,.tok-tagName,.tok-attributeName{color:var(--tok-meta)}
+.tok-meta,.tok-tagName{color:var(--tok-meta)}
 .tok-attributeValue{color:var(--tok-string)}
 .tok-heading{font-weight:bold}
 .tok-link{text-decoration:underline}
@@ -1211,12 +1141,11 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 
 /* ── 缩略图：编辑行 flex 兄弟 + 自绘滚动条 ── */
 .editor-row{flex:1;display:flex;min-height:0}
-/* 视口行：正文 + 右轨，从标尺整行的下一行起算（替代 的「右轨上穿尺子行」） */
+/* 视口行：正文 + 右轨，从冲突条的下一行起算（右轨不上穿到冲突条所在的行） */
 .editor-body{flex:1;display:flex;min-height:0;min-width:0}
 /* 静态轨容器：order 恒在 .view 之右（防回归保险）。
-   轨道与分隔条从标尺行的下一行起算，不再负 margin 上穿：标尺整行（正文与右轨之上）共享主题底色、
-   只有自己的一条底边线，地图开关与有无标尺时边界同样对齐。无标尺的视图加 .no-ruler：
-   右轨落到列首，功能件顶 inset 10；有标尺时顶 inset 29 的呈现见 workbench-refinement.css。 */
+   轨道与分隔条从冲突条的下一行起算，不再负 margin 上穿：右轨落到列首，
+   功能件顶 inset 10 的呈现见 workbench-refinement.css。 */
 .editor-rail{
   display:flex;flex-shrink:0;min-height:0;order:1;position:relative;
   /* 双保险:视口层万一脱离文档流(历史 md-ir absolute 事故)时,
@@ -1420,7 +1349,19 @@ html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent)
 .ov-close:hover{background:var(--hover);color:var(--fg);border-color:var(--border)}
 .ov-box h4{font-size:13.5px;font-weight:600;margin-bottom:12px;letter-spacing:0.005em}
 .ov-body{padding:0;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:8px}
+.ih-policy-code{white-space:pre-wrap;word-break:break-word}
+/* 图床弹窗表单较长：正文在框内滚动，「测试连接」与「保存 / 取消」钉在滚动区底部 */
+.ih-foot{position:sticky;bottom:0;z-index:1;display:flex;align-items:center;gap:8px;margin:2px 0 0;padding:10px 0 2px;background:var(--surface);border-top:1px solid var(--border);box-shadow:0 -10px 12px -12px oklch(0 0 0 / 0.35)}
+.ih-foot .ov-row{margin-top:0;align-items:center}
+.ih-foot .ov-row:first-child{margin-right:auto}
 .ov-path{word-break:break-all;color:var(--muted);font-size:12px}
+/* 本地历史快照面板：逐条快照（序号 · 时间 · 体积）+ 预览 / 对比 / 恢复；预览在同一面板内切换 */
+.snap-body{min-height:96px}
+.snap-list{display:flex;flex-direction:column;gap:4px}
+.snap-row{flex-wrap:nowrap;gap:8px}
+.snap-meta{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--fg)}
+.snap-actions{display:flex;gap:6px;flex-shrink:0}
+.snap-preview{flex:1;min-height:0;max-height:52vh;margin:0;padding:10px 12px;box-sizing:border-box;overflow:auto;border:1px solid var(--border);border-radius:var(--ui-radius-md);background:var(--surface-2);color:var(--fg);font-family:var(--mono);font-size:12px;line-height:1.6;white-space:pre-wrap;word-break:break-word;user-select:text}
 /* 帮助中心：固定标题与检索区，正文独立滚动；复用六主题角色色。 */
 .help-mask{align-items:center;padding:24px;backdrop-filter:blur(2px)}
 .help-dialog.ov-box{

@@ -342,19 +342,23 @@ fn tray_host_available() -> bool {
 /// 前端未按时报告首屏就绪时，主窗最晚在这个时间后无条件显示。
 const STARTUP_REVEAL_FALLBACK_MS: u64 = 5_000;
 
-/// 主窗隐藏期间的 WebView 底色：按已保存皮肤的明暗取外壳色，与 `styles.css` 各皮肤块的 `--chrome`
-/// 同一观感（浅色近白、深色取石墨外壳色）。读不到设置文件按浅色。
+/// 主窗隐藏期间的 WebView 底色：取已保存皮肤的外壳色（`styles.css` 各皮肤块的 `--chrome`），
+/// 首帧与随后画出的窗口边框同一观感、不闪色差。六套皮肤的外壳色各不相同，逐套精确匹配；
+/// 读不到设置文件或未知皮肤名按简洁白。
 fn startup_background(app: &tauri::AppHandle) -> tauri::webview::Color {
-    let dark = matches!(
-        commands::misc::settings_snapshot(app.clone())
-            .get("theme")
-            .and_then(|v| v.as_str()),
-        Some("graphite" | "black" | "pine")
-    );
-    if dark {
-        tauri::webview::Color(61, 65, 75, 255)
-    } else {
-        tauri::webview::Color(250, 250, 249, 255)
+    let settings = commands::misc::settings_snapshot(app.clone());
+    let theme = settings
+        .get("theme")
+        .and_then(|v| v.as_str())
+        .unwrap_or("paper");
+    match theme {
+        // 各三元组由对应皮肤块的 --chrome 按 OKLCH → sRGB 换算后取整得到
+        "warm" => tauri::webview::Color(240, 245, 249, 255),
+        "classic" => tauri::webview::Color(244, 238, 228, 255),
+        "graphite" => tauri::webview::Color(25, 31, 40, 255),
+        "black" => tauri::webview::Color(25, 25, 27, 255),
+        "pine" => tauri::webview::Color(38, 34, 32, 255),
+        _ => tauri::webview::Color(250, 250, 249, 255),
     }
 }
 
@@ -541,6 +545,8 @@ pub fn run() {
             commands::misc::backup_stats,
             commands::misc::backup_clear_all,
             commands::misc::backup_ensure_dir,
+            commands::misc::backup_list_for_file,
+            commands::misc::backup_read_snapshot,
             commands::misc::validate_user_dir,
             commands::misc::log_stats,
             commands::misc::log_clear,

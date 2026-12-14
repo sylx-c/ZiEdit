@@ -17,6 +17,8 @@ import type { CodeToken } from '../src/markdown-view/code-tokens';
 import { EditorState as CodeMirrorState } from '@codemirror/state';
 import { t } from '../src/common/i18n';
 import CODE_STYLES from '../src/markdown-view/pm/styles.css?raw';
+import SHELL_STYLES from '../src/styles.css?raw';
+import { codeLanguage } from '../src/markdown-view/code-tokens';
 
 const p = (text: string) => schema.node('paragraph', null, schema.text(text));
 const code = (text: string, lang = 'ts') => schema.node('code_block', { lang }, text ? schema.text(text) : undefined);
@@ -966,5 +968,121 @@ describe('离线着色：无 CM 语言包的语言复用随包 highlight.js Work
       expect(await again).toEqual([]);
       expect(warn).toHaveBeenCalledTimes(2);
     } finally { warn.mockRestore(); vi.useRealTimers(); }
+  });
+});
+
+// ── 代码块语法高亮：静态 <pre>（.hljs-*）与聚焦编辑（.tok-*）同一套经典配色 ──
+
+describe('代码块语法高亮：沿用经典的 GitHub 风格配色，静态与编辑同一套语义', () => {
+  /** 样式表里的规则：去掉注释后逐条取「选择器列表 → 声明」。 */
+  function rules(css: string): Array<{ selectors: string[]; body: string }> {
+    const out: Array<{ selectors: string[]; body: string }> = [];
+    for (const match of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const [, selectorText, body] = match;
+      if (selectorText === undefined || body === undefined) continue;
+      out.push({ selectors: selectorText.split(',').map(selector => selector.trim()), body });
+    }
+    return out;
+  }
+  const shell = rules(SHELL_STYLES);
+  const declaration = (body: string, property: string): string | undefined =>
+    body.split(';').map(part => part.trim()).find(part => part.startsWith(`${property}:`))?.slice(property.length + 1).trim();
+  /** 某个类选择器（限定在 .md-prose / .cm-content 之内）声明的属性值 */
+  const valueFor = (list: typeof shell, selector: string, property: string): string | undefined => {
+    for (const rule of list) {
+      if (rule.selectors.some(candidate => candidate === selector || candidate.endsWith(` ${selector}`))) {
+        const value = declaration(rule.body, property);
+        if (value !== undefined) return value;
+      }
+    }
+    return undefined;
+  };
+  /** 根变量别名：--tok-keyword → --syn-kw */
+  const aliasOf = (token: string): string => {
+    const root = shell.find(rule => rule.selectors.includes(':root'));
+    const value = root ? declaration(root.body, token) : undefined;
+    return value?.replace(/^var\(|\)$/g, '') ?? token;
+  };
+  /** 取 var(...) 里的变量名 */
+  const varName = (value: string): string => value.replace(/^var\(|\)$/g, '');
+  /** 编辑态某个 .tok-* 类最终落到哪个 --syn-* / --fg 令牌（经 :root 的 --tok-* 别名解析） */
+  const tokenOfTok = (selector: string): string => aliasOf(varName(valueFor(shell, selector, 'color') ?? ''));
+  /** 某套皮肤里一个令牌的原始取值 */
+  const themeToken = (theme: string, token: string): string => {
+    const body = new RegExp(`\\.th-${theme}\\{([^}]*)`).exec(SHELL_STYLES)?.[1] ?? '';
+    const value = new RegExp(`${token}:([^;]+);`).exec(body)?.[1];
+    if (!value) throw new Error(`${theme} 缺少 ${token}`);
+    return value.trim();
+  };
+
+  it('静态与编辑取同一个语义令牌：关键字、字符串、数字、函数、类型、属性、宏、注释', () => {
+    const pairs: Array<[string, string, string]> = [
+      ['hljs-keyword', 'tok-keyword', '--syn-kw'], ['hljs-string', 'tok-string', '--syn-str'],
+      ['hljs-number', 'tok-number', '--syn-num'], ['hljs-title', 'tok-function', '--syn-fn'],
+      ['hljs-type', 'tok-typeName', '--syn-ty'], ['hljs-attr', 'tok-propertyName', '--syn-ty'],
+      ['hljs-name', 'tok-tagName', '--syn-fn'], ['hljs-meta', 'tok-meta', '--syn-fn'],
+      ['hljs-comment', 'tok-comment', '--syn-cm'],
+    ];
+    for (const [statics, editing, token] of pairs) {
+      expect(valueFor(shell, `.${statics}`, 'color'), statics).toBe(`var(${token})`);
+      expect(tokenOfTok(`.${editing}`), editing).toBe(token);
+    }
+  });
+
+  it('经典配色的归属：参数、变量、属性名与类型同用类型蓝，内置函数与宏同函数紫，内置变量归关键字', () => {
+    for (const cls of ['hljs-params', 'hljs-variable', 'hljs-property', 'hljs-attribute', 'hljs-subst', 'hljs-template-variable', 'hljs-selector-class']) {
+      expect(valueFor(shell, `.${cls}`, 'color'), cls).toBe('var(--syn-ty)');
+    }
+    for (const cls of ['hljs-built_in', 'hljs-function', 'hljs-section']) {
+      expect(valueFor(shell, `.${cls}`, 'color'), cls).toBe('var(--syn-fn)');
+    }
+    expect(valueFor(shell, '.hljs-built_in', 'color')).toBe('var(--syn-fn)');
+    expect(valueFor(shell, '.hljs-variable.language_', 'color')).toBe('var(--syn-kw)');
+    expect(valueFor(shell, '.hljs-literal', 'color')).toBe('var(--syn-kw)');
+    // 标签本身与操作符不染色，标点用次要文字色
+    for (const cls of ['hljs-tag', 'hljs-operator']) expect(valueFor(shell, `.${cls}`, 'color'), cls).toBe('var(--fg)');
+    expect(valueFor(shell, '.hljs-punctuation', 'color')).toBe('var(--muted)');
+    expect(tokenOfTok('.tok-variableName')).toBe('--fg');
+    expect(tokenOfTok('.tok-operator')).toBe('--fg');
+  });
+
+  it('注释在两种形态下都是正体（不额外加斜体）', () => {
+    expect(valueFor(shell, '.hljs-comment', 'font-style')).toBeUndefined();
+    expect(valueFor(shell, '.tok-comment', 'font-style')).toBeUndefined();
+  });
+
+  it('经典配色的取值：关键字红、字符串藏蓝、数字与类型蓝、函数紫、注释灰；浅色系数字与类型同色，深色系数字另成琥珀', () => {
+    expect(themeToken('paper', '--syn-kw')).toBe('oklch(0.566 0.185 20.502)');
+    expect(themeToken('paper', '--syn-str')).toBe('oklch(0.311 0.101 255.87)');
+    expect(themeToken('paper', '--syn-fn')).toBe('oklch(0.502 0.188 294.988)');
+    expect(themeToken('paper', '--syn-ty')).toBe('oklch(0.495 0.18 257.601)');
+    expect(themeToken('paper', '--syn-num')).toBe(themeToken('paper', '--syn-ty'));
+    expect(themeToken('paper', '--syn-cm')).toBe('oklch(0.541 0.019 250.982)');
+    for (const theme of ['warm', 'classic']) {
+      expect(themeToken(theme, '--syn-num'), theme).toBe(themeToken(theme, '--syn-ty'));
+      // 冷锋蓝 / 复古白沿用同一组色相，只为各自的底色微调明度
+      for (const token of ['--syn-kw', '--syn-str', '--syn-fn', '--syn-ty']) {
+        expect(themeToken(theme, token).split(' ').slice(1), `${theme} ${token}`).toEqual(themeToken('paper', token).split(' ').slice(1));
+      }
+    }
+    for (const theme of ['graphite', 'black', 'pine']) expect(themeToken(theme, '--syn-num'), theme).not.toBe(themeToken(theme, '--syn-ty'));
+  });
+
+  it('代码块底色沿用 1.0.1：简洁白、曜石黑与松烟不被重设计带走', () => {
+    expect(themeToken('paper', '--md-code-bg')).toBe('oklch(0.979 0 0)');
+    expect(themeToken('black', '--md-code-bg')).toBe('oklch(0.206 0.006 285.871)');
+    expect(themeToken('pine', '--md-code-bg')).toBe('oklch(0.256 0.007 48.427)');
+  });
+
+  it('围栏语言别名归一化：常见别名落到规范语言名，静态预览与聚焦编辑按同一个名字找语法', () => {
+    const cases: Array<[string, string]> = [
+      ['sh', 'bash'], ['shell', 'bash'], ['zsh', 'bash'], ['tsx', 'typescript'], ['jsx', 'javascript'],
+      ['jsonc', 'json'], ['yml', 'yaml'], ['ps1', 'powershell'], ['pwsh', 'powershell'], ['rs', 'rust'], ['py', 'python'],
+    ];
+    for (const [alias, canonical] of cases) expect(codeLanguage(alias), alias).toBe(canonical);
+    expect(codeLanguage('  Python  ')).toBe('python');
+    expect(codeLanguage('TypeScript title="示例"')).toBe('typescript'); // 只看信息串的第一个词
+    expect(codeLanguage('')).toBe('');
+    expect(codeLanguage('constructor')).toBe('constructor'); // 归一化表按自有属性查，不捡原型上的成员
   });
 });

@@ -11,7 +11,7 @@ import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import type { SessionState, TabState } from '../src/common/ipc';
 
 function tab(path: string, route: 'text' | 'image' = 'text'): TabState {
-  return { path, route, language: route === 'text' ? 'JSON' : null, scroll: 0, bookmarks: [] };
+  return { path, route, language: route === 'text' ? 'JSON' : null, scroll: 0 };
 }
 
 describe('AC-1 冷启动恢复（001 规则：会话记忆标签与状态）', () => {
@@ -68,20 +68,20 @@ describe('001-AC-3 会话序列化往返一致', () => {
 
   it('目录改名迁移子标签且保留状态，不误迁同前缀目录', () => {
     const s = new TabStore();
-    s.open({ ...tab('E:\\old\\a.txt'), scroll: 12, bookmarks: [3] });
+    s.open({ ...tab('E:\\old\\a.txt'), scroll: 12 });
     s.open(tab('E:\\old2\\b.txt'));
     s.activate(0);
     s.renamePath('E:\\old', 'E:\\new');
-    expect(s.active()).toMatchObject({ path: 'E:\\new\\a.txt', scroll: 12, bookmarks: [3] });
+    expect(s.active()).toMatchObject({ path: 'E:\\new\\a.txt', scroll: 12 });
     expect(s.tabs[1].path).toBe('E:\\old2\\b.txt');
   });
   it('单文件改名只替换完全相等的路径，不迁子路径', () => {
     const s = new TabStore();
-    s.open({ ...tab('E:\\notes'), scroll: 4, bookmarks: [1], routeLocked: true });
+    s.open({ ...tab('E:\\notes'), scroll: 4, routeLocked: true });
     s.open(tab('E:\\notes\\child.txt'));
     s.activate(0);
     s.renamePath('E:\\notes', 'E:\\notes-old', true);
-    expect(s.active()).toMatchObject({ path: 'E:\\notes-old', scroll: 4, bookmarks: [1], routeLocked: true });
+    expect(s.active()).toMatchObject({ path: 'E:\\notes-old', scroll: 4, routeLocked: true });
     expect(s.tabs[1].path).toBe('E:\\notes\\child.txt');
   });
   it('session → restore → session 完全一致', () => {

@@ -440,7 +440,7 @@ export function createFileOps(ctx: FileOpsCtx) {
         if (info.route === 'text' && !tableLang && info.len > ctx.EDIT_LIMIT) {
           flash($tf('edit.tooLarge', (info.len / 1048576).toFixed(1)));
         }
-        ctx.store.open({ path: info.path, route: info.route, language: info.language, scroll: 0, bookmarks: [] });
+        ctx.store.open({ path: info.path, route: info.route, language: info.language, scroll: 0 });
         if (line && info.route === 'text') {
           // 带行号打开：定位绑定在目标标签的视图挂载完成之时（源码 / 流式 / 即时渲染三种形态都由壳层路由
           // 按各自的接口定位）。不靠固定延时——大文件挂载慢时固定延时会落空；挂载完成前用户已切走则作废。

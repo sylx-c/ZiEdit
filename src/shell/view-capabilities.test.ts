@@ -7,13 +7,11 @@ describe('视图能力是启用与执行的共同契约', () => {
     expect(hasViewCapability('edit', 'edit')).toBe(true);
     expect(hasViewCapability('ir', 'format')).toBe(true);
     expect(hasViewCapability('ir', 'sourceEdit')).toBe(false);
-    expect(hasViewCapability('text', 'bookmark')).toBe(true);
     expect(hasViewCapability('image', 'edit')).toBe(false);
   });
-  it('渲染预览不暴露隐藏源缓冲的编辑和书签能力', () => {
+  it('渲染预览不暴露隐藏源缓冲的编辑能力', () => {
     const caps = viewCapabilities('edit', { markdown: true, preview: true });
     expect(caps.edit).toBe(false);
-    expect(caps.bookmark).toBe(false);
     expect(caps.replace).toBe(false);
     expect(caps.sourceEdit).toBe(false);
     expect(caps.format).toBe(false);
@@ -48,7 +46,6 @@ describe('活动描述的提供者缺省规则', () => {
 import { shell, settle, startShell } from '../../tests/shell-behavior-harness';
 import { fileStat, openFile, textRefresh, xlsxOpen, type OpenedInfo } from '../common/ipc';
 import { t } from '../common/i18n';
-import { TailBoard } from '../text-view/tailboard';
 
 /** 流式查看面替身：滚动容器、右轨数据与字号入口照真实接口；mount 由用例放行。 */
 const tv = vi.hoisted(() => ({ made: [] as Array<{ path: string; fontSizes: number[]; destroy: ReturnType<typeof vi.fn>; scroller: HTMLElement }>, mounts: [] as Array<() => void> }));
@@ -67,8 +64,7 @@ vi.mock('../text-view/view', () => ({
         : { scrollTop: () => 0, scrollHeight: () => 2000, clientHeight: () => 600, scrollTo() {}, totalLines: () => 100, lineText: () => 'text' };
     }
     setInvisibleVisible() {} setHighlight() {} setHighlightLanguage() {}
-    openFindBar() {} findStep() {}
-    prevBookmark() {} nextBookmark() {} openGotoBar() {}
+    openFindBar() {} findStep() {} openGotoBar() {}
   },
 }));
 
@@ -81,11 +77,8 @@ const openInfo = (path: string): OpenedInfo => {
   return { path, len: ext === 'log' ? BIG : 10, modifiedMs: 100, route, language, readonly: false, binary: false } as OpenedInfo;
 };
 const bridge = shell as any;
-/** 壳层测试骨架不含标尺行：按 index.html 的位置（视口行之上）补上。 */
-const RULER = '<div class="ruler"><div class="ruler-marks" id="rulerMarks"></div></div>';
 async function bootWithRail(): Promise<void> {
   await startShell({ rail: true });
-  document.getElementById('editorBody')!.insertAdjacentHTML('beforebegin', RULER);
 }
 const current = (): WorkbenchViewContract | null => bridge.activity?.current ?? null;
 const actionsOf = (ids: string[]): Record<string, unknown> => Object.fromEntries(ids.map(id => [id, shell.actions.availability(id)]));
@@ -97,21 +90,20 @@ async function settleUntil(ready: () => boolean, what: string): Promise<void> {
 }
 
 describe('工作台矩阵：真实路由 → 活动描述', () => {
-  it('空态：没有文档能力——无中段、无字号/标尺/右轨，改写类动作说明「请先打开文件」', async () => {
+  it('空态：没有文档能力——无中段、无字号/右轨，改写类动作说明「请先打开文件」', async () => {
     await bootWithRail();
     const empty = current();
     expect(empty?.tabKey).toBe('');
     expect(empty?.providers.context?.()).toEqual([]);
     expect(editState(empty)).toEqual({ enabled: false, reasonKey: 'action.noDocument' });
     expect(empty?.providers.zoom).toBeUndefined();
-    expect(bridge.getRulerTarget()).toBeNull();
     expect(bridge.getRailOwner()).toBeNull();
     expect(actionsOf(['edit.paste', 'find.goto'])).toEqual({
       'edit.paste': { enabled: false, reasonKey: 'action.noDocument' }, 'find.goto': { enabled: false, reasonKey: 'action.noDocument' },
     });
   });
 
-  it('源码（文本 / 代码）：可编辑随标签锁，中段无格式组，查找 / 跳行 / 字号，标尺指向编辑器滚动容器，右轨归源码面', async () => {
+  it('源码（文本 / 代码）：可编辑随标签锁，中段无格式组，查找 / 跳行 / 字号，右轨归源码面', async () => {
     const scroller = document.createElement('div');
     shell.EditViewImpl = class {
       filePath: string | null; destroyed = false;
@@ -120,7 +112,7 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
       constructor(_host: unknown, opts: any) { this.filePath = opts.path; }
       destroy = vi.fn(() => { this.destroyed = true; });
       focus() {} setWrap() {} setReadOnly() {} setLanguage() {} goToLine() {} openFindBar() {} openReplace() {} findStep() {}
-      prevBookmark() {} nextBookmark() {} toggleColumnMode() {} toggleOverwrite() {}
+      toggleColumnMode() {} toggleOverwrite() {}
       captureScrollAnchor() {} restoreScrollAnchor() {} getContent() { return 'edited'; }
       setFontSize(n: number) { this.fontSizes.push(n); }
       snapshotContent = vi.fn(async () => 'edited'); contentRevision() { return 0; } contentSizeHint() { return 7; }
@@ -134,17 +126,16 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     expect(editState(source)).toEqual({ enabled: true });
     expect(source.providers.context?.()).toEqual(textContext());
     expect(source.providers.context?.().some(item => typeof item === 'object' && 'action' in item && item.action.startsWith('tbmd.'))).toBe(false);
-    expect(actionsOf(['edit.paste', 'find.find', 'find.replace', 'find.goto', 'nav.nextBookmark', 'tbmd.bold'])).toEqual({
+    expect(actionsOf(['edit.paste', 'find.find', 'find.replace', 'find.goto', 'tbmd.bold'])).toEqual({
       'edit.paste': { enabled: true }, 'find.find': { enabled: true }, 'find.replace': { enabled: true }, 'find.goto': { enabled: true },
-      'nav.nextBookmark': { enabled: true }, 'tbmd.bold': { enabled: false, reasonKey: 'action.unsupported' },
+      'tbmd.bold': { enabled: false, reasonKey: 'action.unsupported' },
     });
     // 字号：读偏好、写入经同一入口落到当前视图并持久化
     expect(source.providers.zoom?.get()).toBe(12);
     source.providers.zoom!.set(14);
     expect(shell.edit.fontSizes).toEqual([14]);
     expect(bridge.getSettings().fontSize).toBe(14);
-    // 标尺与右轨
-    expect(bridge.getRulerTarget()).toBe(scroller);
+    // 右轨
     expect(bridge.getRailOwner()).toEqual({ kind: 'source', path: 'C:\\note.txt' });
     expect(modeCell()).toBe(t('st.mode.edit'));
     // 标签锁：编辑锁实时跟随；全局只读同理
@@ -154,35 +145,31 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     expect(actionsOf(['edit.paste'])).toEqual({ 'edit.paste': { enabled: false, reasonKey: 'action.readOnly' } });
   });
 
-  it('流式大文本：只读、查找 / 跳行 / 书签 / 字号，列标尺指向查看面滚动容器，右轨归查看面；挂载完成前不接管', async () => {
+  it('流式大文本：只读、查找 / 跳行 / 字号，右轨归查看面；挂载完成前不接管', async () => {
     await bootWithRail();
     shell.cli(['C:\\app.log']);
     await settleUntil(() => tv.made.length === 1, '查看面应已构造');
     // 挂载中：未就绪的实例只是登记在册（pending），不是活动视图——标尺不绑、动作按挂载锁说明「忙」
     expect(current()).toBeNull();
     expect(bridge.activity.pending?.tabKey).toBe('C:\\app.log#text#view');
-    expect(bridge.getRulerTarget()).toBeNull();
-    expect(actionsOf(['nav.nextBookmark'])).toEqual({ 'nav.nextBookmark': { enabled: false, reasonKey: 'action.busy' } });
     tv.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\app.log#text#view', '查看面挂载完成后应接管');
     const stream = current()!;
     expect(stream.instance).toBe(tv.made[0]);
     expect(editState(stream)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     // 改写类动作读编辑提供者（只读原因）；粘贴的可用性仍按路由判定，统一消费提供者留给 T045
-    expect(actionsOf(['edit.undo', 'find.find', 'find.goto', 'nav.nextBookmark'])).toEqual({
-      'edit.undo': { enabled: false, reasonKey: 'action.readOnly' }, 'find.find': { enabled: true }, 'find.goto': { enabled: true }, 'nav.nextBookmark': { enabled: true },
+    expect(actionsOf(['edit.undo', 'find.find', 'find.goto'])).toEqual({
+      'edit.undo': { enabled: false, reasonKey: 'action.readOnly' }, 'find.find': { enabled: true }, 'find.goto': { enabled: true },
     });
     expect(stream.providers.zoom?.get()).toBe(12);
     stream.providers.zoom!.set(13);
     expect(tv.made[0].fontSizes).toEqual([13]);
-    expect(bridge.getRulerTarget()).toBe(tv.made[0].scroller);
     expect(bridge.getRailOwner()).toEqual({ kind: 'text', path: 'C:\\app.log' });
     expect(modeCell()).toBe(t('st.mode.text'));
-    // 流式面不暂存：切走即释放一次，标尺与右轨随之收起
+    // 流式面不暂存：切走即释放一次，右轨随之收起
     shell.cli(['C:\\note.txt']);
     await settleUntil(() => bridge.activity?.current?.tabKey === 'C:\\note.txt#text#edit', '切到源码标签');
     expect(tv.made[0].destroy).toHaveBeenCalledTimes(1);
-    expect(bridge.getRulerTarget()).not.toBe(tv.made[0].scroller);
     expect(bridge.getRailOwner()).toEqual({ kind: 'source', path: 'C:\\note.txt' });
   });
 });
@@ -223,7 +210,7 @@ beforeEach(() => {
 afterEach(() => { shell.EditViewImpl = null; vi.clearAllTimers(); vi.useRealTimers(); });
 
 describe('工作台矩阵：旧文档阅读版式', () => {
-  it('只读段落：查找与段落定位、阅读字号，有右轨无列标尺；不暂存，切走释放一次；文本后备按实际挂载面处理', async () => {
+  it('只读段落：查找与段落定位、阅读字号，有右轨；不暂存，切走释放一次；文本后备按实际挂载面处理', async () => {
     await bootWithRail();
     shell.cli(['C:\\old.doc']);
     await settleUntil(() => prose.made.length === 1, '阅读面应已构造');
@@ -237,7 +224,6 @@ describe('工作台矩阵：旧文档阅读版式', () => {
     // 阅读面的工具栏中段只留阅读字号：编辑 / 锁定 / 列模式 / 格式化 / 折行不再错配地置灰出现
     expect(reader.providers.context?.()).toEqual(proseContext());
     expect(JSON.stringify(reader.providers.context?.())).not.toMatch(/tabEdit|edit\.column|edit\.format|view\.wrap/);
-    expect(reader.providers.ruler).toBeUndefined();
     expect(reader.providers.parking).toBeUndefined();
     // 改写类动作（含格式组）读编辑提供者：只读面说明「当前文档为只读」；查找经阅读导航可用
     expect(actionsOf(['edit.undo', 'find.find', 'tbmd.bold'])).toEqual({
@@ -247,7 +233,6 @@ describe('工作台矩阵：旧文档阅读版式', () => {
     expect(prose.made[0].openFindBar).toHaveBeenCalledOnce();
     reader.providers.zoom!.set(18);
     expect(prose.made[0].fontSizes).toEqual([18]);
-    expect(bridge.getRulerTarget()).toBeNull();
     expect(bridge.getRailOwner()).toEqual({ kind: 'prose', path: 'C:\\old.doc' });
     // 不暂存：切走释放一次，切回是新实例
     shell.cli(['C:\\note.txt']);
@@ -301,7 +286,7 @@ vi.mock('../csv-view/table', async importOriginal => {
 await import('../csv-view/table');
 
 describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
-  it('CSV 表格：按原能力可编辑，源码/表格切换与分隔符、表格查找、网格字号；无右轨无列标尺；脏表格切走暂存、切回原样恢复、关闭只释放一次', async () => {
+  it('CSV 表格：按原能力可编辑，源码/表格切换与分隔符、表格查找、网格字号；无右轨；脏表格切走暂存、切回原样恢复、关闭只释放一次', async () => {
     await bootWithRail();
     shell.cli(['C:\\data.csv']);
     await settleUntil(() => csv.made.length === 1, '表格应已构造');
@@ -312,13 +297,11 @@ describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
     expect(table.instance).toBe(csv.made[0]);
     expect(editState(table)).toEqual({ enabled: true });
     expect(table.providers.context?.()).toEqual(csvContext());
-    expect(table.providers.ruler).toBeUndefined();
     expect(table.providers.rail).toBeUndefined();
     expect(table.providers.parking).toBeUndefined(); // 暂存边界由壳层按「脏才暂存」裁决，不承诺给视图
     expect(actionsOf(['find.find'])).toEqual({ 'find.find': { enabled: true } }); // 粘贴等改写动作的可用性统一读编辑提供者留给 T045
     table.providers.zoom!.set(14);
     expect(csv.made[0].fontSizes.at(-1)).toBe(14); // 挂载时先带上保存值 12，再随偏好派发
-    expect(bridge.getRulerTarget()).toBeNull();
     expect(bridge.getRailOwner()).toBeNull();
     expect(modeCell()).toBe(t('st.mode.csv'));
     // 源码态走源码描述
@@ -350,7 +333,7 @@ describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
     expect(current()?.tabKey).toBe('C:\\note.txt#text#edit');
   });
 
-  it('Excel：只读、公式开关与表格查找；无右轨无列标尺；公式开关原地重挂时旧表只释放一次', async () => {
+  it('Excel：只读、公式开关与表格查找；无右轨；公式开关原地重挂时旧表只释放一次', async () => {
     vi.mocked(xlsxOpen).mockResolvedValue({ sheets: [{ name: '首表', rows: 2 }], truncated: false } as never);
     await bootWithRail();
     shell.cli(['C:\\book.xlsx']);
@@ -362,7 +345,6 @@ describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
     expect(editState(book)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(book.providers.context?.()).toEqual(xlsxContext());
     expect(book.providers.zoom?.get()).toBe(12);
-    expect(bridge.getRulerTarget()).toBeNull();
     expect(bridge.getRailOwner()).toBeNull();
     shell.actions.run('tbxlsx.formula');
     await settleUntil(() => csv.made.length === 2, '公式开关应原地重挂');
@@ -399,7 +381,7 @@ vi.mock('../image-view/view', () => ({
 }));
 
 describe('工作台矩阵：PDF 与图片', () => {
-  it('PDF：只读状态、自己的阅读导航与相对缩放（不是字号）；无右轨无列标尺；挂载完成前不接管；切走释放一次；文本后备按实际挂载面处理', async () => {
+  it('PDF：只读状态、自己的阅读导航与相对缩放（不是字号）；无右轨；挂载完成前不接管；切走释放一次；文本后备按实际挂载面处理', async () => {
     await bootWithRail();
     shell.cli(['C:\\doc.pdf']);
     await settleUntil(() => pdf.made.length === 1, 'PDF 视图应已构造');
@@ -413,7 +395,6 @@ describe('工作台矩阵：PDF 与图片', () => {
     expect(editState(reader)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(reader.providers.context?.()).toEqual(pdfContext());
     expect(reader.providers.zoom).toBeUndefined(); // 阅读缩放是它自己的相对缩放动作，不是字号偏好
-    expect(reader.providers.ruler).toBeUndefined();
     expect(reader.providers.rail).toBeUndefined();
     expect(reader.providers.parking).toBeUndefined();
     expect(actionsOf(['tbpdf.fit', 'find.find', 'edit.undo'])).toEqual({
@@ -423,7 +404,6 @@ describe('工作台矩阵：PDF 与图片', () => {
     shell.actions.run('find.find');
     expect(pdf.made[0].fitToWindow).toHaveBeenCalledOnce();
     expect(pdf.made[0].openFindBar).toHaveBeenCalledOnce();
-    expect(bridge.getRulerTarget()).toBeNull();
     expect(bridge.getRailOwner()).toBeNull();
     // 切走释放一次
     shell.cli(['C:\\note.txt']);
@@ -446,10 +426,9 @@ describe('工作台矩阵：PDF 与图片', () => {
     await settleUntil(() => current()?.tabKey === 'C:\\doc.pdf#text#view', '流式面应接管');
     expect(current()!.providers.context?.()).toEqual(textContext());
     expect(editState(current())).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
-    expect(bridge.getRulerTarget()).toBe(tv.made[0].scroller);
   });
 
-  it('图片：只读状态与图像动作（适配 / 原始 / 缩放 / 旋转）；无字号、右轨与列标尺；挂载完成前不接管；切走释放一次', async () => {
+  it('图片：只读状态与图像动作（适配 / 原始 / 缩放 / 旋转）；无字号、无右轨；挂载完成前不接管；切走释放一次', async () => {
     await bootWithRail();
     shell.cli(['C:\\pic.png']);
     await settleUntil(() => img.made.length === 1, '图片视图应已构造');
@@ -464,7 +443,6 @@ describe('工作台矩阵：PDF 与图片', () => {
     expect(editState(image)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(image.providers.context?.()).toEqual(imageContext());
     expect(image.providers.zoom).toBeUndefined();
-    expect(image.providers.ruler).toBeUndefined();
     expect(image.providers.rail).toBeUndefined();
     expect(actionsOf(['tbimg.rotL', 'edit.undo'])).toEqual({ 'tbimg.rotL': { enabled: true }, 'edit.undo': { enabled: false, reasonKey: 'action.readOnly' } });
     shell.actions.run('tbimg.rotL');
@@ -491,7 +469,7 @@ vi.mock('../pptx-view/view', () => ({
 }));
 
 describe('工作台矩阵：PPTX 幻灯片', () => {
-  it('翻页 / 缩放 / 查找与字号偏好；只读、无右轨无列标尺；挂载完成前不接管；文本后备按实际挂载面处理', async () => {
+  it('翻页 / 缩放 / 查找与字号偏好；只读、无右轨；挂载完成前不接管；文本后备按实际挂载面处理', async () => {
     await bootWithRail();
     shell.cli(['C:\\deck.pptx']);
     await settleUntil(() => pptx.made.length === 1, '幻灯片视图应已构造');
@@ -508,12 +486,10 @@ describe('工作台矩阵：PPTX 幻灯片', () => {
     slides.providers.zoom!.set(15);
     expect(pptx.made[0].setFontSize).toHaveBeenCalledWith(15);
     expect(pptx.made[0].setZoom).not.toHaveBeenCalled(); // 幻灯片的相对缩放是中段动作，不走字号
-    expect(slides.providers.ruler).toBeUndefined();
     expect(slides.providers.rail).toBeUndefined();
     expect(actionsOf(['tbpptx.next', 'find.find', 'edit.undo'])).toEqual({
       'tbpptx.next': { enabled: true }, 'find.find': { enabled: true }, 'edit.undo': { enabled: false, reasonKey: 'action.readOnly' },
     });
-    expect(bridge.getRulerTarget()).toBeNull();
     expect(bridge.getRailOwner()).toBeNull();
     // 文本后备：幻灯片面在挂载中报回退 → 流式查看面（语言 Pptx 的只读投影）接管，描述随之更换
     pptx.made[0].opts.onFallback('C:\\deck.pptx', new Error('limit'));
@@ -583,7 +559,7 @@ async function mdMode(action: 'view.mdSource' | 'view.mdPreview' | 'view.mdWysiw
 }
 
 describe('工作台矩阵：Markdown 预览 / 即时渲染', () => {
-  it('同一 PM 文档：渲染预览只读、格式组留位置灰并说明只读、不可替换；即时渲染按可写性格式化、可替换；两者查找 / 字号 / 右轨，无列标尺', async () => {
+  it('同一 PM 文档：渲染预览只读、格式组留位置灰并说明只读、不可替换；即时渲染按可写性格式化、可替换；两者查找 / 字号 / 右轨', async () => {
     await bootWithRail();
     shell.cli(['C:\\doc.md']);
     // 已有 Markdown 文件出厂默认进渲染预览；这个用例从源码面出发走完三种形态，先显式切到源码
@@ -597,7 +573,6 @@ describe('工作台矩阵：Markdown 预览 / 即时渲染', () => {
     expect(preview.tabKey).toBe('C:\\doc.md#text#md');
     expect(editState(preview)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(preview.providers.context?.()).toEqual(markdownContext()); // 同一份中段：格式钮留位
-    expect(preview.providers.ruler).toBeUndefined();
     expect(preview.providers.parking).toBeUndefined();
     expect(actionsOf(['tbmd.bold', 'find.find', 'find.replace'])).toEqual({
       'tbmd.bold': { enabled: false, reasonKey: 'action.readOnly' }, 'find.find': { enabled: true }, 'find.replace': { enabled: false, reasonKey: 'action.readOnly' },
@@ -605,7 +580,6 @@ describe('工作台矩阵：Markdown 预览 / 即时渲染', () => {
     expect(preview.providers.zoom?.get()).toBe(12);
     preview.providers.zoom!.set(13);
     expect(bridge.getSettings().fontSize).toBe(13);
-    expect(bridge.getRulerTarget()).toBeNull();
     expect(bridge.getRailOwner()).toEqual({ kind: 'pm', path: 'C:\\doc.md' });
     await mdMode('view.mdWysiwyg');
     const live = current()!;
@@ -636,9 +610,9 @@ describe('工作台矩阵：磁盘对比与冲突快照（虚拟标签）', () =
     await settleUntil(() => (current()?.tabKey ?? '').startsWith('compare-conflict://') && cmp.made.length === 1, '应打开冲突快照对比');
   }
 
-  it('磁盘双文件对比：同一对比上下文、可交换、只读、视图字号；无右轨无列标尺；切走释放一次', async () => {
+  it('磁盘双文件对比：同一对比上下文、可交换、只读、视图字号；无右轨；切走释放一次', async () => {
     await bootWithRail();
-    shell.store.open({ path: COMPARE, route: 'text', language: null, scroll: 0, bookmarks: [] });
+    shell.store.open({ path: COMPARE, route: 'text', language: null, scroll: 0 });
     await settleUntil(() => current()?.tabKey === COMPARE + '#text#edit', '对比应挂上'); // 键与渲染键同源：伪标签的形态按文本标签推导
     const diff = current()!;
     expect(cmp.made).toHaveLength(1);
@@ -648,7 +622,6 @@ describe('工作台矩阵：磁盘对比与冲突快照（虚拟标签）', () =
     expect(actionsOf(['tbcmp.swap', 'edit.undo'])).toEqual({ 'tbcmp.swap': { enabled: true }, 'edit.undo': { enabled: false, reasonKey: 'action.readOnly' } });
     diff.providers.zoom!.set(14);
     expect(cmp.made[0].fontSizes[cmp.made[0].fontSizes.length - 1]).toBe(14);
-    expect(bridge.getRulerTarget()).toBeNull();
     expect(bridge.getRailOwner()).toBeNull();
     expect(modeCell()).toBe(t('st.mode.compare'));
     shell.cli(['C:\\note.txt']);
@@ -666,29 +639,8 @@ describe('工作台矩阵：磁盘对比与冲突快照（虚拟标签）', () =
   });
 });
 
-describe('工作台矩阵：日志尾随台与草稿（虚拟标签）', () => {
-  it('尾随台：没有文档能力——中段为空、改写类动作说明不支持、无字号 / 标尺 / 右轨；状态栏点名；关闭释放一次', async () => {
-    const destroy = vi.spyOn(TailBoard.prototype, 'destroy');
-    await bootWithRail();
-    shell.actions.run('view.tailboard');
-    await settleUntil(() => (current()?.tabKey ?? '').startsWith('tail://#text#'), '尾随台应接管');
-    const board = current()!;
-    expect(board.providers.context?.()).toEqual([]);
-    expect(editState(board)).toEqual({ enabled: false, reasonKey: 'action.unsupported' });
-    expect(board.providers.zoom).toBeUndefined();
-    expect(board.providers.ruler).toBeUndefined();
-    expect(board.providers.rail).toBeUndefined();
-    expect(actionsOf(['find.goto', 'edit.undo'])).toEqual({ 'find.goto': { enabled: false, reasonKey: 'action.unsupported' }, 'edit.undo': { enabled: false, reasonKey: 'action.unsupported' } });
-    expect(bridge.getRulerTarget()).toBeNull();
-    expect(bridge.getRailOwner()).toBeNull();
-    expect(modeCell()).toBe(t('tab.tailboard'));
-    shell.store.close(shell.store.tabs.findIndex((tab: { path: string }) => tab.path === 'tail://'));
-    await settle();
-    expect(destroy).toHaveBeenCalledTimes(1);
-    expect(current()?.tabKey).toBe(''); // 没有标签：回到空态
-  });
-
-  it('草稿伪标签：恒可编辑的源码描述，标尺与右轨随源码面', async () => {
+describe('工作台矩阵：草稿（虚拟标签）', () => {
+  it('草稿伪标签：恒可编辑的源码描述，右轨随源码面', async () => {
     await bootWithRail();
     shell.actions.run('file.newDraft');
     await settleUntil(() => (current()?.tabKey ?? '').startsWith('draft://'), '草稿应打开');

@@ -93,16 +93,12 @@ describe('Markdown reading themes', () => {
     expect(prose).toContain('box-sizing:border-box');
   });
 
-  it('008：表头配色经两条令牌取值，深色表头与柔和表头各有规则，.md-prose 规则不含十六进制颜色', () => {
+  it('008：表头配色取主题令牌，.md-prose 规则不含十六进制颜色', () => {
     const css = readFileSync('src/markdown-view/pm/styles.css', 'utf8');
-    expect(css).toMatch(/--md-table-head-dark:\s*#[0-9a-f]{3,8}/i);
-    expect(css).toMatch(/--md-table-head-ink:\s*#[0-9a-f]{3,8}/i);
     // 令牌只在主题层定义，.md-prose 规则只以 var(...) 引用，不写字面颜色
     for (const line of css.split('\n')) {
       if (/^\.md-prose/.test(line)) expect(line).not.toMatch(/#[0-9a-f]{3,8}\b/i);
     }
-    // 缺省为柔和表头（主题令牌取值）；带标记类时按表头样式状态切换深色
     expect(css).toMatch(/\.md-prose th\{[^}]*background:var\(--md-table-head-bg\)/);
-    expect(css).toMatch(/\.md-table-head-dark \.md-prose th\{[^}]*var\(--md-table-head-dark\)[^}]*var\(--md-table-head-ink\)/);
   });
 });

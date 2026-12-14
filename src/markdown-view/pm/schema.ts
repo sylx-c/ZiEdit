@@ -30,7 +30,8 @@ const nodes: Record<string, NodeSpec> = {
   },
   callout: {
     content: 'block+', group: 'block', defining: true,
-    attrs: { type: { default: 'NOTE' } },
+    // type：提示类型名（大写）；title：自定义标题（空串表示用类型名作标题）；fold：'' 不折叠，'+' 默认展开可折叠，'-' 默认折叠
+    attrs: { type: { default: 'NOTE' }, title: { default: '' }, fold: { default: '' } },
     toDOM: node => ['blockquote', { 'data-callout': String(node.attrs.type).toLowerCase() }, 0],
   },
   bullet_list: {

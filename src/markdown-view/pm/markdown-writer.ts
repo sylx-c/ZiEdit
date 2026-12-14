@@ -14,21 +14,23 @@ function attr(value: unknown): string {
   })[char]!);
 }
 
-function escapeText(text: string, table: boolean, start = true, end = true, atOffsets: readonly number[] = []): string {
+function escapeText(text: string, table: boolean, start = true, end = true, atOffsets: readonly number[] = [], literalEquals = false): string {
   const entities = (spaces: string) => spaces.replace(/[ \t]/g, space => space === ' ' ? '&#32;' : '&#9;');
   // `]` 不转义：`\[……\]` 会被行内公式规则读成展示公式，带方括号的普通文字一经保存再读就成了公式节点；
   // 只转义 `[` 已足以让链接 / 引用 / 脚注语法无法成形
   // 命中邮箱的 `@`（按原文本偏移）一并转义：裸邮箱重载时会被 linkify 成链接，
   // `\@` 让前后各成一个独立的 text token，就不再被识别成邮箱
+  // literalEquals：已经落在 `==…==` 定界符之内时，单个等号不必再转义（定界符由写回规则自己把关）
   let escaped = text.replace(/[\\`*_[<>!&~^=$:#@]/g, (char: string, at: number) =>
-    char === '@' && !atOffsets.includes(at) ? char : `\\${char}`)
+    ((char === '=' && literalEquals) || (char === '@' && !atOffsets.includes(at))) ? char : `\\${char}`)
     .replace(/(^|\n)( {0,3})([-+]|\d{1,9}[.)])(?=\s|$)/g, (_match, line, indent, marker: string) =>
       line + indent + marker.slice(0, -1) + '\\' + marker.slice(-1))
     .replace(/(^|\n)( {0,3})(?=---*[ \t]*(?:\n|$))/g, '$1$2\\')
     .replace(/[ \t]+(?=\n)|(?<=\n)[ \t]+/g, entities);
   if (start) escaped = escaped.replace(/^[ \t]+/, entities);
   if (end) escaped = escaped.replace(/[ \t]+$/, entities);
-  return table ? escaped.replace(/\|/g, '\\|').replace(/\n/g, '&#10;') : escaped;
+  // 单元格里的换行写成 <br>：各家的表格渲染都认它（数字实体只在部分实现里还原成换行）
+  return table ? escaped.replace(/\|/g, '\\|').replace(/\n/g, '<br>') : escaped;
 }
 
 function codeSpan(text: string): string {
@@ -64,6 +66,17 @@ const needsNeighborRoom = (delimiter: string): boolean => delimiter.includes('_'
 const ALNUM_START = /^[\p{L}\p{N}]/u, ALNUM_END = /[\p{L}\p{N}]$/u;
 const ROOM_BEFORE = /[\s\p{P}]$/u, ROOM_AFTER = /^[\s\p{P}]/u;
 
+/** 行内高亮能否用 `==` 定界写出（重解析得到同一棵树）；不满足时退回 <mark>。
+ *  与解析规则同一口径：内容非空、首尾不是空白、不含 `==`；另加两条防粘连：自身不以 `=` 开头或结尾，
+ *  且相邻文本不与它用 `=` 相接（否则定界符会和邻接的等号并成更长的一串，换一处断开）。 */
+function highlightIsDelimited(run: Node[], previous?: Node, following?: Node): boolean {
+  if (!run.every(node => node.isText && !node.marks.some(other => other.type === markdownSchema.marks.code))) return false;
+  const text = run.map(node => node.text ?? '').join('');
+  const neighbor = (node: Node | undefined): string => (node?.isText ? node.text ?? '' : '');
+  return text !== '' && !/^\s|\s$/.test(text) && !text.includes('==') && !text.startsWith('=') && !text.endsWith('=')
+    && !neighbor(previous).endsWith('=') && !neighbor(following).startsWith('=');
+}
+
 function markEdges(mark: Mark, run: Node[], previous?: Node, following?: Node): MarkEdges {
   const plain = run.every(node => node.isText && !node.marks.some(other => other.type === markdownSchema.marks.code));
   if (mark.type.name === 'link') {
@@ -71,6 +84,7 @@ function markEdges(mark: Mark, run: Node[], previous?: Node, following?: Node): 
     if (plain && target !== null) return ['[', `](${target})`];
     return [`<a href="${attr(mark.attrs.href)}"${mark.attrs.title == null ? '' : ` title="${attr(mark.attrs.title)}"`}>`, '</a>'];
   }
+  if (mark.type === markdownSchema.marks.highlight && highlightIsDelimited(run, previous, following)) return ['==', '=='];
   const tag = mark.type === markdownSchema.marks.text_color
     ? `span style="color:${attr(mark.attrs.color)}"` : markTags[mark.type.name];
   if (!tag) throw new Error(`Cannot write Markdown mark ${mark.type.name}`);
@@ -169,7 +183,8 @@ function inline(node: Node, table = false): string {
     transition(next, index);
     switch (child.type.name) {
       case 'text': parts.push(code ? inCell(codeSpan(child.text!))
-        : escapeText(child.text!, table, index === 0 && next.length === 0, index === nodes.length - 1 && next.length === 0, atEscapes[index])); break;
+        : escapeText(child.text!, table, index === 0 && next.length === 0, index === nodes.length - 1 && next.length === 0, atEscapes[index],
+          active.some(entry => entry.mark.type === markdownSchema.marks.highlight && entry.edges[0] === '=='))); break;
       case 'hard_break': parts.push('<br>'); break;
       case 'image': parts.push(image(child, table)); break;
       case 'math_inline': {
@@ -256,18 +271,34 @@ function blockGap(previous: Node, node: Node, separator: string): string {
 
 /** 同级块序列。除块间分隔符外，只有「相邻位置才会歧义」的两处按位置改写：
  *  缩进代码块紧跟列表/脚注定义时改围栏，相邻同类列表之间加一行注释。 */
-function siblingBlocks(nodes: readonly Node[], separator = '\n\n'): string {
+function siblingBlocks(nodes: readonly Node[], separator = '\n\n', root = false): string {
   return nodes.map((node, index) => {
     const previous = nodes[index - 1];
-    return (index ? blockGap(previous!, node, separator) : '') + block(node, previous);
+    return (index ? blockGap(previous!, node, separator) : '') + block(node, previous, separator, root && index === 0);
   }).join('');
 }
 
 function blocks(node: Node, separator = '\n\n'): string {
-  return siblingBlocks(children(node), separator);
+  return siblingBlocks(children(node), separator, node.type === markdownSchema.nodes.doc);
 }
 
-function block(node: Node, previous?: Node): string {
+/** 这个块（沿引用类容器的末尾一路下探）是否以段落收尾：它后面单换行接 `---` 会被读成 Setext 二级标题。 */
+function endsInParagraph(node: Node | undefined): boolean {
+  for (let current = node; current; current = current.lastChild ?? undefined) {
+    if (current.type === markdownSchema.nodes.paragraph) return true;
+    if (current.type !== markdownSchema.nodes.blockquote && current.type !== markdownSchema.nodes.callout) return false;
+  }
+  return false;
+}
+
+/** 水平分隔线统一写 `---`。两处位置改用星号写法，保证重解析不变义：文档的第一块（行首的 `---` 会被当成
+ *  前言 matter 的起始定界，后面的另一条分隔线正好凑成一对）；以及紧缩列表项里紧跟段落（或以段落收尾的引用）
+ *  的那一条——段落后单换行接 `---` 是 Setext 二级标题。 */
+function horizontalRule(previous: Node | undefined, separator: string, first: boolean): string {
+  return first || (separator === '\n' && endsInParagraph(previous)) ? '***' : '---';
+}
+
+function block(node: Node, previous?: Node, separator = '\n\n', first = false): string {
   switch (node.type.name) {
     case 'paragraph': return inline(node);
     case 'heading': {
@@ -279,7 +310,8 @@ function block(node: Node, previous?: Node): string {
     case 'blockquote': return prefixLines(blocks(node), '> ', '> ');
     case 'callout': {
       const content = blocks(node);
-      return `> [!${node.attrs.type}]${content ? '\n' + prefixLines(content, '> ', '> ') : ''}`;
+      const head = `> [!${node.attrs.type}]${node.attrs.fold || ''}${node.attrs.title ? ` ${node.attrs.title}` : ''}`;
+      return content ? `${head}\n${prefixLines(content, '> ', '> ')}` : head;
     }
     case 'bullet_list': case 'ordered_list': {
       const tight = node.attrs.tight === true;
@@ -290,7 +322,7 @@ function block(node: Node, previous?: Node): string {
         return prefixLines(task + siblingBlocks(children(item), tight ? '\n' : '\n\n'), `${marker} `, ' '.repeat(marker.length + 1));
       }).join(tight ? '\n' : '\n\n');
     }
-    case 'horizontal_rule': return '* * *';
+    case 'horizontal_rule': return horizontalRule(previous, separator, first);
     case 'code_block': {
       const info = String(node.attrs.lang);
       const fence = node.attrs.fence === '~' || info.includes('`') ? '~' : '`';

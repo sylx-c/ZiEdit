@@ -6,7 +6,7 @@ const GROUP_LABELS: Record<ActionDef['group'], string> = {
   file: 'menu.fileF', edit: 'menu.editF', find: 'menu.searchF',
   view: 'menu.viewF', tools: 'menu.toolsF', help: 'menu.helpF',
 };
-const CHAPTERS = ['open', 'edit', 'save', 'column', 'find', 'md', 'formats', 'compare', 'navigation', 'logs', 'settings', 'shortcuts'];
+const CHAPTERS = ['open', 'edit', 'save', 'column', 'find', 'md', 'formats', 'compare', 'navigation', 'settings', 'shortcuts'];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);

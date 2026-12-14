@@ -34,6 +34,8 @@ export function toMarkdownLf(source: string): string {
 class DocumentBuilder {
   private readonly frames: { type: NodeType; attrs: Record<string, unknown> | null; content: Node[] }[] = [];
   readonly marks: Mark[] = [];
+  /** 当前所在的表格单元格层数：单元格里的文本换行要折成硬换行节点（见 text）。 */
+  cellDepth = 0;
 
   constructor() { this.frames.push({ type: markdownSchema.nodes.doc, attrs: null, content: [] }); }
   get current(): NodeType { return this.frames[this.frames.length - 1]!.type; }
@@ -61,8 +63,16 @@ class DocumentBuilder {
   }
 
   add(node: Node): void { this.frames[this.frames.length - 1]!.content.push(node); }
+  /** 表格单元格里的文本换行（`&#10;` 一类实体）折成硬换行节点：单元格写回时统一用 `<br>`，重解析得到同一棵树。 */
   text(content: string): void {
     if (!content) return;
+    if (this.cellDepth > 0 && content.includes('\n')) {
+      content.split('\n').forEach((part, index) => {
+        if (index) this.add(markdownSchema.nodes.hard_break.create(null, null, this.activeMarks()));
+        if (part) this.add(markdownSchema.text(part, this.activeMarks()));
+      });
+      return;
+    }
     this.add(markdownSchema.text(content, this.activeMarks()));
   }
   activeMarks(): readonly Mark[] {
@@ -283,7 +293,7 @@ function convertTokens(source: string, tokens: Token[], md: MarkdownIt, env: Env
         const marker = inline ? getCalloutMarker(inline.content) : null;
         if (inline && marker) {
           inlineOverrides.set(inline, marker.rest);
-          builder.open(markdownSchema.nodes.callout, { type: marker.type });
+          builder.open(markdownSchema.nodes.callout, { type: marker.type, fold: marker.fold, title: marker.title });
         } else builder.open(markdownSchema.nodes.blockquote, { depth: quoteDepth });
         continue;
       }
@@ -310,6 +320,7 @@ function convertTokens(source: string, tokens: Token[], md: MarkdownIt, env: Env
         const style = tokenAttr(token, 'style') ?? '';
         const align = /text-align:\s*(left|center|right)/.exec(style)?.[1] ?? null;
         builder.open(token.type === 'th_open' ? markdownSchema.nodes.table_header : markdownSchema.nodes.table_cell, { align });
+        builder.cellDepth++;
         builder.open(markdownSchema.nodes.paragraph);
         continue;
       }
@@ -327,6 +338,7 @@ function convertTokens(source: string, tokens: Token[], md: MarkdownIt, env: Env
       case 'table_close': builder.close(markdownSchema.nodes.table); continue;
       case 'tr_close': builder.close(markdownSchema.nodes.table_row); continue;
       case 'th_close': case 'td_close':
+        builder.cellDepth--;
         builder.close(markdownSchema.nodes.paragraph);
         builder.close(token.type === 'th_close' ? markdownSchema.nodes.table_header : markdownSchema.nodes.table_cell);
         continue;

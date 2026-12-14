@@ -15,7 +15,7 @@ import { FileTree, relativeToRoot } from '../file-tree/tree';
 
 import { defaultModeFor, migrateLegacySettings, sanitize, menuWysiwygEligible, type ViewMode } from '../common/mode';
 
-import { DEFAULT_SETTINGS, ENC_TARGETS, csvClose, cliTakeMissing, ooxmlClose, fileStat, loadSession, onCliOpen, onCliMissing, onDirChanged, cliTakePending, openFile, zassetAllow, zassetReset, recentClear, saveSession, setSaveDefaults, settingsLoad, settingsSave as settingsSaveRaw, traySetLanguage, textOpen, textOpenMemoInvalidate, textClose, recoverySnapshot, recoveryDiscard, windowReady, type HeaderLayoutMode, type SessionState, type Settings, type TabState } from '../common/ipc';
+import { DEFAULT_SETTINGS, ENC_TARGETS, csvClose, cliTakeMissing, ooxmlClose, fileStat, loadSession, onCliOpen, onCliMissing, onDirChanged, cliTakePending, openFile, zassetAllow, zassetReset, recentClear, RETIRED_SETTING_KEYS, saveSession, setSaveDefaults, settingsLoad, settingsSave as settingsSaveRaw, traySetLanguage, textOpen, textOpenMemoInvalidate, textClose, recoverySnapshot, recoveryDiscard, windowReady, type SessionState, type Settings, type TabState } from '../common/ipc';
 
 import { TabStore } from '../common/state';
 
@@ -45,9 +45,7 @@ import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
 
 import type { CompareStatus, CompareView as CompareViewT } from '../compare-view/view';
 
-import { TailBoard, type TailStatus } from '../text-view/tailboard';
-
-import { applyHeaderLayout, applyTheme, buildMenubar, buildToolbar, dlgAlert, dlgConfirm, flash, initTitlebar, insertTableDialog, linkDialog, normalizeHeaderLayout, normalizeTheme, refreshTitlebar, columnNumberingDialog, type CtxMenuItem, type MenuDef, type PaletteFileSource, type TitlebarState, type ToolbarSpec } from './chrome';
+import { applyTheme, buildMenubar, buildToolbar, dlgAlert, dlgConfirm, flash, initTitlebar, insertTableDialog, linkDialog, normalizeTheme, refreshTitlebar, columnNumberingDialog, type CtxMenuItem, type MenuDef, type PaletteFileSource, type TitlebarState, type ToolbarSpec } from './chrome';
 
 import { SidebarCtl } from './sidebar';
 
@@ -83,7 +81,6 @@ import { createImageIngest } from './image-ingest';
 import { createLifecycleGuard } from './lifecycle-guard';
 import { createAppDialogs } from './app-dialogs';
 import { createSidebarHost } from './sidebar-host';
-import { createRuler } from './ruler';
 import { createRailHost } from './rail-host';
 
 import { MarkdownSaveQueue } from './markdown-save';
@@ -126,7 +123,11 @@ const OUTLINE_LANGS = new Set([
 // 历史 'split' 会话值恢复为源码，不再有分屏形态。
 // MD_PREVIEW_LIMIT 迁至 common/mode.ts 与 EDIT_LIMIT/WYSIWYG_LIMIT 同源
 export function buildMenus(
-  recentFiles: () => Array<{ path: string; isDir: boolean }>
+  recentFiles: () => Array<{ path: string; isDir: boolean }>,
+  /** 路线 B：Markdown 专属项的显示条件（活动标签是 Markdown 才出现）；缺省恒显示。 */
+  markdownActive: () => boolean = () => true,
+  /** 路线 B：Word / 演示文稿的视图切换项只在该类文件活动时出现；缺省恒显示。 */
+  office: { docx: () => boolean; pptx: () => boolean } = { docx: () => true, pptx: () => true },
 ): MenuDef[] {
   return [
     {
@@ -141,13 +142,9 @@ export function buildMenus(
         } },
         { sep: true },
         { action: 'file.save' }, { action: 'file.saveAs' },
-        // 转换类另存收拢为一个子菜单（菜单梳理）：与「另存为」同族但不平铺
-        { label: 'menu.convertSave', children: () => [
-          { action: 'edit.normalize' }, { action: 'edit.encSave' }, { action: 'edit.nlSave' },
-        ] },
         { action: 'file.reload' },
-        // Markdown 离线导出（仅 Markdown 标签可用；三种形态与草稿同口径）
-        { action: 'file.exportDocx' }, { action: 'file.exportPdf' },
+        // Markdown 离线导出（仅 Markdown 标签可用；三种形态与草稿同口径）：非 Markdown 标签下整项隐身
+        { action: 'file.exportDocx', when: markdownActive }, { action: 'file.exportPdf', when: markdownActive },
         { sep: true },
         { action: 'file.reopen' }, { action: 'file.openDefaultDir' },
         { action: 'file.closeTab' }, { action: 'file.exit' },
@@ -180,10 +177,10 @@ export function buildMenus(
       label: 'menu.viewF',
       entries: () => [
         { action: 'view.text' },
-        { action: 'view.richDocx' },
-        { action: 'view.slides' },
-        { action: 'view.pptxText' },
-        { label: 'menu.markdown', children: () => [
+        { action: 'view.richDocx', when: office.docx },
+        { action: 'view.slides', when: office.pptx },
+        { action: 'view.pptxText', when: office.pptx },
+        { label: 'menu.markdown', when: markdownActive, children: () => [
           { action: 'view.mdSource' }, { action: 'view.mdPreview' }, { action: 'view.mdWysiwyg' },
           { sep: true },
           { action: 'view.mdFocusMode' }, { action: 'view.mdTypewriterMode' },
@@ -192,7 +189,6 @@ export function buildMenus(
         { action: 'view.toggleTree' },
         { sep: true },
         { action: 'view.minimap' },
-        { action: 'view.toggleRuler' },
         { action: 'view.lineNumbers' },
         { action: 'view.invisible' },
         { action: 'view.wrap' },
@@ -201,7 +197,6 @@ export function buildMenus(
         // 四行都是「组名 + 控件」的同构行（主题行同样并入内联分组），行间不再夹分隔线
         { label: 'menu.appearance', children: () => [
           { action: 'view.theme' },
-          { action: 'view.headerLayoutCompact' }, { action: 'view.headerLayoutClassic' },
           { action: 'view.zoomIn' }, { action: 'view.zoomOut' }, { action: 'view.zoomReset' },
           { action: 'tools.importFont' }, { action: 'tools.fontReset' },
         ] },
@@ -211,9 +206,9 @@ export function buildMenus(
       label: 'menu.toolsF',
       entries: () => [
         // 命令面板入口只保留工具栏图标与 Ctrl+Shift+P（去重：菜单项与图标重复）
-        // 独立工作流类工具（双文件比较/日志尾随/图床/备份）与面板入口
+        // 独立工作流类工具（双文件比较/图床/备份）与面板入口
         { action: 'file.compare' },
-        { action: 'view.tailboard' },
+        { action: 'tools.snapshotHistory' },
         { action: 'tools.imageHost' },
         { action: 'tools.openBackup' },
         { sep: true },
@@ -238,7 +233,7 @@ export function normalizeEditorDom(): void {
   const rail = document.getElementById('editorRail');
   if (!col || !body || !rail) return;
   // 冲突条宿主是后加进骨架的节点：webview 缓存旧 index.html（89bf712 记档的混合态）时它缺席或不在列首，
-  // boot 随后 el('conflictSlot') 直接抛错白屏。在这里补齐并置于列首——冲突条显示在标尺上方。
+  // boot 随后 el('conflictSlot') 直接抛错白屏。在这里补齐并置于列首。
   const slot = document.getElementById('conflictSlot') ?? (() => {
     const created = document.createElement('div');
     created.className = 'conflict-slot';
@@ -246,20 +241,15 @@ export function normalizeEditorDom(): void {
     return created;
   })();
   if (slot.parentElement !== col) col.prepend(slot);
+  // 列标尺已下线：混合态里残留的旧节点一并摘掉，列内只留冲突条宿主与正文。
+  col.querySelector(':scope > .ruler')?.remove();
   // 混合态 DOM 里 view/rail/main 可能都不在预期父节点下，归位时不得假设参照节点已就位，
   // 否则 insertBefore 抛 NotFoundError 使 boot 中断（89bf712 记档风险，收口）。
   const main = document.getElementById('editorMain');
   if (main) {
-    const ruler = main.querySelector('.ruler');
-    if (ruler) col.appendChild(ruler); // 暂存到 col 末尾，下方统一归位
     if (main.contains(body)) col.appendChild(body); // 先救出 body，防止随 main 一起被移除
     main.remove();
   }
-  const ruler = col.querySelector('.ruler');
-  // 标尺归位到宿主之后（index.html 里宿主排在标尺之前——有冲突条时标尺与视口整体下移）。
-  // 以首个元素子节点为参照会把标尺挪到宿主之前，冲突条落到标尺下方。
-  // 参照取宿主的下一个元素兄弟（不取 firstChild：它可能是白空间文本节点），必为 col 子节点，不会 NotFoundError。
-  if (ruler && ruler !== slot.nextElementSibling) col.insertBefore(ruler, slot.nextElementSibling);
   const view = document.getElementById('viewarea');
   if (view && view.parentElement !== body) {
     // rail 尚未归位 body 时不能以它为插入参照；先追加 view，下一行再归位 rail，顺序仍为 [view, rail]。
@@ -303,31 +293,15 @@ export async function boot(opts: { dictionaryReady?: boolean } = {}): Promise<vo
     // 落盘失败显式提示：设置已在本会话生效，但重启后不会保留；写入本身按序排队（见 ipc.settingsSave）
     void settingsSaveRaw(persisted).catch(err => flash($tf('err.settingsSaveFail', err instanceof Error ? err.message : String(err))));
   };
-  /** 窗口头部布局的唯一写入口：「视图 → 外观」的两个单选项落到这里——
-   *  与启动、设置面板保存走同一条 applyUiPreferences 更新根节点，再经 settingsSave 连同其余字段写盘。 */
-  const setHeaderLayout = (mode: HeaderLayoutMode): void => {
-    if (settings.headerLayout === mode) return; // 已是当前布局：不重复写盘
-    settings = { ...settings, headerLayout: mode };
-    applyUiPreferences(settings);
-    settingsSave(settings);
-  };
   function applyUiPreferences(s: Settings): void {
     const root = document.documentElement;
-    root.classList.toggle('ui-comfortable', s.uiDensity === 'comfortable');
-    root.classList.toggle('ui-sb-tabs-all', s.sidebarTabs === 'all');
-    sidebarHost.refreshTabsMode(); // 侧栏页签随设置重排（applyUiPreferences 只在壳层装配完成后被调用）
-    root.classList.toggle('ui-tinted-icons', s.tintedToolbarIcons === true);
-    // 窗口头部布局：缺省 / 非法值取紧凑；只改根节点属性，不重建菜单栏
-    applyHeaderLayout(s.headerLayout);
     // 阅读宽度（「阅读栏自适应限宽」口径）——
     //  把三档写死成固定像素，窗口越宽两边空隙越大。写入的是正文栏的外宽（含内边距，配合 .md-prose
     // 的 border-box）：标准档随窗口宽度在 860–1200px 之间变化，66vw 以窗口宽度计；窄档与宽档在可用宽度
     // 不足时取可用宽度。缺失或非法回落标准档（V7）。
     const width = s.mdReadingWidth === 'narrow' ? 'narrow' : s.mdReadingWidth === 'wide' ? 'wide' : 'standard';
     root.style.setProperty('--md-prose-max', width === 'narrow' ? 'min(800px, 100%)'
-      : width === 'wide' ? 'min(1400px, 100%)' : 'clamp(860px, 66vw, 1200px)');
-    // 表格深色表头：标记类挂在文档根元素上；只有显式开启才切换（缺省即柔和表头）
-    root.classList.toggle('md-table-head-dark', s.mdTableHeaderDark === true);
+      : width === 'wide' ? 'min(1400px, 100%)'       : 'clamp(860px, 66vw, 1200px)');
     const markdown = currentMarkdown;
     if (markdown?.kernel.view) markdown.kernel.view.updateState(markdown.kernel.state);
   }
@@ -425,8 +399,8 @@ export async function boot(opts: { dictionaryReady?: boolean } = {}): Promise<vo
   // 冲突对比的冻结内存文本按伪标签保存——A 侧不是磁盘文件，标签关闭即释放。
   const conflictBars = new Map<string, ConflictBar>();
   const conflictCompareText = new Map<string, string>();
-  let tailStatus: TailStatus | null = null;
-  let tailBoard: TailBoard | null = null;
+  // 冻结对比的两侧标签：没有登记的伪标签沿用「当前编辑 / 磁盘快照」
+  const compareLabels = new Map<string, { a: string; b: string }>();
   const modeMap = new Map<string, ViewMode>(); // path → 视图模式（不持久化）
   const wrapMap = new Map<string, boolean>(); // path → 软换行（会话内按标签记忆）
   const csvDelimiters = new Map<string, string>(); // 显式选择随标签保留，视图重建不再重新嗅探。
@@ -473,7 +447,7 @@ export async function boot(opts: { dictionaryReady?: boolean } = {}): Promise<vo
     });
   }
   /** 对账入口：只负责选定「当前显示的参与者」——当前视图，缺省取当前 Markdown 渲染面；判定在宿主里。
-   *  右轨容器的显隐只由宿主决定（当且仅当被占有时显示），ruler.ts 不再按路由与形态枚举。 */
+   *  右轨容器的显隐只由宿主决定（当且仅当被占有时显示），不按路由与形态枚举。 */
   function reconcileRail(): void {
     railHost.reconcile(currentView ?? currentMarkdown ?? null);
   }
@@ -501,9 +475,8 @@ export async function boot(opts: { dictionaryReady?: boolean } = {}): Promise<vo
   // ParkedView（暂存视图的形状）由 view-router 导出：app.ts 只持有暂存池，暂存/恢复/销毁都在路由模块里。
   /** 暂存池淘汰或标签关闭时释放暂存的源码面：经登记表单一释放（同一实例只销毁一次）。 */
   const destroyParked = (p: ParkedView): void => { viewActivity.release(p.activity); };
-  /** 活动实例登记表：壳层只认当前代次的活动实例；活动实例一变就刷新菜单、工具栏与挂件，
-   *  列标尺同时按新活动描述的等宽列目标重新对账（切到非等宽面或释放即收起整行、撤销旧目标监听）。 */
-  const viewActivity = new ViewActivity(() => viewRouter.mountEpoch.value, () => { refreshViewCommands(); applyRulerVisible(); attachScrollFrameSource(); applyActiveViewFont(); updateMarkers(); });
+  /** 活动实例登记表：壳层只认当前代次的活动实例；活动实例一变就刷新菜单、工具栏与挂件。 */
+  const viewActivity = new ViewActivity(() => viewRouter.mountEpoch.value, () => { refreshViewCommands(); attachScrollFrameSource(); applyActiveViewFont(); });
   // 测试桥与原生门禁据此核对「当前活动的那一份描述」：矩阵用例逐行读它的提供者。生产环境没有这个字段。
   if (shellBridge) shellBridge.activity = viewActivity;
   // ---- 滚动帧分发者----
@@ -572,6 +545,7 @@ const scrollFrames = createScrollFrames(undefined, undefined, !!shellBridge && !
         // 冲突条与冻结的对比内存文本随标签消亡（对比视图销毁时已释放原生前端会话）。
         removeConflictBar(t.path);
         conflictCompareText.delete(t.path);
+        compareLabels.delete(t.path);
       }
       if (t && !isVirtualTab(t.path)) {
         textOpenMemoInvalidate(t.path);
@@ -622,34 +596,7 @@ const scrollFrames = createScrollFrames(undefined, undefined, !!shellBridge && !
     if (epoch !== treeRebuildEpoch) return;
     sidebarHost.syncWatchSet();
   }
- // 命令面板文件搜索来源（最近+收藏，不做全盘扫描）
-  let markerOverlay: HTMLDivElement | null = null;
-  // ---- ruler：ctx 注入的活绑定（状态经 getter/setter；提升的函数与先前已初始化的 const 用简写） ----
-  // 标尺只认活动描述的列标尺目标（等宽源码 / 流式面的滚动容器），不再按路由与形态枚举显隐。
-  const rulerUi = createRuler({
-    viewarea,
-    rulerTarget: () => viewActivity.current?.providers.ruler?.target ?? null,
-    markerScroller: () => viewActivity.current?.providers.ruler?.target ?? null,
-    get markerOverlay() { return markerOverlay; }, set markerOverlay(value) { markerOverlay = value; },
-    get settings() { return settings; },
-  });
-  function detachMarkerScroll(): void { return rulerUi.detachMarkerScroll(); }
-  function updateMarkers(): void {
-    // 视图构造期的 onReady 可能早于活动切换：此刻活动代次仍滞后于当前挂载代次，
-    // 标尺/列标记还挂在旧视图上，这次结果作废（活动接管后的活动回调会按新视图再对账一次）。
-    const current = viewActivity.current;
-    if (current && current.epoch !== viewRouter.mountEpoch.value) return;
-    return rulerUi.updateMarkers();
-  }
-  /** 标尺显隐一变，右轨的轨顶几何随之改变（有标尺 29 / 无标尺 10）：让右轨宿主合并一次同步，拇指与视口框立即按新边界重算。 */
-  function applyRulerVisible(): void {
-    const rail = document.getElementById('editorRail');
-    const hadRuler = rail?.classList.contains('no-ruler') === false;
-    rulerUi.applyRulerVisible();
-    if (rail && (rail.classList.contains('no-ruler') === false) !== hadRuler) syncRail();
-  }
-  // 仅供原生门禁与用例核对「标尺属于当前显示的面」：当前绑定的滚动容器，未绑定即 null。
-  if (shellBridge) shellBridge.getRulerTarget = (): HTMLElement | null => rulerUi.target();
+  // 命令面板文件搜索来源（最近+收藏，不做全盘扫描）
   let statusHintEl: HTMLSpanElement | null = null; // 常驻提示节点（不随状态栏重建而丢失 flash 文案）
   let sidebarVisible = true;
   let toolbarCtl: { refresh: () => void } | null = null; // 工具栏控制器（语言切换时就地重建）
@@ -752,7 +699,6 @@ const scrollFrames = createScrollFrames(undefined, undefined, !!shellBridge && !
     maybeRenderView();
     renderStatus();
     syncConflictBars();
-    applyRulerVisible();
     tree?.setActive(activeTab()?.path ?? null);
     syncTreeRootToActive(); // 目录跟随：切标签换根/全关树空，幂等
     refreshTitlebar();
@@ -948,7 +894,7 @@ const scrollFrames = createScrollFrames(undefined, undefined, !!shellBridge && !
     const path = `draft://${draftSeq++}`;
     modeMap.set(path, 'edit');
     draftContent.set(path, content);
-    store.open({ path, route: 'text', language: null, scroll: 0, bookmarks: [] });
+    store.open({ path, route: 'text', language: null, scroll: 0 });
     render();
     // 新建文本后自动聚焦编辑器，落笔即可输入。
     // 编辑器异步挂载，rAF 轮询最长 1.2s，挂载即聚焦（CM 的 contentDOM 可直接 focus）。
@@ -1102,9 +1048,9 @@ async function saveTextAs(content: string, defaultName: string, encoding = 'UTF-
     isMarkdownRenderMode, menu, noteSaved, openExternalUrl, openPath, readPmImageSource,
     renderStatus, replaceViaSource, resolvePmImageDisplay, saveDraftAs, saveTextAs,
     schedulePmOutline, settingsSave, scheduleStatusRender, setMode, setTabDirty, syncPmOutlineCurrent, textViewMenu, toggleMode,
-    scheduleViewCommandsRefresh, updateMarkers, updateOutlineCur, uploadForUrl,
+    scheduleViewCommandsRefresh, updateOutlineCur, uploadForUrl,
     reconcileRail, syncRail,
-    destroyParked, detachMarkerScroll, discardedBuffers, mountView, parkedViews,
+    destroyParked, discardedBuffers, mountView, parkedViews,
     activity: viewActivity,
     editMarkdownLink: initial => linkDialog(initial),
     insertMarkdownTable: () => insertTableDialog(),
@@ -1128,6 +1074,7 @@ async function saveTextAs(content: string, defaultName: string, encoding = 'UTF-
     get cmpStatus() { return cmpStatus; }, set cmpStatus(value) { cmpStatus = value; },
     get cmpView() { return cmpView; }, set cmpView(value) { cmpView = value; },
     get conflictCompareText() { return conflictCompareText; },
+    get compareLabels() { return compareLabels; },
     get csvDelimiters() { return csvDelimiters; },
     get currentMarkdown() { return currentMarkdown; }, set currentMarkdown(value) { currentMarkdown = value; },
     get currentView() { return currentView; }, set currentView(value) { currentView = value; },
@@ -1161,14 +1108,11 @@ async function saveTextAs(content: string, defaultName: string, encoding = 'UTF-
     get sidebarCtl() { return sidebarCtl; }, set sidebarCtl(value) { sidebarCtl = value; },
     get store() { return store; },
     get tabLock() { return tabLock; },
-    get tailBoard() { return tailBoard; }, set tailBoard(value) { tailBoard = value; },
-    get tailStatus() { return tailStatus; }, set tailStatus(value) { tailStatus = value; },
     get viewStatus() { return viewStatus; }, set viewStatus(value) { viewStatus = value; },
     get viewarea() { return viewarea; },
     get wrapMap() { return wrapMap; },
     get xlsxRecordProvider() { return vm.xlsxRecordProvider; }, set xlsxRecordProvider(value) { vm.xlsxRecordProvider = value; },
     get RichDocxView() { return vm.RichDocxView; },
-    get markerOverlay() { return markerOverlay; }, set markerOverlay(value) { markerOverlay = value; },
     get writeSnapshot() { return writeSnapshot; },
   });
   store.onClosed = path => viewRouter.forgetWorkbook(path);
@@ -1251,7 +1195,6 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
     get statusbar() { return statusbar; },
     get store() { return store; },
     get tabLock() { return tabLock; },
-    get tailStatus() { return tailStatus; }, set tailStatus(value) { tailStatus = value; },
     get uploadActive() { return uploadActive; }, set uploadActive(value) { uploadActive = value; },
     get viewStatus() { return viewStatus; }, set viewStatus(value) { viewStatus = value; },
     get wysiwygEligible() { return wysiwygEligible; },
@@ -1293,7 +1236,6 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
     get ihEnabled() { return ihEnabled; },
     get localRoot() { return localRoot; }, set localRoot(value) { localRoot = value; },
     get settings() { return settings; },
-    get setHeaderLayout() { return setHeaderLayout; },
     get modeOf() { return modeOf; },
     get mountEpoch() { return viewRouter.mountEpoch; },
     get openCompare() { return openCompare; },
@@ -1315,7 +1257,7 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
 
   statusbar.addEventListener('contextmenu', e => {
     e.preventDefault();
-    menu(['view.invisible', 'view.toggleRuler', 'view.minimap'].map(id => {
+    menu(['view.invisible', 'view.minimap'].map(id => {
       const def = reg.get(id)!;
       return [(def.checked?.() ? '✓ ' : '') + $t(def.label), def.enabled?.() === false ? null : () => reg.run(id)] as CtxMenuItem;
     }), e.clientX, e.clientY);
@@ -1496,11 +1438,11 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   // ---- 动作注册表（菜单/工具栏/命令面板/快捷键同源） ----
     const { reg, openCompare, deletedPaths, captureReloadTarget, externalChanges, noteLoaded, keepRecoveryOnReload, removeConflictBar, syncConflictBars, keepConflictEdits, reloadConflicting, checkExternal, reloadActiveTab, syncMdFontSize, applyFontSize, registerLocalFont, applyEditorFontOverride, applyLineHlOverride, importLocalFont, nlConvertSave, openNlConvertDialog } = createActionRegistry({
     activity: viewActivity,
-    applyRulerVisible, closeAllTabs, closeTabGuarded, currentEncoding, ingestImageBytes,
+    closeAllTabs, closeTabGuarded, currentEncoding, ingestImageBytes,
     mdImageIngestContext, newDraft, openAboutDialog, openBackupDirectory, openFontPopover, openImageHost,
     openNormalizeDialog, openPath, openSettings, paletteFileSource, popupAbove,
     renderStatus, renderTabs, reopenClosedTab, replaceViaSource, rgbaToPng, runSourceMdFormat,
-    saveCsvView, saveDraftAs, saveRichMarkdown, saveTextAs, setMode, toggleMode, updateMarkers, withEdit,
+    saveCsvView, saveDraftAs, saveRichMarkdown, saveTextAs, setMode, toggleMode, withEdit,
     promptCreate, rebuildTree,
     get CompareView() { return vm.CompareView; }, set CompareView(value) { vm.CompareView = value; },
     get CsvView() { return vm.CsvView; }, set CsvView(value) { vm.CsvView = value; },
@@ -1515,6 +1457,7 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
     get cmpView() { return cmpView; }, set cmpView(value) { cmpView = value; },
     get conflictBars() { return conflictBars; },
     get conflictCompareText() { return conflictCompareText; },
+    get compareLabels() { return compareLabels; },
     get conflictSlot() { return conflictSlot; },
     get csvDelimiters() { return csvDelimiters; },
     get currentMarkdown() { return currentMarkdown; }, set currentMarkdown(value) { currentMarkdown = value; },
@@ -1556,9 +1499,6 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
     get writeSnapshot() { return writeSnapshot; },
     get wysiwygEligible() { return wysiwygEligible; },
   });
-  // 「视图 → 外观」的头部布局两个单选项（注册表建好后登记）
-  menuUi.registerHeaderLayoutActions();
-
   // 最近打开动态条目（文件菜单"最近打开 ▸"）：与侧栏最近面板同源
   function registerRecentActions(): void {
     // 只保留当前最近列表：注册表只增不删，不移除的话被清掉 / 移除的最近项仍会出现在命令面板里
@@ -1584,7 +1524,15 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
 
   // ---- 菜单（六个，结构定义见模块级 buildMenus） ----
   let recentMenuCache: Array<{ path: string; isDir: boolean }> = [];
-  const MENUS: MenuDef[] = buildMenus(() => recentMenuCache);
+  const MENUS: MenuDef[] = buildMenus(() => recentMenuCache, markdownMenuActive, {
+    docx: () => reg.isEnabled('view.richDocx'),
+    pptx: () => reg.isEnabled('view.slides') || reg.isEnabled('view.pptxText'),
+  });
+  /** 路线 B：Markdown 子菜单只在活动标签是 Markdown 时出现（对比伪标签不算）。 */
+  function markdownMenuActive(): boolean {
+    const t = store.active();
+    return !!t && t.route === 'text' && t.language === 'Markdown' && !t.path.startsWith('compare://');
+  }
 
   // 工具栏：左段恒定（文件/撤销重做/剪贴板/查找），
   // 中段随活动视图上下文切换——文本/代码、Markdown IR（所见即所得式格式钮）、CSV、图片各一套；
@@ -1707,7 +1655,7 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   // ---- app-dialogs：ctx 注入的活绑定（状态经 getter/setter；提升的函数与先前已初始化的 const 用简写） ----
   const dialogs = createAppDialogs({
     activeTab, applySavedTheme, ensurePanels, mountChrome, mountSidebar, openExternalUrl, rebuildTree, refreshRecents,
-    refreshViewCommands, render, renderOutlineInto, renderStatus, settingsSave, tabLock, updateMarkers,
+    refreshViewCommands, render, renderOutlineInto, renderStatus, settingsSave, tabLock,
     get EditView() { return vm.EditView; },
     get RichDocxView() { return vm.RichDocxView; },
     get applyFontSize() { return applyFontSize; },
@@ -2001,11 +1949,16 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   // 全新安装不为此专门写盘。
   // 旧版曾把图床访问凭据明文写进 settings.json：读取后立即从内存配置中剔除（凭据已归后端加密保险库），
   // 并触发一次不含该字段的落盘清理；此后前端配置不再持有凭据。
-  const legacySettings = (loadedSettings ?? {}) as Record<string, unknown>;
+  // 读到的不是对象（历史坏文件：整份被写成字符串 / 标量）时按空配置起步——对原始值做 `in` 会抛
+  // TypeError，启动序列就此中断、窗口停在空白。后端读取侧同样归一为空对象，这里是壳层的最后一道兜底。
+  const legacySettings = (loadedSettings !== null && typeof loadedSettings === 'object' ? loadedSettings : {}) as Record<string, unknown>;
   const hadLegacyS3Credentials = 's3Credentials' in legacySettings;
   delete legacySettings.s3Credentials;
   const legacySettingsMigration = migrateLegacySettings(legacySettings);
   settings = { ...DEFAULT_SETTINGS, ...(legacySettings as Settings), ...legacySettingsMigration.settings };
+  // 退役键读入即丢弃：这些设置项在 1.0.2 已下线（头部双布局、四项视觉开关、标尺与列标线），
+  // 历史配置里的值既不生效也不再落盘——留在内存里只会被下一次保存原样写回磁盘。
+  for (const key of RETIRED_SETTING_KEYS) delete (settings as Record<string, unknown>)[key];
   // 新增设置字段取值非法时回退默认，不把坏值写进后续保存。
   if (settings.cmpLayout !== 'side' && settings.cmpLayout !== 'unified') settings.cmpLayout = 'side';
   if (typeof settings.cmpWrap !== 'boolean') settings.cmpWrap = true;
@@ -2018,11 +1971,7 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   // 数值 / 数组字段同理：坏值会让每次保存都因后端反序列化失败而报错（备份份数），或让标尺、自动保存失灵
   if (!Number.isInteger(settings.backupKeep) || (settings.backupKeep as number) < 0) settings.backupKeep = DEFAULT_SETTINGS.backupKeep;
   if (!Number.isFinite(settings.autoSaveSec) || (settings.autoSaveSec as number) <= 0) settings.autoSaveSec = DEFAULT_SETTINGS.autoSaveSec;
-  if (!Array.isArray(settings.columnMarkers)) settings.columnMarkers = [];
-  else settings.columnMarkers = settings.columnMarkers.filter(n => Number.isFinite(n));
   if (!Number.isFinite(settings.fontSize)) settings.fontSize = DEFAULT_SETTINGS.fontSize;
-  // 头部布局缺字段 / 非法值取紧凑，不把坏值写进后续保存
-  settings.headerLayout = normalizeHeaderLayout(settings.headerLayout);
   // 皮肤键同理：已下线的键换成承接它的皮肤，未知值回退简洁白
   settings.theme = normalizeTheme(settings.theme);
   // 旧版本曾把 S3 凭据明文写入 settings.json；启动后立即用剔除凭据的配置重写一次。

@@ -834,7 +834,7 @@ interface StreamFixture {
 
 function fixture(cached: Array<[number, string]> = [[1, 'abcdef'], [2, 'xy'], [3, '123456']]): StreamFixture {
   const view = new TextView(document.createElement('div'), 'large.log', {
-    onStatus: () => {}, onScrollPersist: () => {}, onBookmarksChange: () => {}, restoreScroll: 0,
+    onStatus: () => {}, onScrollPersist: () => {}, restoreScroll: 0,
   });
   const inner = view as unknown as StreamFixture['inner'];
   inner.scroller = document.createElement('div');

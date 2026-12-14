@@ -2,3 +2,10 @@
 # 证据清单、来源归档、许可原文、素材溯源与构建校验记录均按原始字节哈希锁定；
 # 任何 CRLF/LF 规范化都会使 CI 与本地的门禁结果漂移。提交前保持文件原样。
 * -text
+
+# 第三方随包渲染器、许可文本与开源合规对应源码不计入项目自研语言统计（GitHub Linguist）；
+# 官网按文档类归类。
+public/renderers/** linguist-vendored
+public/third-party-licenses/** linguist-vendored
+compliance/** linguist-vendored
+website/** linguist-documentation

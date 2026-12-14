@@ -10,6 +10,12 @@ node_modules/
 docs/tmp/
 *.log
 
+# 操作系统与编辑器残留（缩略图库 / IDE 本机配置）
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
+
 # 本地工作目录：验证报告、候选包与原生门禁的隔离构建、运行目录（位置由 scripts/work-dir.mjs 约定）
 /.ziedit-work/
 # 审计记录落点约定：规格与任务书里的 `audit/` 是 `.ziedit-work/release-readiness/` 的简写，仓库根不得出现同名目录

@@ -1023,14 +1023,14 @@ describe('字数统计弹层', () => {
 describe('往返保真：零语法丢失、零静默破坏', () => {
   /** 规范写法的语料：解析 → 写回逐字节等于原文。 */
   const canonical: Record<string, string> = {
-    '标题与行内格式': '# 一级\n\n**粗** *斜* ~~删~~ `码` <mark>亮</mark> x<sup>2</sup> H<sub>2</sub>O <u>下划线</u>',
+    '标题与行内格式': '# 一级\n\n**粗** *斜* ~~删~~ `码` ==亮== x<sup>2</sup> H<sub>2</sub>O <u>下划线</u>',
     '列表与任务': '- [ ] 待办\n- [x] 完成\n  - 嵌套\n\n1. 一\n2. 二\n\n10) 项',
     '提示块': '> [!NOTE]\n> 提示一\n> 提示二\n\n> [!CAUTION]\n> 危险',
     '表格对齐': '| 左 | 中 | 右 | 缺 |\n| :--- | :---: | ---: | --- |\n| 1 | 2 | 3 | 4 |\n| a \\| b | c | d | e |',
     '代码': '```ts\nconst a = 1;\n```\n\n~~~~\n带波浪\n~~~~\n\n    缩进代码\n\n行内 `a` 与 ``b ` c``',
     '公式与图表': '$$\na + b\n$$\n\n行内 $x_1$ 与 \\(y\\)\n\n```mermaid\ngraph LR\n  A --> B\n```',
     '目录、脚注与 Front Matter': '---\ntitle: 示例\ntags: [a, b]\n# 注释\n---\n\n[TOC]\n\n# 标题\n\n正文[^1] 与[^note]。\n\n[^1]: 第一条\n\n[^note]: 第二条',
-    '链接、图片与分隔线': '[文字](https://example.com/a?b=1 "标题") ![替代文字](./images/a.png "图题")\n\n* * *',
+    '链接、图片与分隔线': '[文字](https://example.com/a?b=1 "标题") ![替代文字](./images/a.png "图题")\n\n---',
     '折叠与原始块': '<details open>\n<summary>**摘要**</summary>\n正文\n</details>\n\n<div class="x" data-n="1">**原样** &amp;</div>\n\n<!-- 注释 -->',
   };
   /** 同样内容的各种写法（下划线强调、等号高亮、反斜杠硬换行、自动链接、CRLF…）：文档模型必须一字不差地保住。 */
@@ -1078,5 +1078,80 @@ describe('往返保真：零语法丢失、零静默破坏', () => {
       press(view, 'z', { ctrlKey: true });
       expect(kernel.getMarkdown(), name).toBe(text);
     }
+  });
+});
+
+// ── 扩展提示块：自定义标题与折叠 ──
+
+describe('扩展提示块（自定义标题与折叠）', () => {
+  const calloutOf = (host: HTMLElement): HTMLElement => q(host, '.md-callout');
+
+  it('自定义标题显示在标题行并带类型名小标签；扩展类型按语义归入五类配色，高频五类仍是本地化文案', () => {
+    const custom = calloutOf(mount('> [!SUCCESS] 发布完成\n> 正文').host);
+    expect(custom.getAttribute('data-callout')).toBe('success');
+    expect(q(custom, '.md-callout-label').textContent).toBe('发布完成');
+    expect(q(custom, '.md-callout-label').classList.contains('is-custom')).toBe(true);
+    expect(q(custom, '.md-callout-kind').textContent).toBe('Success');
+    const plain = calloutOf(mount('> [!QUESTION]\n> 正文').host);
+    expect(q(plain, '.md-callout-label').textContent).toBe('Question');
+    expect(q(plain, '.md-callout-kind').textContent).toBe('');
+    expect(q(calloutOf(mount('> [!TIP]\n> 正文').host), '.md-callout-label').textContent).toBe(t('md.calloutTIPLabel'));
+  });
+
+  it('折叠标记带出折叠按钮：默认折叠的初始收起；点击只切换展示，文档不置脏、写回不变', () => {
+    const source = '> [!NOTE]- 收起的提示\n> 正文';
+    const { host, kernel } = mount(source);
+    const callout = calloutOf(host);
+    const button = q<HTMLButtonElement>(callout, '.md-callout-fold');
+    expect(kernel.dirty).toBe(false);
+    expect(callout.classList.contains('md-callout-folded')).toBe(true);
+    expect(button.getAttribute('aria-expanded')).toBe('false');
+    expect(button.getAttribute('aria-label')).toBe(t('md.calloutUnfold'));
+    button.click();
+    expect(callout.classList.contains('md-callout-folded')).toBe(false);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(button.getAttribute('aria-label')).toBe(t('md.calloutFold'));
+    button.click();
+    expect(callout.classList.contains('md-callout-folded')).toBe(true);
+    expect(kernel.dirty).toBe(false);
+    expect(kernel.getMarkdown()).toBe(source);
+    // 正文区只是被隐藏，仍是同一个节点（选区与内容不受影响）
+    expect(q(callout, '.md-callout-body').isConnected).toBe(true);
+    // 默认展开（+）的初始是展开；没有折叠标记时不显示按钮
+    expect(calloutOf(mount('> [!NOTE]+ 展开\n> 正文').host).classList.contains('md-callout-folded')).toBe(false);
+    expect(q<HTMLButtonElement>(calloutOf(mount('> [!NOTE]\n> 正文').host), '.md-callout-fold').hidden).toBe(true);
+  });
+
+  it('切换类型时保留已有的自定义标题与折叠属性；扩展类型上选高频类型是改类型，类型相同再按一次才解除', () => {
+    const { surface, view } = mount('> [!SUCCESS]+ 发布完成\n> 正文');
+    caretIn(view, 'callout');
+    expect(surface.execContextAction({ format: 'callout:TIP' })).toBe(true);
+    expect(surface.kernel.getMarkdown()).toBe('> [!TIP]+ 发布完成\n> 正文');
+    surface.execContextAction({ format: 'callout:NOTE' });
+    expect(surface.kernel.getMarkdown()).toBe('> [!NOTE]+ 发布完成\n> 正文');
+    surface.execContextAction({ format: 'callout:NOTE' });
+    expect(surface.kernel.getMarkdown()).toBe('发布完成\n\n正文');
+  });
+
+  it('文档里的折叠标记变了，展示态跟着回到标记所指的初始状态', () => {
+    const { view, host } = mount('> [!NOTE]+ 展开\n> 正文');
+    const callout = calloutOf(host);
+    q<HTMLButtonElement>(callout, '.md-callout-fold').click();
+    expect(callout.classList.contains('md-callout-folded')).toBe(true); // 只是展示上的收起
+    const { pos, node } = nodeAt(view.state.doc, 'callout');
+    view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, fold: '-' }));
+    expect(callout.classList.contains('md-callout-folded')).toBe(true);
+    expect(q(callout, '.md-callout-title')).toBeTruthy();
+    view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, fold: '+' }));
+    expect(callout.classList.contains('md-callout-folded')).toBe(false); // 标记改成默认展开：展示态复位
+  });
+
+  it('正文里改标题不丢自定义标题；改写后的文档再打开仍是同一个提示块', () => {
+    const { surface, view } = mount('> [!IMPORTANT] 注意\n> 正文');
+    caretIn(view, 'callout');
+    surface.execContextAction({ format: 'callout:WARNING' });
+    const text = surface.kernel.getMarkdown();
+    expect(text).toBe('> [!WARNING] 注意\n> 正文');
+    expect(mount(text).kernel.getMarkdown()).toBe(text);
   });
 });

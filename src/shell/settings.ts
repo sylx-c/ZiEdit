@@ -4,7 +4,7 @@ import { fmtSize } from '../common/format';
 import {
   backupClearAll, backupStats, logClear, logOpenDir, logStats,
   recoveryClearAll, recoveryStats, revealInDir, s3CredentialsStatus, trayAvailable, validateUserDir,
-  type S3CredentialStatus, type Settings, type StorageDirStats,
+  RETIRED_SETTING_KEYS, type S3CredentialStatus, type Settings, type StorageDirStats,
 } from '../common/ipc';
 import { dlgConfirm, overlayDialog, DLG_SEARCH_ICON, THEMES, type OverlayMask } from './chrome';
 import { openUserGuide } from './help';
@@ -195,26 +195,15 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       noTrayHint.hidden = false;
     }, () => undefined);
   const theme = select('theme', initial.theme ?? 'paper', THEMES.map(({ key, name }) => [key, t(name)] as [string, string]));
-  // 窗口标题栏布局：与「视图 → 外观」读写同一份 headerLayout；JSON 取值保持 compact / classic。
-  const headerLayout = select('headerLayout', initial.headerLayout === 'classic' ? 'classic' : 'compact', [
-    ['compact', t('act.headerLayoutCompact')], ['classic', t('act.headerLayoutClassic')],
-  ]);
-  const density = select('uiDensity', initial.uiDensity ?? 'compact', [['compact', t('set.densityCompact')], ['comfortable', t('set.densityComfortable')]]);
-  const sidebarTabs = select('sidebarTabs', initial.sidebarTabs === 'all' ? 'all' : 'split', [['split', t('set.sidebarTabsGroups')], ['all', t('set.sidebarTabsAll')]]);
-  const tintedIcons = checkbox('tintedToolbarIcons', initial.tintedToolbarIcons === true);
   const line = color('lineHl', 'set.lineHl', initial.lineHl, '#f5f5f4');
-  const docxPaper = select('docxPaper', initial.docxPaper === 'white' ? 'white' : 'theme', [['theme', t('set.paperTheme')], ['white', t('set.paperWhite')]]);
   const treeShowAll = checkbox('fileTreeShowAll', initial.fileTreeShowAll === true);
+  // 界面只保留一套出厂协调的视觉：标题栏布局、密度、侧栏页签、图标配色不设开关；
+  // Word 纸张只在 DOCX 视图活动态的上下文工具栏里切换，不进常规设置。
   group('general', 'set.grpGeneral',
     row('common.language', language),
     closeRow,
     row('set.theme', theme),
-    row('set.headerLayout', headerLayout),
-    row('set.density', density),
-    row('set.sidebarTabs', sidebarTabs),
-    row('set.tintedToolbarIcons', tintedIcons),
     row('set.lineHl', line.enabled, line.picker),
-    row('set.docxPaper', docxPaper),
     row('set.treeShowAll', treeShowAll));
 
   // ---- 编辑与排版 ----
@@ -232,17 +221,12 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   fontControls.append(fontSummary, pickFont);
   fontRow.append(node('span', 'settings-label', t('set.localFont')), fontControls);
   const fontSize = number('fontSize', initial.fontSize ?? 12, 10, 18);
-  const markers = identify(node('input', ''), 'columnMarkers');
-  markers.value = (initial.columnMarkers ?? []).join(','); markers.placeholder = t('set.markersPh');
-  const markersRow = row('set.markers', markers);
-  addHint(markersRow, t('set.markersHint'));
   const minimap = checkbox('showMinimap', initial.showMinimap !== false);
   const autoHideMinimap = checkbox('minimapAutoHideShort', initial.minimapAutoHideShort === true);
   group('editor', 'set.grpEditor',
     row('set.readOnlyMode', readOnly),
     fontRow,
     row('set.fontSize', fontSize),
-    markersRow,
     row('set.showMinimap', minimap),
     row('set.minimapAutoHide', autoHideMinimap));
 
@@ -259,8 +243,6 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const remoteImages = checkbox('mdAllowRemoteImages', initial.mdAllowRemoteImages !== false);
   const remoteRow = row('set.mdAllowRemoteImages', remoteImages);
   addHint(remoteRow, t('set.mdRemoteHint'));
-  // 紧跟「远程图片」一行；出厂默认柔和表头，旧设置文件没有该字段时同样按关闭处理
-  const tableHeaderDark = checkbox('mdTableHeaderDark', initial.mdTableHeaderDark === true);
   const imageHostRow = node('div', 'settings-row');
   imageHostRow.dataset.setting = 'imageHost';
   const imageHostControls = node('div', 'settings-controls');
@@ -275,7 +257,6 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     markdownRow,
     row('set.mdWidth', readingWidth),
     remoteRow,
-    row('set.mdTableDark', tableHeaderDark),
     imageHostRow);
 
   // ---- 文件与备份 ----
@@ -630,7 +611,6 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   cancel.addEventListener('click', () => mask.close());
   const collect = (): Partial<Settings> => ({
     readOnlyMode: readOnly.checked,
-    columnMarkers: markers.value.split(',').map(s => parseInt(s.trim(), 10)).filter(n => Number.isFinite(n) && n > 0).slice(0, 12),
     fontSize: clampFontSize(parseInt(fontSize.value, 10) || 12),
     autoSaveSec: Math.max(0, parseInt(autosave.value, 10) || 0),
     autoSaveTarget: target.value as Settings['autoSaveTarget'],
@@ -640,19 +620,12 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     backupKeep: Math.min(10, Math.max(0, parseInt(keep.value, 10) || 0)),
     backupEnabled: backup.checked,
     theme: theme.value as Settings['theme'],
-    headerLayout: headerLayout.value === 'classic' ? 'classic' : 'compact',
     mdDefaultMode: markdown.value as Settings['mdDefaultMode'],
     // 保存即视为用户的明确选择：迁移标记一并落盘，启动迁移此后不再改动这个偏好
     mdDefaultModeMigrated: true,
     mdAllowRemoteImages: remoteImages.checked,
     mdReadingWidth: readingWidth.value as Settings['mdReadingWidth'],
-    mdTableHeaderDark: tableHeaderDark.checked,
-    // 保存即视为用户的明确选择：迁移标记一并落盘，启动迁移此后不再改动这个偏好
-    mdTableHeaderDarkMigrated: true,
-    uiDensity: density.value as Settings['uiDensity'],
-    sidebarTabs: sidebarTabs.value as Settings['sidebarTabs'],
     showMinimap: minimap.checked,
-    tintedToolbarIcons: tintedIcons.checked,
     minimapAutoHideShort: autoHideMinimap.checked,
     lineHl: line.enabled.checked ? line.picker.value : undefined,
     language: language.value as Lang,
@@ -661,7 +634,6 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     newDocSaveMode: saveMode.value === 'fixed' || saveMode.value === 'system' ? saveMode.value : 'current',
     newDocSaveDir: saveDir || null,
     newDocDirAsRoot: asRoot.checked,
-    docxPaper: docxPaper.value === 'white' ? 'white' : 'theme',
   });
   // 切语言前把当前表单（含未保存修改）序列化为草稿：重建后恢复值并停留原分组。
   // 草稿以取值函数交给壳层：成功提交前再采集一次，挂起期间继续编辑的值不丢失。
@@ -676,10 +648,8 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   });
   const saveSettings = (): void => {
     const next: Record<string, unknown> = { ...ctx.getSettings(), ...collect() };
-    // 旧版本留下的已废止字段不再随设置写回（凭据字段由壳层落盘前剔除）。
-    delete next.legacyDocLayout;
-    delete next.diffColors;
-    delete next.outlineCur;
+    // 已下线的设置字段不再随设置写回（凭据字段由壳层落盘前剔除）。
+    for (const key of RETIRED_SETTING_KEYS) delete next[key];
     ctx.save(next as Settings);
     mask.close();
   };

@@ -57,7 +57,15 @@ export function visibleCodeTokens(tokens: readonly CodeToken[], segments: readon
   return result;
 }
 
+/** 围栏信息串里常见的语言别名 → 规范语言名：静态预览与聚焦编辑按同一个名字找语法，两侧着色一致。 */
+// 建成无原型的对象：名字撞上 Object 原型属性（constructor / toString…）时，查表不会把继承来的成员当成语言名
+const LANGUAGE_ALIASES: Readonly<Record<string, string>> = Object.assign(Object.create(null) as Record<string, string>, {
+  sh: 'bash', shell: 'bash', zsh: 'bash',
+  tsx: 'typescript', jsx: 'javascript', jsonc: 'json', yml: 'yaml',
+  ps1: 'powershell', pwsh: 'powershell', rs: 'rust', py: 'python',
+});
+
 export function codeLanguage(info: string): string {
   const name = info.trim().split(/\s+/, 1)[0]!.toLowerCase();
-  return ['sh', 'shell', 'zsh'].includes(name) ? 'bash' : name;
+  return LANGUAGE_ALIASES[name] ?? name;
 }

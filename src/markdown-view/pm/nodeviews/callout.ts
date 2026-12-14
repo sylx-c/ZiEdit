@@ -1,5 +1,6 @@
-// pm/nodeviews/callout.ts —— 提示块（callout）的 NodeView：独立的标题行（几何图标 + 彩色的类型名）、
-// 左侧强调色条与正文区。类型属性决定配色与图标；正文照旧由 ProseMirror 渲染（contentDOM），标题行不进文档内容。
+// pm/nodeviews/callout.ts —— 提示块（callout）的 NodeView：独立的标题行（几何图标 + 彩色的类型名或自定义标题）、
+// 左侧强调色条、正文区，以及可折叠提示块标题行末尾的折叠按钮。类型属性决定配色与图标；
+// 正文照旧由 ProseMirror 渲染（contentDOM），标题行不进文档内容。
 // 图标是自绘的简单几何线条（圆、三角、八边形、灯泡轮廓），只用 currentColor，随类型配色取色。
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
@@ -8,10 +9,30 @@ import { t } from '../../../common/i18n';
 
 const CALLOUT_TYPES: readonly CalloutType[] = ['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION'];
 
-/** 节点属性里的类型（大小写不敏感）；不在五种之内的回落为 NOTE。 */
+/** 类型名的规范形式：大写；缺失或不合法时按 NOTE。可以是五种高频类型之外的任意合法名。 */
+export function calloutNameOf(value: unknown): string {
+  const name = String(value ?? '').toUpperCase();
+  return /^[A-Z][A-Z0-9_-]*$/.test(name) ? name : 'NOTE';
+}
+
+/** 常见扩展类型 → 五种高频类型（图标与配色沿用归入的那一类）。 */
+const EXTENDED_KINDS: Readonly<Record<string, CalloutType>> = {
+  INFO: 'NOTE', ABSTRACT: 'NOTE', SUMMARY: 'NOTE', QUOTE: 'NOTE', CITE: 'NOTE', EXAMPLE: 'NOTE', SNIPPET: 'NOTE',
+  SUCCESS: 'TIP', DONE: 'TIP', CHECK: 'TIP', TODO: 'TIP', HELP: 'TIP', HINT: 'TIP',
+  QUESTION: 'IMPORTANT', FAQ: 'IMPORTANT', PIN: 'IMPORTANT',
+  WARN: 'WARNING', ATTENTION: 'WARNING', HAZARD: 'WARNING',
+  BUG: 'CAUTION', ERROR: 'CAUTION', FAILURE: 'CAUTION', FAIL: 'CAUTION', DANGER: 'CAUTION',
+};
+
+/** 类型归属的高频类型（图标与配色的来源）；不认识的类型按 NOTE。 */
 export function calloutTypeOf(value: unknown): CalloutType {
-  const type = String(value ?? '').toUpperCase() as CalloutType;
-  return CALLOUT_TYPES.includes(type) ? type : 'NOTE';
+  const name = calloutNameOf(value);
+  return (CALLOUT_TYPES as readonly string[]).includes(name) ? (name as CalloutType) : EXTENDED_KINDS[name] ?? 'NOTE';
+}
+
+/** 高频类型之外没有专门文案：类型名按首字母大写的词形显示（SUCCESS → Success）。 */
+export function calloutDisplayName(type: string): string {
+  return type.charAt(0) + type.slice(1).toLowerCase();
 }
 
 const ICONS: Readonly<Record<CalloutType, string>> = {
@@ -36,18 +57,29 @@ const LABEL_KEYS: Readonly<Record<CalloutType, string>> = {
   NOTE: 'md.calloutNOTELabel', TIP: 'md.calloutTIPLabel', IMPORTANT: 'md.calloutIMPORTANTLabel', WARNING: 'md.calloutWARNINGLabel', CAUTION: 'md.calloutCAUTIONLabel',
 };
 
+/** 折叠标记是否有效：'+' 默认展开、'-' 默认折叠，其余（含空串）不可折叠。 */
+const foldMark = (value: unknown): string => (value === '+' || value === '-' ? value : '');
+
 class CalloutNodeView implements NodeView {
   readonly dom: HTMLElement;
   readonly contentDOM: HTMLElement;
   private readonly icon: HTMLElement;
   private readonly label: HTMLElement;
+  private readonly kind: HTMLElement;
+  private readonly foldButton: HTMLButtonElement;
   private readonly nodeType: ProseMirrorNode['type'];
-  private type: CalloutType;
+  private type: string;
+  private title: string;
+  private fold: string;
+  private folded: boolean;
 
   constructor(node: ProseMirrorNode, view: EditorView) {
     const document = view.dom.ownerDocument;
     this.nodeType = node.type;
-    this.type = calloutTypeOf(node.attrs.type);
+    this.type = calloutNameOf(node.attrs.type);
+    this.title = String(node.attrs.title ?? '');
+    this.fold = foldMark(node.attrs.fold);
+    this.folded = this.fold === '-';
     this.dom = document.createElement('blockquote');
     this.dom.className = 'md-callout';
     this.dom.setAttribute('data-callout', this.type.toLowerCase());
@@ -62,7 +94,18 @@ class CalloutNodeView implements NodeView {
     this.icon.innerHTML = '<svg viewBox="0 0 16 16" focusable="false"></svg>';
     this.label = document.createElement('span');
     this.label.className = 'md-callout-label';
-    title.append(this.icon, this.label);
+    this.kind = document.createElement('span');
+    this.kind.className = 'md-callout-kind';
+    // 折叠按钮是原生 button：Tab 可达，回车与空格触发 click；只切换本视图的展示态，不派发任何事务
+    this.foldButton = document.createElement('button');
+    this.foldButton.type = 'button';
+    this.foldButton.className = 'md-callout-fold';
+    this.foldButton.innerHTML = '<svg viewBox="0 0 16 16" focusable="false" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    this.foldButton.addEventListener('click', () => {
+      this.folded = !this.folded;
+      this.applyFold();
+    });
+    title.append(this.icon, this.label, this.kind, this.foldButton);
 
     this.contentDOM = document.createElement('div');
     this.contentDOM.className = 'md-callout-body';
@@ -72,17 +115,44 @@ class CalloutNodeView implements NodeView {
 
   update(next: ProseMirrorNode): boolean {
     if (next.type !== this.nodeType) return false;
-    const type = calloutTypeOf(next.attrs.type);
-    if (type !== this.type) { this.type = type; this.paint(); }
+    const type = calloutNameOf(next.attrs.type);
+    const title = String(next.attrs.title ?? '');
+    const fold = foldMark(next.attrs.fold);
+    if (type !== this.type || title !== this.title || fold !== this.fold) {
+      this.type = type;
+      this.title = title;
+      // 折叠标记变了（文档层面的改动）：展示态回到标记所指的初始状态
+      if (fold !== this.fold) {
+        this.fold = fold;
+        this.folded = fold === '-';
+      }
+      this.paint();
+    }
     return true;
   }
 
-  /** 图标与类型名随类型属性走：类型没变时同一个视图继续沿用，不重建正文区。 */
+  /** 图标、标题文字与折叠按钮随属性走：属性没变时同一个视图继续沿用，不重建正文区。 */
   private paint(): void {
     this.dom.setAttribute('data-callout', this.type.toLowerCase());
     const glyph = this.icon.firstElementChild;
-    if (glyph) glyph.innerHTML = ICONS[this.type];
-    this.label.textContent = t(LABEL_KEYS[this.type]);
+    const kind = calloutTypeOf(this.type);
+    if (glyph) glyph.innerHTML = ICONS[kind];
+    const custom = this.title !== '';
+    this.label.textContent = custom ? this.title : ((CALLOUT_TYPES as readonly string[]).includes(this.type) ? t(LABEL_KEYS[kind]) : calloutDisplayName(this.type));
+    this.label.classList.toggle('is-custom', custom);
+    // 自定义标题占了标题位：类型名降为一枚小字标签跟在后面，类型仍一目了然
+    this.kind.textContent = custom ? calloutDisplayName(this.type) : '';
+    this.foldButton.hidden = this.fold === '';
+    this.applyFold();
+  }
+
+  /** 展示态只落在本视图的 DOM 上：正文区被隐藏而非移除，文档与选区都不受影响，也不会置脏。 */
+  private applyFold(): void {
+    this.dom.classList.toggle('md-callout-folded', this.folded && this.fold !== '');
+    this.foldButton.setAttribute('aria-expanded', this.folded ? 'false' : 'true');
+    const caption = t(this.folded ? 'md.calloutUnfold' : 'md.calloutFold');
+    this.foldButton.setAttribute('aria-label', caption);
+    this.foldButton.title = caption;
   }
 
   /** 标题行是本视图自己的 DOM：它的变化不是文档内容的变化，ProseMirror 只观察正文区。 */

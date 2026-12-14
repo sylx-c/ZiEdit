@@ -167,7 +167,7 @@ describe('S02-4：docx 富预览的视图绑定', () => {  it('加载后 vm.Rich
   });
 
   it('视图种类由 none 更正为 rich，不翻转任何按视图种类启用的动作', () => {
-    const capabilities: ViewCapability[] = ['edit', 'sourceEdit', 'find', 'replace', 'goto', 'bookmark', 'save', 'format'];
+    const capabilities: ViewCapability[] = ['edit', 'sourceEdit', 'find', 'replace', 'goto', 'save', 'format'];
     for (const capability of capabilities) {
       expect(hasViewCapability('rich', capability)).toBe(hasViewCapability('none', capability));
     }

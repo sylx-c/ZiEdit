@@ -260,7 +260,11 @@ declare module '*/run-impacted.mjs' {
   /** 进隔离壳二进制或随包资源的原生输入（Rust 源码、随包资源清单）。 */
   export function isNativeBuildInput(file: string): boolean;
   /** 根据改动文件列表计算最小验证计划（纯函数，便于单测审计）。 */
-  export function computeImpactPlan(rawFiles: ReadonlyArray<string>, options?: { fullUnit?: boolean }): ImpactPlan;
+  export function computeImpactPlan(rawFiles: ReadonlyArray<string>, options?: {
+    fullUnit?: boolean;
+    /** 改动文件是否仍在磁盘上（命令行接磁盘判断；缺省不查）：被删除的门禁脚本不登记自检。 */
+    fileExists?: (file: string) => boolean;
+  }): ImpactPlan;
   /** 上次构建记下的原生输入与现在的是否一致（任一侧缺文件、散列不同都不一致；没有记录按不一致算）。 */
   export function nativeInputsChanged(built: ReadonlyMap<string, string> | null, current: ReadonlyMap<string, string> | null): boolean;
   /** 隔离壳处理方式：'none'（复用）| 'frontend-only'（热更前端）| 'rebuild'（重编 fast-dev 壳）。 */

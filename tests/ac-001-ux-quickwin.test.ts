@@ -36,7 +36,7 @@ describe('001 v2.17：只读入口与使用模式（只读本标签化）', () =
   it('目录拖放先确认，状态栏右键复用视图动作，提示保留4秒', () => {
     expect(app).toContain("st.isDir && !await dlgConfirm($tf('msg.confirmDropFolder', p))");
     expect(app).toContain("statusbar.addEventListener('contextmenu'");
-    expect(app).toContain("['view.invisible', 'view.toggleRuler', 'view.minimap']");
+    expect(app).toContain("['view.invisible', 'view.minimap']");
     expect(read('../src/shell/dialogs.ts')).toContain('}, 4000)');
   });
 });
@@ -44,10 +44,10 @@ describe('001 v2.17：只读入口与使用模式（只读本标签化）', () =
 describe('001 规则 17 v2.5：当前行高亮默认加深', () => {
   it('styles.css 六主题 --line-hl 精确取值（paper 降 L；其余主题使用各自 accent 低透明铺色）', () => {
     expect(css).toMatch(/--line-hl:oklch\(0\.97 0\.001 106\.424\)/); // paper
-    expect(css).toMatch(/--line-hl:oklch\(0\.52 0\.15 258 \/ 0\.12\)/); // warm
-    expect(css).toMatch(/--line-hl:oklch\(0\.781 0\.064 252\.31 \/ 0\.12\)/); // graphite
+    expect(css).toMatch(/--line-hl:oklch\(0\.47 0\.125 258 \/ 0\.12\)/); // warm：跟随重设计后的强调色
+    expect(css).toMatch(/--line-hl:oklch\(0\.8 0\.1 215 \/ 0\.12\)/); // graphite：冰青蓝强调色
     expect(css).toMatch(/--line-hl:oklch\(0\.791 0\.033 196\.496 \/ 0\.12\)/); // black
-    expect(css).toMatch(/--line-hl:oklch\(0\.939 0\.005 258\.325\)/); // classic：浅灰底上用实色压深，与 paper 同一手法
+    expect(css).toMatch(/--line-hl:oklch\(0\.948 0\.018 80\)/); // classic：浅暖底上用实色压深，与 paper 同一手法
     expect(css).toMatch(/--line-hl:oklch\(0\.756 0\.11 78\.178 \/ 0\.11\)/); // pine：柔金，与既有暗色分开
     expect(css).not.toMatch(/--line-hl:oklch\(0\.958/); // 修前 paper 过浅值不得残留
   });

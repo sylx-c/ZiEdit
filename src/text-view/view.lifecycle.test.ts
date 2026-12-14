@@ -23,7 +23,7 @@ function make(): { view: TextView; inner: { findBar: { el: HTMLElement; hide: ()
   const host = document.createElement('div');
   document.body.appendChild(host);
   const view = new TextView(host, 'app.log', {
-    onStatus: () => {}, onScrollPersist: () => {}, onBookmarksChange: () => {}, restoreScroll: 0,
+    onStatus: () => {}, onScrollPersist: () => {}, restoreScroll: 0,
   });
   const inner = view as unknown as { findBar: { el: HTMLElement; hide: () => void } };
   return { view, inner };

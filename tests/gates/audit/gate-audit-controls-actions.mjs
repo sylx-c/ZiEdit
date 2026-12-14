@@ -413,6 +413,15 @@ const menu = {
     await sleep(450);
   },
 };
+/** 经命令面板执行一条命令：低频入口已从菜单收拢到命令面板（Ctrl+Shift+P），键入名字后回车取第一项 */
+const runCommand = async text => {
+  await key('p', 'KeyP', 80, 10);
+  await sleep(450);
+  await typeText(text);
+  await sleep(400);
+  await key('Enter', 'Enter', 13);
+  await sleep(450);
+};
 /** 一片文字里某个词（缺省取第一段连续文字）的中心坐标：按文本节点量，整块几何的中心常落在短行行尾的空白处 */
 const firstTextPoint = (sel = `[...document.querySelectorAll('.cm-content')].find(e => e.offsetParent !== null) ?? document.querySelector('.md-prose')`, word = null) => ev(`(() => { const root = ${sel}; if (!root) return null; const w = ${JSON.stringify(word)}; const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let n = walker.nextNode(); n; n = walker.nextNode()) { const s = n.nodeValue ?? ''; const i = w ? s.indexOf(w) : s.search(/[^\\s]{2,}/); if (i < 0) continue; const end = w ? i + w.length : i + (s.slice(i).match(/[^\\s]+/) ?? [''])[0].length; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, end); const b = r.getBoundingClientRect(); if (b.width > 0 && b.height > 0) return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; } return null; })()`);
 /** 双击一片文字并返回选中的文字 */
@@ -976,25 +985,26 @@ row('CTL-081', 'text', async () => {
   return ok;
 });
 row('CTL-082', 'text', async () => {
-  await menu.topOpen('文件'); await menu.subOpen('转换另存');
-  const items = await ev(`(() => { const sub = [...document.querySelectorAll('.menu-dropdown.sub')].find(s => s.getBoundingClientRect().width > 0); return sub ? [...sub.querySelectorAll('.menu-action')].map(a => (a.querySelector('.ma-label')?.textContent ?? '').trim()) : []; })()`);
+  // 老派的「转换另存」子菜单已从「文件」菜单下线：三连另存只剩命令面板入口（见 CTL-083 至 CTL-085）
+  await menu.topOpen('文件');
+  const labels = await ev(`[...document.querySelectorAll('.menu-item.open .menu-dropdown .menu-action')].map(a => (a.querySelector('.ma-label')?.textContent ?? '').trim())`);
   await escapeKey(); await sleep(150);
-  return items.length >= 3;
+  return labels.length > 0 && !labels.some(l => l.includes('转换另存'));
 });
 row('CTL-083', 'text', async () => {
-  await menu.topOpen('文件'); await menu.subOpen('转换另存'); await menu.subClick('规范化另存');
+  await runCommand('规范化另存');
   const open = await until(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); return m && (m.textContent ?? '').includes('规范化'); })()`, 4000);
   await ov.close();
   return open;
 });
 row('CTL-084', 'text', async () => {
-  await menu.topOpen('文件'); await menu.subOpen('转换另存'); await menu.subClick('编码转换另存');
+  await runCommand('编码转换另存');
   const open = await until(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); return m && (m.textContent ?? '').includes('编码'); })()`, 4000);
   await ov.close();
   return open;
 });
 row('CTL-085', 'text', async () => {
-  await menu.topOpen('文件'); await menu.subOpen('转换另存'); await menu.subClick('换行转换另存');
+  await runCommand('换行转换另存');
   const open = await until(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); return m && (m.textContent ?? '').includes('换行'); })()`, 4000);
   await ov.close();
   return open;
@@ -1219,16 +1229,6 @@ row('CTL-118', 'mdir', async () => {
   await sleep(300);
   return before !== null && mid !== null && before !== mid;
 });
-row('CTL-121', 'text', async () => {
-  const rulerSel = `document.querySelector('#ruler,.ruler-rail,[class*=ruler]')`;
-  const before = await ev(`(() => { const r = ${rulerSel}; return r ? r.offsetParent !== null || r.getBoundingClientRect().height > 0 : false; })()`);
-  await menu.topOpen('视图'); await menu.click('切换标尺');
-  await sleep(450);
-  const after = await ev(`(() => { const r = ${rulerSel}; return r ? r.offsetParent !== null || r.getBoundingClientRect().height > 0 : false; })()`);
-  await menu.topOpen('视图'); await menu.click('切换标尺');
-  await sleep(250);
-  return before !== after;
-});
 row('CTL-124', 'text', async () => {
   const before = await btnActive('view.wrap');
   await menu.topOpen('视图'); await menu.click('自动换行');
@@ -1246,26 +1246,12 @@ row('CTL-126', 'text', async () => {
   return open;
 });
 row('CTL-127', 'text', async () => {
-  // 单行标题栏下菜单栏兼作窗口拖拽区。出厂是单行，所以先把起点摆到双行，再点「单行」才看得出变化
-  const read = () => ev(`!!document.getElementById('menubar')?.hasAttribute('data-tauri-drag-region')`);
-  if (await read()) { await menu.topOpen('视图'); await menu.subOpen('外观'); await menu.subClick('双行标题栏'); await sleep(400); }
-  const before = await read();
-  await menu.topOpen('视图'); await menu.subOpen('外观'); await menu.subClick('单行标题栏');
-  await sleep(400);
-  const after = await read();
-  return before === false && after === true;
-});
-row('CTL-128', 'text', async () => {
-  const read = () => ev(`!!document.getElementById('menubar')?.hasAttribute('data-tauri-drag-region')`);
-  if (!(await read())) { await menu.topOpen('视图'); await menu.subOpen('外观'); await menu.subClick('单行标题栏'); await sleep(400); }
-  const before = await read();
-  await menu.topOpen('视图'); await menu.subOpen('外观'); await menu.subClick('双行标题栏');
-  await sleep(400);
-  const after = await read();
-  // 回到出厂的单行
-  await menu.topOpen('视图'); await menu.subOpen('外观'); await menu.subClick('单行标题栏');
-  await sleep(300);
-  return before === true && after === false;
+  // 合并标题栏是唯一布局：菜单栏常驻窗口拖拽区，且「视图 → 外观」里不再有标题栏布局切换
+  const drag = await ev(`!!document.getElementById('menubar')?.hasAttribute('data-tauri-drag-region')`);
+  await menu.topOpen('视图'); await menu.subOpen('外观');
+  const labels = await ev(`[...document.querySelectorAll('.menu-dropdown.sub')].filter(s => s.getBoundingClientRect().width > 0).flatMap(s => [...s.querySelectorAll('.menu-action')]).map(a => (a.querySelector('.ma-label')?.textContent ?? '').trim())`);
+  await escapeKey(); await sleep(150); await escapeKey();
+  return drag && !labels.some(l => l.includes('标题栏'));
 });
 row('CTL-129', 'text', async () => {
   const fs0 = (await tvSig()).fs;
@@ -1320,13 +1306,6 @@ row('CTL-135', 'cmp-menu', async () => {
   const isCmp = (st.active.includes('↔')) || await ev(`!!document.querySelector('.cmp-cols')`);
   await closeActiveTabViaX();
   return isCmp;
-});
-row('CTL-136', 'text', async () => {
-  // 日志尾随台在「工具」菜单，开出一个名为「尾随台」的标签；验完把这个标签关掉
-  await menu.topOpen('工具'); await menu.click('日志尾随台');
-  const opened = await until(`(document.querySelector('.tab.active .tab-name')?.textContent ?? '').includes('尾随')`, 8000);
-  await closeActiveTabViaX();
-  return opened;
 });
 row('CTL-137', 'text', async () => {
   await menu.topOpen('工具'); await menu.click('图床');
@@ -2019,10 +1998,6 @@ row('CTL-200', 'cmp', async () => {
   const ok = await until(`(() => { const c = [...document.querySelectorAll('#statusbar .st-cell')].find(x => (x.getAttribute('aria-label') ?? '').includes('差异数量')); return !!c && /\\d/.test(c.textContent ?? ''); })()`, 6000);
   return ok;
 });
-row('CTL-201', 'tail', async () => {
-  const cell = await ev(`(() => { const cells = [...document.querySelectorAll('#statusbar .st-cell')]; const c = cells.find(x => (x.getAttribute('aria-label') ?? '').includes('尾随') || (x.textContent ?? '').match(/尾随|\\d+\\s*个/)); return c ? { text: (c.textContent ?? '').trim(), label: c.getAttribute('aria-label') ?? '' } : null; })()`);
-  return !!cell;
-});
 row('CTL-203', 'mdir', async () => {
   const cellSel = `(() => { const cells = [...document.querySelectorAll('#statusbar .st-cell')]; return cells.find(c => (c.getAttribute('aria-label') ?? '').includes('保存') || (c.textContent ?? '').match(/未保存|已保存/)) ?? null; })()`;
   // 即时渲染的正文由 ProseMirror 承载；代码块节点自带 CodeMirror（也是 .cm-content，且键位不含 Mod-s）。
@@ -2071,10 +2046,6 @@ row('CTL-204', 'text', async () => {
   // 有选区时状态栏多一格选区信息：「1 个选区 · N 字符」
   const cell = await ev(`(() => { const cells = [...document.querySelectorAll('#statusbar .st-cell.mono')]; const c = cells.find(x => /选区|字符/.test(x.textContent ?? '')); return c ? (c.textContent ?? '').trim() : null; })()`);
   return picked.length > 0 && cell !== null;
-});
-row('CTL-205', 'text-bookmark', async () => {
-  const cell = await ev(`(() => { const cells = [...document.querySelectorAll('#statusbar .st-cell.mono')]; const c = cells.find(x => (x.getAttribute('aria-label') ?? '').includes('书签') || (x.textContent ?? '').match(/书签|\\d+\\s*个/)); return c ? (c.textContent ?? '').trim() : null; })()`);
-  return cell !== null;
 });
 
 // —— 侧栏（需已打开文件夹上下文）——
@@ -3498,52 +3469,6 @@ row('CTL-289', 'settings-open2', async () => {
   await settingsSave();
   return saved && persisted;
 });
-row('CTL-292', 'settings-open2', async () => {
-  await openSettings();
-  const set = await settingsSelectByName('uiDensity', 'comfortable');
-  const saved = await settingsSave();
-  await sleep(500);
-  const applied = await ev(`document.documentElement.classList.contains('ui-comfortable')`);
-  await openSettings();
-  const back = await settingsSelectByName('uiDensity', 'compact');
-  await settingsSave();
-  await sleep(400);
-  const restored = await ev(`(() => !document.documentElement.classList.contains('ui-comfortable'))()`);
-  return set && saved && applied === true && back && restored;
-});
-row('CTL-293', 'settings-open2', async () => {
-  const visibleTabs = () => ev(`[...document.querySelectorAll('#sidebar .sidebar-tab')].filter(t => t.getClientRects().length > 0 && t.style.display !== 'none').length`);
-  await openSettings();
-  const set = await settingsSelectByName('sidebarTabs', 'all');
-  const saved = await settingsSave();
-  await sleep(400);
-  const allMode = await ev(`document.documentElement.classList.contains('ui-sb-tabs-all')`);
-  const tabsAll = await visibleTabs();
-  await openSettings();
-  const back = await settingsSelectByName('sidebarTabs', 'split');
-  await settingsSave();
-  await sleep(300);
-  const splitMode = await ev(`(() => !document.documentElement.classList.contains('ui-sb-tabs-all'))()`);
-  const tabsSplit = await visibleTabs();
-  return set && saved && allMode && tabsAll === 4 && back && splitMode && tabsSplit === 2;
-});
-row('CTL-294', 'settings-open2', async () => {
-  const tinted = () => ev(`document.documentElement.classList.contains('ui-tinted-icons')`);
-  // 分组色落在按钮的 --g1/color 上：取一个带 tinted 的工具栏按钮比较，静止态默认单色
-  const iconPaint = () => ev(`(() => { const el = document.querySelector('#toolbar .tb.tinted[data-action]'); return el ? getComputedStyle(el).color : null; })()`);
-  const before = { tinted: await tinted(), color: await iconPaint() };
-  await openSettings();
-  const toggled = await settingsCheckByName('tintedToolbarIcons');
-  const saved = await settingsSave();
-  await sleep(500);
-  const after = { tinted: await tinted(), color: await iconPaint() };
-  await openSettings();
-  await settingsCheckByName('tintedToolbarIcons');
-  await settingsSave();
-  await sleep(300);
-  const restored = await tinted();
-  return toggled && saved && after.tinted === !before.tinted && after.color !== before.color && restored === before.tinted;
-});
 row('CTL-295', 'settings-open2', async () => {
   await openSettings();
   const before = await settingsChecked('lineHlEnabled');
@@ -3557,16 +3482,6 @@ row('CTL-295', 'settings-open2', async () => {
   await settingsCheckByName('lineHlEnabled');
   await settingsSave();
   return toggled && saved && applied;
-});
-row('CTL-296', 'settings-open2', async () => {
-  await openSettings();
-  const set = await settingsSelectByName('docxPaper', 'white');
-  const saved = await settingsSave();
-  const cfg = readSettingsFile();
-  await openSettings();
-  await settingsSelectByName('docxPaper', 'theme');
-  await settingsSave();
-  return set && saved && cfg.docxPaper === 'white';
 });
 row('CTL-297', 'settings-open2', async () => {
   await openSettings();
@@ -3602,15 +3517,6 @@ row('CTL-299', 'settings-open2', async () => {
   await settingsInputByName('fontSize', '12');
   await settingsSave();
   return set && saved && fsNow === '14px';
-});
-row('CTL-300', 'settings-open2', async () => {
-  await openSettings();
-  const set = await settingsInputByName('columnMarkers', '10, 20');
-  const typed = await settingsValue('columnMarkers');
-  const saved = await settingsSave();
-  const cfg = readSettingsFile();
-  note('CTL-300 ' + JSON.stringify({ set, typed, saved, markers: cfg.columnMarkers }));
-  return set && saved && JSON.stringify(cfg.columnMarkers ?? '').includes('10');
 });
 row('CTL-301', 'settings-open2', async () => {
   // 缩略图开关只切地图显隐（组件节点仍在 DOM 里，读 display/几何才分得出来）
@@ -3675,21 +3581,6 @@ row('CTL-305', 'settings-open2', async () => {
   await settingsCheckByName('mdAllowRemoteImages');
   await settingsSave();
   return toggled && saved && cfg.mdAllowRemoteImages === false;
-});
-row('CTL-306', 'settings-open2', async () => {
-  const dark = () => ev(`document.documentElement.classList.contains('md-table-head-dark')`);
-  const before = await dark();
-  await openSettings();
-  const toggled = await settingsCheckByName('mdTableHeaderDark');
-  const saved = await settingsSave();
-  await sleep(400);
-  const applied = await dark();
-  await openSettings();
-  await settingsCheckByName('mdTableHeaderDark');
-  await settingsSave();
-  await sleep(300);
-  const restored = await dark();
-  return toggled && saved && applied === !before && restored === before;
 });
 row('CTL-307', 'settings-open2', async () => {
   await openSettings();
@@ -3906,7 +3797,7 @@ row('CTL-327', 'text', async () => {
   const target = S('ctl2-nl-full.txt');
   try { fs.rmSync(target, { force: true }); } catch {}
   IPC.queueSave(target);
-  await menu.topOpen('文件'); await menu.subOpen('转换另存'); await menu.subClick('换行转换另存');
+  await runCommand('换行转换另存');
   const dlg = await until(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); return !!m && !!m.querySelector('select'); })()`, 4000);
   // 目标换行符是下拉框：选 CRLF
   const picked = await ev(`(() => { const s = [...document.querySelectorAll('.ov-mask select')].at(-1); if (!s) return false; const o = [...s.options].find(x => /crlf/i.test(x.textContent ?? '')); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
@@ -3971,7 +3862,7 @@ row('CTL-331', 'text', async () => {
   const target = S('ctl2-normalized.txt');
   try { fs.rmSync(target, { force: true }); } catch {}
   IPC.queueSave(target);
-  await menu.topOpen('文件'); await menu.subOpen('转换另存'); await menu.subClick('规范化另存');
+  await runCommand('规范化另存');
   const dlg = await until(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); return !!m && !!m.querySelector('input[type=checkbox]'); })()`, 4000);
   // 各项都不勾：输出与原文逐字一致
   const next = await ov.clickButton('另存');
@@ -3985,7 +3876,7 @@ row('CTL-332', 'text', async () => {
   const target = S('ctl2-gbk.txt');
   try { fs.rmSync(target, { force: true }); } catch {}
   IPC.queueSave(target);
-  await menu.topOpen('文件'); await menu.subOpen('转换另存'); await menu.subClick('编码转换另存');
+  await runCommand('编码转换另存');
   const dlg = await until(`document.querySelectorAll('.ov-mask').length > 0`, 4000);
   const picked = await ev(`(() => { const s = [...document.querySelectorAll('.ov-mask')].at(-1)?.querySelector('select'); if (!s) return false; const o = [...s.options].find(x => /gbk/i.test(x.textContent ?? '')); if (!o) return false; s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   const next = await ov.clickButton('另存');
@@ -4076,10 +3967,12 @@ row('CTL-342', 'ihdialog', async () => {
   // 图床关闭时整张表单置灰（syncEnabled）；测试连接必须先启用
   const enabled = await ev(`document.querySelector('.ov-mask .ih-enabled')?.checked ?? false`);
   if (!enabled) { await clickSel(`document.querySelector('.ov-mask .ih-enabled')`); await sleep(250); }
+  // 启用后公网基址是必填项：测试连接会先落盘表单，基址留空会被拦下而根本不发请求
+  const based = await ev(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); const base = m?.querySelector('.ih-base'); if (!base) return false; base.value = 'https://img.example.com'; base.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   const typed = await ev(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); const target = m?.querySelector('.ih-endpoint'); if (!target) return false; target.value = 'http://127.0.0.1:9'; target.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
   const btn = await ev(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); const b = m?.querySelector('.ih-test'); if (!b) return false; b.click(); return true; })()`);
   const result = await until(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); const r = m?.querySelector('.ih-test-result'); return !!r && (r.textContent ?? '').trim().length > 0; })()`, 12000);
-  return typed && btn && result;
+  return based && typed && btn && result;
 });
 row('CTL-343', 'ihdialog', async () => {
   // 保存前把启用开关复位为关：本行验的是「保存并关闭」，不把图床启用态带给后续阶段
@@ -4152,22 +4045,13 @@ row('CTL-352', 'text', async () => {
   return popup;
 });
 row('CTL-353', 'text', async () => {
-  // 同类项并成一行的内联分组在「视图 → 外观」子菜单里（主题 / 标题栏 / 字号 / 字体四组）
+  // 同类项并成一行的内联分组在「视图 → 外观」子菜单里（主题 / 字号 / 字体三组）
   await menu.topOpen('视图'); await menu.subOpen('外观');
   const subSel = `[...document.querySelectorAll('.menu-dropdown.sub')].filter(s => s.getBoundingClientRect().width > 0)`;
   const inline = await ev(`${subSel}.reduce((n, s) => n + s.querySelectorAll('.ma-inline').length, 0)`);
   const groups = await ev(`${subSel}.reduce((n, s) => n + s.querySelectorAll('.menu-group').length, 0)`);
-  const ok = inline >= 5 && groups >= 3;
-  if (ok) {
-    await menu.subClick('双行标题栏');
-    await sleep(400);
-    const classic = await ev(`!document.getElementById('menubar')?.hasAttribute('data-tauri-drag-region')`);
-    await menu.topOpen('视图'); await menu.subOpen('外观'); await menu.subClick('单行标题栏');
-    await sleep(300);
-    return classic;
-  }
-  await escapeKey();
-  return ok;
+  await escapeKey(); await sleep(150); await escapeKey();
+  return inline >= 5 && groups >= 3;
 });
 
 // —— 标题栏与窗口 ——
@@ -4369,85 +4253,6 @@ row('CTL-372', 'longline', async () => {
   // 合成点击若被横向滚动位置带偏，再走一次元素自身的 click（同一个产品处理链）
   if (after === before) { await ev(`(() => { const b = ${btnSel}; b?.click(); return !!b; })()`); await sleep(1500); after = await seg(); }
   return before !== after ? true : 'fail-long-line-segment ' + JSON.stringify({ before: before.slice(0, 40), after: after.slice(0, 40) });
-});
-row('CTL-373', 'text-bookmark', async () => {
-  await focusContent();
-  const gutterSel = `(() => { const g = document.querySelector('.cm-gutters,[class*=gutter]'); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 30 }; })()`;
-  const p = await rectOf(gutterSel);
-  if (!p) return false;
-  await clickAt(Math.round(p.x), Math.round(p.y));
-  await sleep(400);
-  const marked = await ev(`(() => { return !!document.querySelector('.cm-gutters [class*=bookmark],[class*=bookmark]'); })()`);
-  return marked;
-});
-row('CTL-174', 'text-bookmark', async () => {
-  await focusContent();
-  const lineBefore = await ev(`(() => { const c = [...document.querySelectorAll('.cm-content')].find(e => e.offsetParent !== null && e.cmTile?.view); const v = c?.cmTile?.view; return v ? v.state.doc.lineAt(v.state.selection.main.head).number : null; })()`);
-  await key('F2', 'F2', 113);
-  await sleep(400);
-  const lineAfter = await ev(`(() => { const c = [...document.querySelectorAll('.cm-content')].find(e => e.offsetParent !== null && e.cmTile?.view); const v = c?.cmTile?.view; return v ? v.state.doc.lineAt(v.state.selection.main.head).number : null; })()`);
-  const p = await rectOf(`(() => { const g = document.querySelector('.cm-gutters,[class*=gutter]'); if (!g) return null; const r = g.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 30 }; })()`);
-  if (p) { await clickAt(Math.round(p.x), Math.round(p.y)); await sleep(250); }
-  return lineBefore !== null && lineAfter !== null && lineBefore !== lineAfter;
-});
-/** 尾随台加源：先入队对话框结果再点「＋ 添加日志…」——反序的话对话框先拿到空结果，源根本不会加进去 */
-const tailAddSource = async file => {
-  await IPC.reset();
-  IPC.queueOpen(file);
-  await clickSel(`(() => { const b = [...document.querySelectorAll('.csv-bar button')].find(x => (x.textContent ?? '').includes('添加')); return b; })()`);
-  const name = path.basename(file);
-  return await until(`[...document.querySelectorAll('.tb-chip')].some(c => (c.title ?? '').includes(${JSON.stringify(name)}))`, 8000);
-};
-row('CTL-374', 'tail', async () => {
-  IPC.clear();
-  const added = await tailAddSource(S('ctl2-text.txt'));
-  const dialog = !!(await P(/^plugin:dialog\|open$/));
-  return added && dialog;
-});
-row('CTL-375', 'tail', async () => {
-  // 「清空输出」只清输出行（tailboard.ts:69-71），来源胶囊保留——判据看 .tb-list，不看 .tb-chip
-  const rows = () => ev(`document.querySelector('.tb-list')?.children.length ?? -1`);
-  // 单跑本行时台面还没有来源：先加一个（与 374 同一条真实路径）再看输出里有没有行
-  if (!(await ev(`document.querySelectorAll('.tb-chip').length > 0`))) {
-    if (!(await tailAddSource(S('ctl2-text.txt')))) return 'na-no-source';
-  }
-  if (!(await until(`(document.querySelector('.tb-list')?.children.length ?? 0) > 0`, 10000))) return 'na-no-output';
-  const before = await rows();
-  const btn = await rectOf(`(() => [...document.querySelectorAll('.csv-bar button')].find(x => (x.textContent ?? '').includes('清空')) ?? null)()`);
-  if (!btn) return false;
-  await clickAt(Math.round(btn.x), Math.round(btn.y));
-  await sleep(400);
-  const after = await rows();
-  return before > 0 && after === 0;
-});
-row('CTL-376', 'tail', async () => {
-  const btnSel = `(() => { const b = [...document.querySelectorAll('button')].find(x => x.offsetParent !== null && ((x.textContent ?? '').includes('暂停') || (x.textContent ?? '').includes('继续'))); return b; })()`;
-  const before = await ev(`(() => { const b = ${btnSel}; return b ? (b.textContent ?? '').trim() : null; })()`);
-  if (!before) return false;
-  await clickSel(btnSel);
-  await sleep(300);
-  const after = await ev(`(() => { const b = ${btnSel}; return b ? (b.textContent ?? '').trim() : null; })()`);
-  await clickSel(btnSel);
-  return before !== after;
-});
-row('CTL-377', 'tail', async () => {
-  const btnSel = `(() => { const b = [...document.querySelectorAll('button')].find(x => x.offsetParent !== null && (x.textContent ?? '').includes('ERROR')); return b; })()`;
-  const before = await ev(`(() => { const b = ${btnSel}; return b ? b.style.opacity : null; })()`);
-  if (!before) return false;
-  await clickSel(btnSel);
-  await sleep(300);
-  const after = await ev(`(() => { const b = ${btnSel}; return b ? b.style.opacity : null; })()`);
-  await clickSel(btnSel);
-  return before !== after;
-});
-row('CTL-378', 'tail', async () => {
-  // 移除键是来源胶囊里的 ×（title=移除该来源）；点胶囊本体不会移除
-  if (!(await tailAddSource(S('ctl2-text.txt')))) return false;
-  const x = await rectOf(`(() => { const c = [...document.querySelectorAll('.tb-chip')].find(e => (e.title ?? '').includes('ctl2-text')); return c ? (c.querySelector('button') ?? null) : null; })()`);
-  if (!x) return 'na-chip-remove';
-  await clickAt(Math.round(x.x), Math.round(x.y));
-  const gone = await until(`![...document.querySelectorAll('.tb-chip')].some(c => (c.title ?? '').includes('ctl2-text'))`, 5000);
-  return gone;
 });
 row('CTL-379', 'text', async () => {
   // 缩略图点击定位要有可滚动的长文档才看得出：用 3 万行的对比语料；缩略图没开着就先开（验完恢复）
@@ -5818,11 +5623,11 @@ let profileDir, configRoot;
 const ORDER = {
   text: ['CTL-344', 'CTL-002', 'CTL-003', 'CTL-004', 'CTL-006', 'CTL-007', 'CTL-008', 'CTL-009', 'CTL-010', 'CTL-012', 'CTL-017', 'CTL-022',
     'CTL-282', 'CTL-283', 'CTL-185', 'CTL-186', 'CTL-187', 'CTL-188', 'CTL-197', 'CTL-198', 'CTL-204',
-    'CTL-362', 'CTL-363', 'CTL-364', 'CTL-365', 'CTL-366', 'CTL-367', 'CTL-368', 'CTL-369', 'CTL-370', 'CTL-371', 'CTL-373', 'CTL-205', 'CTL-379',
+    'CTL-362', 'CTL-363', 'CTL-364', 'CTL-365', 'CTL-366', 'CTL-367', 'CTL-368', 'CTL-369', 'CTL-370', 'CTL-371', 'CTL-379',
     'CTL-321', 'CTL-322', 'CTL-323', 'CTL-352', 'CTL-353',
     'CTL-075', 'CTL-076', 'CTL-086', 'CTL-083', 'CTL-084', 'CTL-085', 'CTL-327', 'CTL-331', 'CTL-332', 'CTL-089', 'CTL-091',
     'CTL-093', 'CTL-094', 'CTL-095', 'CTL-096', 'CTL-097', 'CTL-098', 'CTL-099', 'CTL-103', 'CTL-104', 'CTL-105', 'CTL-106', 'CTL-107',
-    'CTL-121', 'CTL-124', 'CTL-125', 'CTL-126', 'CTL-127', 'CTL-128', 'CTL-129', 'CTL-130', 'CTL-131', 'CTL-132', 'CTL-133', 'CTL-350', 'CTL-136', 'CTL-138', 'CTL-141', 'CTL-336',
+    'CTL-124', 'CTL-125', 'CTL-126', 'CTL-127', 'CTL-129', 'CTL-130', 'CTL-131', 'CTL-132', 'CTL-133', 'CTL-350', 'CTL-138', 'CTL-141', 'CTL-336',
     'CTL-158', 'CTL-144', 'CTL-145', 'CTL-146', 'CTL-148', 'CTL-149', 'CTL-151', 'CTL-152', 'CTL-154', 'CTL-159', 'CTL-160', 'CTL-161', 'CTL-162', 'CTL-163', 'CTL-164', 'CTL-165', 'CTL-166', 'CTL-196',
     'CTL-101', 'CTL-442', 'CTL-119', 'CTL-120', 'CTL-122', 'CTL-123', 'CTL-139', 'CTL-142', 'CTL-143',
     'CTL-168', 'CTL-169', 'CTL-170', 'CTL-171', 'CTL-172', 'CTL-173', 'CTL-182', 'CTL-183',
@@ -5852,7 +5657,6 @@ const ORDER = {
 const PHASES = [
   { ctx: 'text' },
   { ctx: 'close-flow' },
-  { ctx: 'text-bookmark' },
   { ctx: 'text_final' },
   { ctx: 'settings-open' },
   { ctx: 'settings-open2' },
@@ -5894,7 +5698,6 @@ const PHASES = [
   { ctx: 'conflict4' },
   { ctx: 'extdel' },
   { ctx: 'bin' },
-  { ctx: 'tail' },
   { ctx: 'cmp' },
   { ctx: 'cmp-reload' },
   { ctx: 'cmp-menu' },
@@ -6029,7 +5832,6 @@ const SETUPS = {
     await runCtxRows('text');
   },
   'close-flow': async () => { await runCtxRows('close-flow'); },
-  'text-bookmark': async () => { await runCtxRows('text-bookmark'); },
   ihdialog: async () => {
     await menu.topOpen('工具'); await menu.click('图床');
     if (!(await until(`(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); return !!m && (m.textContent ?? '').includes('图床'); })()`, 5000))) throw new Error('image host dialog did not open');
@@ -6150,11 +5952,6 @@ const SETUPS = {
     await runCtxRows('extdel');
   },
   bin: async () => { await openCtx(S('ctl2.bin')); await sleep(1200); await runCtxRows('bin'); },
-  tail: async () => {
-    await menu.topOpen('工具'); await menu.click('日志尾随台');
-    await until(`(document.querySelector('.tab.active')?.title ?? '').includes('tail://')`, 8000);
-    await runCtxRows('tail');
-  },
   cmp: async () => {
     IPC.clear(); await IPC.reset(); IPC.queueOpen([S('ctl2-a.txt'), S('ctl2-b.txt')]);
     await menu.topOpen('工具'); await menu.click('比较文件');

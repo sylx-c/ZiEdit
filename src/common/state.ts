@@ -133,18 +133,6 @@ export class TabStore {
     }
   }
 
-  /** 更新书签（随会话保存）：只触发持久化 */
-  setBookmarks(path: string, bookmarks: number[]): void {
-    const t = this.tabs.find(t => t.path === path);
-    if (t) {
-      const next = [...bookmarks].sort((a, b) => a - b);
-      if (JSON.stringify(t.bookmarks ?? []) !== JSON.stringify(next)) {
-        t.bookmarks = next;
-        this.saveHandler?.(this.session());
-      }
-    }
-  }
-
   /** 软换行随会话保存（按标签记忆）：只触发持久化，不触发界面重渲染 */
   setWrap(path: string, on: boolean): void {
     const t = this.tabs.find(t => t.path === normalizePath(path));
@@ -252,9 +240,7 @@ export class TabStore {
       ...(oversized ? { oversizedDraft: true } : {}),
       ...(mdMode !== undefined ? { mdMode } : {}),
       ...(t.wrap === true ? { wrap: true } : {}),
-      bookmarks: Array.isArray(t.bookmarks)
-        ? t.bookmarks.filter(b => typeof b === 'number' && b > 0)
-        : [],
+      // 历史会话里的 bookmarks 字段（书签已退役）在此丢弃：不迁移、不报错、不再写回
       };
     });
     const activeAt = kept.findIndex(k => k.active);

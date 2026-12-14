@@ -32,10 +32,6 @@ const hexToRgb = (value: string): Rgb => {
   return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
 
-/** color-mix(in srgb, first weight%, second)：sRGB 分量上线性插值 */
-const mix = (first: Rgb, second: Rgb, weight: number): Rgb =>
-  first.map((channel, index) => channel * weight + second[index]! * (1 - weight)) as Rgb;
-
 const luminance = (rgb: Rgb): number => {
   const [r, g, b] = rgb.map(channel => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)) as Rgb;
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
@@ -95,20 +91,6 @@ describe('六套主题的表格语义令牌', () => {
   });
 });
 
-describe('opt-in 深色表头的文字对比度', () => {
-  it.each(THEMES)('主题 %s 下开启态的对比度不低于 4.5:1', theme => {
-    const block = themeBlock(styles(), theme);
-    const fg = oklch(token(block, '--fg'));
-    const bg = oklch(token(block, '--bg'));
-    const pm = pmStyles();
-    const base = hexToRgb(token(pm, '--md-table-head-dark'));
-    const ink = hexToRgb(token(pm, '--md-table-head-ink'));
-    // 开启态：底色 color-mix(in srgb, var(--fg) 8%, var(--md-table-head-dark))，文字 color-mix(in srgb, var(--md-table-head-ink) 90%, var(--bg))
-    const ratio = contrast(mix(ink, bg, 0.9), mix(fg, base, 0.08));
-    expect(ratio, `${theme} 对比度 ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
-  });
-});
-
 describe('表格全宽布局与默认柔和表头', () => {
   it('table 自身横向滚动，tbody 以表格布局铺满正文栏', () => {
     const pm = pmStyles();
@@ -123,12 +105,11 @@ describe('表格全宽布局与默认柔和表头', () => {
     expect(tbody).toContain('border-collapse:collapse');
   });
 
-  it('默认表头、斑马纹与边框走主题令牌，显式深色表头继续接管', () => {
+  it('默认表头、斑马纹与边框走主题令牌', () => {
     const pm = pmStyles();
     expect(pm).toMatch(/\.md-prose th\{[^}]*background:var\(--md-table-head-bg\)/);
     expect(pm).toMatch(/\.md-prose tbody tr:nth-child\(odd\) > td\{[^}]*background:var\(--md-table-stripe-bg\)/);
     expect(pm).toMatch(/\.md-prose :is\(th,td\)\{[^}]*border:1px solid var\(--md-table-border\)[^}]*padding:8px 13px/);
-    expect(pm).toMatch(/\.md-table-head-dark \.md-prose th\{[^}]*var\(--md-table-head-dark\)[^}]*var\(--md-table-head-ink\)/);
   });
 
   it('.md-prose 规则只用令牌取色，不含字面十六进制颜色', () => {

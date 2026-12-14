@@ -682,12 +682,17 @@ impl MediaResolver {
         {
             return Some(Media::PlaceHolder("IMG_UNSUPPORTED".into(), String::new()));
         }
-        let Ok(bytes) = crate::commands::misc::base64_decode(payload.trim()) else {
-            return Some(Media::PlaceHolder("IMG_DECODE".into(), String::new()));
+        // 与图床上传同口径：先按图片上限做有界解码，超限载荷在分配解码缓冲之前就拦下
+        let bytes = match crate::commands::misc::base64_decode_bounded(
+            payload.trim(),
+            MAX_IMAGE_BYTES as usize,
+        ) {
+            Ok(bytes) => bytes,
+            Err(crate::commands::misc::Base64DecodeError::TooLarge(_)) => {
+                return Some(Media::PlaceHolder("IMG_TOO_LARGE".into(), String::new()));
+            }
+            Err(_) => return Some(Media::PlaceHolder("IMG_DECODE".into(), String::new())),
         };
-        if bytes.len() as u64 > MAX_IMAGE_BYTES {
-            return Some(Media::PlaceHolder("IMG_TOO_LARGE".into(), String::new()));
-        }
         Some(match self.media_from_bytes(bytes) {
             Ok(media) => media,
             Err(code) => Media::PlaceHolder(code, String::new()),

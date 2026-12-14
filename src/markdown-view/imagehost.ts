@@ -28,10 +28,10 @@ export const MIME_EXT: Record<string, string> = {
   'image/gif': 'gif',
   'image/webp': 'webp',
   'image/svg+xml': 'svg',
-  'image/bmp': 'bmp',
 };
 
-/** 扩展名 → MIME（右键本地图片引用上传：磁盘读字节无 File.type，按扩展名定 MIME） */
+/** 扩展名 → MIME（右键本地图片引用上传：磁盘读字节无 File.type，按扩展名定 MIME）。
+ *  与 MIME_EXT 同一份名单：BMP 不在名单内，按路径上传时即被拒绝。 */
 const EXT_MIME: Record<string, string> = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -39,7 +39,6 @@ const EXT_MIME: Record<string, string> = {
   gif: 'image/gif',
   webp: 'image/webp',
   svg: 'image/svg+xml',
-  bmp: 'image/bmp',
 };
 
 /** 路径扩展名 → MIME；不支持的非图片扩展返回 null（触发③上传前拒绝） */
@@ -87,6 +86,7 @@ export function imageHostConfigOf(s: Record<string, unknown>): { cfg: ImageHostC
 }
 
 // 自有图床地址判定与预设同源（纯逻辑模块，壳层可静态引用）；对外仍从本模块导出。
+import { publicBaseUrlProblem } from './s3-presets';
 export { isOwnedImageHostUrl } from './s3-presets';
 
 // ── 对象键与公开 URL ──
@@ -115,7 +115,8 @@ export function buildObjectKey(cfg: Pick<ImageHostConfig, 's3Prefix' | 's3NameTe
     .replace(/\{date\}/g, src.date)
     .replace(/\{hash\}/g, src.hash.slice(0, HASH_LEN))
     .replace(/\{name\}/g, sanitizeName(src.name));
-  const prefix = cfg.s3Prefix.replace(/[/\\]+$/, '');
+  // 前缀两侧的斜杠都剥掉：带前导斜杠的前缀不会拼出以 / 开头的键（公开基址后出现双斜杠）
+  const prefix = cfg.s3Prefix.trim().replace(/^[/\\]+|[/\\]+$/g, '');
   const body = prefix ? `${prefix}/${expanded}` : expanded;
   return `${body}.${ext}`;
 }
@@ -243,6 +244,10 @@ export function createUploader(opts: UploaderOpts) {
     if (bytes.byteLength > MAX_UPLOAD_BYTES) {
       throw new UploadError('E6003', `${bytes.byteLength} > ${MAX_UPLOAD_BYTES}`);
     }
+    // 公网基址是必填项（上传结果的地址由它拼出）：为空或不是合法 http(s) 地址时不发起请求，口径同后端
+    if (publicBaseUrlProblem(cfg.publicBaseUrl)) {
+      throw new UploadError('E6001', 'public-base-url');
+    }
     const full = await hashHex(bytes);
     const h12 = full.slice(0, HASH_LEN);
     // 去重必须绑定目的地与命名策略；完整哈希避免短指纹碰撞复用错误对象。
@@ -260,19 +265,23 @@ export function createUploader(opts: UploaderOpts) {
         const key = buildObjectKey(cfg, { date, hash: h12, name: sourceName, mime });
         const b64 = bytesToBase64(bytes);
         let etag: string | null = null;
+        let finalKey = key;
         try {
           const r = (await opts.put({
             key,
             contentBase64: b64,
             contentType: mime,
-          })) as { etag?: string | null };
+          })) as { etag?: string | null; key?: string | null };
           etag = r?.etag ?? null;
+          // 预处理改写了输出格式时（旋转 WebP 摆正转 PNG），后端返回修正后缀的实际对象键：
+          // 公开地址必须指向它，否则链接落在不存在的 .webp 上
+          finalKey = r?.key || key;
         } catch (err) {
           throw new UploadError(errorCodeOf(err), String(err instanceof Error ? err.message : err));
         }
         const outcome: UploadOutcome = {
-          url: buildPublicUrl(cfg.publicBaseUrl, key),
-          key,
+          url: buildPublicUrl(cfg.publicBaseUrl, finalKey),
+          key: finalKey,
           etag,
           deduped: false,
         };

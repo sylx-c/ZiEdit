@@ -13,6 +13,9 @@ export interface MenuEntry {
   action?: string;
   /** 子菜单（`Submenu`：如"Markdown ▸"）；每次父菜单展开时求值，checked/enabled 始终新鲜 */
   children?: () => MenuEntry[];
+  /** 显示条件：每次父菜单展开时求值，为假时整项不出现（路线 B：多格式专属项按活动格式隐身）。
+   *  缺省恒显示。 */
+  when?: () => boolean;
 }
 
 /** 上下文菜单的叶子：文本 + 回调（null = 置灰不可点：模式菜单超限项置灰提示）。 */
@@ -101,6 +104,7 @@ export function buildMenubar(
   const renderEntries = (list: MenuEntry[], host: HTMLElement): void => {
     const grouped = new Map<MenuInlineGroup, string[]>();
     for (const en of list) {
+      if (en.when && !en.when()) continue;
       if (!en.action || !reg.get(en.action)) continue;
       const group = reg.inlineGroupOf(en.action);
       if (!group) continue;
@@ -109,6 +113,7 @@ export function buildMenubar(
     }
     const rendered = new Set<MenuInlineGroup>();
     for (const en of list) {
+      if (en.when && !en.when()) continue;
       const group = en.action ? reg.inlineGroupOf(en.action) : undefined;
       const ids = group ? grouped.get(group) : undefined;
       if (group && ids && ids.length >= 1) {
@@ -119,11 +124,19 @@ export function buildMenubar(
         mkEntry(en, host);
       }
     }
+    // 末项隐身时不在菜单尾部留一条悬空的分隔线
+    const last = host.lastElementChild;
+    if (last?.classList.contains('menu-sep')) last.remove();
   };
 
   /** 单个条目（普通动作或带子菜单的父项）→ 挂到 host */
   const mkEntry = (en: MenuEntry, host: HTMLElement): void => {
+    // 条件项（路线 B）：条件不成立时整项不出现（子菜单与其下动作一并隐身）
+    if (en.when && !en.when()) return;
     if (en.sep) {
+      // 分隔线只分隔可见项：隐身项两侧留下的空档不画线（前面没有可见项、或上一项已是分隔线）
+      const last = host.lastElementChild;
+      if (!last || last.classList.contains('menu-sep')) return;
       const s = document.createElement('div');
       s.className = 'menu-sep';
       host.appendChild(s);

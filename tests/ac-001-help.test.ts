@@ -45,12 +45,12 @@ describe('帮助中心查阅交互', () => {
     expect(shortcutKeys('Alt+ArrowLeft')).toEqual(['Alt', '←']);
   });
 
-  it('说明的12章可用鼠标和键盘查阅，中英文显示完整文案', () => {
+  it('说明的11章可用鼠标和键盘查阅，中英文显示完整文案', () => {
     for (const lang of ['zh-CN', 'en-US'] as const) {
       setLang(lang);
       const mask = openUserGuide(); masks.push(mask);
       const chapters = [...mask.querySelectorAll<HTMLButtonElement>('.guide-chapter')];
-      expect(chapters).toHaveLength(12);
+      expect(chapters).toHaveLength(11);
       for (const chapter of chapters) {
         chapter.click();
         expect(chapter.getAttribute('aria-current')).toBe('true');

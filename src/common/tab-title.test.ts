@@ -24,9 +24,9 @@ it('盘符根 / 文件系统根下的同名文件用所在根消歧；取不到�
   expect(posix.map(tab => tabShownName(tab, posix))).toEqual(['a.txt', 'a.txt (x)']);
 });
 
-it('伪标签（对比 / 草稿 / 尾随台）不参与同名消歧，保持各自的可读显示名', () => {
+it('伪标签（对比 / 草稿）不参与同名消歧，保持各自的可读显示名', () => {
   const pair = (a: string, b: string): string => `compare://${encodeURIComponent(a)}|${encodeURIComponent(b)}`;
-  const open = tabs(pair('C:\\a\\x.md', 'C:\\a\\y.md'), pair('C:\\b\\x.md', 'C:\\b\\y.md'), 'tail://', 'draft://1');
+  const open = tabs(pair('C:\\a\\x.md', 'C:\\a\\y.md'), pair('C:\\b\\x.md', 'C:\\b\\y.md'), 'draft://1');
   const shown = open.map(tab => tabShownName(tab, open));
   expect(shown[0]).toBe('x.md ↔ y.md');
   expect(shown[1]).toBe('x.md ↔ y.md');

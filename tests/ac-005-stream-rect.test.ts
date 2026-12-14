@@ -5,7 +5,7 @@ import { t, tf } from '../src/common/i18n';
 
 function fixture(extra: { onNotice?: (msg: string) => void } = {}) {
   const view = new TextView(document.createElement('div'), 'large.log', {
-    onStatus: () => {}, onScrollPersist: () => {}, onBookmarksChange: () => {}, restoreScroll: 0, ...extra,
+    onStatus: () => {}, onScrollPersist: () => {}, restoreScroll: 0, ...extra,
   });
   const inner = view as unknown as {
     scroller: HTMLDivElement; bar: HTMLDivElement; charW: number; totalLines: number; lines: Map<number, string>;

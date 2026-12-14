@@ -33,11 +33,10 @@ export function comparePair(path: string): [string, string] | null {
   return [safeDecode(rest.slice(0, sep)), safeDecode(rest.slice(sep + 1))];
 }
 
-/** 标签显示名：草稿 / 尾随台 / 对比伪标签各有渲染，真实文件取文件名。 */
+/** 标签显示名：草稿 / 对比伪标签各有渲染，真实文件取文件名。 */
 export function tabDisplayName(tab: { path: string }): string {
   const path = tab.path;
   if (path.startsWith('draft://')) return tf('tab.draft', path.slice('draft://'.length));
-  if (path === 'tail://') return t('tab.tailboard');
   const pair = comparePair(path);
   if (pair) {
     if (isConflictCompare(path)) return `${t('cmp.currentEdit')} ↔ ${pair[1].replace(/\\/g, '/').split('/').pop() ?? ''}`;

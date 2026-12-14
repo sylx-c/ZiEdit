@@ -94,40 +94,32 @@ export interface LegacySettingsMigration {
   settings: {
     mdDefaultMode?: MdDefaultMode;
     mdDefaultModeMigrated?: boolean;
-    mdTableHeaderDark?: boolean;
-    mdTableHeaderDarkMigrated?: boolean;
   };
   shouldPersist: boolean;
 }
 
 /**
  * 旧偏好的一次性迁移（幂等、无副作用）。
- * 早期版本把出厂默认的「源码」当成用户选择写进了设置文件，默认也把「表格使用深色表头」开启落盘——
- * 没有迁移标记的非空配置一律回正为渲染预览 + 柔和表头，并由调用方落盘一次、随之写入标记；
+ * 早期版本把出厂默认的「源码」当成用户选择写进了设置文件——
+ * 没有迁移标记的非空配置一律回正为渲染预览，并由调用方落盘一次、随之写入标记；
  * 标记存在之后就永久尊重用户保存的选择，绝不再覆盖。
  * - 全新安装（空配置）：只在内存里生效，不为此专门写盘；首次保存设置时由设置面板写入标记。
- * - 已带标记但值非法：规范为默认值并落盘，清掉坏值；缺失的表格偏好只归一不写盘。
+ * - 已带标记但值非法：规范为默认值并落盘，清掉坏值。
  */
 export function migrateLegacySettings(raw: Record<string, unknown>): LegacySettingsMigration {
   if (!raw || Object.keys(raw).length === 0) {
     return {
-      settings: { mdDefaultMode: 'preview', mdDefaultModeMigrated: true, mdTableHeaderDark: false, mdTableHeaderDarkMigrated: true },
+      settings: { mdDefaultMode: 'preview', mdDefaultModeMigrated: true },
       shouldPersist: false,
     };
   }
   const mode = normalizeMdDefaultMode(raw.mdDefaultMode);
-  const tableHeaderDark = raw.mdTableHeaderDark === true;
   const modeMigrated = raw.mdDefaultModeMigrated === true;
-  const tableMigrated = raw.mdTableHeaderDarkMigrated === true;
-  // 两条偏好各自判定：标记缺失即执行该条的一次性迁移；已迁移但值非法时只写回坏值。
-  const shouldPersist = !modeMigrated || mode !== raw.mdDefaultMode || !tableMigrated
-    || (raw.mdTableHeaderDark !== undefined && typeof raw.mdTableHeaderDark !== 'boolean');
+  const shouldPersist = !modeMigrated || mode !== raw.mdDefaultMode;
   return {
     settings: {
       mdDefaultMode: modeMigrated ? mode : 'preview',
       mdDefaultModeMigrated: true,
-      mdTableHeaderDark: tableMigrated ? tableHeaderDark : false,
-      mdTableHeaderDarkMigrated: true,
     },
     shouldPersist,
   };

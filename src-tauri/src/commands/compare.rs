@@ -1885,7 +1885,7 @@ mod tests {
         assert_eq!(dl, ["beta"]);
     }
 
-    /// 性能实测：20 万行级 xlsx 与大 docx 的 Office 投影对比打开耗时，
+    /// 性能实测：贴 10MiB 红线的 xlsx 与大 docx 的 Office 投影对比打开耗时，
     /// 与同规模文本对比（hash_lines + diff_hashes）同量级。默认 #[ignore]（语料生成 +
     /// 全量解析为秒级，日常门禁不跑）：
     /// `cargo test --release --manifest-path src-tauri/Cargo.toml office_compare_perf -- --ignored --nocapture`
@@ -1906,14 +1906,31 @@ mod tests {
             (t.elapsed().as_millis(), res)
         };
 
-        // —— 20 万行级 xlsx（1 列，提取文本 ≈9.8MiB，贴 10MiB 红线的最大可行规模；
-        // 2 列即超 OOXML_TEXT_LIMIT 显式哨兵——红线行为，非缺陷）——
-        let xlsx_sheet = |mutate: bool| {
+        // —— 贴 10MiB 红线的 xlsx（1 列单位数取值）——
+        // 记账口径见 xlsx::RecordsBuilder::push：行 Vec 头 + 首格稠密化 + 格 String 头 + 文本。
+        // 64 位下 1 字节取值的单列行 = 24 + 24 + 24 + 1 = 73B，200,000 行仅结构开销就 ≈13.7MiB：
+        // 不是贴红线的可行规模，而是必超限。按口径反推，夹具落在红线内 90% 以上。
+        let row_head = std::mem::size_of::<Vec<String>>();
+        let cell_head = std::mem::size_of::<String>();
+        let bytes_per_row = row_head + 2 * cell_head + 1;
+        let limit = crate::ooxml::TEXT_LIMIT;
+        let budget = |rows: usize| rows * bytes_per_row;
+        let rows: u32 = 135_000;
+        // 夹具预算（上侧断言）：预计记账字节贴近红线且在红线内
+        assert!(
+            budget(rows as usize) >= limit * 9 / 10,
+            "夹具应贴近红线：{}",
+            budget(rows as usize)
+        );
+        assert!(
+            budget(rows as usize) < limit,
+            "夹具不得越线：{}",
+            budget(rows as usize)
+        );
+        let xlsx_sheet = |row_count: u32, mutate: bool| {
             let mut s = String::with_capacity(16 << 20);
             s.push_str("<worksheet><sheetData>");
-            // 单位数取值：逐格 String 记账（24B/格 + 24B/行）× 20 万行 ≈9.8MiB，
-            // 贴 10MiB 红线内——六位数取值即超限（哨兵是红线行为，见收口卡备忘）。
-            for r in 1..=200_000u32 {
+            for r in 1..=row_count {
                 let v = if mutate && r == 100_000 { 9u32 } else { r % 10 };
                 s.push_str(&format!(
                     "<row r='{r}'><c r='A{r}' t='n'><v>{v}</v></c></row>"
@@ -1941,7 +1958,7 @@ mod tests {
                 "<Relationships><Relationship Id='r1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet' Target='worksheets/sheet1.xml'/></Relationships>",
             ),
         ];
-        let plain = xlsx_sheet(false);
+        let plain = xlsx_sheet(rows, false);
         let big = crate::ooxml::fixture(
             &[
                 xlsx_meta[0],
@@ -1958,10 +1975,10 @@ mod tests {
         std::fs::copy(&big, &twin).unwrap();
         let twin = twin.to_string_lossy().into_owned();
         let (ms, same) = run(&big, &twin, Some(OfficeKind::Xlsx), Some(OfficeKind::Xlsx));
-        println!("perf: xlsx 200k rows same-content compare_open = {ms}ms");
+        println!("perf: xlsx {rows} rows same-content compare_open = {ms}ms");
         assert!(same.blocks.iter().all(|b| b.kind == "equal"));
-        assert_eq!(same.meta_a.lines, 200_001); // sheet 头 + 20 万数据行
-        let mutated = xlsx_sheet(true);
+        assert_eq!(same.meta_a.lines, u64::from(rows) + 1); // sheet 头 + 数据行
+        let mutated = xlsx_sheet(rows, true);
         let big2 = crate::ooxml::fixture(
             &[
                 xlsx_meta[0],
@@ -1973,10 +1990,46 @@ mod tests {
             "perf-200k-mut.xlsx",
         );
         let (ms2, diff) = run(&big, &big2, Some(OfficeKind::Xlsx), Some(OfficeKind::Xlsx));
-        println!("perf: xlsx 200k rows one-cell-change compare_open = {ms2}ms");
+        println!("perf: xlsx {rows} rows one-cell-change compare_open = {ms2}ms");
         let replaces: Vec<_> = diff.blocks.iter().filter(|b| b.kind == "replace").collect();
         assert_eq!(replaces.len(), 1, "改一格恰好一处，got {:?}", diff.blocks);
         assert_eq!((replaces[0].a_start, replaces[0].a_end), (100_001, 100_001));
+
+        // 夹具预算（下侧断言）：按口径再多一行即越线，同一夹具必须命中显式哨兵（绝不静默截断）
+        let over_rows = (limit / bytes_per_row) as u32 + 1;
+        assert!(
+            budget(over_rows as usize) > limit,
+            "越线夹具必须真的越线：{}",
+            budget(over_rows as usize)
+        );
+        let over = crate::ooxml::fixture(
+            &[
+                xlsx_meta[0],
+                xlsx_meta[1],
+                xlsx_meta[2],
+                xlsx_meta[3],
+                ("xl/worksheets/sheet1.xml", &xlsx_sheet(over_rows, false)),
+            ],
+            "perf-over-limit.xlsx",
+        );
+        let over_state =
+            compare::input_state(std::path::Path::new(&big), std::path::Path::new(&over)).unwrap();
+        let err = compare_open_office(
+            &registry,
+            &big,
+            &over,
+            Some(OfficeKind::Xlsx),
+            Some(OfficeKind::Xlsx),
+            over_state,
+            false,
+            false,
+        )
+        .err()
+        .expect("越线夹具必须被显式拒绝");
+        assert!(
+            err.to_string().contains("OOXML_TEXT_LIMIT"),
+            "越线哨兵，got {err}"
+        );
 
         // —— 大 docx（12 万段 × ~40 字符 ≈7.7MiB 提取文本）——
         let docx_xml = |mutate: bool| {

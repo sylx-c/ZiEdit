@@ -7,7 +7,7 @@ import { t, tf } from '../src/common/i18n';
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); shell.editReadyView = false; });
 it('恢复会话后拉取 CLI 文件，新增文件不会被恢复覆盖', async () => {
   vi.useFakeTimers();
-  vi.mocked(loadSession).mockResolvedValueOnce({ tabs: [{ path: 'C:\\old.txt', route: 'text', language: null, scroll: 0, bookmarks: [] }], activeIndex: 0 });
+  vi.mocked(loadSession).mockResolvedValueOnce({ tabs: [{ path: 'C:\\old.txt', route: 'text', language: null, scroll: 0 }], activeIndex: 0 });
   vi.mocked(cliTakePending).mockResolvedValueOnce(['C:\\new.txt']);
   await startShell();
   expect(tabNames()).toEqual(['old.txt', 'new.txt']);

@@ -19,6 +19,8 @@
 /* box-sizing:border-box：--md-prose-max 表示正文栏的外宽（含左右内边距），「100%」一档才不会连同内边距一起溢出。 */
 .md-prose{outline:none;box-sizing:border-box;max-width:var(--md-prose-max,800px);margin:0 auto;padding:32px 48px 96px;
   font-size:var(--md-fs-pm,15px);line-height:1.7;color:var(--fg);overflow-wrap:break-word;
+  /* 中英文混排靠行盒自身的 1.7 行高留出呼吸；显式 pre-wrap 让软换行按原文断行（ProseMirror 要求正文容器声明 white-space） */
+  white-space:pre-wrap;
   /* 代码块双态（静态 <pre> 与内嵌 CM）共用的排版令牌：字号随正文联动，行高锁整像素，
      内边距与底栏高度也只从这里取——两态不再各自写死数值。 */
   --md-code-fs:calc(var(--md-fs-pm,15px) * 13 / 15);
@@ -57,6 +59,24 @@
 .md-prose [data-callout="important"]{--callout-color:var(--c-violet)}
 .md-prose [data-callout="warning"]{--callout-color:var(--c-amber)}
 .md-prose [data-callout="caution"]{--callout-color:var(--c-red)}
+/* 扩展类型按语义归入五类配色（图标同归入的那一类）：类型名仍写在 data-callout 上，便于按类型再自定义。 */
+.md-prose :where([data-callout="info"],[data-callout="abstract"],[data-callout="summary"],[data-callout="quote"],[data-callout="cite"],[data-callout="example"],[data-callout="snippet"]){--callout-color:var(--c-blue)}
+.md-prose :where([data-callout="success"],[data-callout="done"],[data-callout="check"],[data-callout="todo"],[data-callout="help"],[data-callout="hint"]){--callout-color:var(--c-green)}
+.md-prose :where([data-callout="question"],[data-callout="faq"],[data-callout="pin"]){--callout-color:var(--c-violet)}
+.md-prose :where([data-callout="warn"],[data-callout="attention"],[data-callout="hazard"]){--callout-color:var(--c-amber)}
+.md-prose :where([data-callout="bug"],[data-callout="error"],[data-callout="failure"],[data-callout="fail"],[data-callout="danger"]){--callout-color:var(--c-red)}
+/* 自定义标题：标题用正文色，后面跟一枚小号类型名；折叠按钮贴标题行右端，只切换展示、不进文档 */
+.md-prose .md-callout-title .md-callout-label.is-custom{color:var(--fg)}
+.md-prose .md-callout-title .md-callout-kind{color:var(--callout-color);font:11px var(--mono);letter-spacing:.02em}
+.md-prose .md-callout-title .md-callout-kind:empty{display:none}
+.md-prose .md-callout-title .md-callout-fold{display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;margin-left:auto;padding:0;border:0;border-radius:4px;background:transparent;color:var(--callout-color);cursor:pointer}
+.md-prose .md-callout-title .md-callout-fold[hidden]{display:none}
+.md-prose .md-callout-title .md-callout-fold:hover{background:var(--hover)}
+.md-prose .md-callout-title .md-callout-fold:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.md-prose .md-callout-title .md-callout-fold svg{width:12px;height:12px;transition:transform .12s ease}
+.md-prose .md-callout.md-callout-folded .md-callout-fold svg{transform:rotate(-90deg)}
+.md-prose .md-callout.md-callout-folded > .md-callout-body{display:none}
+.md-prose .md-callout.md-callout-folded{padding-bottom:4px}
 /* ── YAML 元信息卡片：一行摘要（键数与前几个键）+ 原文；可编辑形态下点原文就地改写 ── */
 .md-prose [data-front-matter]{margin:0 0 18px;padding:8px 12px;border:1px solid var(--border);border-radius:5px;
   background:var(--surface-2);color:var(--muted);font-size:.85em}
@@ -141,13 +161,10 @@
    超宽表格仍撑宽 tbody、由外层 table 平滑横滚，页面不横溢（ProseMirror 恒输出 table > tbody）。 */
 .md-prose table > tbody{display:table;width:100%;border-collapse:collapse}
 .md-prose :is(th,td){border:1px solid var(--md-table-border);padding:8px 13px;vertical-align:top;min-width:48px;position:relative}
-/* 表头配色两态：缺省为柔和浅色表头；文档根元素带 md-table-head-dark（设置「表格使用深色表头」显式开启）
-   时为深色底、浅色字。令牌在主题层定义，.md-prose 开头的规则不得出现十六进制颜色。 */
-:root{--md-table-head-dark:#2e3035;--md-table-head-ink:#fff}
+/* 表头恒为随主题的柔和浅色底；令牌在主题层定义，.md-prose 开头的规则不得出现十六进制颜色。 */
 .md-prose th{background:var(--md-table-head-bg);font-weight:600;text-align:left}
 /* 奇数行温和分层；表头行由 th 规则单独铺底。 */
 .md-prose tbody tr:nth-child(odd) > td{background:var(--md-table-stripe-bg)}
-.md-table-head-dark .md-prose th{background:var(--md-table-head-dark);background:color-mix(in srgb,var(--fg) 8%,var(--md-table-head-dark));color:var(--md-table-head-ink);color:color-mix(in srgb,var(--md-table-head-ink) 90%,var(--bg))}
 .md-prose :is(th,td) > :first-child{margin-top:0}
 .md-prose :is(th,td) > :last-child{margin-bottom:0}
 .md-prose :is(th,td) p{margin:0.2em 0}

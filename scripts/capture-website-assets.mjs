@@ -270,8 +270,15 @@ async function nativeCapture() {
           // Close stale tabs one at a time, looking the next one up again after every click: once one of two same-name
           // tabs is gone the other loses its "(parent directory)" suffix, so a list taken up front goes stale.
           // Find and click in the same evaluation so the lookup never runs against a renamed tab.
+          // A tab is stale when its base name is not one of this locale's samples, or when it is a leftover copy of a
+          // sample that still carries a "(parent directory)" suffix from an interrupted earlier capture: such copies
+          // are redundant once an exact-named tab exists, and while several copies share a base name all but one go.
           for (let guard = 0; guard < 30; guard++) {
-            const closed = await cdp.evaluate(`(()=>{const stale=[...document.querySelectorAll('#tabbar .tab')].find(e=>!${JSON.stringify(sampleSet)}.includes((e.querySelector('.tab-name')?.textContent??'').replace(/ \\([^()]*\\)$/,'')));const button=stale?.querySelector('.tab-close');if(!button)return false;button.click();return true;})()`);
+            const closed = await cdp.evaluate(`(()=>{const base=e=>(e.querySelector('.tab-name')?.textContent??'').replace(/ \\([^()]*\\)$/,'');const tabs=[...document.querySelectorAll('#tabbar .tab')];const keep=${JSON.stringify(sampleSet)};
+              const copies=new Map();for(const e of tabs){const name=base(e);copies.set(name,(copies.get(name)??0)+1);}
+              const stale=tabs.find(e=>{const name=base(e);const text=e.querySelector('.tab-name')?.textContent??'';if(!keep.includes(name))return true;
+                return text!==name&&(copies.get(name)>1||tabs.some(other=>other!==e&&other.querySelector('.tab-name')?.textContent===name));});
+              const button=stale?.querySelector('.tab-close');if(!button)return false;button.click();return true;})()`);
             if (!closed) break;
             await pause(200);
           }

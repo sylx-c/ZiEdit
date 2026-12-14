@@ -71,6 +71,9 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "typecheck:test": "tsc -p tsconfig.test.json --noEmit",
     "lint": "biome lint src tests scripts",
+    "lint:baseline": "node scripts/check-lint-baseline.mjs",
+    "lint:baseline:update": "node scripts/check-lint-baseline.mjs --update",
+    "lint:gate": "npm run lint && npm run lint:baseline",
     "gate:plan": "node tests/gates/run-impacted.mjs --dry-run",
     "gate:changed": "node tests/gates/run-impacted.mjs",
     "gate:changed:full-unit": "node tests/gates/run-impacted.mjs --full-unit",
@@ -78,5 +81,5 @@
     "license:dist": "node scripts/verify-license-compliance.mjs --dist"
   },
   "type": "module",
-  "version": "1.0.1"
+  "version": "1.0.2"
 }

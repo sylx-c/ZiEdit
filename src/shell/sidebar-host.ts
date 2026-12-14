@@ -7,7 +7,7 @@
  * 依赖方向：app → sidebar-host → shell/sidebar、file-tree、shell/outline；不 import 其它壳层模块。状态一律经 ctx 注入的活绑定。
  */
 import { FileTree, type TreeRoot } from '../file-tree/tree';
-import { favoritesGroupAdd, favoritesGroupRemove, favoritesList, favoritesMove, favoritesToggle, recentClear, recentList, recentRemove, watchDirs, type TabState, type Settings } from '../common/ipc';
+import { favoritesGroupAdd, favoritesGroupRemove, favoritesList, favoritesMove, favoritesToggle, recentClear, recentList, recentRemove, watchDirs, type FavGroupView, type FavoritesView, type RecentEntry, type TabState, type Settings } from '../common/ipc';
 import { mountOutlineRows } from './outline';
 import { dlgConfirm, dlgPrompt, flash, type PaletteFileItem, type PaletteFileSource, type CtxMenuItem, type ActionRegistry } from './chrome';
 import { SidebarCtl, type RecentItem, type SidebarOpts } from './sidebar';
@@ -64,6 +64,50 @@ export interface SidebarHostCtx {
 // ---- ctx 类型结束 ----
 const MAX_WATCH_DIRS = 16;
 
+/** 最近 / 收藏列表返回体的形状诊断：刷新在启动、打开、保存、聚焦时都会触发，同一个坏形状只记一次，不刷屏。 */
+const reportedListShapes = new Set<string>();
+function reportListShape(list: 'recents' | 'favorites', shape: string): void {
+  const key = `${list}:${shape}`;
+  if (reportedListShapes.has(key)) return;
+  reportedListShapes.add(key);
+  console.warn('list_shape', key);
+}
+
+/** favorites_list 返回体的运行时形状归一化（契约 `{ items, groups }`）。后端异常或替身失配时可能拿到
+ *  数组 / null / 缺字段：整体不符归一成安全空集，单条残缺只剪掉坏条目；侧栏保持可用（空态），
+ *  不让一次刷新拖垮启动。 */
+export function normalizeFavorites(raw: unknown): FavoritesView {
+  const kind = (value: unknown): string => (Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value);
+  const isEntry = (value: unknown): value is RecentEntry => {
+    if (!value || typeof value !== 'object') return false;
+    const { path, isDir } = value as Record<string, unknown>;
+    return typeof path === 'string' && typeof isDir === 'boolean';
+  };
+  const isGroup = (value: unknown): value is FavGroupView => {
+    if (!value || typeof value !== 'object') return false;
+    const { name, items } = value as Record<string, unknown>;
+    return typeof name === 'string' && Array.isArray(items);
+  };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    reportListShape('favorites', `root:${kind(raw)}`);
+    return { items: [], groups: [] };
+  }
+  const { items, groups } = raw as Partial<FavoritesView>;
+  if (!Array.isArray(items) || !Array.isArray(groups)) {
+    reportListShape('favorites', `items:${kind(items)} groups:${kind(groups)}`);
+    return { items: [], groups: [] };
+  }
+  const safeItems = items.filter(isEntry);
+  const safeGroups = groups.filter(isGroup).map(group => ({ name: group.name, items: group.items.filter(isEntry) }));
+  const memberCount = (list: readonly { items: readonly unknown[] }[]): number =>
+    list.reduce((sum, group) => sum + group.items.length, 0);
+  const pruned = safeItems.length !== items.length || safeGroups.length !== groups.length
+    || memberCount(safeGroups) !== memberCount(groups);
+  if (pruned) reportListShape('favorites', 'malformed-entries');
+  // 契约形状原样使用；只有剪掉过坏条目才换新数组
+  return pruned ? { items: safeItems, groups: safeGroups } : { items, groups };
+}
+
 export function createSidebarHost(ctx: SidebarHostCtx) {
   const outlineAvailable = () => {
     const reader = readerNavigationOf(ctx.currentView);
@@ -94,7 +138,6 @@ export function createSidebarHost(ctx: SidebarHostCtx) {
 
   const sidebarOpts: SidebarOpts = {
     outlineAvailable,
-    tabsAll: () => document.documentElement.classList.contains('ui-sb-tabs-all'),
     renderOutline: host => void renderOutlineInto(host),
     onOpenPath: (path, isDir) => void ctx.openPath(path, undefined, isDir),
     // 返回上级 / 关闭文件夹：树根为显式打开的文件夹时关闭它，在其子目录时上行为父目录
@@ -295,8 +338,11 @@ export function createSidebarHost(ctx: SidebarHostCtx) {
   }
   async function refreshRecents(): Promise<void> {
     try {
-      const [recents, favs] = await Promise.all([recentList(), favoritesList()]);
-      const recentItems: RecentItem[] = recents.map(r => ({ path: r.path, isDir: r.isDir }));
+      const [recentListRaw, favoritesRaw] = await Promise.all([recentList(), favoritesList()]);
+      const favs = normalizeFavorites(favoritesRaw);
+      // 最近列表同为契约形状兜底：非数组按空处理（侧栏显示空态，而不是在 map 上抛错）
+      if (!Array.isArray(recentListRaw)) reportListShape('recents', `root:${typeof recentListRaw}`);
+      const recentItems: RecentItem[] = (Array.isArray(recentListRaw) ? recentListRaw : []).map(r => ({ path: r.path, isDir: r.isDir }));
       const favFlat: RecentItem[] = [
         ...favs.items.map(f => ({ path: f.path, isDir: f.isDir })),
         ...favs.groups.flatMap(g => g.items.map(f => ({ path: f.path, isDir: f.isDir }))),
@@ -449,6 +495,5 @@ export function createSidebarHost(ctx: SidebarHostCtx) {
   return {
     scheduleBufferOutline, renderOutlineInto, updateOutlineCur, syncPmOutlineCurrent, schedulePmOutline, outlineJump,
     refreshRecents, paletteFileSource, mountSidebar, rebuildTree, refreshDirs, refreshOnFocus, syncWatchSet, dispose,
-    refreshTabsMode: () => ctx.sidebarCtl?.refreshTabsMode(),
   };
 }

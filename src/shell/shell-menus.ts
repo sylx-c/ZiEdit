@@ -33,7 +33,7 @@ import { dlgAlert, dlgConfirm, dlgPrompt, flash, overlayDialog, dlgPromptWithFor
 import { errorText, t as $t, tf as $tf } from '../common/i18n';
 
 import { normLocal, dirOf, joinPath } from '../common/paths';
-import type { HeaderLayoutMode, Settings } from '../common/ipc';
+import type { Settings } from '../common/ipc';
 
 import { createPathActions } from './path-actions';
 import type { CsvContextAction, CsvView as CsvViewT } from '../csv-view/table';
@@ -89,8 +89,6 @@ export interface ShellMenusCtx {
   runSourceMdFormat: (v: EditViewT, cmd: MdFormatCmd) => void;
   /** 动作注册表：状态栏的 Markdown 形态菜单与渲染面右键的「查找」经它执行，可用性与原因同源。 */
   reg: ActionRegistry;
-  /** 窗口头部布局的唯一写入口：「视图 → 外观」两个单选项经它落到同一份设置与根节点更新。 */
-  setHeaderLayout: (mode: HeaderLayoutMode) => void;
   setMode: (tab: TabState, m: ViewMode) => void;
   store: TabStore;
   trashTreePath: (path: string) => void;
@@ -101,20 +99,6 @@ export interface ShellMenusCtx {
 // ---- ctx 类型结束 ----
 export function createShellMenus(ctx: ShellMenusCtx) {
   return {
-    /** 「视图 → 外观」里的两项头部布局单选：勾选态读同一份设置，执行走 ctx.setHeaderLayout。
-     *  须在动作注册表建好后调用（app.ts 在 createActionRegistry 之后）。 */
-    registerHeaderLayoutActions(): void {
-      const add = (id: string, mode: HeaderLayoutMode): void => {
-        ctx.reg.add({
-          id, group: 'view',
-          label: mode === 'classic' ? 'act.headerLayoutClassic' : 'act.headerLayoutCompact',
-          checked: () => ctx.settings.headerLayout === mode,
-          run: () => ctx.setHeaderLayout(mode),
-        });
-      };
-      add('view.headerLayoutCompact', 'compact');
-      add('view.headerLayoutClassic', 'classic');
-    },
     textViewMenu: function textViewMenu(_tab: TabState, x: number, y: number): void {
       const sel = document.getSelection()?.toString() ?? '';
       const items: CtxMenuItem[] = [];

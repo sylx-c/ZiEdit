@@ -54,6 +54,11 @@ export default defineConfig(() => ({
     // 只在 CI 把上限放宽到 60 秒——真正的挂起照样会失败，用例的断言一条不变
     testTimeout: process.env.CI ? 60_000 : 15000,
     setupFiles: ["tests/setup.ts"],
+    // vmThreads 的外部依赖链接竞态：两个首次求值的内联模块并发链接同一个外部依赖（如 @codemirror/state）时，
+    // 其中一方会在该 vm 模块仍处于 linking 的窗口取命名空间，抛 ERR_VM_MODULE_STATUS / ERR_VM_MODULE_LINK_FAILURE
+    // ——表现为「View companion bindings failed to load」，撤销深度 / Markdown 格式命令 / 图片模块停在占位实现。
+    // CodeMirror / Lezer 系列改为内联，由模块运行器统一链接与缓存，不再走外部 vm 模块。
+    server: { deps: { inline: [/@codemirror\//, /@lezer\//] } },
     // 仅放行 styles.css 的 ?raw 原文读取（spacing-contract 契约绑定测试）；
     // 其余 CSS 导入仍按默认置空，不影响既有测试。
     css: { include: [/styles\.css\?raw/] },

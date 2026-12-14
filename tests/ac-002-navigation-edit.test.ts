@@ -12,18 +12,16 @@ vi.mock('../src/common/ipc', () => ({
 }));
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 
-async function editor(bookmarks: number[] = []) {
-  const saved: number[][] = [];
+async function editor() {
   let ready!: () => void;
   const gate = new Promise<void>(resolve => { ready = resolve; });
   const v = new EditView(document.createElement('div'), {
     path: 'audit.txt', language: null, encoding: 'UTF-8',
     initialDoc: Array.from({ length: 50 }, (_, n) => `line ${n + 1}`).join('\n'),
-    restoreBookmarks: bookmarks, onBookmarksChange: (_, values) => saved.push(values),
     onStatus: () => {}, onSaveAsNeeded: () => {}, onSaved: () => {}, onReady: ready,
   });
   await gate;
-  return { v, saved, line: () => v.view.state.doc.lineAt(v.view.state.selection.main.head).number };
+  return { v, line: () => v.view.state.doc.lineAt(v.view.state.selection.main.head).number };
 }
 
 describe('002 编辑面导航回归', () => {
@@ -58,19 +56,6 @@ describe('002 编辑面导航回归', () => {
     host.firstElementChild!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, ctrlKey: true, deltaY: 100 }));
     expect(menu).toHaveBeenCalledTimes(1);
     expect(font).not.toHaveBeenCalled();
-  });
-  it('书签随插入映射，下一书签环绕并持久化', async () => {
-    const { v, saved, line } = await editor([10, 30]);
-    v.goToLine(15);
-    v.nextBookmark();
-    expect(line()).toBe(30);
-    v.view.dispatch({ changes: { from: 0, insert: 'new\n' } });
-    expect(saved[saved.length - 1]).toEqual([11, 31]);
-    v.nextBookmark();
-    expect(line()).toBe(11);
-    v.toggleBookmark();
-    expect(saved[saved.length - 1]).toEqual([31]);
-    v.destroy();
   });
   it('跳行前后退、编辑位置映射和分支历史', async () => {
     const { v, line } = await editor();

@@ -180,6 +180,46 @@ html[lang="en"] .hero h1 { font-size: clamp(32px, 4.2vw, 48px); letter-spacing: 
 .shot img { width: 100%; height: auto; aspect-ratio: 1280 / 832; }
 .shot figcaption { margin-top: 14px; color: var(--faint); font-size: 13px; text-align: center; }
 
+/* Hero 眉标与工程指标带 */
+.hero-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  margin-bottom: 18px; padding: 5px 14px;
+  border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface);
+  color: var(--muted); font: 500 12.5px/1.6 var(--mono); letter-spacing: .02em;
+}
+.metrics-band {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 12px 48px;
+  margin: 36px auto 0; padding-top: 24px; max-width: 880px;
+  border-top: 1px solid var(--line);
+}
+.metrics-band li { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.metrics-band strong { font: 500 20px/1.2 var(--mono); font-variant-numeric: tabular-nums; color: var(--ink); }
+.metrics-band span { color: var(--muted); font-size: 12.5px; }
+
+/* 六套皮肤轻量色彩预览 */
+.skin-strip {
+  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px;
+  margin-top: 28px;
+}
+.skin-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 7px;
+  padding: 14px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+  box-shadow: 0 1px 2px rgb(20 22 20 / .02);
+}
+.skin-card strong { font-size: 13.5px; font-weight: 600; }
+.skin-tag { color: var(--faint); font-size: 11.5px; }
+.skin-swatches { display: flex; gap: 5px; }
+.skin-swatches i { width: 16px; height: 16px; border-radius: 5px; border: 1px solid rgb(20 22 20 / .14); }
+.sw-bg { background: var(--skin-bg); }
+.sw-chrome { background: var(--skin-chrome); }
+.sw-accent { background: var(--skin-accent); }
+.skin-paper { --skin-bg: oklch(1 0 0); --skin-chrome: oklch(0.985 0.001 106.4); --skin-accent: oklch(0.374 0.009 67.6); }
+.skin-warm { --skin-bg: oklch(0.996 0.003 240); --skin-chrome: oklch(0.968 0.008 242); --skin-accent: oklch(0.47 0.125 258); }
+.skin-classic { --skin-bg: oklch(0.978 0.011 82); --skin-chrome: oklch(0.952 0.015 80); --skin-accent: oklch(0.46 0.095 48); }
+.skin-graphite { --skin-bg: oklch(0.205 0.018 258); --skin-chrome: oklch(0.238 0.02 258); --skin-accent: oklch(0.8 0.1 215); }
+.skin-black { --skin-bg: oklch(0.178 0.004 286); --skin-chrome: oklch(0.214 0.004 286.1); --skin-accent: oklch(0.791 0.033 196.5); }
+.skin-pine { --skin-bg: oklch(0.216 0.006 56); --skin-chrome: oklch(0.256 0.007 48.4); --skin-accent: oklch(0.756 0.11 78.2); }
+
 /* 区块标题 */
 .section { padding-top: 120px; }
 .section-header { max-width: 640px; }
@@ -256,6 +296,26 @@ html[lang="en"] .section h2, html[lang="en"] .privacy h2 { letter-spacing: -.02e
 }
 .privacy-item p { margin-top: 10px; color: #a3a7a0; font-size: 14px; line-height: 1.8; }
 
+/* 暗色架构分层 */
+.arch-stack { display: flex; flex-direction: column; gap: 0; margin-top: 36px; max-width: 760px; }
+.arch-layer {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 18px 22px; border: 1px solid var(--dark-line); border-radius: 10px;
+  background: rgb(255 255 255 / .04);
+}
+.arch-layer strong { font-size: 15px; font-weight: 600; }
+.arch-layer span { color: #a3a7a0; font-size: 13px; line-height: 1.7; }
+.arch-link {
+  align-self: center; margin: 10px 0; padding: 4px 14px;
+  border-radius: 999px; border: 1px solid var(--dark-line);
+  color: #a3a7a0; font-size: 12px;
+}
+
+/* 浅色生态模块复用网格 */
+.privacy-grid--light { border-top: 1px solid var(--line-strong); margin-top: 0; padding-top: 32px; }
+.privacy-grid--light .privacy-item h3::before { background: var(--ink); opacity: .5; }
+.privacy-grid--light .privacy-item p { color: var(--muted); }
+
 /* 下载 */
 .download {
   display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.2fr);
@@ -299,6 +359,7 @@ html[lang="en"] .section h2, html[lang="en"] .privacy h2 { letter-spacing: -.02e
 .footer-bottom a:hover { color: var(--ink); }
 
 @media (max-width: 1024px) {
+  .skin-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .pillar-grid { grid-template-columns: 1fr; gap: 32px; }
   .format-groups { grid-template-columns: 1fr; }
   .privacy-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -335,6 +396,9 @@ html[lang="en"] .section h2, html[lang="en"] .privacy h2 { letter-spacing: -.02e
   .format-group-head, .format-table li { padding-inline: 18px; }
   .format-table li { flex-direction: column; align-items: flex-start; gap: 6px; }
   .format-table code { text-align: left; }
+  .skin-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .metrics-band { gap: 10px 28px; }
+  .arch-layer { padding: 14px 16px; }
   .privacy { margin-top: 84px; padding: 64px 0; }
   .privacy-grid { grid-template-columns: 1fr; gap: 28px; margin-top: 28px; padding-top: 28px; }
   .download { padding-bottom: 84px; }

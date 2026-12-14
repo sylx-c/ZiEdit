@@ -19,7 +19,7 @@ it('PDF 标签会话往返不变，回退不重检测且语言保持 Pdf', () =>
   expect(restored.active()?.route).toBe('pdf'); restored.setRoute('C:\\a.pdf', 'text');
   expect(restored.active()?.language).toBe('Pdf');
 });
-it('恢复 PDF 先授权后 mount 并隐藏尺子；回退走 TextView 且不重检测', async () => {
+it('恢复 PDF 先授权后 mount；回退走 TextView 且不重检测', async () => {
   vi.useFakeTimers();
   vi.mocked(loadSession).mockResolvedValueOnce({ tabs: [{ path: 'C:\\a.pdf', route: 'pdf', language: 'Pdf', scroll: 0 }], activeIndex: 0 });
   await startShell(); await settle();
@@ -27,11 +27,7 @@ it('恢复 PDF 先授权后 mount 并隐藏尺子；回退走 TextView 且不重
   expect(pdf.mount).toHaveBeenCalled();
   expect(pdf.text).not.toHaveBeenCalled();
   expect(vi.mocked(zassetAllow).mock.invocationCallOrder[0]).toBeLessThan(pdf.mount.mock.invocationCallOrder[0]!);
-  const ruler = document.createElement('div'); ruler.className = 'ruler'; document.body.append(ruler);
-  // 008 FR-016/019：右轨容器的显隐改由右轨宿主按「是否被占有」判定，applyRulerVisible 不再枚举。
-  // 原先这里对右轨显隐的断言已迁到 tests/rail-ownership.test.ts（US1 关闭标签、US4 不实现协议的视图）。
-  shell.actions.run('view.toggleRuler'); await settle();
-  expect(ruler.style.display).toBe('none');
+  // 008 FR-016/019：右轨容器的显隐由右轨宿主按「是否被占有」判定（见 tests/rail-ownership.test.ts）。
   const detected = vi.mocked(openFile).mock.calls.length;
   pdf.fallback!('C:\\a.pdf'); await settle();
   expect(pdf.destroy).toHaveBeenCalled();

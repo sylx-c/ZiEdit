@@ -81,7 +81,7 @@ describe('标签右键重命名', () => {
     await startShell();
     for (const path of ['draft://1', 'compare://a|b', 'tail://']) {
       document.querySelector('.ctx-menu')?.remove();
-      shell.store.open({ path, route: 'text', language: null, scroll: 0, bookmarks: [] });
+      shell.store.open({ path, route: 'text', language: null, scroll: 0 });
       await settle();
       const el = [...document.querySelectorAll('.tab')].find(node => node.classList.contains('active'));
       if (!(el instanceof HTMLElement)) throw new Error(`Missing virtual tab ${path}`);
@@ -97,7 +97,7 @@ describe('标签右键重命名', () => {
     vi.useFakeTimers();
     await startShell();
     await openTab('C:\\notes');
-    shell.store.open({ path: 'C:\\notes\\child.txt', route: 'text', language: 'Text', scroll: 0, bookmarks: [] });
+    shell.store.open({ path: 'C:\\notes\\child.txt', route: 'text', language: 'Text', scroll: 0 });
     await settle();
     tabEl('notes').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
     clickText('.ctx-menu > div', t('ctx.rename'));

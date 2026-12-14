@@ -8,7 +8,7 @@ import type { CalloutType } from './markdown-rules';
 import type { MdFormatCmd } from '../mdformat';
 import { markdownSchema as schema } from './schema';
 import { writeMarkdown } from './markdown-writer';
-import { calloutTypeOf } from './nodeviews/callout';
+import { calloutNameOf } from './nodeviews/callout';
 import { insertTable } from './nodeviews/table';
 
 /** 选区所在文字块的标题级别：普通段落为 0，其它文字块（代码块等）为 -1。 */
@@ -36,12 +36,16 @@ function calloutCommand(type: CalloutType): Command {
       if (current.type !== schema.nodes.callout) continue;
       if (!dispatch) return true;
       const at = $from.before(depth);
-      if (calloutTypeOf(current.attrs.type) !== type) {
+      // 按类型名本身比较：扩展类型（如 SUCCESS）上选 NOTE 是「改成 NOTE」，不是「再按一次解除」
+      if (calloutNameOf(current.attrs.type) !== type) {
         dispatch(state.tr.setNodeMarkup(at, undefined, { ...current.attrs, type }).scrollIntoView());
         return true;
       }
-      // 解除：内容原样提到提示块所在的位置（放不下时不动文档）
-      const tr = state.tr.replaceWith(at, at + current.nodeSize, current.content);
+      // 解除：内容原样提到提示块所在的位置（放不下时不动文档）。自定义标题不是正文，解除前先落成一段正文，不随属性一起丢掉
+      const inner: ProseMirrorNode[] = [];
+      if (String(current.attrs.title ?? '') !== '') inner.push(schema.nodes.paragraph.create(null, schema.text(String(current.attrs.title))));
+      for (let index = 0; index < current.childCount; index++) inner.push(current.child(index));
+      const tr = state.tr.replaceWith(at, at + current.nodeSize, inner);
       if (tr.docChanged) dispatch(tr.scrollIntoView());
       return tr.docChanged;
     }

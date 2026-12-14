@@ -84,8 +84,7 @@ describe('rendered modes', () => {
 });
 
 describe('legacy settings migration', () => {
-  // 两条偏好各自带迁移标记；全新安装/老配置都先落到渲染预览 + 柔和表头。
-  const preview = { mdDefaultMode: 'preview', mdDefaultModeMigrated: true, mdTableHeaderDark: false, mdTableHeaderDarkMigrated: true };
+  const preview = { mdDefaultMode: 'preview', mdDefaultModeMigrated: true };
 
   it('fresh install: the preview applies in memory and nothing is written to disk for it', () => {
     expect(migrateLegacySettings({})).toEqual({ settings: preview, shouldPersist: false });
@@ -97,12 +96,12 @@ describe('legacy settings migration', () => {
   });
 
   it.each(['source', 'ir', 'preview'] as const)('migrated config keeps the chosen mode (%s) and is never rewritten', mode => {
-    const raw = { mdDefaultMode: mode, mdDefaultModeMigrated: true, mdTableHeaderDark: true, mdTableHeaderDarkMigrated: true };
+    const raw = { mdDefaultMode: mode, mdDefaultModeMigrated: true };
     expect(migrateLegacySettings(raw)).toEqual({ settings: { ...raw }, shouldPersist: false });
   });
 
   it('migrated config holding an invalid value is normalised to the preview and persisted', () => {
-    const raw = { mdDefaultMode: 'split', mdDefaultModeMigrated: true, mdTableHeaderDark: false, mdTableHeaderDarkMigrated: true };
+    const raw = { mdDefaultMode: 'split', mdDefaultModeMigrated: true };
     expect(migrateLegacySettings(raw)).toEqual({ settings: preview, shouldPersist: true });
   });
 
@@ -111,47 +110,6 @@ describe('legacy settings migration', () => {
     const once = migrateLegacySettings(raw);
     expect(migrateLegacySettings(once.settings as Record<string, unknown>)).toEqual({ settings: once.settings, shouldPersist: false });
     expect(raw).toEqual({ mdDefaultMode: 'source', theme: 'paper' });
-  });
-});
-
-describe('table header preference migration', () => {
-  const modeMigrated = { mdDefaultMode: 'preview', mdDefaultModeMigrated: true };
-  const tableMigrated = { mdTableHeaderDark: false, mdTableHeaderDarkMigrated: true };
-
-  it.each([
-    ['missing', {}],
-    ['previously enabled', { mdTableHeaderDark: true }],
-    ['previously disabled', { mdTableHeaderDark: false }],
-  ])('config without the table marker (%s) switches to the soft header exactly once', (_label, extra) => {
-    expect(migrateLegacySettings({ ...modeMigrated, ...extra }))
-      .toEqual({ settings: { ...modeMigrated, ...tableMigrated }, shouldPersist: true });
-  });
-
-  it.each([true, false])('migrated config preserves the user table choice (%s) and never rewrites it', dark => {
-    const raw = { ...modeMigrated, mdTableHeaderDark: dark, mdTableHeaderDarkMigrated: true };
-    expect(migrateLegacySettings(raw)).toEqual({ settings: { ...raw }, shouldPersist: false });
-  });
-
-  it('migrated config with a missing value normalises to the soft header in memory only', () => {
-    expect(migrateLegacySettings({ ...modeMigrated, mdTableHeaderDarkMigrated: true }))
-      .toEqual({ settings: { ...modeMigrated, ...tableMigrated }, shouldPersist: false });
-  });
-
-  it('migrated config holding an illegal value is normalised to the soft header and persisted', () => {
-    expect(migrateLegacySettings({ ...modeMigrated, mdTableHeaderDark: 'yes' as never, mdTableHeaderDarkMigrated: true }))
-      .toEqual({ settings: { ...modeMigrated, ...tableMigrated }, shouldPersist: true });
-  });
-
-  it('migrates the table preference on its own without touching an already migrated mode', () => {
-    const result = migrateLegacySettings({ mdDefaultMode: 'source', mdDefaultModeMigrated: true, mdTableHeaderDark: true });
-    expect(result.settings.mdDefaultMode).toBe('source');
-    expect(result.settings).toMatchObject(tableMigrated);
-    expect(result.shouldPersist).toBe(true);
-  });
-
-  it('is idempotent: migrating the migrated table configuration changes nothing', () => {
-    const once = migrateLegacySettings({ ...modeMigrated, mdTableHeaderDark: true });
-    expect(migrateLegacySettings(once.settings as Record<string, unknown>)).toEqual({ settings: once.settings, shouldPersist: false });
   });
 });
 

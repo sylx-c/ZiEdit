@@ -6,7 +6,7 @@
   },
   // 格式化不在本工具的职责内，Biome 只承担静态检查。
   "formatter": { "enabled": false },
-  "linter": { "enabled": true, "rules": { "recommended": true } },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
   // CSS 纳入 linter：语法错误由解析器直接报错（当前仓库无解析错误）。如实说明：Biome 2.6
   // 没有独立的「非法 CSS 语法」「未用 CSS 变量/导入」与普通「重复选择器」规则；
   // 仅有 keyframe 块重复检测（noDuplicateSelectorsKeyframeBlock）与重复声明（noDuplicateProperties）。

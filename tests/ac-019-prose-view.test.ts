@@ -502,11 +502,11 @@ describe('旧版阅读版式', () => {
     view.destroy();
 
     const store = new TabStore();
-    store.restore({ tabs: [{ path: PATH, route: 'prose', language: 'Docx', scroll: 0, bookmarks: [] }], activeIndex: 0 });
+    store.restore({ tabs: [{ path: PATH, route: 'prose', language: 'Docx', scroll: 0 }], activeIndex: 0 });
     expect(store.tabs[0]?.route).toBe('prose');
     // 恢复锁：会话文件可能带着已失效的 route 值，restore 必须兜底成 text；这里注入的是
     // 故意的非法输入，字面量不在 ViewRoute 联合内，按替身入参方向收窄类型。
-    store.restore({ tabs: [{ path: PATH, route: 'unknown-route' as unknown as ViewRoute, language: null, scroll: 0, bookmarks: [] }], activeIndex: 0 });
+    store.restore({ tabs: [{ path: PATH, route: 'unknown-route' as unknown as ViewRoute, language: null, scroll: 0 }], activeIndex: 0 });
     expect(store.tabs[0]?.route).toBe('text');
   });
 });

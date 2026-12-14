@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dict, setLang, t, tf } from '../src/common/i18n';
-import { DEFAULT_SETTINGS, s3CredentialsStatus, trayAvailable, type S3CredentialStatus, type Settings } from '../src/common/ipc';
+import { DEFAULT_SETTINGS, RETIRED_SETTING_KEYS, s3CredentialsStatus, trayAvailable, type S3CredentialStatus, type Settings } from '../src/common/ipc';
 import { openSettingsDialog, type SettingsFormDraft, type SettingsGroupId } from '../src/shell/settings';
 import type { OverlayMask } from '../src/shell/chrome';
 
@@ -81,19 +81,17 @@ describe('设置结构与状态', () => {
     expect(f.mask.querySelector('[role=region]')?.getAttribute('tabindex')).toBe('0');
   });
 
-  it('兼容默认值并保存密度、Markdown 宽度与缩略图偏好；搜索可过滤分组', () => {
+  it('兼容默认值并保存 Markdown 宽度与缩略图偏好；搜索可过滤分组', () => {
     const f = fixture();
-    expect(f.select('uiDensity').value).toBe('compact');
     expect(f.select('mdReadingWidth').value).toBe('standard');
     expect(f.input('minimapAutoHideShort').checked).toBe(false);
-    change(f.select('uiDensity'), 'comfortable');
     change(f.select('mdReadingWidth'), 'wide');
     change(f.input('minimapAutoHideShort'), true);
     const search = f.mask.querySelector<HTMLInputElement>('.settings-search')!;
     search.value = '字号'; search.dispatchEvent(new Event('input', { bubbles: true }));
     expect(f.mask.querySelectorAll('fieldset:not([hidden])')).toHaveLength(1);
     f.button('ed.save').click();
-    expect(f.current()).toMatchObject({ uiDensity: 'comfortable', mdReadingWidth: 'wide', minimapAutoHideShort: true });
+    expect(f.current()).toMatchObject({ mdReadingWidth: 'wide', minimapAutoHideShort: true });
   });
 
   it('已有 Markdown 文件默认用渲染预览打开（选项依次为 渲染预览 / 即时渲染 / 源码视图），并可关闭远程图片', () => {
@@ -112,20 +110,36 @@ describe('设置结构与状态', () => {
     expect(f.current()).toMatchObject({ mdDefaultMode: 'source', mdDefaultModeMigrated: true, mdAllowRemoteImages: false });
   });
 
-  it('表格深色表头开关默认关闭（柔和表头），紧跟远程图片一行，保存时带上迁移标记', () => {
-    // 出厂默认是柔和表头；缺失或非布尔值同样归一为关闭（data-model.md §1）
+  it('常规设置里不再有已下线的开关：界面只保留一套出厂视觉，Word 纸张只在文档视图里切换', () => {
     const f = fixture();
-    expect(f.input('mdTableHeaderDark').checked).toBe(false);
+    for (const name of ['headerLayout', 'uiDensity', 'sidebarTabs', 'tintedToolbarIcons', 'mdTableHeaderDark', 'columnMarkers', 'docxPaper']) {
+      expect(f.mask.querySelector(`[name="${name}"]`), `不应再有设置项 ${name}`).toBeNull();
+    }
+    // 六套皮肤完整保留
+    expect([...f.select('theme').options].map(o => o.value)).toEqual(['paper', 'warm', 'classic', 'graphite', 'black', 'pine']);
+    // Markdown 分组只剩：默认打开形态、阅读宽度、远程图片
     const group = [...f.mask.querySelectorAll('fieldset')].find(g => g.querySelector('legend')?.textContent === t('set.grpMarkdown'))!;
     const names = [...group.querySelectorAll('input, select')].map(control => control.getAttribute('name'));
-    // 产品顺序：阅读宽度、远程图片、深色表头
-    expect(names.indexOf('mdTableHeaderDark')).toBe(names.indexOf('mdAllowRemoteImages') + 1);
-    // 已迁移配置里用户手动开启的偏好照常回显
-    expect(fixture({ mdTableHeaderDark: true, mdTableHeaderDarkMigrated: true }).input('mdTableHeaderDark').checked).toBe(true);
-    change(f.input('mdTableHeaderDark'), true);
+    expect(names).toEqual(['mdDefaultMode', 'mdReadingWidth', 'mdAllowRemoteImages']);
+  });
+
+  it('携带历史旧键的配置：打开不报错、没有对应控件，保存后无关偏好原样保留', () => {
+    const legacy = {
+      theme: 'black', docxPaper: 'white', fontSize: 13,
+      headerLayout: 'classic', tintedToolbarIcons: true, uiDensity: 'comfortable', sidebarTabs: 'all',
+      mdTableHeaderDark: true, columnMarkers: [80, 120], showRuler: false,
+    } as unknown as Settings;
+    const f = fixture(legacy);
+    expect(f.mask.isConnected).toBe(true);
+    expect(f.select('theme').value).toBe('black');
+    change(f.select('theme'), 'pine');
     f.button('ed.save').click();
-    // 保存即视为明确选择：连同迁移标记一起落盘，启动迁移此后不再覆盖
-    expect(f.current()).toMatchObject({ mdTableHeaderDark: true, mdTableHeaderDarkMigrated: true });
+    expect(f.save).toHaveBeenCalledOnce();
+    expect(f.current()).toMatchObject({ theme: 'pine', docxPaper: 'white', fontSize: 13 });
+    // 已下线的键不再随保存写回（与启动时读入即丢弃同一份清单）
+    const firstSave = f.save.mock.calls[0];
+    const saved = (firstSave ? firstSave[0] : {}) as Record<string, unknown>;
+    for (const key of RETIRED_SETTING_KEYS) expect(saved).not.toHaveProperty(key);
   });
 
   it('编辑暂存，取消不保存；保存限制数值并保留无关设置', () => {
@@ -141,14 +155,12 @@ describe('设置结构与状态', () => {
     change(f.input('fontSize'), '99');
     change(f.input('autoSaveSec'), '-5');
     change(f.input('backupKeep'), '27');
-    change(f.input('columnMarkers'), '80,bad,-1,120,1,2,3,4,5,6,7,8,9,10,11');
     change(f.select('autoSaveTarget'), 'file');
     change(f.select('mdDefaultMode'), 'preview');
     f.button('ed.save').click();
     expect(f.save).toHaveBeenCalledOnce();
     expect(f.current()).toMatchObject({ theme: 'graphite', readOnlyMode: true, fontSize: 18,
       autoSaveSec: 0, backupKeep: 10, autoSaveTarget: 'file', mdDefaultMode: 'preview', imageHostEnabled: true, s3Region: 'existing' });
-    expect(f.current().columnMarkers).toEqual([80, 120, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(f.mask.isConnected).toBe(false);
   });
 

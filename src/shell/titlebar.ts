@@ -1,54 +1,19 @@
-// titlebar —— 窗口头部布局与标题栏（紧凑合并 / 经典独立菜单栏）与系统窗口标题同步
+// titlebar —— 单行合并标题栏与系统窗口标题同步
 // 依赖方向：icons ← titlebar；标题刷新经 window 钩子，不 import 其它 chrome 子模块。
 
 import { t } from '../common/i18n';
-import type { HeaderLayoutMode } from '../common/ipc';
 import { icon } from './icons';
 
-// ── 窗口头部布局（紧凑合并标题栏 / 经典独立菜单栏） ──
-// 两种布局共用 index.html 里的同一套品牌、菜单栏、标题与窗口控件，切换只改根节点属性、由样式换排布，
-// 不重建任何节点——编辑区的焦点、选区与滚动因此不受影响。紧凑是出厂形态：首行 品牌 + 六个主菜单 +
-// 可省略标题 + 窗口控制，次行工具栏；经典把标题栏变两行网格，菜单栏独占一行（见 workbench-refinement.css）。
-const HEADER_LAYOUT_ATTR = 'data-header-layout';
-/** 启动早期缓存：settingsLoad 是 IPC、晚于首次绘制；initTitlebar 先按上次应用的布局落根节点，
- *  让经典布局用户首帧就是三行。设置读回后以设置为准确认或纠正，并回写缓存。 */
-const HEADER_LAYOUT_CACHE = 'ZiEdit-header-layout';
-
-/** 规范读取（data-model HeaderLayoutMode）：缺字段 / 非法值 / 首次启动都取 compact，只有 classic 是经典。 */
-export function normalizeHeaderLayout(mode: unknown): HeaderLayoutMode {
-  return mode === 'classic' ? 'classic' : 'compact';
-}
-
-/** 把头部布局作用到窗口根（<html data-header-layout>），返回规范化的取值。
- *  拖动区随之切换：菜单栏只在紧凑布局下是标题栏的一部分，此时菜单上下的空白可拖动窗口；
- *  经典布局的菜单行不是标题栏，摘掉拖拽属性。菜单项与窗口按钮从不带该属性，拖拽不会拦截它们的点击。 */
-export function applyHeaderLayout(mode: unknown): HeaderLayoutMode {
-  const next = normalizeHeaderLayout(mode);
-  document.documentElement.setAttribute(HEADER_LAYOUT_ATTR, next);
-  document.getElementById('menubar')?.toggleAttribute('data-tauri-drag-region', next === 'compact');
-  try {
-    localStorage.setItem(HEADER_LAYOUT_CACHE, next);
-  } catch {
-    /* 存储不可用只影响启动早期的布局提示，设置读回后照常生效 */
-  }
-  refreshTitlebar(); // 两种布局的标题语序不同：切换后按新布局重排（标题栏初始化之前没有钩子，是空操作）
-  return next;
-}
-
-function cachedHeaderLayout(): HeaderLayoutMode {
-  try {
-    return normalizeHeaderLayout(localStorage.getItem(HEADER_LAYOUT_CACHE));
-  } catch {
-    return 'compact';
-  }
-}
+// ── 窗口头部布局 ──
+// 1.0 起恒为单行合并标题栏：首行 品牌 + 六个主菜单 + 窗口控制，次行工具栏；菜单栏整段是拖拽区，
+// 顶栏标题区不放文字、也不设悬停路径。历史 settings.json 里的 headerLayout（含 'classic'）读入即丢弃
+// （见 common/ipc.ts 的退役键清单），这里没有任何布局分支。
 
 // ── 标题栏：标题与系统窗口标题 ──
-// 紧凑布局（出厂）：拖拽区只保留品牌名 ZiEdit，不显示当前文档名（文件名由标签栏承载，避免顶栏重复）；
-// 经典布局：左对齐「ZiEdit — 文档名」，品牌名紧随图标、文档名在后。系统窗口标题（任务栏 / Alt+Tab / 读屏）
-// 仍恒为「应用名 — [● ]文档名」，应用名沿用窗口的初始标题。
+// 拖拽区只保留品牌名 ZiEdit 与主菜单，不显示当前文档名（文件名由标签栏承载，避免顶栏重复）；
+// 系统窗口标题（任务栏 / Alt+Tab / 读屏）恒为「应用名 — [● ]文档名」，应用名沿用窗口的初始标题。
 /** 标题栏与系统窗口标题的呈现输入：displayName 为消歧后的显示名（无标签时为 null）；
- *  fullPath 是真实磁盘路径（作悬停提示；伪标签与空状态为 null）。 */
+ *  fullPath 是真实磁盘路径；伪标签与空状态为 null。 */
 export interface TitlebarState { displayName: string | null; dirty: boolean; fullPath: string | null }
 
 const UNSAVED_MARK = '● ';
@@ -57,30 +22,6 @@ const UNSAVED_MARK = '● ';
 export function windowTitleOf(base: string, state: TitlebarState): string {
   const { displayName, dirty } = state;
   return displayName === null ? base : `${base} — ${dirty ? UNSAVED_MARK : ''}${displayName}`;
-}
-
-/** 标题区的节点。全部经文本节点写入：文件名里的 &amp;、&#60;、<tag> 一律按字面量显示，不走 HTML 解析。 */
-function titleNodes(layout: string | null, state: TitlebarState): Node[] {
-  // 紧凑布局顶栏不显示任何文字：文件名由标签栏承载，品牌名也不再居中重复，中部只作拖拽区。
-  // 经典布局仍按「ZiEdit — 文档名」展示，未保存圆点跟随文档名。
-  if (layout !== 'classic') return [];
-  // 标题区的子节点也要带拖拽标记：Tauri 只在事件目标自身带标记时才开始拖动 / 双击最大化
-  if (state.displayName === null) { const brand = document.createElement('b'); brand.textContent = 'ZiEdit'; brand.setAttribute('data-tauri-drag-region', ''); return [brand]; }
-  const brand = document.createElement('b');
-  brand.textContent = 'ZiEdit';
-  brand.setAttribute('data-tauri-drag-region', '');
-  const doc = document.createElement('span');
-  doc.className = 'titlebar-doc';
-  doc.setAttribute('data-tauri-drag-region', '');
-  if (state.dirty) {
-    const dot = document.createElement('span');
-    dot.className = 'titlebar-dot';
-    dot.textContent = '●';
-    dot.setAttribute('data-tauri-drag-region', '');
-    doc.append(dot, ' ');
-  }
-  doc.append(state.displayName);
-  return [brand, document.createTextNode(' — '), doc];
 }
 
 type NativeWindow = import('@tauri-apps/api/window').Window;
@@ -92,7 +33,6 @@ const nativeWindow = (): Promise<NativeWindow> =>
 
 /** 初始化标题栏与窗口控制（纯 Web 环境降级为只更新页面标题、窗口按钮无操作）。 */
 export function initTitlebar(getState: () => TitlebarState): void {
-  applyHeaderLayout(cachedHeaderLayout()); // 首次绘制：早于设置 IPC，先按上次应用的布局排布
   const text = document.getElementById('titleText');
   if (!text) return;
   const inTauri = '__TAURI_INTERNALS__' in window;
@@ -113,10 +53,10 @@ export function initTitlebar(getState: () => TitlebarState): void {
   };
   const render = (): void => {
     const state = getState();
-    const layout = document.documentElement.getAttribute(HEADER_LAYOUT_ATTR);
-    text.replaceChildren(...titleNodes(layout, state));
-    // 紧凑布局的标题区只显示品牌名，不再用完整路径作悬停提示（文件名不在顶栏出现）；经典布局照旧。
-    text.title = layout === 'classic' ? state.fullPath ?? '' : '';
+    // 顶栏标题区不显示文字、不设悬停路径：文件名由标签栏承载，未保存态由标签圆点与系统标题承载。
+    // 清空仍是幂等的一次写入：标题区在静态骨架里可能带着旧页面缓存留下的内容。
+    text.replaceChildren();
+    if (text.title) text.title = '';
     const title = windowTitleOf(base ?? 'ZiEdit', state);
     document.title = title;
     pushNative(title);
