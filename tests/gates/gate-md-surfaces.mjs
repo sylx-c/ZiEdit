@@ -184,7 +184,10 @@ try {
       // 探测点落在块与块之间的外边距上时取不到块：改按几何取视口顶或其下的第一个真实块（视口窗口的占位不在版面里，不算）
       if (!node && column?.classList.contains('md-prose'))
         node = [...column.children].find(el => el.isConnected && !el.hidden && !el.classList.contains('md-window-ph') && el.getBoundingClientRect().bottom > base.top + 0.5) ?? null;
-      const initial = node?.getBoundingClientRect().top, top = sc.scrollTop, height = sc.scrollHeight;
+      // 起点不在这里同步读：落定后的这一刻可能正好落在「文档已变、滚动位置还没补」的瞬态里（尺寸通知在本帧排版之后才补），
+      // 同步读到的几何是读者看不到的中间态；起点与后续采样同一口径，在第一次受保护的采样里定（32Hz 下每帧 33ms，更容易撞上）。
+      let initial;
+      const top = sc.scrollTop, height = sc.scrollHeight;
       let maxDrift = 0, lost = false, frames = 0; const started = performance.now(), firstSampleDelayMs = started-inputAt;
       let asyncComplete = false, completionCheckedAt = -Infinity;
       const complete = now => {
@@ -206,7 +209,7 @@ try {
       const tick = () => {
         frames++; if (node && !node.isConnected) lost = true;
         // 漂移 = 锚点在屏幕上的位移：读者看到的阅读位置有没有自己动。
-        if (node?.isConnected) maxDrift = Math.max(maxDrift, Math.abs(node.getBoundingClientRect().top - initial));
+        if (node?.isConnected) { const y0 = node.getBoundingClientRect().top; if (initial === undefined) initial = y0; else maxDrift = Math.max(maxDrift, Math.abs(y0 - initial)); }
         if (${!!process.env.ZIEDIT_MD_TRACE}) {
           const y = node?.getBoundingClientRect().top;
           const neighborhood = [];

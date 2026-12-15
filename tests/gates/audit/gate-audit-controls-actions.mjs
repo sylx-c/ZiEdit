@@ -1229,6 +1229,30 @@ row('CTL-118', 'mdir', async () => {
   await sleep(300);
   return before !== null && mid !== null && before !== mid;
 });
+// 列标尺是「视图」菜单里的可选开关：点一次整行收起，再点一次恢复
+row('CTL-121', 'text', async () => {
+  const read = () => ev(`(() => { const r = document.querySelector('.ruler'); return r ? r.getBoundingClientRect().height > 0 : false; })()`);
+  const before = await read();
+  await menu.topOpen('视图'); await menu.click('列标尺');
+  await sleep(450);
+  const after = await read();
+  await menu.topOpen('视图'); await menu.click('列标尺');
+  await sleep(350);
+  return before !== after && (await read()) === before;
+});
+// 列标线同理：第一次打开给一组默认列位并画出竖线，关掉收线、列位保留
+row('CTL-443', 'text', async () => {
+  const read = () => ev(`document.querySelectorAll('.cm-marker-line').length`);
+  const before = await read();
+  if (before > 0) { await menu.topOpen('视图'); await menu.click('列标线'); await sleep(400); }
+  const off = await read();
+  await menu.topOpen('视图'); await menu.click('列标线');
+  await sleep(500);
+  const on = await read();
+  const cols = await ev(`(window.__TAURI_INTERNALS__.invoke('settings_load')).then(s => JSON.stringify(Array.isArray(s.columnMarkers) ? s.columnMarkers.length : -1))`);
+  if (before === 0) { await menu.topOpen('视图'); await menu.click('列标线'); await sleep(400); }
+  return off === 0 && on > 0 && JSON.parse(cols) === on;
+});
 row('CTL-124', 'text', async () => {
   const before = await btnActive('view.wrap');
   await menu.topOpen('视图'); await menu.click('自动换行');
@@ -2405,7 +2429,12 @@ const tvTextPoint = () => rectOf(`(() => {
   if (!sc) return null;
   const r = sc.getBoundingClientRect();
   if (r.width < 80 || r.height < 40) return null;
-  return { x: Math.min(r.left + 180, innerWidth - 40), y: Math.min(r.top + 40, innerHeight - 40) };
+  const x = Math.min(r.left + 180, innerWidth - 40), top = Math.min(r.top + 40, innerHeight - 40);
+  // 取文字行的竖直中点而不是「滚动区顶 + 40」：贴着行的上缘取点时（查看面落在文件尾的行，行框比文字框高 2px），
+  // 双击仍能由查看面自己选中词，但原生右键的命中测试落在选区之外，浏览器把选区收掉，「复制选中内容」就不出现
+  const hit = document.elementFromPoint(x, top);
+  const box = (hit?.closest('[class*=row],[class*=line]') ?? hit)?.getBoundingClientRect();
+  return box && box.height > 0 ? { x, y: Math.min(box.top + box.height / 2, innerHeight - 40) } : { x, y: top };
 })()`);
 row('CTL-229', 'stream-sel', async () => {
   const p = await tvTextPoint();
@@ -5627,7 +5656,7 @@ const ORDER = {
     'CTL-321', 'CTL-322', 'CTL-323', 'CTL-352', 'CTL-353',
     'CTL-075', 'CTL-076', 'CTL-086', 'CTL-083', 'CTL-084', 'CTL-085', 'CTL-327', 'CTL-331', 'CTL-332', 'CTL-089', 'CTL-091',
     'CTL-093', 'CTL-094', 'CTL-095', 'CTL-096', 'CTL-097', 'CTL-098', 'CTL-099', 'CTL-103', 'CTL-104', 'CTL-105', 'CTL-106', 'CTL-107',
-    'CTL-124', 'CTL-125', 'CTL-126', 'CTL-127', 'CTL-129', 'CTL-130', 'CTL-131', 'CTL-132', 'CTL-133', 'CTL-350', 'CTL-138', 'CTL-141', 'CTL-336',
+    'CTL-121', 'CTL-443', 'CTL-124', 'CTL-125', 'CTL-126', 'CTL-127', 'CTL-129', 'CTL-130', 'CTL-131', 'CTL-132', 'CTL-133', 'CTL-350', 'CTL-138', 'CTL-141', 'CTL-336',
     'CTL-158', 'CTL-144', 'CTL-145', 'CTL-146', 'CTL-148', 'CTL-149', 'CTL-151', 'CTL-152', 'CTL-154', 'CTL-159', 'CTL-160', 'CTL-161', 'CTL-162', 'CTL-163', 'CTL-164', 'CTL-165', 'CTL-166', 'CTL-196',
     'CTL-101', 'CTL-442', 'CTL-119', 'CTL-120', 'CTL-122', 'CTL-123', 'CTL-139', 'CTL-142', 'CTL-143',
     'CTL-168', 'CTL-169', 'CTL-170', 'CTL-171', 'CTL-172', 'CTL-173', 'CTL-182', 'CTL-183',

@@ -167,6 +167,11 @@ export function computeImpactPlan(rawFiles, options = {}) {
         addGate('nav:rail', '右轨地图跳转取证门禁（最小：每态每目标 3 次）', 'gate-md-navigation.mjs', ['corpus/navigation-headings.md'],
           { ZIEDIT_NAV_ONLY: 'rail', ZIEDIT_NAV_REPEAT: '3', ZIEDIT_NAV_SELFCHECK: '2' });
       }
+      // 列标尺整行与右轨行的几何（标尺模块、骨架与两份样式）：任何一处改动都可能让标尺与轨道的交界错位、
+      // 多出第二道线或色块。最小的原生用例是标尺定向门禁：六主题 × 100/125/150% × 地图开关。
+      if (f === 'src/shell/ruler.ts' || f === 'index.html' || f === 'src/styles.css' || f === 'src/shell/workbench-refinement.css') {
+        addGate('ruler-rail', '标尺整行与右轨交界门禁（六主题 × 100/125/150% × 地图开关）', 'gate-ruler-rail.mjs');
+      }
 
       // 随包的 MathJax 组件与数学字体：线程与主线程共用同一份，变了要核对两侧仍然逐像素一致
       // 阅读面外壳与内核：视口窗口在这里接入阅读面（开关、预热、位置呈现），改了要把窗口相关的快速门禁带上
