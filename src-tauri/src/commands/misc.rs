@@ -2308,12 +2308,13 @@ mod snapshot_tests {
 
     #[test]
     fn backup_prefix_is_stable_and_path_sensitive() {
-        let path = Path::new(r"E:\docs\a.md");
+        // 用正斜杠根路径：三个桌面平台上 Path::file_name 的判定一致（反斜杠在 Unix 上是普通文件名字符）
+        let path = Path::new("/docs/a.md");
         let prefix = backup_prefix(path);
-        assert_eq!(prefix, backup_prefix(Path::new(r"E:\docs\a.md")));
+        assert_eq!(prefix, backup_prefix(Path::new("/docs/a.md")));
         assert_eq!(prefix, format!("{}.a.md.", &prefix[..16]));
-        assert_ne!(prefix, backup_prefix(Path::new(r"E:\other\a.md")));
-        assert_ne!(prefix, backup_prefix(Path::new(r"E:\docs\b.md")));
+        assert_ne!(prefix, backup_prefix(Path::new("/other/a.md")));
+        assert_ne!(prefix, backup_prefix(Path::new("/docs/b.md")));
     }
 
     #[test]
