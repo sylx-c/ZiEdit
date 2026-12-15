@@ -259,11 +259,23 @@ fn forget_linux_clipboard() {}
 #[cfg(any(windows, target_os = "linux"))]
 fn read_clipboard_image() -> Result<Option<ClipboardImageData>, ZiEditError> {
     use arboard::ImageData;
-    let image = with_clipboard(|clipboard| clipboard.get_image());
+    // 读取同样会被别的进程短暂占着（远程桌面同步剪贴板、剪贴板工具每次内容变化都会打开它）：
+    // 稍等重试，仍被占着才如实报错；「没有图片」不是占用，不重试
+    let image = with_clipboard(|clipboard| {
+        retry_clipboard(20, std::time::Duration::from_millis(40), || {
+            clipboard
+                .get_image()
+                .map(Some)
+                .or_else(|error| match error {
+                    arboard::Error::ContentNotAvailable => Ok(None),
+                    other => Err(other),
+                })
+        })
+    });
     let img: ImageData<'_> = match image {
-        Ok(Ok(data)) => data,
+        Ok(Ok(Some(data))) => data,
         // 剪贴板里没有图片内容：按无图处理，调用方回退文本粘贴
-        Ok(Err(arboard::Error::ContentNotAvailable)) => return Ok(None),
+        Ok(Ok(None)) | Ok(Err(arboard::Error::ContentNotAvailable)) => return Ok(None),
         // 后端自身出了故障（显示服务断开、读取或转换失败）：如实报错，不伪装成「没有图片」
         Ok(Err(error)) => {
             forget_linux_clipboard();
