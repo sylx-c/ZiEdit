@@ -273,13 +273,13 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     const mask = settingsMask();
     mask.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
   };
-  /** 历史配置：早期版本的双行标题栏、四项视觉开关、标尺与列标线，外加几项仍然有效的偏好。 */
+  /** 历史配置：早期版本的双行标题栏与四项视觉开关（已下线），外加几项仍然有效的偏好——含列标尺与列标线的设置。 */
   const LEGACY = {
     theme: 'black', fontSize: 13, cmpLayout: 'unified', docxPaper: 'white',
     headerLayout: 'classic', tintedToolbarIcons: true, uiDensity: 'comfortable', sidebarTabs: 'all',
     mdTableHeaderDark: true, columnMarkers: [80, 120], showRuler: false,
   };
-  const RETIRED_KEYS = ['headerLayout', 'tintedToolbarIcons', 'uiDensity', 'sidebarTabs', 'mdTableHeaderDark', 'mdTableHeaderDarkMigrated', 'columnMarkers', 'showRuler'];
+  const RETIRED_KEYS = ['headerLayout', 'tintedToolbarIcons', 'uiDensity', 'sidebarTabs', 'mdTableHeaderDark', 'mdTableHeaderDarkMigrated'];
   const savedPayloads = (): Array<Record<string, unknown>> => vi.mocked(settingsSave).mock.calls.map(call => call[0] as Record<string, unknown>);
 
   it('历史配置里的已下线字段读入即丢弃：启动不报错，有效偏好保留，之后的每次落盘都不再带上它们', async () => {
@@ -287,11 +287,12 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     await startShell();
     const current = shell.getSettings() as Record<string, unknown>;
     expect(current).toMatchObject({ theme: 'black', fontSize: 13, cmpLayout: 'unified', docxPaper: 'white' });
+    // 列标尺与列标线的设置是「视图」菜单里两个可选开关的读数，原样保留
+    expect(current).toMatchObject({ columnMarkers: [80, 120], showRuler: false });
     for (const key of RETIRED_KEYS) expect(current).not.toHaveProperty(key);
-    // 界面只有一种出厂形态：根节点不带布局属性与密度类名，骨架里没有列标尺
+    // 界面只有一种出厂形态：根节点不带布局属性与密度类名
     expect(root().hasAttribute(LAYOUT_ATTR)).toBe(false);
     expect(root().classList.contains('ui-comfortable')).toBe(false);
-    expect(document.querySelector('.ruler')).toBeNull();
     // 任何一次落盘（启动迁移或用户保存）都不把旧字段写回磁盘
     vi.mocked(settingsSave).mockClear();
     shell.runAction('tools.settings');
@@ -299,16 +300,17 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     saveSettings();
     expect(savedPayloads().length).toBeGreaterThan(0);
     for (const payload of savedPayloads()) {
-      expect(payload).toMatchObject({ theme: 'black', docxPaper: 'white' });
+      expect(payload).toMatchObject({ theme: 'black', docxPaper: 'white', columnMarkers: [80, 120], showRuler: false });
       for (const key of RETIRED_KEYS) expect(payload).not.toHaveProperty(key);
     }
     expect(mask.isConnected).toBe(false);
   });
 
-  it('已下线的入口不再注册：标尺、书签步进、日志尾随台、双行标题栏单选都不在动作表里', () => {
-    for (const id of ['view.toggleRuler', 'nav.prevBookmark', 'nav.nextBookmark', 'view.tailboard', 'view.headerLayoutCompact', 'view.headerLayoutClassic']) {
+  it('已下线的入口不再注册：书签步进、日志尾随台、双行标题栏单选都不在动作表里；列标尺与列标线改为「视图」菜单里的开关', () => {
+    for (const id of ['nav.prevBookmark', 'nav.nextBookmark', 'view.tailboard', 'view.headerLayoutCompact', 'view.headerLayoutClassic']) {
       expect(shell.actions.get(id), id).toBeUndefined();
     }
+    for (const id of ['view.toggleRuler', 'view.toggleColumnMarkers']) expect(shell.actions.get(id), id).toBeDefined();
   });
 
   it('外观子菜单仍是二级：主题之后是字号与字体，没有头部布局单选，无三级级联', async () => {
@@ -349,9 +351,10 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     await startShell();
     shell.runAction('tools.settings');
     const mask = settingsMask();
-    for (const name of ['headerLayout', 'uiDensity', 'sidebarTabs', 'tintedToolbarIcons', 'mdTableHeaderDark', 'columnMarkers', 'docxPaper']) {
+    for (const name of ['headerLayout', 'uiDensity', 'sidebarTabs', 'tintedToolbarIcons', 'mdTableHeaderDark', 'docxPaper']) {
       expect(mask.querySelector(`[name="${name}"]`), `设置面板不应再有 ${name}`).toBeNull();
     }
+    expect(mask.querySelector('[name="columnMarkers"]')).toBeNull(); // 列标线输入框已精简移除，内置默认 80,120 配合视图菜单开关
     expect(mask.textContent).not.toContain(t('set.docxPaper')); // Word 纸张只在 DOCX 视图活动态的上下文里切换
     const select = mask.querySelector<HTMLSelectElement>('select[name="theme"]')!;
     expect(select.value).toBe('black');

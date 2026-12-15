@@ -253,12 +253,7 @@ export function runMarkdownFormat(view: EditorView, command: MdFormatCmd): boole
     case 'callout:IMPORTANT': return apply(calloutCommand('IMPORTANT'));
     case 'callout:WARNING': return apply(calloutCommand('WARNING'));
     case 'callout:CAUTION': return apply(calloutCommand('CAUTION'));
-    case 'hr': return apply((current, dispatch) => {
-      const { $from } = current.selection;
-      const tr = current.tr.insert($from.pos, Fragment.from(schema.nodes.horizontal_rule.create()));
-      dispatch(tr.scrollIntoView());
-      return true;
-    });
+    case 'hr': return placeAtom(schema.nodes.horizontal_rule.create());
     // 缺省的 2 × 2 表格：首行表头，光标落进左上角的表头格（行列数可指定时走 insertTable）
     case 'table': return insertTable(view, 2, 2);
     case 'link': return false; // 链接的编辑由宿主对话框负责（Ctrl+K / 右键菜单）。

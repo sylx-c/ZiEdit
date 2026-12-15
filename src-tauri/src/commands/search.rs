@@ -328,6 +328,8 @@ fn search_with_limits(
         Some(
             regex::RegexBuilder::new(needle)
                 .case_insensitive(!opts.case_sensitive)
+                .size_limit(1 << 20)
+                .dfa_size_limit(1 << 20)
                 .build()
                 .map_err(|e| e.to_string())?,
         )

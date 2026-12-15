@@ -134,8 +134,20 @@ function footnoteDefinition(state: StateBlock, startLine: number, endLine: numbe
       body.push(''); next++; continue;
     }
     if (state.sCount[next]! - state.blkIndent < 4) break;
-    const indent = Math.min(4, state.tShift[next]!);
-    body.push(state.src.slice(state.bMarks[next]! + indent, state.eMarks[next]!));
+    // 列表等嵌套块里的脚注续行要一并剥去外层容器缩进（blkIndent + 4），否则每保存一次多出 4 个空格。
+    const targetIndent = state.blkIndent + 4;
+    let pos = state.bMarks[next]!;
+    let col = 0;
+    const max = state.eMarks[next]!;
+    while (pos < max && col < targetIndent) {
+      const ch = state.src.charCodeAt(pos);
+      if (ch === 0x09) col += 4 - (col % 4);
+      else if (ch === 0x20) col++;
+      else break;
+      pos++;
+    }
+    const extraSpaces = col > targetIndent ? ' '.repeat(col - targetIndent) : '';
+    body.push(extraSpaces + state.src.slice(pos, max));
     next++;
   }
   if (!silent) {
@@ -242,11 +254,23 @@ function alignedHtml(state: StateBlock, startLine: number, endLine: number, sile
   return true;
 }
 
+function precededByUnescapedDollar(src: string, pos: number): boolean {
+  if (pos <= 0 || src[pos - 1] !== '$') return false;
+  let slashes = 0;
+  for (let i = pos - 2; i >= 0 && src[i] === '\\'; i--) slashes++;
+  return slashes % 2 === 0;
+}
+
 function mathInline(state: StateInline, silent: boolean): boolean {
   const rest = state.src.slice(state.pos, state.posMax);
   let opening = '';
   let closing = '';
-  if (rest.startsWith('$') && !rest.startsWith('$$')) { opening = closing = '$'; }
+  if (rest.startsWith('$$')) { opening = closing = '$$'; }
+  else if (rest.startsWith('$')) {
+    // 紧跟在未闭合未转义 `$$` 之后的第二个 `$` 不得再拆成单 `$` 定界符。
+    if (precededByUnescapedDollar(state.src, state.pos)) return false;
+    opening = closing = '$';
+  }
   else if (rest.startsWith('\\(')) { opening = '\\('; closing = '\\)'; }
   else if (rest.startsWith('\\[')) { opening = '\\['; closing = '\\]'; }
   else return false;

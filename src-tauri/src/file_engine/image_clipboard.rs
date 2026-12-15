@@ -54,10 +54,15 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, String> {
     let height = u32::try_from(size.height).map_err(|_| "IMAGE_TOO_LARGE".to_string())?;
     validate_dimensions(width, height)?;
     validate_rgba_bytes(width, height)?;
-    let reader = ImageReader::open(path)
+    let mut reader = ImageReader::open(path)
         .map_err(|_| "IMAGE_DECODE_FAILED: cannot open image".to_string())?
         .with_guessed_format()
         .map_err(|_| "IMAGE_DECODE_FAILED: unknown image format".to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some((MAX_CLIPBOARD_BYTES as u64).saturating_mul(2));
+    reader.limits(limits);
     let format = reader.format().ok_or("UNSUPPORTED_IMAGE_FORMAT")?;
     let decoded = reader
         .decode()

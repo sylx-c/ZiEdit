@@ -44,6 +44,7 @@ describe('活动描述的提供者缺省规则', () => {
 // 逐行经真实壳层打开：断言落在活动描述（编辑锁、格式动作、字号、标尺、右轨、暂存）与它驱动的壳层行为
 // （动作可用性及其原因、状态栏模式名）。视图模块用替身，挂载完成时机由用例控制。
 import { shell, settle, startShell } from '../../tests/shell-behavior-harness';
+import { settingsSave } from '../common/ipc';
 import { fileStat, openFile, textRefresh, xlsxOpen, type OpenedInfo } from '../common/ipc';
 import { t } from '../common/i18n';
 
@@ -77,8 +78,11 @@ const openInfo = (path: string): OpenedInfo => {
   return { path, len: ext === 'log' ? BIG : 10, modifiedMs: 100, route, language, readonly: false, binary: false } as OpenedInfo;
 };
 const bridge = shell as any;
+/** 壳层测试骨架不含标尺行：按 index.html 的位置（视口行之上）补上。 */
+const RULER = '<div class="ruler"><div class="ruler-marks" id="rulerMarks"></div></div>';
 async function bootWithRail(): Promise<void> {
   await startShell({ rail: true });
+  document.getElementById('editorBody')!.insertAdjacentHTML('beforebegin', RULER);
 }
 const current = (): WorkbenchViewContract | null => bridge.activity?.current ?? null;
 const actionsOf = (ids: string[]): Record<string, unknown> => Object.fromEntries(ids.map(id => [id, shell.actions.availability(id)]));
@@ -89,8 +93,27 @@ async function settleUntil(ready: () => boolean, what: string): Promise<void> {
   await settle();
 }
 
+/** 源码编辑面替身：滚动容器即列标尺 / 列标线的目标；右轨与字号入口照真实接口。返回它的滚动容器。 */
+function useSourceDouble(): HTMLElement {
+  const scroller = document.createElement('div');
+  shell.EditViewImpl = class {
+    filePath: string | null; destroyed = false;
+    view = { state: { doc: { length: 10 } }, scrollDOM: scroller };
+    fontSizes: number[] = [];
+    constructor(_host: unknown, opts: any) { this.filePath = opts.path; }
+    destroy = vi.fn(() => { this.destroyed = true; });
+    focus() {} setWrap() {} setReadOnly() {} setLanguage() {} goToLine() {} openFindBar() {} openReplace() {} findStep() {}
+    toggleColumnMode() {} toggleOverwrite() {}
+    captureScrollAnchor() {} restoreScrollAnchor() {} getContent() { return 'edited'; }
+    setFontSize(n: number) { this.fontSizes.push(n); }
+    snapshotContent = vi.fn(async () => 'edited'); contentRevision() { return 0; } contentSizeHint() { return 7; }
+    railAdapter() { return this.destroyed ? null : { scrollTop: () => 0, scrollHeight: () => 2000, clientHeight: () => 600, scrollTo() {}, totalLines: () => 100, lineText: () => 'text' }; }
+  };
+  return scroller;
+}
+
 describe('工作台矩阵：真实路由 → 活动描述', () => {
-  it('空态：没有文档能力——无中段、无字号/右轨，改写类动作说明「请先打开文件」', async () => {
+  it('空态：没有文档能力——无中段、无字号/标尺/右轨，改写类动作说明「请先打开文件」', async () => {
     await bootWithRail();
     const empty = current();
     expect(empty?.tabKey).toBe('');
@@ -98,26 +121,14 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     expect(editState(empty)).toEqual({ enabled: false, reasonKey: 'action.noDocument' });
     expect(empty?.providers.zoom).toBeUndefined();
     expect(bridge.getRailOwner()).toBeNull();
+    expect(bridge.getRulerTarget()).toBeNull();
     expect(actionsOf(['edit.paste', 'find.goto'])).toEqual({
       'edit.paste': { enabled: false, reasonKey: 'action.noDocument' }, 'find.goto': { enabled: false, reasonKey: 'action.noDocument' },
     });
   });
 
-  it('源码（文本 / 代码）：可编辑随标签锁，中段无格式组，查找 / 跳行 / 字号，右轨归源码面', async () => {
-    const scroller = document.createElement('div');
-    shell.EditViewImpl = class {
-      filePath: string | null; destroyed = false;
-      view = { state: { doc: { length: 10 } }, scrollDOM: scroller };
-      fontSizes: number[] = [];
-      constructor(_host: unknown, opts: any) { this.filePath = opts.path; }
-      destroy = vi.fn(() => { this.destroyed = true; });
-      focus() {} setWrap() {} setReadOnly() {} setLanguage() {} goToLine() {} openFindBar() {} openReplace() {} findStep() {}
-      toggleColumnMode() {} toggleOverwrite() {}
-      captureScrollAnchor() {} restoreScrollAnchor() {} getContent() { return 'edited'; }
-      setFontSize(n: number) { this.fontSizes.push(n); }
-      snapshotContent = vi.fn(async () => 'edited'); contentRevision() { return 0; } contentSizeHint() { return 7; }
-      railAdapter() { return this.destroyed ? null : { scrollTop: () => 0, scrollHeight: () => 2000, clientHeight: () => 600, scrollTo() {}, totalLines: () => 100, lineText: () => 'text' }; }
-    };
+  it('源码（文本 / 代码）：可编辑随标签锁，中段无格式组，查找 / 跳行 / 字号，列标尺指向编辑器滚动容器，右轨归源码面', async () => {
+    const scroller = useSourceDouble();
     await bootWithRail();
     shell.cli(['C:\\note.txt']);
     await settleUntil(() => bridge.activity?.current?.tabKey === 'C:\\note.txt#text#edit', '源码面应成为活动视图');
@@ -135,8 +146,9 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     source.providers.zoom!.set(14);
     expect(shell.edit.fontSizes).toEqual([14]);
     expect(bridge.getSettings().fontSize).toBe(14);
-    // 右轨
+    // 右轨与列标尺：标尺指向编辑器的滚动容器
     expect(bridge.getRailOwner()).toEqual({ kind: 'source', path: 'C:\\note.txt' });
+    expect(bridge.getRulerTarget()).toBe(scroller);
     expect(modeCell()).toBe(t('st.mode.edit'));
     // 标签锁：编辑锁实时跟随；全局只读同理
     shell.actions.run('view.tabLock');
@@ -145,12 +157,13 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     expect(actionsOf(['edit.paste'])).toEqual({ 'edit.paste': { enabled: false, reasonKey: 'action.readOnly' } });
   });
 
-  it('流式大文本：只读、查找 / 跳行 / 字号，右轨归查看面；挂载完成前不接管', async () => {
+  it('流式大文本：只读、查找 / 跳行 / 字号，列标尺指向查看面滚动容器，右轨归查看面；挂载完成前不接管', async () => {
     await bootWithRail();
     shell.cli(['C:\\app.log']);
     await settleUntil(() => tv.made.length === 1, '查看面应已构造');
     // 挂载中：未就绪的实例只是登记在册（pending），不是活动视图——标尺不绑、动作按挂载锁说明「忙」
     expect(current()).toBeNull();
+    expect(bridge.getRulerTarget()).toBeNull();
     expect(bridge.activity.pending?.tabKey).toBe('C:\\app.log#text#view');
     tv.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\app.log#text#view', '查看面挂载完成后应接管');
@@ -165,12 +178,54 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     stream.providers.zoom!.set(13);
     expect(tv.made[0].fontSizes).toEqual([13]);
     expect(bridge.getRailOwner()).toEqual({ kind: 'text', path: 'C:\\app.log' });
+    expect(bridge.getRulerTarget()).toBe(tv.made[0].scroller);
     expect(modeCell()).toBe(t('st.mode.text'));
-    // 流式面不暂存：切走即释放一次，右轨随之收起
+    // 流式面不暂存：切走即释放一次，标尺与右轨随之收起
     shell.cli(['C:\\note.txt']);
     await settleUntil(() => bridge.activity?.current?.tabKey === 'C:\\note.txt#text#edit', '切到源码标签');
     expect(tv.made[0].destroy).toHaveBeenCalledTimes(1);
+    expect(bridge.getRulerTarget()).not.toBe(tv.made[0].scroller);
     expect(bridge.getRailOwner()).toEqual({ kind: 'source', path: 'C:\\note.txt' });
+  });
+
+  it('列标尺与列标线是「视图」菜单里的可选开关：只在等宽文本视图里可切，开关状态落盘并立即生效', async () => {
+    await bootWithRail();
+    // 空态：没有等宽列目标，两个开关都不可点
+    expect(actionsOf(['view.toggleRuler', 'view.toggleColumnMarkers'])).toMatchObject({
+      'view.toggleRuler': { enabled: false }, 'view.toggleColumnMarkers': { enabled: false },
+    });
+    // 最近一次落盘的设置载荷（ipc.settingsSave 在测试骨架里是记录调用的替身）
+    const lastSaved = (): Record<string, unknown> => {
+      const calls = vi.mocked(settingsSave).mock.calls;
+      return calls[calls.length - 1]?.[0] as Record<string, unknown>;
+    };
+    const scroller = useSourceDouble();
+    shell.cli(['C:\\note.txt']);
+    await settleUntil(() => bridge.activity?.current?.tabKey === 'C:\\note.txt#text#edit', '源码面应成为活动视图');
+    expect(actionsOf(['view.toggleRuler', 'view.toggleColumnMarkers'])).toMatchObject({
+      'view.toggleRuler': { enabled: true }, 'view.toggleColumnMarkers': { enabled: true },
+    });
+    const ruler = document.querySelector<HTMLElement>('.ruler')!;
+    expect(bridge.getRulerTarget()).toBe(scroller);
+    // 列标尺出厂显示：关掉即整行收起并写盘，再打开恢复
+    expect(ruler.style.display).toBe('');
+    shell.actions.run('view.toggleRuler');
+    expect(ruler.style.display).toBe('none');
+    expect(bridge.getSettings().showRuler).toBe(false);
+    await settle(); // 写盘经保存队列异步发出
+    expect(lastSaved()).toMatchObject({ showRuler: false });
+    shell.actions.run('view.toggleRuler');
+    expect(ruler.style.display).toBe('');
+    // 列标线出厂不画（没配列位）：第一次打开给一组常用列位并画出竖线；关掉后列位保留，再打开沿用
+    expect(document.querySelector('.cm-marker-line')).toBeNull();
+    shell.actions.run('view.toggleColumnMarkers');
+    expect(bridge.getSettings()).toMatchObject({ showColumnMarkers: true, columnMarkers: [80, 120] });
+    expect(document.querySelectorAll('.cm-marker-line').length).toBe(2);
+    await settle(); // 写盘经保存队列异步发出
+    expect(lastSaved()).toMatchObject({ showColumnMarkers: true, columnMarkers: [80, 120] });
+    shell.actions.run('view.toggleColumnMarkers');
+    expect(document.querySelector('.cm-marker-line')).toBeNull();
+    expect(bridge.getSettings()).toMatchObject({ showColumnMarkers: false, columnMarkers: [80, 120] });
   });
 });
 
@@ -216,6 +271,7 @@ describe('工作台矩阵：旧文档阅读版式', () => {
     await settleUntil(() => prose.made.length === 1, '阅读面应已构造');
     expect(bridge.activity.pending?.tabKey).toBe('C:\\old.doc#prose#view');
     expect(bridge.getRailOwner()).toBeNull();
+    expect(bridge.getRulerTarget()).toBeNull();
     prose.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\old.doc#prose#view', '阅读面挂载完成后应接管');
     const reader = current()!;
@@ -303,6 +359,7 @@ describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
     table.providers.zoom!.set(14);
     expect(csv.made[0].fontSizes.at(-1)).toBe(14); // 挂载时先带上保存值 12，再随偏好派发
     expect(bridge.getRailOwner()).toBeNull();
+    expect(bridge.getRulerTarget()).toBeNull();
     expect(modeCell()).toBe(t('st.mode.csv'));
     // 源码态走源码描述
     shell.actions.run('tbcsv.source');
@@ -346,6 +403,7 @@ describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
     expect(book.providers.context?.()).toEqual(xlsxContext());
     expect(book.providers.zoom?.get()).toBe(12);
     expect(bridge.getRailOwner()).toBeNull();
+    expect(bridge.getRulerTarget()).toBeNull();
     shell.actions.run('tbxlsx.formula');
     await settleUntil(() => csv.made.length === 2, '公式开关应原地重挂');
     expect(csv.made[0].destroy).toHaveBeenCalledTimes(1);
@@ -405,6 +463,7 @@ describe('工作台矩阵：PDF 与图片', () => {
     expect(pdf.made[0].fitToWindow).toHaveBeenCalledOnce();
     expect(pdf.made[0].openFindBar).toHaveBeenCalledOnce();
     expect(bridge.getRailOwner()).toBeNull();
+    expect(bridge.getRulerTarget()).toBeNull();
     // 切走释放一次
     shell.cli(['C:\\note.txt']);
     await settleUntil(() => current()?.tabKey === 'C:\\note.txt#text#edit', '切到源码标签');
@@ -491,6 +550,7 @@ describe('工作台矩阵：PPTX 幻灯片', () => {
       'tbpptx.next': { enabled: true }, 'find.find': { enabled: true }, 'edit.undo': { enabled: false, reasonKey: 'action.readOnly' },
     });
     expect(bridge.getRailOwner()).toBeNull();
+    expect(bridge.getRulerTarget()).toBeNull();
     // 文本后备：幻灯片面在挂载中报回退 → 流式查看面（语言 Pptx 的只读投影）接管，描述随之更换
     pptx.made[0].opts.onFallback('C:\\deck.pptx', new Error('limit'));
     pptx.mounts[0]();
@@ -623,6 +683,7 @@ describe('工作台矩阵：磁盘对比与冲突快照（虚拟标签）', () =
     diff.providers.zoom!.set(14);
     expect(cmp.made[0].fontSizes[cmp.made[0].fontSizes.length - 1]).toBe(14);
     expect(bridge.getRailOwner()).toBeNull();
+    expect(bridge.getRulerTarget()).toBeNull();
     expect(modeCell()).toBe(t('st.mode.compare'));
     shell.cli(['C:\\note.txt']);
     await settleUntil(() => current()?.tabKey === 'C:\\note.txt#text#edit', '切到源码标签');
@@ -636,6 +697,7 @@ describe('工作台矩阵：磁盘对比与冲突快照（虚拟标签）', () =
     expect(frozen.providers.context?.()).toEqual(compareContext());
     expect(actionsOf(['tbcmp.swap', 'tbcmp.side'])).toEqual({ 'tbcmp.swap': { enabled: false, reasonKey: 'action.frozenSnapshot' }, 'tbcmp.side': { enabled: true } });
     expect(bridge.getRailOwner()).toBeNull();
+    expect(bridge.getRulerTarget()).toBeNull();
   });
 });
 

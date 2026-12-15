@@ -74,6 +74,7 @@ function highlightIsDelimited(run: Node[], previous?: Node, following?: Node): b
   const text = run.map(node => node.text ?? '').join('');
   const neighbor = (node: Node | undefined): string => (node?.isText ? node.text ?? '' : '');
   return text !== '' && !/^\s|\s$/.test(text) && !text.includes('==') && !text.startsWith('=') && !text.endsWith('=')
+    && !/\n[ \t]*=+[ \t]*(?:\n|$)/.test(text)
     && !neighbor(previous).endsWith('=') && !neighbor(following).startsWith('=');
 }
 
@@ -189,7 +190,8 @@ function inline(node: Node, table = false): string {
       case 'image': parts.push(image(child, table)); break;
       case 'math_inline': {
         const open = String(child.attrs.markup);
-        const source = String(child.attrs.source);
+        // 行内公式不允许字面换行（否则保存重读会断开定界符），压成单空格兜底。
+        const source = String(child.attrs.source).replace(/\r?\n/g, ' ');
         // 空公式：行内规则不接受空 source，任何定界写法都还原不成公式，定界符按字面文本写出。
         // 不能直接写 `$$`：它独占一行时会被读成未闭合的块级公式开头，吞掉后面的内容。
         if (!source) { parts.push(escapeText(open + mathClose(open), table)); break; }
@@ -203,7 +205,7 @@ function inline(node: Node, table = false): string {
         break;
       }
       case 'footnote_ref': parts.push(inCell(`[^${child.attrs.label}]`)); break;
-      case 'raw_inline': parts.push(child.textContent); break;
+      case 'raw_inline': parts.push(inCell(child.textContent)); break;
       default: throw new Error(`Cannot write Markdown inline node ${child.type.name}`);
     }
   });
@@ -334,9 +336,23 @@ function block(node: Node, previous?: Node, separator = '\n\n', first = false): 
     }
     case 'mermaid_block': return fenced(String(node.attrs.source), 'mermaid', '`', 3);
     case 'math_block': {
-      const open = String(node.attrs.markup);
-      const source = String(node.attrs.source);
-      return `${open}\n${source ? `${source}\n` : ''}${mathClose(open)}`;
+      let open = String(node.attrs.markup);
+      let source = String(node.attrs.source);
+      const closesLine = (text: string, close: string): boolean => text.split('\n').some(line => {
+        const at = line.indexOf(close);
+        return at >= 0 && !line.slice(at + close.length).trim();
+      });
+      // 正文里若包含与当前块级闭合定界符撞车的行（如在 `$$` 块里手写了 `$$`），优先换用 `\[...\]` 保持源码零改写；
+      // 若仍撞车，在撞车行尾补 TeX 空注释 `%`，防止重解析提前闭合。
+      if (open === '$$' && closesLine(source, '$$') && !closesLine(source, '\\]')) open = '\\[';
+      const close = mathClose(open);
+      if (closesLine(source, close)) {
+        source = source.split('\n').map(line => {
+          const at = line.indexOf(close);
+          return at >= 0 && !line.slice(at + close.length).trim() ? `${line} %` : line;
+        }).join('\n');
+      }
+      return `${open}\n${source ? `${source}\n` : ''}${close}`;
     }
     case 'table': return writeTable(node);
     case 'footnote_def': return prefixLines(blocks(node), `[^${node.attrs.label}]: `, '    ');

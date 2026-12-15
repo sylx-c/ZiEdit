@@ -195,8 +195,8 @@ export function createImageIngest(ctx: ImageIngestCtx) {
       if (!await uploadErrorDialog(failure)) return null;
     }
   }
-  /** 「保存为本地文件」分支：落文档目录（hash + 时间戳，冲突加 -N），插入相对引用；
-   *  草稿无磁盘路径→存应用默认图片目录（config_dir/pasted-images），插入绝对路径。 */
+  /** 「保存为本地文件」分支：落文档同级 `./assets/` 子目录（内容哈希命名，冲突加 -N），插入相对引用 `assets/...`；
+   *  草稿无磁盘路径→存应用默认图片目录（config_dir/pasted-images），插入绝对路径（首次保存为 .md 时自动搬入 `./assets/`）。 */
   async function saveLocalImage(t: TabState, bytes: Uint8Array, name: string, mime: string): Promise<{ snippet: string; url: string } | null> {
     if (ctx.settings.readOnlyMode) return null;
     const m: ImagehostModule = await ctx.ensureImagehost();
@@ -210,7 +210,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
       if (!cfg) { flash($t('ih.saveMdFirst')); return null; }
       dir = cfg;
     } else {
-      dir = dirOf(t.path).replace(/\\/g, '/');
+      dir = `${dirOf(t.path).replace(/\\/g, '/')}/assets`;
     }
     let rel = filename;
     for (let i = 1; ; i++) {
@@ -230,8 +230,9 @@ export function createImageIngest(ctx: ImageIngestCtx) {
       flash($tf('ih.savedDefault', `${dir}/${rel}`));
       return { snippet: m.imageMarkdown(stem, m.encodePath(`${dir}/${rel}`)), url: `${dir}/${rel}` };
     }
-    flash($tf('ih.savedLocal', rel));
-    return { snippet: m.imageMarkdown(stem, m.encodePath(rel)), url: rel };
+    const relRef = `assets/${rel}`;
+    flash($tf('ih.savedLocal', relRef));
+    return { snippet: m.imageMarkdown(stem, m.encodePath(relRef)), url: relRef };
   }
   /** PM 图片入稿：保存/上传可以异步，但只有同一个活动内核、同一 revision 仍能接受结果。
    * 迟到的文件读取或上传不改选区、不追写新位置；一个手势最终至多 dispatch 一个事务。

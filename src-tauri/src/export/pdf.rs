@@ -75,8 +75,16 @@ fn hex_lower(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// 本次打印的一次性令牌：调用方先生成，再带令牌生成打印 HTML。
+/// 本次打印的一次性令牌：优先取系统 CSPRNG（ring SystemRandom，256 位随机熵），极少数失败时退回 SHA-256 混合源。
 pub fn new_token() -> String {
+    let mut random = [0u8; 32];
+    if rustls::crypto::ring::default_provider()
+        .secure_random
+        .fill(&mut random)
+        .is_ok()
+    {
+        return hex_lower(&random);
+    }
     let mut hasher = Sha256::new();
     hasher.update(std::process::id().to_le_bytes());
     let nanos = SystemTime::now()
@@ -197,7 +205,24 @@ pub fn allowed_output_path(path: &str) -> Result<PathBuf, &'static str> {
     }
     let dir = crate::paths::validate_document_dir(parent.to_string_lossy().as_ref())
         .map_err(|_| INVALID)?;
-    Ok(dir.join(name))
+    let out = dir.join(name);
+    // 拒绝符号链接 / 目录目标：防止已存在的软链把 atomic_write 穿透到受禁系统目录。
+    if let Ok(meta) = std::fs::symlink_metadata(&out) {
+        if meta.file_type().is_symlink() || meta.is_dir() {
+            return Err(INVALID);
+        }
+        let real = std::fs::canonicalize(&out).map_err(|_| INVALID)?;
+        let Some(real_parent) = real.parent() else {
+            return Err(INVALID);
+        };
+        let validated_parent =
+            crate::paths::validate_document_dir(real_parent.to_string_lossy().as_ref())
+                .map_err(|_| INVALID)?;
+        if validated_parent != dir {
+            return Err(INVALID);
+        }
+    }
+    Ok(out)
 }
 
 struct PrintGuard<'a> {
@@ -811,5 +836,34 @@ mod tests {
         assert_eq!(first.len(), 64);
         assert!(first.bytes().all(|byte| byte.is_ascii_hexdigit()));
         assert!(super::super::is_hex_color("#A1B2C3"));
+    }
+
+    #[test]
+    fn allowed_output_path_rejects_existing_directory_and_symlink() {
+        let base = std::env::temp_dir().join(format!("ziedit-export-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let sub = base.join("dir_target");
+        std::fs::create_dir_all(&sub).unwrap();
+        // 指向已存在目录时必须拒绝
+        assert!(allowed_output_path(sub.to_string_lossy().as_ref()).is_err());
+
+        // 若当前进程有符号链接权限，验证指向常规文件的符号链接同样被拒绝
+        let real = base.join("real.docx");
+        std::fs::write(&real, b"ok").unwrap();
+        let link = base.join("link.docx");
+        let created = {
+            #[cfg(windows)]
+            {
+                std::os::windows::fs::symlink_file(&real, &link).is_ok()
+            }
+            #[cfg(not(windows))]
+            {
+                std::os::unix::fs::symlink(&real, &link).is_ok()
+            }
+        };
+        if created {
+            assert!(allowed_output_path(link.to_string_lossy().as_ref()).is_err());
+        }
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

@@ -21,7 +21,7 @@ import { canonicalCodeLanguage, filterCodeLanguages, type CodeLanguageEntry } fr
 
 /** 可识别的围栏语言（规范化名）；加载器在 ./code-cm.ts 的 CODE_LANGUAGE_LOADERS，键集一一对应。 */
 export const CODE_LANGUAGES: readonly string[] = [
-  'JSON', 'JavaScript', 'TypeScript', 'Markdown', 'YAML', 'XML', 'HTML', 'CSS', 'C', 'C++', 'Python', 'Rust', 'Java', 'SQL',
+  'JSON', 'JavaScript', 'JSX', 'TypeScript', 'TSX', 'Markdown', 'YAML', 'XML', 'HTML', 'CSS', 'C', 'C++', 'Python', 'Rust', 'Java', 'SQL',
 ];
 /** 语言自动补全下拉一次展示的候选数上限（纯内存过滤，1ms 内）。 */
 const LANGUAGE_MENU_LIMIT = 12;
@@ -51,19 +51,22 @@ const LANGUAGE_ALIASES: Record<string, string> = {
   css: 'CSS',
   html: 'HTML', htm: 'HTML',
   java: 'Java',
-  javascript: 'JavaScript', js: 'JavaScript', jsx: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript',
+  javascript: 'JavaScript', js: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript',
+  jsx: 'JSX',
   json: 'JSON', jsonc: 'JSON',
   markdown: 'Markdown', md: 'Markdown',
   python: 'Python', py: 'Python',
   rust: 'Rust', rs: 'Rust',
   sql: 'SQL',
-  typescript: 'TypeScript', ts: 'TypeScript', tsx: 'TypeScript', mts: 'TypeScript', cts: 'TypeScript',
+  typescript: 'TypeScript', ts: 'TypeScript', mts: 'TypeScript', cts: 'TypeScript',
+  tsx: 'TSX',
   xml: 'XML',
   yaml: 'YAML', yml: 'YAML',
 };
 
 export function normalizeCodeLanguage(language: unknown): string {
-  const value = String(language ?? '').trim();
+  // 围栏信息串可能带扩展参数（如 `ts title=a.ts`），按首个词归一语言名
+  const value = String(language ?? '').trim().split(/\s+/)[0] ?? '';
   if (!value) return '';
   // 自有属性才算别名：语言名撞上 Object 原型属性（constructor / toString…）时不能把继承来的函数当成语言名
   const key = value.toLowerCase();
@@ -1149,6 +1152,14 @@ export class CodeBlockNodeView implements NodeView {
     const language = this.languageInput.value.trim();
     const position = this.getPos();
     if (position == null || language === String(this.node.attrs.lang ?? '')) return;
+    const firstWord = language.split(/\s+/)[0] ?? '';
+    const canonical = canonicalCodeLanguage(firstWord) ?? firstWord;
+    if (/^mermaid$/i.test(canonical)) {
+      const diagram = this.view.state.schema.nodes.mermaid_block.create({ source: this.node.textContent });
+      const tr = this.view.state.tr.replaceWith(position, position + this.node.nodeSize, diagram);
+      this.view.dispatch(closeHistory(tr));
+      return;
+    }
     this.view.dispatch(this.view.state.tr.setNodeMarkup(position, undefined, {
       ...this.node.attrs,
       lang: language,

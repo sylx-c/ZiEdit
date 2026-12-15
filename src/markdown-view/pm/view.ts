@@ -14,6 +14,7 @@ import { codeBlockCopyText, createCodeNodeView, deleteCodeBlockAt, revealOffscre
 import { createRenderNodeView, startLazyRenders } from './nodeviews/render';
 import { __resetImageSizeMemoryForTest as forgetImageSizes } from './nodeviews/image';
 import { createCalloutNodeView } from './nodeviews/callout';
+import { createDetailsNodeView } from './nodeviews/details';
 import { createFrontMatterNodeView } from './nodeviews/front-matter';
 import { createTaskItemNodeView } from './nodeviews/task';
 import { createTocNodeView } from './nodeviews/toc';
@@ -57,7 +58,7 @@ function windowNodeViews(input: MarkdownInputOptions = {}): Record<string, NodeV
     types: [...TOP_LEVEL_WINDOW_TYPES, ...CHILD_WINDOW_TYPES],
     inner: {
       code_block: createCodeNodeView(input.code), math_block: createRenderNodeView(), mermaid_block: createRenderNodeView(),
-      toc: createTocNodeView(), front_matter: createFrontMatterNodeView(), callout: createCalloutNodeView(), task_item: createTaskItemNodeView(),
+      toc: createTocNodeView(), front_matter: createFrontMatterNodeView(), callout: createCalloutNodeView(), details: createDetailsNodeView(), task_item: createTaskItemNodeView(),
     },
   });
 }

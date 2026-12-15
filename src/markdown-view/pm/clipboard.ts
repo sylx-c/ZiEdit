@@ -335,7 +335,14 @@ export function serializeFragmentToSafeHtml(fragment: Fragment, _schema: Schema)
       case 'paragraph': block('p'); return;
       case 'heading': block(`h${Math.min(6, Math.max(1, Number(attrs.level) || 1))}`); return;
       case 'blockquote': block('blockquote'); return;
-      case 'callout': block('blockquote', attribute('data-callout', String(attrs.type ?? 'note').toLowerCase())); return;
+      case 'callout': {
+        const title = String(attrs.title ?? '').trim();
+        out.push(`<blockquote${attribute('data-callout', String(attrs.type ?? 'note').toLowerCase())}>`);
+        if (title) out.push(`<p><strong>${escapeHtml(title)}</strong></p>`);
+        children();
+        out.push('</blockquote>');
+        return;
+      }
       case 'bullet_list': block('ul'); return;
       case 'ordered_list': block('ol', Number(attrs.order) > 1 ? attribute('start', attrs.order) : ''); return;
       case 'list_item': block('li'); return;
@@ -398,10 +405,36 @@ function leafText(leaf: ProseMirrorNode): string {
   return String(leaf.attrs.source ?? leaf.textContent ?? '');
 }
 
-/** 选区的纯文本（「复制为纯文本」）：不带任何 Markdown 定界符，块之间空一行。多选区（CellSelection）逐段取，不夹带未选中的单元格。 */
+/** 选区的纯文本（「复制为纯文本」）：不带任何 Markdown 定界符，块之间空一行；若选区覆盖到带自定义标题的提示块，连同标题一并带出。 */
 export function selectionPlainText(view: EditorView): string {
+  const doc = view.state.doc;
   return view.state.selection.ranges
-    .map(range => range.$from.pos === range.$to.pos ? '' : view.state.doc.textBetween(range.$from.pos, range.$to.pos, '\n\n', leafText))
+    .map(range => {
+      const from = range.$from.pos, to = range.$to.pos;
+      if (from === to) return '';
+      const titles: Array<{ pos: number; title: string }> = [];
+      doc.nodesBetween(from, to, (node, pos) => {
+        if (node.type === schema.nodes.callout && pos >= from) {
+          const title = String(node.attrs.title ?? '').trim();
+          if (title) titles.push({ pos, title });
+        }
+        return true;
+      });
+      if (!titles.length) return doc.textBetween(from, to, '\n\n', leafText);
+      const chunks: string[] = [];
+      let cursor = from;
+      for (const entry of titles) {
+        if (entry.pos > cursor) {
+          const before = doc.textBetween(cursor, entry.pos, '\n\n', leafText);
+          if (before) chunks.push(before);
+        }
+        chunks.push(entry.title);
+        cursor = entry.pos;
+      }
+      const tail = doc.textBetween(cursor, to, '\n\n', leafText);
+      if (tail) chunks.push(tail);
+      return chunks.join('\n\n');
+    })
     .join('\n\n');
 }
 

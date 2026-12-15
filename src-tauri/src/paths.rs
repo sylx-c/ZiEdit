@@ -72,16 +72,84 @@ fn is_dos_device_name(segment: &str) -> bool {
     )
 }
 
+/// 仅剥离 Windows `std::fs::canonicalize` 产出的本地盘符 verbatim 前缀（`\\?\C:\...` → `C:\...`）；
+/// 绝不剥离 `\\?\UNC\...`、`\\?\GLOBALROOT\...` 或 `\\.\...`，让它们继续被设备路径/UNC 规则拦截。
+fn strip_windows_verbatim_drive(path: &str) -> &str {
+    if let Some(rest) = path.strip_prefix(r"\\?\") {
+        let bytes = rest.as_bytes();
+        if bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && bytes[2] == b'\\'
+        {
+            return rest;
+        }
+    }
+    path
+}
+
+fn is_unc_path(path: &str) -> bool {
+    let trimmed = path.trim();
+    // get(..8) 而非 [..8] 切片：byte 8 可能落在多字节字符中间（如末段 `123456😀.pdf`），
+    // 字节切片会 panic（release 配置 panic=abort 直接杀进程）。get 返回 None 时前缀
+    // 必然不等（`\\?\UNC\` 全 ASCII，若真匹配则 byte 8 一定是字符边界），语义不变。
+    if trimmed
+        .get(..8)
+        .is_some_and(|head| head.eq_ignore_ascii_case(r"\\?\UNC\"))
+    {
+        return true;
+    }
+    if trimmed.starts_with(r"\\?\") || trimmed.starts_with(r"\\.\") {
+        return false;
+    }
+    trimmed.starts_with(r"\\") || trimmed.starts_with("//")
+}
+
 pub fn validate_viewer_path(path: &str) -> Result<(), crate::error::ZiEditError> {
     reject_device_path(path)?;
+    if is_unc_path(path) {
+        return Err(crate::error::ZiEditError::Msg(
+            "Network UNC paths cannot be opened with the system viewer".into(),
+        ));
+    }
     reject_viewer_extension(path)?;
     // 符号链接按链接名可以通过 pdf 检查，真正打开的是目标。能解析时再查目标。
     if let Ok(canon) = std::fs::canonicalize(path) {
-        let canon = canon.to_string_lossy();
-        reject_device_path(&canon)?;
-        reject_viewer_extension(&canon)?;
+        let canon_lossy = canon.to_string_lossy();
+        let target = strip_windows_verbatim_drive(&canon_lossy);
+        reject_device_path(target)?;
+        if is_unc_path(target) {
+            return Err(crate::error::ZiEditError::Msg(
+                "Network UNC paths cannot be opened with the system viewer".into(),
+            ));
+        }
+        reject_viewer_extension(target)?;
     }
     Ok(())
+}
+
+/// 系统默认程序打开前的严格裁决：必须可规范化落盘、必须是普通文件（拒绝目录与悬空链接），
+/// 且规范化后的真实目标再次通过设备路径 / UNC / 危险扩展名三重拦截，返回可直接交给 opener 的规范路径。
+pub fn resolve_viewer_path(path: &str) -> Result<PathBuf, crate::error::ZiEditError> {
+    validate_viewer_path(path)?;
+    let canon = std::fs::canonicalize(path).map_err(|e| {
+        crate::error::ZiEditError::Msg(format!("Viewer target cannot be resolved: {e}"))
+    })?;
+    if !canon.is_file() {
+        return Err(crate::error::ZiEditError::Msg(
+            "Only existing regular files can be opened with the system viewer".into(),
+        ));
+    }
+    let canon_lossy = canon.to_string_lossy();
+    let clean = strip_windows_verbatim_drive(&canon_lossy);
+    reject_device_path(clean)?;
+    if is_unc_path(clean) {
+        return Err(crate::error::ZiEditError::Msg(
+            "Network UNC paths cannot be opened with the system viewer".into(),
+        ));
+    }
+    reject_viewer_extension(clean)?;
+    Ok(PathBuf::from(clean))
 }
 
 fn reject_viewer_extension(path: &str) -> Result<(), crate::error::ZiEditError> {
@@ -184,6 +252,30 @@ fn reject_viewer_extension(path: &str) -> Result<(), crate::error::ZiEditError> 
             | "inetloc"
             | "webloc"
             | "workflow"
+            // 宏文档 / 磁盘镜像 / 编译帮助 / 脚本模块 / macOS 自动化（双击或系统默认打开即可执行或挂卷）
+            | "chm"
+            | "iso"
+            | "img"
+            | "vhd"
+            | "vhdx"
+            | "docm"
+            | "xlsm"
+            | "pptm"
+            | "dotm"
+            | "xltm"
+            | "potm"
+            | "ppam"
+            | "iqy"
+            | "slk"
+            | "inf"
+            | "mht"
+            | "mhtml"
+            | "pyw"
+            | "mjs"
+            | "cjs"
+            | "applescript"
+            | "scptd"
+            | "action"
     ) {
         return Err(crate::error::ZiEditError::Msg(
             "Executable or extensionless files cannot be opened with the system viewer".into(),
@@ -1202,5 +1294,59 @@ mod tests {
         let plain = base.join("ziedit-probe");
         assert!(super::validate_storage_dir(plain.to_string_lossy().as_ref()).is_ok());
         std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn viewer_path_blocks_expanded_extensions_unc_and_non_files() {
+        for ext in [
+            "a.chm",
+            "a.iso",
+            "a.img",
+            "a.vhd",
+            "a.vhdx",
+            "a.docm",
+            "a.xlsm",
+            "a.pptm",
+            "a.dotm",
+            "a.xltm",
+            "a.potm",
+            "a.ppam",
+            "a.iqy",
+            "a.slk",
+            "a.inf",
+            "a.mht",
+            "a.mhtml",
+            "a.pyw",
+            "a.mjs",
+            "a.cjs",
+            "a.applescript",
+            "a.scptd",
+            "a.action",
+        ] {
+            assert!(super::validate_viewer_path(ext).is_err(), "{ext}");
+        }
+        assert!(super::validate_viewer_path(r"\\server\share\doc.pdf").is_err());
+        assert!(super::validate_viewer_path("//server/share/doc.pdf").is_err());
+        assert!(super::validate_viewer_path(r"\\?\UNC\server\share\doc.pdf").is_err());
+
+        let base = storage_test_dir("viewer-resolve");
+        assert!(super::resolve_viewer_path(base.to_string_lossy().as_ref()).is_err());
+        let missing = base.join("missing.pdf");
+        assert!(super::resolve_viewer_path(missing.to_string_lossy().as_ref()).is_err());
+        let ok = base.join("ok.pdf");
+        std::fs::write(&ok, b"%PDF-1.4").unwrap();
+        let resolved = super::resolve_viewer_path(ok.to_string_lossy().as_ref()).unwrap();
+        assert!(resolved.is_file());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn viewer_path_multibyte_at_prefix_slice_boundary_does_not_panic() {
+        // byte 8 落在 😀（4 字节 UTF-8）中间：旧实现 `trimmed[..8]` 字节切片 panic
+        // （release 配置 panic=abort 直接杀掉整个应用）；判决应照常走完并给出正常结论
+        //（.pdf 可交给系统默认程序打开）。
+        assert!(super::validate_viewer_path("123456😀.pdf").is_ok());
+        // verbatim UNC 前缀判决不受影响：前缀全 ASCII 时 byte 8 仍是字符边界
+        assert!(super::validate_viewer_path(r"\\?\UNC\server\share\123456😀.pdf").is_err());
     }
 }

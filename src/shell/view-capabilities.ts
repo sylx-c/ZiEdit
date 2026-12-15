@@ -45,6 +45,8 @@ export interface ViewCompareProvider { frozen: boolean }
 export interface ViewZoomProvider { get: () => number; set: (size: number) => void }
 /** 右轨参与者：由 rail-host 按既有协议读取几何与适配器；为空即不占有右轨。 */
 export interface ViewRailProvider { participant: object | null }
+/** 列标尺：等宽文本的滚动容器；为空即隐藏标尺整行。 */
+export interface ViewRulerProvider { target: HTMLElement | null }
 /** 跨标签暂存：暂存时撤销活动监听，恢复时重绑。 */
 export interface ViewParkingProvider { park: () => void; resume: () => void }
 /** 工具栏双态开关的读数（自动折行 / 仅看差异 / 修订抽屉等）：选中态与取反切换都读活动描述的当前值，
@@ -64,6 +66,7 @@ export interface WorkbenchViewProviders {
   compare?: ViewCompareProvider;
   zoom?: ViewZoomProvider;
   rail?: ViewRailProvider;
+  ruler?: ViewRulerProvider;
   parking?: ViewParkingProvider;
   toggles?: ViewToggleProvider;
 }

@@ -156,6 +156,17 @@ export function* findMarkdownText(doc: MarkdownDocument, needle: string, opts: F
       }
       return;
     }
+    if (node.type.name === 'callout') {
+      const title = String(node.attrs.title ?? '');
+      if (title) {
+        const block = ++cursor.block;
+        for (const match of title.matchAll(pattern)) {
+          if (!match[0]) continue;
+          // 提示块自定义标题存于节点属性，无独立文本偏移：落点指向块首，由跳转侧用 TextSelection.near 安全定位。
+          yield { from: position + 1, to: position + 1, block, column: match.index + 1 };
+        }
+      }
+    }
     let offset = position + 1;
     for (let i = 0; i < node.childCount; i++) {
       const child = node.child(i);
@@ -172,7 +183,9 @@ export interface MarkdownFindOptions {
 
 export class MarkdownFind {
   private readonly bar: FindBar;
+  /** 当前命中：文档位置，以及同一位置上的第几处（提示块标题的多个命中落在同一个零宽位置，靠它区分先后）。 */
   private current = -1;
+  private currentColumn = 0;
   private query = '';
   private indexedDoc?: MarkdownDocument;
 
@@ -200,6 +213,7 @@ export class MarkdownFind {
       this.query = query;
       this.indexedDoc = state.doc;
       this.current = -1;
+      this.currentColumn = 0;
     }
     let first: MarkdownMatch | undefined;
     let last: MarkdownMatch | undefined;
@@ -209,7 +223,9 @@ export class MarkdownFind {
     for (const match of findMarkdownText(state.doc, needle, options)) {
       first ??= match;
       last = match;
-      if (direction === 1 ? !chosen && match.from > this.current : this.current < 0 || match.from < this.current) {
+      const after = match.from > this.current || (match.from === this.current && match.column > this.currentColumn);
+      const beforeCurrent = match.from < this.current || (match.from === this.current && match.column < this.currentColumn);
+      if (direction === 1 ? !chosen && after : this.current < 0 || beforeCurrent) {
         chosen = match;
         before = total;
       }
@@ -221,12 +237,16 @@ export class MarkdownFind {
     }
     if (jump && chosen) {
       this.current = chosen.from;
+      this.currentColumn = chosen.column;
       // 命中在视口窗口外：先换窗把命中处呈现出来，再设选区——选区落进占位上会被浏览器丢掉。
       // 换窗会派发事务，选区事务必须从换窗之后的最新状态建（换窗不改文档，命中位置不变）。
       this.options.reveal?.(chosen.from);
       this.options.reveal?.(chosen.to);
       const current = this.view.state;
-      this.view.dispatch(current.tr.setSelection(TextSelection.create(current.doc, chosen.from, chosen.to)).scrollIntoView());
+      const selection = chosen.from === chosen.to
+        ? TextSelection.near(current.doc.resolve(chosen.from), 1)
+        : TextSelection.create(current.doc, chosen.from, chosen.to);
+      this.view.dispatch(current.tr.setSelection(selection).scrollIntoView());
     }
     return { hit: chosen ? { line: chosen.block, col: chosen.column } : null, counts: { total, before: chosen ? before : null } };
   }

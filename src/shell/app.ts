@@ -82,6 +82,7 @@ import { createLifecycleGuard } from './lifecycle-guard';
 import { createAppDialogs } from './app-dialogs';
 import { createSidebarHost } from './sidebar-host';
 import { createRailHost } from './rail-host';
+import { createRuler } from './ruler';
 
 import { MarkdownSaveQueue } from './markdown-save';
 import { MarkdownKernelCache } from './markdown-kernel-cache';
@@ -189,6 +190,9 @@ export function buildMenus(
         { action: 'view.toggleTree' },
         { sep: true },
         { action: 'view.minimap' },
+        // 列标尺与列标线是可选开关：只在当前视图是等宽文本（源码 / 流式查看面）时可点
+        { action: 'view.toggleRuler' },
+        { action: 'view.toggleColumnMarkers' },
         { action: 'view.lineNumbers' },
         { action: 'view.invisible' },
         { action: 'view.wrap' },
@@ -241,15 +245,20 @@ export function normalizeEditorDom(): void {
     return created;
   })();
   if (slot.parentElement !== col) col.prepend(slot);
-  // 列标尺已下线：混合态里残留的旧节点一并摘掉，列内只留冲突条宿主与正文。
-  col.querySelector(':scope > .ruler')?.remove();
   // 混合态 DOM 里 view/rail/main 可能都不在预期父节点下，归位时不得假设参照节点已就位，
   // 否则 insertBefore 抛 NotFoundError 使 boot 中断（89bf712 记档风险，收口）。
   const main = document.getElementById('editorMain');
   if (main) {
+    const ruler = main.querySelector('.ruler');
+    if (ruler) col.appendChild(ruler); // 暂存到 col 末尾，下方统一归位
     if (main.contains(body)) col.appendChild(body); // 先救出 body，防止随 main 一起被移除
     main.remove();
   }
+  const ruler = col.querySelector('.ruler');
+  // 标尺归位到宿主之后（index.html 里宿主排在标尺之前——有冲突条时标尺与视口整体下移）。
+  // 以首个元素子节点为参照会把标尺挪到宿主之前，冲突条落到标尺下方。
+  // 参照取宿主的下一个元素兄弟（不取 firstChild：它可能是白空间文本节点），必为 col 子节点，不会 NotFoundError。
+  if (ruler && ruler !== slot.nextElementSibling) col.insertBefore(ruler, slot.nextElementSibling);
   const view = document.getElementById('viewarea');
   if (view && view.parentElement !== body) {
     // rail 尚未归位 body 时不能以它为插入参照；先追加 view，下一行再归位 rail，顺序仍为 [view, rail]。
@@ -475,8 +484,36 @@ export async function boot(opts: { dictionaryReady?: boolean } = {}): Promise<vo
   // ParkedView（暂存视图的形状）由 view-router 导出：app.ts 只持有暂存池，暂存/恢复/销毁都在路由模块里。
   /** 暂存池淘汰或标签关闭时释放暂存的源码面：经登记表单一释放（同一实例只销毁一次）。 */
   const destroyParked = (p: ParkedView): void => { viewActivity.release(p.activity); };
+  // ---- 列标尺与列标线（视图菜单里的两个可选开关）----
+  // ctx 注入的活绑定（状态经 getter/setter；提升的函数与先前已初始化的 const 用简写）。
+  // 标尺只认活动描述的列标尺目标（等宽源码 / 流式面的滚动容器），不按路由与形态枚举显隐。
+  let markerOverlay: HTMLDivElement | null = null;
+  const rulerUi = createRuler({
+    viewarea,
+    rulerTarget: () => viewActivity.current?.providers.ruler?.target ?? null,
+    markerScroller: () => viewActivity.current?.providers.ruler?.target ?? null,
+    get markerOverlay() { return markerOverlay; }, set markerOverlay(value) { markerOverlay = value; },
+    get settings() { return settings; },
+  });
+  function detachMarkerScroll(): void { return rulerUi.detachMarkerScroll(); }
+  function updateMarkers(): void {
+    // 视图构造期的 onReady 可能早于活动切换：此刻活动代次仍滞后于当前挂载代次，
+    // 标尺 / 列标线还挂在旧视图上，这次结果作废（活动接管后的活动回调会按新视图再对账一次）。
+    const current = viewActivity.current;
+    if (current && current.epoch !== viewRouter.mountEpoch.value) return;
+    return rulerUi.updateMarkers();
+  }
+  /** 标尺显隐一变，右轨的轨顶几何随之改变：让右轨宿主合并一次同步，拇指与视口框立即按新边界重算。 */
+  function applyRulerVisible(): void {
+    const rail = document.getElementById('editorRail');
+    const hadRuler = rail?.classList.contains('no-ruler') === false;
+    rulerUi.applyRulerVisible();
+    if (rail && (rail.classList.contains('no-ruler') === false) !== hadRuler) syncRail();
+  }
+  // 仅供原生门禁与用例核对「标尺属于当前显示的面」：当前绑定的滚动容器，未绑定即 null。
+  if (shellBridge) shellBridge.getRulerTarget = (): HTMLElement | null => rulerUi.target();
   /** 活动实例登记表：壳层只认当前代次的活动实例；活动实例一变就刷新菜单、工具栏与挂件。 */
-  const viewActivity = new ViewActivity(() => viewRouter.mountEpoch.value, () => { refreshViewCommands(); attachScrollFrameSource(); applyActiveViewFont(); });
+  const viewActivity = new ViewActivity(() => viewRouter.mountEpoch.value, () => { refreshViewCommands(); attachScrollFrameSource(); applyActiveViewFont(); applyRulerVisible(); updateMarkers(); });
   // 测试桥与原生门禁据此核对「当前活动的那一份描述」：矩阵用例逐行读它的提供者。生产环境没有这个字段。
   if (shellBridge) shellBridge.activity = viewActivity;
   // ---- 滚动帧分发者----
@@ -699,6 +736,7 @@ const scrollFrames = createScrollFrames(undefined, undefined, !!shellBridge && !
     maybeRenderView();
     renderStatus();
     syncConflictBars();
+    applyRulerVisible();
     tree?.setActive(activeTab()?.path ?? null);
     syncTreeRootToActive(); // 目录跟随：切标签换根/全关树空，幂等
     refreshTitlebar();
@@ -928,9 +966,11 @@ const scrollFrames = createScrollFrames(undefined, undefined, !!shellBridge && !
 
   // ---- 脏标签关闭确认（ADR 012；任何脏标签——含非激活——都必须经确认，保存成功才允许关） ----
 
-  /** 外链交系统浏览器（应用进程零网络，openUrl 仅把 URL 递给 OS 默认处理器） */
+  /** 外链交系统浏览器（应用进程零网络，仅放行 http/https/mailto 协议交 OS 默认处理器） */
   function openExternalUrl(url: string): void {
-    void openUrl(url).catch(err => flash($tf('err.openUrlFail', errorText(err))));
+    const trimmed = url.trim();
+    if (!/^(?:https?|mailto):/i.test(trimmed)) return;
+    void openUrl(trimmed).catch(err => flash($tf('err.openUrlFail', errorText(err))));
   }
 
   // ---- 图床（ADR 016：应用零网络的唯一例外；未启用时零入口零连接） ----
@@ -1051,6 +1091,8 @@ async function saveTextAs(content: string, defaultName: string, encoding = 'UTF-
     scheduleViewCommandsRefresh, updateOutlineCur, uploadForUrl,
     reconcileRail, syncRail,
     destroyParked, discardedBuffers, mountView, parkedViews,
+    detachMarkerScroll, updateMarkers,
+    get markerOverlay() { return markerOverlay; }, set markerOverlay(value) { markerOverlay = value; },
     activity: viewActivity,
     editMarkdownLink: initial => linkDialog(initial),
     insertMarkdownTable: () => insertTableDialog(),
@@ -1438,6 +1480,7 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   // ---- 动作注册表（菜单/工具栏/命令面板/快捷键同源） ----
     const { reg, openCompare, deletedPaths, captureReloadTarget, externalChanges, noteLoaded, keepRecoveryOnReload, removeConflictBar, syncConflictBars, keepConflictEdits, reloadConflicting, checkExternal, reloadActiveTab, syncMdFontSize, applyFontSize, registerLocalFont, applyEditorFontOverride, applyLineHlOverride, importLocalFont, nlConvertSave, openNlConvertDialog } = createActionRegistry({
     activity: viewActivity,
+    applyRulerVisible, updateMarkers, hasRulerTarget: () => viewActivity.current?.providers.ruler?.target != null,
     closeAllTabs, closeTabGuarded, currentEncoding, ingestImageBytes,
     mdImageIngestContext, newDraft, openAboutDialog, openBackupDirectory, openFontPopover, openImageHost,
     openNormalizeDialog, openPath, openSettings, paletteFileSource, popupAbove,
@@ -1655,7 +1698,7 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   // ---- app-dialogs：ctx 注入的活绑定（状态经 getter/setter；提升的函数与先前已初始化的 const 用简写） ----
   const dialogs = createAppDialogs({
     activeTab, applySavedTheme, ensurePanels, mountChrome, mountSidebar, openExternalUrl, rebuildTree, refreshRecents,
-    refreshViewCommands, render, renderOutlineInto, renderStatus, settingsSave, tabLock,
+    refreshViewCommands, render, renderOutlineInto, renderStatus, settingsSave, tabLock, updateMarkers,
     get EditView() { return vm.EditView; },
     get RichDocxView() { return vm.RichDocxView; },
     get applyFontSize() { return applyFontSize; },
@@ -1675,7 +1718,7 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   function openNormalizeDialog(): void { return dialogs.openNormalizeDialog(); }
   function openBackupDirectory(): void { return dialogs.openBackupDirectory(); }
   function openImageHost(): Promise<void> { return dialogs.openImageHost(); }
-  function openSettings(): void { return dialogs.openSettings(); }
+  function openSettings(options?: { group?: import('./settings').SettingsGroupId; focus?: string }): void { return dialogs.openSettings(options); }
 
   // ---- 自动保存与恢复快照调度（ADR 012 v2，逻辑在 shell/autosave.ts） ----
   // sidecar（出厂）：自动保存写恢复快照旁路，原文件仅在 Ctrl+S / 三键确认 / 关闭确认时写；
@@ -1972,6 +2015,11 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   if (!Number.isInteger(settings.backupKeep) || (settings.backupKeep as number) < 0) settings.backupKeep = DEFAULT_SETTINGS.backupKeep;
   if (!Number.isFinite(settings.autoSaveSec) || (settings.autoSaveSec as number) <= 0) settings.autoSaveSec = DEFAULT_SETTINGS.autoSaveSec;
   if (!Number.isFinite(settings.fontSize)) settings.fontSize = DEFAULT_SETTINGS.fontSize;
+  // 列标线的列位同理：坏值会让标尺刻痕与竖线画到非法位置
+  if (!Array.isArray(settings.columnMarkers)) settings.columnMarkers = [];
+  else settings.columnMarkers = settings.columnMarkers.filter(n => Number.isFinite(n));
+  if (typeof settings.showRuler !== 'boolean' && settings.showRuler !== undefined) settings.showRuler = true;
+  if (typeof settings.showColumnMarkers !== 'boolean' && settings.showColumnMarkers !== undefined) settings.showColumnMarkers = false;
   // 皮肤键同理：已下线的键换成承接它的皮肤，未知值回退简洁白
   settings.theme = normalizeTheme(settings.theme);
   // 旧版本曾把 S3 凭据明文写入 settings.json；启动后立即用剔除凭据的配置重写一次。
@@ -2008,9 +2056,10 @@ get EDIT_LIMIT() { return vm.EDIT_LIMIT; }, set EDIT_LIMIT(value) { vm.EDIT_LIMI
   if (shellBridge) shellBridge.getTreeRoot = (): { root: string | null; explicit: boolean } => ({ root: localRoot, explicit: explicitRoot });
   syncMdFontSize();
   applyLineHlOverride(); // 当前行高亮色覆盖
-  // 本地字体重注册：启动按 localFontPath 重注册；失败静默回退捆绑栈
+  // 本地字体重注册：启动按 localFontPath 重注册；失败静默回退捆绑栈。
+  // 注册完成即字体族落定：列标尺 / 列标线按新字体族失效重建（ruler 的格宽缓存键含字体族）
   if (settings.editorFont === 'local' && settings.localFontPath) {
-    void registerLocalFont(settings.localFontPath).then(ok => { if (ok) applyEditorFontOverride(); });
+    void registerLocalFont(settings.localFontPath).then(ok => { if (ok) { applyEditorFontOverride(); updateMarkers(); } });
   }
   try {
     const session = loadedSession ?? { tabs: [], activeIndex: 0 };

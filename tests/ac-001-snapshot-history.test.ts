@@ -209,9 +209,21 @@ describe('本地历史快照面板', () => {
     }
   });
 
+  it('未开启保存前备份且无快照时提示并给出直达设置按钮', async () => {
+    const openBackupSettings = vi.fn();
+    open(fixture({ list: vi.fn(async () => []), backupDisabled: () => true, openBackupSettings }));
+    await click(panel());
+    expect(textOf('.snap-status')).toBe(t('snap.backupDisabled'));
+    const btn = panel().querySelector<HTMLButtonElement>('.snap-open-backup-btn');
+    expect(btn?.textContent).toBe(t('snap.openBackupSettings'));
+    btn?.click();
+    expect(openBackupSettings).toHaveBeenCalledOnce();
+    expect(masks()).toHaveLength(0);
+  });
+
   it.each(['zh-CN', 'en-US'] as const)('面板文案随语言切换齐全（%s）', lang => {
     setLang(lang);
-    for (const key of ['snap.title', 'snap.hint', 'snap.empty', 'snap.loadFailed', 'snap.snapshotLabel', 'snap.preview', 'snap.compare', 'snap.restore', 'snap.back', 'snap.previewTitle', 'snap.readFailed', 'snap.confirmRestore', 'snap.restored', 'snap.restoreBlocked', 'snap.restoreFailed', 'snap.restoreUnavailable', 'snap.currentEdit', 'act.snapshotHistory']) {
+    for (const key of ['snap.title', 'snap.hint', 'snap.empty', 'snap.backupDisabled', 'snap.openBackupSettings', 'snap.loadFailed', 'snap.snapshotLabel', 'snap.preview', 'snap.compare', 'snap.restore', 'snap.back', 'snap.previewTitle', 'snap.readFailed', 'snap.confirmRestore', 'snap.restored', 'snap.restoreBlocked', 'snap.restoreFailed', 'snap.restoreUnavailable', 'snap.currentEdit', 'act.snapshotHistory']) {
       expect(dict(lang)[key], `${lang} ${key}`).toBeTruthy();
       expect(t(key)).not.toBe(key);
     }

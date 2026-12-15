@@ -112,9 +112,11 @@ describe('设置结构与状态', () => {
 
   it('常规设置里不再有已下线的开关：界面只保留一套出厂视觉，Word 纸张只在文档视图里切换', () => {
     const f = fixture();
-    for (const name of ['headerLayout', 'uiDensity', 'sidebarTabs', 'tintedToolbarIcons', 'mdTableHeaderDark', 'columnMarkers', 'docxPaper']) {
+    for (const name of ['headerLayout', 'uiDensity', 'sidebarTabs', 'tintedToolbarIcons', 'mdTableHeaderDark', 'docxPaper']) {
       expect(f.mask.querySelector(`[name="${name}"]`), `不应再有设置项 ${name}`).toBeNull();
     }
+    // 列标线收口为「视图 → 列标线」开关（内置默认 80/120），设置面板不再显示列位输入框
+    expect(f.mask.querySelector('[name="columnMarkers"]')).toBeNull();
     // 六套皮肤完整保留
     expect([...f.select('theme').options].map(o => o.value)).toEqual(['paper', 'warm', 'classic', 'graphite', 'black', 'pine']);
     // Markdown 分组只剩：默认打开形态、阅读宽度、远程图片
@@ -164,8 +166,11 @@ describe('设置结构与状态', () => {
     expect(f.mask.isConnected).toBe(false);
   });
 
-  it('当前行高亮默认关闭、开启后可保存；备份保留份数随备份开关禁用', () => {
+  it('当前行高亮支持自定义与一键恢复默认；备份保留份数随备份开关禁用', () => {
     const f = fixture({ backupEnabled: false });
+    const resetBtn = f.mask.querySelector<HTMLButtonElement>('[data-action="resetLineHl"]')!;
+    expect(resetBtn).toBeTruthy();
+    expect(resetBtn.disabled).toBe(true);
     expect(f.input('lineHl').disabled).toBe(true);
     expect(f.input('backupKeep').disabled).toBe(true);
     change(f.input('backupEnabled'), true);
@@ -173,6 +178,15 @@ describe('设置结构与状态', () => {
     change(f.input('lineHlEnabled'), true);
     change(f.input('lineHl'), '#654321');
     expect(f.input('lineHl').disabled).toBe(false);
+    expect(resetBtn.disabled).toBe(false);
+    // 点恢复默认：立即撤销自定义、禁灰取色器并禁用恢复按钮
+    resetBtn.click();
+    expect(f.input('lineHlEnabled').checked).toBe(false);
+    expect(f.input('lineHl').disabled).toBe(true);
+    expect(resetBtn.disabled).toBe(true);
+    // 再重新选一次并保存确认可落盘
+    change(f.input('lineHlEnabled'), true);
+    change(f.input('lineHl'), '#654321');
     f.button('ed.save').click();
     expect(f.current().lineHl).toBe('#654321');
   });
@@ -429,7 +443,7 @@ describe('分类页签与搜索扁平模式', () => {
 
   it('直达分组并聚焦指定配置行', () => {
     const f = fixture({}, { group: 'files', focus: 'backupDir' });
-    expect(visibleGroups(f.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpFiles'));
+    expect(visibleGroups(f.mask)[0]?.querySelector('legend')?.textContent).toBe(t('set.grpFiles'));
     expect(f.mask.querySelector('[data-setting="backupDir"]')?.classList.contains('settings-row-focus')).toBe(true);
   });
 });

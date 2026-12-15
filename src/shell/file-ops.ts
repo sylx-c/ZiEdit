@@ -13,7 +13,7 @@
  */
 import { parseError } from '../common/errors';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { ooxmlClose, fileRename, pathsRenameRecords, openFile, zassetAllow, recentAdd, textOpen, textOpenMemoInvalidate, textSave, textRefresh, textReadAll, fileStat, recoveryDiscard, exportMarkdownDocx, exportMarkdownPdf, revealInDir, type ExportResult, type OpenedInfo, type TabState, type Settings } from '../common/ipc';
+import { ooxmlClose, fileRename, pathsRenameRecords, openFile, zassetAllow, recentAdd, textOpen, textOpenMemoInvalidate, textSave, textRefresh, textReadAll, fileStat, fontRead, imageWrite, recoveryDiscard, deleteToTrash, exportMarkdownDocx, exportMarkdownPdf, revealInDir, type ExportResult, type OpenedInfo, type TabState, type Settings } from '../common/ipc';
 import type { MarkdownKernelCache } from './markdown-kernel-cache';
 import { sameDiskBaseline, type ExternalChangeCoordinator } from './external-changes';
 import { serializeBufferedSave, type DiskBaseline } from '../common/editor-buffer';
@@ -563,7 +563,33 @@ export function createFileOps(ctx: FileOpsCtx) {
       }
       const targetSession = ctx.documents.get(other?.path ?? target);
       try {
-        const stat = await textSave(target, content, encoding);
+        let finalContent = content;
+        // 搬图先于写盘：这次新写出的图片记下来，写盘失败就撤掉，草稿重试另存时不会攒下一堆带序号的副本
+        const copiedImages: string[] = [];
+        // 草稿首次保存为正式 Markdown：把草稿阶段存入 pasted-images 的图片自动搬入目标同级 ./assets/ 并改为相对路径
+        if (sourcePath?.startsWith('draft://') && /\.(?:md|markdown|mdown|mkd)$/i.test(target) && /pasted-images/i.test(content)) {
+          try {
+            const { migrateDraftImages } = await import('../markdown-view/draft-image-migrate');
+            const { invoke } = await import('@tauri-apps/api/core');
+            const moved = await migrateDraftImages(content, target, {
+              defaultImageDir: () => invoke<string>('default_image_dir').catch(() => null),
+              exists: path => fileStat(path).then(() => true).catch(() => false),
+              readBase64: path => fontRead(path),
+              writeBase64: (path, b64) => imageWrite(path, b64),
+            });
+            finalContent = moved.content;
+            copiedImages.push(...moved.created);
+          } catch {
+            // 搬图失败不阻断草稿保存，保留原内容与路径
+          }
+        }
+        let stat: Awaited<ReturnType<typeof textSave>>;
+        try {
+          stat = await textSave(target, finalContent, encoding);
+        } catch (error) {
+          for (const image of copiedImages) void deleteToTrash(image).catch(() => {});
+          throw error;
+        }
         if (other) {
           // 目标是另一个已打开的干净标签：盘上内容已被这次另存替换，它的驻留视图 / 缓冲 / 内核还是旧文本，
           // 不作废就会「基线 == 磁盘」而被当成没变，继续显示旧内容、再保存时把刚写出的文件盖掉

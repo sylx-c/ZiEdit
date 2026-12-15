@@ -103,7 +103,11 @@ pub fn media(path: &str, entry: &str) -> Result<Media> {
         return Err("PPTX_MEDIA_LIMIT:16MiB".into());
     }
     let mut bytes = Vec::new();
-    std::io::Read::read_to_end(&mut file, &mut bytes).map_err(|e| e.to_string())?;
+    std::io::Read::read_to_end(
+        &mut std::io::Read::take(&mut file, MEDIA_LIMIT + 1),
+        &mut bytes,
+    )
+    .map_err(|e| e.to_string())?;
     if bytes.len() as u64 > MEDIA_LIMIT {
         return Err("PPTX_MEDIA_LIMIT:16MiB".into());
     }

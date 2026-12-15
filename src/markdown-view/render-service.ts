@@ -22,8 +22,19 @@ const mathWindow = (): MathWindow => window as MathWindow;
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 500);
 /** 错误码带上渲染器给出的原因（MathJax 的 data-mjx-error 等）；没有原因就只有错误码。 */
 const withDetail = (code: string, detail: string | null | undefined): string => detail ? `${code}: ${detail}` : code;
-const unsafeCss = (text: string): boolean => /@import|expression\(/i.test(text)
-  || [...text.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)].some(match => !match[2]!.trim().startsWith('#'));
+const CSS_COMMENT = /\/\*[\s\S]*?\*\//g;
+const CSS_KEYWORD = /@import|expression\(|-moz-binding|behavior\s*:|image-set\(|\\/i;
+const hasUnsafeUrl = (text: string): boolean =>
+  [...text.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)].some(match => !match[2]!.trim().startsWith('#'));
+const unsafeCss = (text: string): boolean => {
+  // 先剥除 CSS 注释，再拦截反斜杠转义（如 \75rl）、image-set、@import、expression 及任何非局部片段 url()
+  const cleaned = text.replace(CSS_COMMENT, '');
+  return CSS_KEYWORD.test(cleaned) || hasUnsafeUrl(cleaned);
+};
+/** 任意属性的值：只按「不取外部资源、不执行」判。公式源码、路径数据等属性值里的反斜杠不是 CSS 转义，
+ *  只有按样式表解析的 style 属性才把反斜杠当转义拦（见 unsafeCss）。 */
+const unsafeAttributeValue = (name: string, text: string): boolean =>
+  /@import|expression\(|-moz-binding|behavior\s*:|image-set\(/i.test(text) || hasUnsafeUrl(text) || (name === 'style' && unsafeCss(text));
 let mathLoader: Promise<MathJaxApi> | undefined;
 let mermaidLoader: Promise<typeof import('mermaid')['default']> | undefined;
 /** 渲染队列：任务串行入队；导出队列给每个任务一个等待上限，超时后队列尾不再被挂起的任务占住。 */
@@ -135,7 +146,7 @@ export function cleanRenderHtml(html: string): string {
       const name = attribute.name.toLowerCase(), value = attribute.value.trim();
       if (name.startsWith('on') || name === 'src' || name === 'srcset' || name === 'formaction'
         || ((name === 'href' || name === 'xlink:href') && !value.startsWith('#'))
-        || unsafeCss(value)) element.removeAttribute(attribute.name);
+        || unsafeAttributeValue(name, value)) element.removeAttribute(attribute.name);
     }
   }
   return root.innerHTML;
@@ -270,10 +281,30 @@ async function renderMath(blocks: readonly RenderBlock[], deliver?: (index: numb
   return renderMathOnMainThread(blocks, deliver);
 }
 
+const MERMAID_DANGEROUS_TAG = 'a|animate|animatemotion|audio|base|body|embed|feimage|foreignobject|form|frame|frameset|head|html|iframe|image|img|input|link|marquee|math|meta|object|portal|script|set|source|style|svg|template|textarea|title|use|video|xmp';
+const MERMAID_SAFE_GENERIC_RE = new RegExp(`(?<=[A-Za-z0-9_])<(?!\\/?(?:${MERMAID_DANGEROUS_TAG})\\b)[A-Za-z][A-Za-z0-9_,\\s?]*>`, 'gi');
+
 export function diagramSourceError(source: string): string | null {
-  // 文档配置与图标/图片可在生成 SVG 前触发资源加载，必须在进入库前拒绝。
-  if (/%%\s*\{|^\s*---|^\s*click\s|\b(?:img|icon)\s*:|!\[[^\]]*\]\s*\(|<[!/]?[a-z]/im.test(source))
+  // 文档配置（%%{...}%% 或含非 title 键的 YAML 头）与图标/图片/点击回调可在生成 SVG 前触发资源加载或脚本，必须在进入库前拒绝。
+  let body = source;
+  const frontMatter = /^\s*---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(body);
+  if (frontMatter) {
+    const yamlLines = (frontMatter[1] ?? '').split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+    // 仅放行纯 title 声明（不含 config / theme / security / icon / url / HTML 标签），其余 YAML 前置配置一律拒绝。
+    if (!yamlLines.length || yamlLines.some(line => !/^title\s*:\s*[^<>]*$/i.test(line))) return 'MERMAID_UNSUPPORTED';
+    body = body.slice(frontMatter[0].length);
+  } else if (/^\s*---(?:\r?\n|$)/.test(body)) {
     return 'MERMAID_UNSUPPORTED';
+  }
+  if (/%%\s*\{|^\s*click\s|\b(?:img|icon)\s*:|!\[[^\]]*\]\s*\(|(?:javascript|vbscript)\s*:/im.test(body))
+    return 'MERMAID_UNSUPPORTED';
+  // 放行 Mermaid 合法换行 <br>/<br/>、UML 构造型 <<interface>> 以及无属性且非 HTML/SVG 危险标签的泛型 List<String>；
+  // 其余任何 HTML/SVG 标签或注释仍严格拒绝。
+  const scrubbed = body
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<<[A-Za-z][\w\s-]*>>/g, ' ')
+    .replace(MERMAID_SAFE_GENERIC_RE, ' ');
+  if (/<[!/]?[a-z]/im.test(scrubbed)) return 'MERMAID_UNSUPPORTED';
   return null;
 }
 
@@ -471,7 +502,7 @@ function observeTheme(): void {
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tone'] });
 }
 /** 成功产物上屏（Mermaid 副本需独立 ID）：异步交付与缓存同步出图共用。 */
-function applyRenderHtml(target: HTMLElement, block: RenderBlock, html: string): void {
+export function applyRenderHtml(target: HTMLElement, block: RenderBlock, html: string): void {
   target.innerHTML = html; target.dataset.renderState = 'ready';
   if (block.kind !== 'mermaid') return;
   // 同图可在文档中重复出现；缓存副本必须拥有独立的 marker、样式与可访问名称 ID。

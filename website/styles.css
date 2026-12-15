@@ -214,9 +214,9 @@ html[lang="en"] .hero h1 { font-size: clamp(32px, 4.2vw, 48px); letter-spacing: 
 .sw-chrome { background: var(--skin-chrome); }
 .sw-accent { background: var(--skin-accent); }
 .skin-paper { --skin-bg: oklch(1 0 0); --skin-chrome: oklch(0.985 0.001 106.4); --skin-accent: oklch(0.374 0.009 67.6); }
-.skin-warm { --skin-bg: oklch(0.996 0.003 240); --skin-chrome: oklch(0.968 0.008 242); --skin-accent: oklch(0.47 0.125 258); }
-.skin-classic { --skin-bg: oklch(0.978 0.011 82); --skin-chrome: oklch(0.952 0.015 80); --skin-accent: oklch(0.46 0.095 48); }
-.skin-graphite { --skin-bg: oklch(0.205 0.018 258); --skin-chrome: oklch(0.238 0.02 258); --skin-accent: oklch(0.8 0.1 215); }
+.skin-warm { --skin-bg: oklch(0.986 0.006 238); --skin-chrome: oklch(0.950 0.013 240); --skin-accent: oklch(0.475 0.138 250); }
+.skin-classic { --skin-bg: oklch(0.972 0.014 88); --skin-chrome: oklch(0.942 0.017 86); --skin-accent: oklch(0.485 0.128 36); }
+.skin-graphite { --skin-bg: oklch(0.252 0.007 256); --skin-chrome: oklch(0.222 0.007 256); --skin-accent: oklch(0.745 0.105 248); }
 .skin-black { --skin-bg: oklch(0.178 0.004 286); --skin-chrome: oklch(0.214 0.004 286.1); --skin-accent: oklch(0.791 0.033 196.5); }
 .skin-pine { --skin-bg: oklch(0.216 0.006 56); --skin-chrome: oklch(0.256 0.007 48.4); --skin-accent: oklch(0.756 0.11 78.2); }
 

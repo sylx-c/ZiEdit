@@ -183,6 +183,8 @@ export class CompareView {
   private inputState?: CmpOpenResult['inputState'];
   private reloaded?: CompareView;
   private rendering = false;
+  /** 折行纠偏重入保护：纠偏里的重绘不得再触发同一行的纠偏（否则逐轮增长、栈越叠越深） */
+  private correcting = false;
   /** 字号消费：行距/折叠行高/滚动/概览全部随 fs 重派生重排 */
   private fontSize = 12;
   private rowH = ROW_H;
@@ -206,6 +208,7 @@ export class CompareView {
    *  字号变化后旧实测失效（清零后对已渲染行重新实测）。 */
   private measuredA = 0;
   private measuredB = 0;
+  private lastWrapWidth = 0;
   /** 滚动区尺寸观察：宿主自己变宽变窄（收起 / 展开侧栏）不触发窗口 resize，靠它走同一套位置同步 */
   private boxObserver?: ResizeObserver;
 
@@ -327,12 +330,16 @@ export class CompareView {
       this.updateOvView();
       this.applyDock();
       this.applyHScrolls(); // 窗宽变化改变横滚行程：原生条位置、偏移字段与变量重新对齐
-      // 折行行的实测高度是按旧宽度量的：停靠清单开合、侧栏收展、窗口缩放之后，变窄时后半行被裁掉、
-      // 变宽时留着多余的空白。实测只在回填时补，这里作废它并重排一帧，下一次回填按新宽度重量。
-      if (this.wrap && this.measuredRows.size) {
-        this.measuredRows.clear();
-        this.relayout();
-        this.scheduleRender();
+      // 折行行的实测高度与栏宽估算依赖当前容器宽度：窗口缩放、侧栏收展、停靠清单开合后，
+      // 无论此前是否已有实测覆盖，只要宽度变了或已有实测就清空并重新按新栏宽排布，彻底杜绝窄窗重叠与宽窗留白。
+      if (this.wrap) {
+        const curWidth = this.scroller.clientWidth;
+        if (this.measuredRows.size > 0 || (curWidth > 0 && Math.abs(curWidth - this.lastWrapWidth) >= 2)) {
+          this.lastWrapWidth = curWidth;
+          this.measuredRows.clear();
+          this.relayout();
+          this.scheduleRender();
+        }
       }
     };
     window.addEventListener('resize', this.onWinResize);
@@ -789,16 +796,28 @@ export class CompareView {
     this.cols.append(mk('span'), mkCol('A', this.metaA), mk('span'), mk('span'), mkCol('B', this.metaB));
   }
 
+  /** 按滚动区实际可视宽度动态计算单栏可容纳的宽字符数（em）：窄窗不再按 80 宽字低估折行数。 */
+  private computePaneEm(): number {
+    const scrollerW = this.scroller.clientWidth;
+    if (scrollerW <= 0) return 80;
+    const fontPx = this.textFontPx();
+    const panePx = this.layoutMode === 'unified'
+      ? Math.max(120, scrollerW - 48 - 30 - 24)
+      : Math.max(80, (scrollerW - 48 * 2 - 30) / 2 - 24);
+    return Math.max(8, panePx / fontPx);
+  }
+
   /** 块 → 显示布局（prefix 前缀和），并重建总览色块 */
   private relayout(): void {
     this.layoutGeneration++;
-    this.display = layoutBlocks(this.blocks, this.onlyDiff, this.expanded, this.rowH, this.skipH, (this.wrap || this.layoutMode === 'unified' || this.expandAllFlag || this.measuredRows.size > 0) ? {
+    if (this.wrap && this.scroller.clientWidth > 0) this.lastWrapWidth = this.scroller.clientWidth;
+    this.display = layoutBlocks(this.blocks, this.onlyDiff, this.expanded, this.rowH, this.skipH, (this.wrap || this.layoutMode === 'unified' || this.expandAllFlag) ? {
       mode: this.layoutMode,
       wrap: this.wrap,
-      paneEm: 80,
+      paneEm: this.computePaneEm(),
       widths: idx => this.blocks[idx] ?? null,
       expandAll: this.expandAllFlag,
-      overrides: (idx, row) => this.measuredRows.get(`${idx}:${row}`) ?? null,
+      overrides: this.wrap ? ((idx, row) => this.measuredRows.get(`${idx}:${row}`) ?? null) : undefined,
     } : undefined);
     this.diffIdxs = diffIdxList(this.blocks);
     if (this.curDiff > this.diffIdxs.length) this.curDiff = this.diffIdxs.length;
@@ -894,9 +913,10 @@ export class CompareView {
     const denom = Math.max(1, this.totalH - this.scroller.clientHeight);
     const ratio = this.scroller.scrollTop / denom;
     this.scroller.style.fontSize = `${cmpFontPx(v)}px`;
-    // 旧字号下的实测宽失效：先按新字号重排（画布 / 哑元回到估算值），渲染后对已渲染行重新实测
+    // 旧字号下的实测宽与折行实测高全部失效：先清空再按新字号重排，渲染后对已渲染行重新实测
     this.measuredA = 0;
     this.measuredB = 0;
+    this.measuredRows.clear();
     this.relayout();
     this.scroller.scrollTop = ratio * Math.max(0, this.totalH - this.scroller.clientHeight);
     this.render();
@@ -1045,6 +1065,7 @@ export class CompareView {
   setLayout(layout: 'side' | 'unified'): void {
     if (this.reloaded) { this.reloaded.setLayout(layout); return; }
     this.layoutMode = layout;
+    this.measuredRows.clear();
     this.relayout();
     this.render();
     this.updateOvView(); // 总高变了：概览视口框与当前差异标记随之刷新
@@ -1065,6 +1086,7 @@ export class CompareView {
   setWrap(on: boolean): void {
     if (this.reloaded) { this.reloaded.setWrap(on); return; }
     this.wrap = on;
+    this.measuredRows.clear();
     this.relayout();
     this.render();
     this.updateOvView();
@@ -1342,6 +1364,9 @@ export class CompareView {
     row.dataset.pair = String(pair);
     const line = mk('span', 'cmp-ln', String(no));
     const text = mk('span', 'cmp-tx');
+    // 文本同样落内嵌平移层：折行实测纠偏量的是这层的自然高度（不受父级固定 height 影响），
+    // 直接把文字放在格子里量到的会是行盒已被赋值的高度，纠偏会一次比一次高。
+    text.appendChild(mk('span', 'cmp-tx-in'));
     row.append(line, mk('span', 'cmp-sign', side === 'a' ? '−' : '+'), text);
     this.bindLineJump(line, side, no);
     this.bindTextJump(text, side, no);
@@ -1393,6 +1418,7 @@ export class CompareView {
       const cached = whole ? this.equalCache.get(d.idx) : this.equalPages.get(key);
       if (cached) {
         this.fillText(el, cached);
+        this.correctMeasured(el, d, first);
         this.correctHScrollTravel(el);
         return;
       }
@@ -1408,6 +1434,7 @@ export class CompareView {
         if (layout !== this.layoutGeneration) return;
         const cur = this.blockEl(d, first);
         if (cur) this.fillText(cur, texts);
+        this.correctMeasured(cur ?? el, d, first);
         this.correctHScrollTravel(cur ?? el);
       } catch (err) {
         if (this.destroyed) return;
@@ -1442,34 +1469,46 @@ export class CompareView {
     }
   }
 
-  /** 行宽预算未覆盖时，按已填充内容的实测高度重排，避免折行被一行估算截断。
+  /** 折行实测纠偏：按已填充行的真实自然高度纠偏布局（既防止窄窗估算偏小造成行重叠，也避免估算偏大留出多余空白）。
    *  按页渲染时序号从页首行起算：量的是块内的绝对行。 */
   private correctMeasured(el: HTMLElement, d: DisplayBlock, first: number): void {
     if (!this.wrap) return;
-    const blk = this.blocks[d.idx];
-    if (!blk) return;
+    if (!this.blocks[d.idx]) return;
     let changed = false;
     el.querySelectorAll<HTMLElement>(':scope > .cmp-row').forEach((row, offset) => {
       const index = first + offset;
-      if (row.classList.contains('cmp-unified')) {
-        const pair = Number(row.dataset.pair);
-        const units = row.classList.contains('side-a') ? blk.aw?.[pair] : blk.bw?.[pair];
-        if (units != null) return;
-      } else {
-        const aPresent = (row.children[0] as HTMLElement | undefined)?.textContent !== '';
-        const bPresent = (row.children[3] as HTMLElement | undefined)?.textContent !== '';
-        if ((!aPresent || blk.aw?.[index] != null) && (!bPresent || blk.bw?.[index] != null)) return;
+      // 只量文本内层（.cmp-tx-in）的自然折行高度：内层不受行盒固定 height 约束。
+      // 量文本格自身会量到上一轮布局已经赋给行盒的高度（格高 = 行高），纠偏一次加一次，
+      // 行高逐轮增长不收敛——统一视图的行原来没有内层，量的正是格子自身。
+      let natural = 0;
+      for (const cell of row.querySelectorAll<HTMLElement>(':scope > .cmp-tx')) {
+        const inner = cell.querySelector<HTMLElement>(':scope > .cmp-tx-in');
+        if (!inner) continue;
+        const h = Math.max(inner.getBoundingClientRect().height, inner.offsetHeight, inner.scrollHeight);
+        if (h > natural) natural = h;
       }
-      const needed = Math.ceil(row.scrollHeight);
+      // 内层高度只含文字本身（不含文本格上下各 2px 的内边距），这里补回一次，不重复叠加
+      const raw = natural > 0 ? natural + 4 : row.scrollHeight;
+      if (raw <= 0) return;
+      const needed = Math.max(this.rowH, Math.ceil(raw));
       const key = `${d.idx}:${index}`;
-      if (needed > (this.measuredRows.get(key) ?? this.rowH)) {
+      const current = d.rowHs?.[index] ?? this.rowH;
+      if (Math.abs(needed - current) >= 1 && this.measuredRows.get(key) !== needed) {
         this.measuredRows.set(key, needed);
         changed = true;
       }
     });
     if (!changed) return;
-    this.relayout();
-    this.render();
+    // 纠偏会重排并重绘，重绘又回到回填里的纠偏：这里加一道重入门闩，
+    // 同一行的纠偏不在纠偏过程中再触发一次 render（否则逐轮增长时栈越叠越深）。
+    if (this.correcting) return;
+    this.correcting = true;
+    try {
+      this.relayout();
+      this.render();
+    } finally {
+      this.correcting = false;
+    }
   }
 
   private fillText(el: HTMLElement, texts: string[]): void {
@@ -1533,13 +1572,32 @@ export class CompareView {
   }
 
   /** 全行分段渲染（等值段纯文本；变更段按类别着色，被过滤的类别降级为普通文本）。
-   *  分段判决在 layout.lineParts（含「空 spans 回退整行文本」——单侧行不空白），此处只落 DOM。 */
+   *  分段判决在 layout.lineParts（含「空 spans 回退整行文本」——单侧行不空白），此处只落 DOM。
+   *  整行全为纯内容差异（无任何公共相等子串或特殊类别）时不额外套词级深块，避免整页过度糊色；
+   *  仅当行内存在局部差异时点亮精确词级高亮。 */
   private renderSpans(target: HTMLElement, line: CmpDetailLine, side: 'a' | 'b'): void {
     // 文本落平移层（.cmp-tx-in）：统一视图行没有内嵌层时退回格子本身
     const layer = target.querySelector(':scope > .cmp-tx-in') ?? target;
     layer.textContent = '';
-    for (const p of lineParts(line, side)) {
-      if (!p.cat || this.hiddenCats.has(p.cat)) {
+    const parts = lineParts(line, side);
+    const nonEmpty = parts.filter(p => p.text.length > 0);
+    // 若行内含特殊类别（同形/规范化/隐藏/空白），保留全部行内标记；
+    // 否则若整行几乎全为纯内容差异（100% 全异，或长行内容差异占比 ≥ 75% 仅偶合零星字词），
+    // 抑制破碎词级深块，让柔和整行底色与左侧色轨承担主层次，仅局部改动行点亮精准词块。
+    const hasSpecial = nonEmpty.some(p => p.cat != null && p.cat !== 'content');
+    let totalVisible = 0;
+    let contentDiffVisible = 0;
+    for (const p of nonEmpty) {
+      const vis = p.text.replace(/\s+/g, '').length;
+      totalVisible += vis;
+      if (p.cat === 'content') contentDiffVisible += vis;
+    }
+    const suppressContentPills = !hasSpecial && nonEmpty.length > 0 && (
+      nonEmpty.every(p => p.cat === 'content')
+      || (totalVisible >= 8 && contentDiffVisible / totalVisible >= 0.75)
+    );
+    for (const p of parts) {
+      if (!p.cat || this.hiddenCats.has(p.cat) || (suppressContentPills && p.cat === 'content')) {
         layer.appendChild(document.createTextNode(p.text));
       } else {
         layer.appendChild(mk('span', 'cmp-cat cat-' + p.cat, p.text));

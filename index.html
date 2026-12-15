@@ -33,8 +33,10 @@
         <div class="tabs" id="tabbar"></div>
         <div class="editor-row" id="editorRow">
           <div class="editor-col" id="editorCol">
-            <!-- 010 US4：编辑器列 = 冲突条槽 + 视口行（正文 + 右轨）。 -->
+            <!-- 编辑器列 = 冲突条槽 + 列标尺整行 + 视口行（正文 + 右轨）。列标尺是「视图」菜单里的可选开关：
+                 开启且当前视图是等宽文本时占正文与右轨之上的一整行，只有一条自己的底边线；其余时候整行高度为零。 -->
             <div class="conflict-slot" id="conflictSlot"></div>
+            <div class="ruler" data-od-id="ruler"><div class="ruler-marks" id="rulerMarks"></div></div>
             <div class="editor-body" id="editorBody">
               <div class="view" id="viewarea"></div>
               <div class="editor-rail" id="editorRail"></div>

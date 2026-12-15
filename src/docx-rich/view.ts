@@ -2,7 +2,7 @@
 // 模块经动态 import 挂载（app.ts 照 csv 模块模式），docx-preview 本身再动态 import
 // ——仅预览模式加载，不进主 bundle。字节走 zasset 协议（照 pdf-view/engine.ts）。
 // 守护：>100MiB 直接回退（与 Rust 包上限对齐）；渲染超时（20s）回退并如实提示。
-import { errorText, t, tf } from '../common/i18n';
+import { t, tf } from '../common/i18n';
 import { docxOpen, docxRevisionReport, fileStat, zassetUrl, type DocxRevisionRecord } from '../common/ipc';
 import type { PageRailAdapter, PageRailItem, PageRailParticipant } from '../common/rail-surface';
 import { DocxNavigation, type DocxOutlineEntry } from './navigation';
@@ -133,6 +133,10 @@ export class RichDocxView implements PageRailParticipant {
       const stat = await fileStat(this.path);
       if (!this.current(generation)) return;
       if (stat.len > DOCX_RICH_MAX_BYTES) { this.fallback(tf('docxRich.tooLarge', (stat.len / 1048576).toFixed(0))); return; }
+      // 安全预检必须在前端 fetch / JSZip 解压之前执行：Rust 侧 docx_open 先行执行 zip_bomb_precheck，
+      // 拦截恶意压缩炸弹后再允许前端读取字节，同时复用返回的修订探测结果避免二次打开。
+      const precheck = await docxOpen(this.path) as { revisions?: boolean };
+      if (!this.current(generation)) return;
       const response = await fetch(zassetUrl(this.path), { signal: controller.signal });
       if (!response.ok) throw new Error('DOCX HTTP ' + response.status);
       const bytes = await response.arrayBuffer();
@@ -152,10 +156,8 @@ export class RichDocxView implements PageRailParticipant {
       zoomHost.append(pageHost);
       scroll.append(zoomHost);
       bodyShell.append(scroll);
-      wrap.replaceChildren(bodyShell);
-      this.scroll = scroll; this.zoomHost = zoomHost; this.pageHost = pageHost;
-      this.applyPaper();
-      pageHost.addEventListener('click', this.onPageClick, { signal: this.events.signal });
+      // 离屏渲染与全量消毒：先在未挂入活 DOM 的 pageHost 上完成 renderAsync 与 sanitizeRenderedDom，
+      // 确保文档内恶意 <style> / <img> / <link> 绝无机会在挂载瞬间发起外网请求，消毒完毕后再挂入活树。
       const timeout = new Promise<never>((_, reject) => {
         setTimeout(() => reject(new Error('DOCX_RICH_TIMEOUT')), DOCX_RICH_RENDER_TIMEOUT_MS);
       });
@@ -164,8 +166,13 @@ export class RichDocxView implements PageRailParticipant {
         timeout,
       ]);
       if (!this.current(generation)) return;
+      this.scroll = scroll; this.zoomHost = zoomHost; this.pageHost = pageHost;
       this.clearImageFilters();
       sanitizeRenderedDom(pageHost);
+      this.applyPaper();
+      pageHost.addEventListener('click', this.onPageClick, { signal: this.events.signal });
+      wrap.replaceChildren(bodyShell);
+      // 暗色护眼配色覆写需要读取已挂载样式表的 CSSStyleSheet（style.sheet）；必须在安全消毒并挂载之后执行
       tagThemeContrastOverrides(pageHost);
       await waitForDocumentFonts(this.host.ownerDocument);
       if (!this.current(generation)) return;
@@ -174,7 +181,8 @@ export class RichDocxView implements PageRailParticipant {
       this.buildPageBar(wrap);
       scroll.addEventListener('scroll', this.onPageScroll, { passive: true, signal: this.events.signal });
       this.onRailChange?.();
-      await this.probeRevisions(generation);
+      this.revisions = precheck.revisions === true;
+      this.renderRevisionChrome();
       if (!this.current(generation)) return;
       this.installNavigation(generation);
       this.zoomMode = 'fit';
@@ -474,20 +482,6 @@ export class RichDocxView implements PageRailParticipant {
     });
   }
 
-  private async probeRevisions(generation: number): Promise<void> {
-    try {
-      const info = await docxOpen(this.path) as { revisions?: boolean };
-      if (!this.current(generation)) return;
-      this.revisions = info.revisions === true;
-    } catch (error) {
-      if (!this.current(generation)) return;
-      // 探测失败不等于「没有修订」：如实提示，文档里有修订时用户不至于毫不知情
-      this.revisions = false;
-      this.onNotice?.(copyf('docx.revProbeFail', '修订信息不可用：{0}', errorText(error)));
-    }
-    this.renderRevisionChrome();
-  }
-
   private renderRevisionChrome(): void {
     this.revBar?.remove();
     this.revBar = undefined;
@@ -651,47 +645,128 @@ export class RichDocxView implements PageRailParticipant {
 
 /** 整条删除 @import（url(...) 与字符串两种形式，含结尾分号）。 */
 const CSS_IMPORT_RULE = /@import\s+(?:url\(\s*(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)]*)\s*\)|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')[^;]*;?/gi;
-/** url(...) 逐个判定：只放行 data:，其余（协议相对 //、http(s):、相对路径）替换为 none。 */
+/** url(...) 逐个判定：只放行安全非 SVG 的 data: 资源，其余（协议相对 //、http(s):、相对路径、data:image/svg）替换为 none。 */
 const CSS_URL_FUNCTION = /url\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)'|([^)]*))\s*\)/gi;
+const SAFE_DATA_IMAGE = /^data:image\//i;
+const SAFE_CSS_DATA_URL = /^data:(?:image\/|font\/|application\/(?:font|x-font|octet-stream))/i;
+
+function decodeCssEscapes(text: string): string {
+  return text.replace(/\\([0-9a-fA-F]{1,6}[ \t\r\n\f]?|[^\r\n\f])/g, (_m, seq: string) => {
+    if (/^[0-9a-fA-F]/.test(seq)) {
+      const code = Number.parseInt(seq.trim(), 16);
+      if (Number.isFinite(code) && code > 0 && code <= 0x10ffff) return String.fromCodePoint(code);
+      return '';
+    }
+    return seq;
+  });
+}
+
+/** 剥除注释并还原引号外 CSS 反斜杠转义（如 \75rl / @\69mport），同时保留引号内列表项目符号（如 content:"\2022"）。
+ *  不变量：输出引号外零反斜杠 ⇒ 下方明文检查所见即 WebView 最终所见。因此解码出反斜杠的转义
+ *  （\\、\5c…）与不构成转义的孤立反斜杠一律丢弃而非回写——回写的反斜杠会被 WebView 与后续
+ *  文本重新组合解码成新转义（@\\69mport → @\69mport → @import），绕过明文关键字检查。 */
+function normalizeCssForSanitize(css: string): string {
+  let out = '';
+  for (let i = 0; i < css.length;) {
+    const ch = css.charAt(i);
+    if (ch === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      i = end < 0 ? css.length : end + 2;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      let j = i + 1;
+      while (j < css.length) {
+        if (css[j] === '\\') { j += 2; continue; }
+        if (css[j] === quote) { j++; break; }
+        j++;
+      }
+      out += css.slice(i, j);
+      i = j;
+      continue;
+    }
+    if (ch === '\\') {
+      const match = /^\\([0-9a-fA-F]{1,6}[ \t\r\n\f]?|[^\r\n\f])/.exec(css.slice(i));
+      if (match) {
+        const decoded = decodeCssEscapes(match[0]);
+        i += match[0].length;
+        if (decoded !== '\\') out += decoded;
+        continue;
+      }
+      // 反斜杠后接换行/结尾：不构成转义，同样丢弃，维持引号外零反斜杠。
+      i++;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+function stripCssFunction(css: string, nameRe: RegExp): string {
+  let out = css;
+  let match: RegExpExecArray | null;
+  const re = new RegExp(nameRe.source, 'gi');
+  while ((match = re.exec(out)) !== null) {
+    const start = match.index;
+    let depth = 0;
+    let end = start + match[0].length;
+    for (let i = start + match[0].length - 1; i < out.length; i++) {
+      if (out[i] === '(') depth++;
+      else if (out[i] === ')' && --depth === 0) { end = i + 1; break; }
+    }
+    out = `${out.slice(0, start)}none${out.slice(end)}`;
+    re.lastIndex = start + 4;
+  }
+  return out;
+}
 
 function cleanCssUrls(css: string): string {
-  return css
-    .replace(CSS_IMPORT_RULE, '')
-    .replace(CSS_URL_FUNCTION, (match, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
-      const value = (doubleQuoted ?? singleQuoted ?? bare ?? '').trim();
-      return /^data:/i.test(value) ? match : 'none';
-    });
+  let clean = normalizeCssForSanitize(css);
+  clean = clean.replace(CSS_IMPORT_RULE, '');
+  clean = stripCssFunction(clean, /(?:-webkit-)?image-set\s*\(/gi);
+  clean = stripCssFunction(clean, /expression\s*\(/gi);
+  clean = clean.replace(CSS_URL_FUNCTION, (match, doubleQuoted?: string, singleQuoted?: string, bare?: string) => {
+    const value = decodeCssEscapes((doubleQuoted ?? singleQuoted ?? bare ?? '').trim()).trim();
+    return SAFE_CSS_DATA_URL.test(value) ? match : 'none';
+  });
+  return clean;
 }
+
+const DANGEROUS_DOCX_ELEMENTS = 'link, script, iframe, object, embed, video, audio, source, base, meta, foreignObject, animate, animateMotion, animateTransform, set, use, feImage';
 
 /**
  * 离线隔离：打开任意 .docx 零外部请求。
- * 移除可执行 / 可拉取节点，图片只留 data:，并清掉 <style> 与内联 style 中的
- * @import 与非 data: url(...)。
+ * 移除可执行 / 可拉取节点，图片只留安全非 SVG 的 data:，并清掉 <style> 与内联 style 中的
+ * @import、image-set、expression、CSS 反斜杠绕过与非白名单 url(...)。
  */
 export function sanitizeRenderedDom(root: HTMLElement): void {
-  for (const node of Array.from(root.querySelectorAll('link, script, iframe, object, embed'))) node.remove();
+  for (const node of Array.from(root.querySelectorAll(DANGEROUS_DOCX_ELEMENTS))) node.remove();
   for (const el of Array.from(root.querySelectorAll('img, image'))) {
+    el.removeAttribute('srcset');
     for (const attr of ['src', 'href', 'xlink:href']) {
       const value = el.getAttribute(attr);
-      if (value != null && value !== '' && !/^data:/i.test(value)) el.removeAttribute(attr);
+      if (value != null && value !== '' && !SAFE_DATA_IMAGE.test(value.trim())) el.removeAttribute(attr);
     }
     if (el instanceof SVGElement) {
       const xlink = el.getAttributeNS(XLINK_NS, 'href');
-      if (xlink && !/^data:/i.test(xlink)) el.removeAttributeNS(XLINK_NS, 'href');
+      if (xlink && !SAFE_DATA_IMAGE.test(xlink.trim())) el.removeAttributeNS(XLINK_NS, 'href');
     }
   }
-  // 事件属性与危险链接：渲染结果来自文档内容，任何 on* 处理器与 javascript: 等危险协议一律去除。
-  // img/image 的 href/xlink:href 已在上面按 data: 白名单处理过，这里跳过以免重复判定。
+  // 事件属性与危险链接：渲染结果来自文档内容，任何 on* 处理器、srcset/formaction/poster 与 javascript: 等危险协议一律去除。
+  // img/image 的 href/xlink:href 已在上面按安全 data: 白名单处理过，这里跳过以免重复判定。
   for (const el of [root, ...Array.from(root.querySelectorAll<HTMLElement & SVGElement>('*'))]) {
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
-      if (name.startsWith('on')) { el.removeAttribute(attr.name); continue; }
+      if (name.startsWith('on') || name === 'srcset' || name === 'formaction' || name === 'poster') {
+        el.removeAttribute(attr.name);
+        continue;
+      }
       if (el.localName === 'img' || el.localName === 'image') continue;
-      if (name === 'href' && !isSafeHref(attr.value)) { el.removeAttribute(attr.name); continue; }
-      if (name === 'xlink:href') {
-        if (attr.namespaceURI === XLINK_NS) {
-          if (!isSafeHref(attr.value)) el.removeAttributeNS(XLINK_NS, 'href');
-        } else if (!isSafeHref(attr.value)) el.removeAttribute(attr.name);
+      if ((name === 'href' || name.endsWith(':href')) && !isSafeHref(attr.value)) {
+        if (attr.namespaceURI === XLINK_NS && attr.localName === 'href') el.removeAttributeNS(XLINK_NS, 'href');
+        else el.removeAttribute(attr.name);
       }
     }
   }

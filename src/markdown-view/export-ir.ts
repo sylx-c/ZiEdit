@@ -3,6 +3,7 @@ import type {
 } from '../common/ipc';
 import { toLf } from '../common/text';
 import { parseMarkdown } from './pm/markdown-parser';
+import { calloutDisplayName, calloutNameOf, calloutTypeOf } from './pm/nodeviews/callout';
 import type { MarkdownNode } from './pm/schema';
 
 /** 图形渲染结果：已净化的独立 SVG 与像素尺寸。 */
@@ -84,8 +85,15 @@ function alignOf(value: unknown): Align | undefined {
 }
 
 function calloutKindOf(value: unknown): CalloutKind {
-  const kind = String(value ?? '').toLowerCase();
-  return (calloutKinds as readonly string[]).includes(kind) ? kind as CalloutKind : 'note';
+  const mapped = calloutTypeOf(value).toLowerCase();
+  return (calloutKinds as readonly string[]).includes(mapped) ? mapped as CalloutKind : 'note';
+}
+
+function calloutTitleOf(attrs: Record<string, unknown>): string | undefined {
+  const custom = String(attrs.title ?? '').trim();
+  if (custom) return custom;
+  const name = calloutNameOf(attrs.type);
+  return (calloutKinds as readonly string[]).includes(name.toLowerCase()) ? undefined : calloutDisplayName(name);
 }
 
 function headingLevelOf(value: unknown): 1 | 2 | 3 | 4 | 5 | 6 {
@@ -280,8 +288,10 @@ async function convertBlock(node: MarkdownNode, ctx: WalkContext, align?: Align)
     case 'code_block':
       return [{ type: 'codeBlock', lang: String(node.attrs.lang ?? ''), code: node.textContent }];
     case 'blockquote': return [{ type: 'blockquote', blocks: await convertBlocks(node, ctx) }];
-    case 'callout':
-      return [{ type: 'callout', kind: calloutKindOf(node.attrs.type), blocks: await convertBlocks(node, ctx) }];
+    case 'callout': {
+      const title = calloutTitleOf(node.attrs as Record<string, unknown>);
+      return [{ type: 'callout', kind: calloutKindOf(node.attrs.type), ...(title ? { title } : {}), blocks: await convertBlocks(node, ctx) }];
+    }
     case 'bullet_list': case 'ordered_list': return [await listBlock(node, ctx)];
     case 'table': return [await tableBlock(node, ctx)];
     case 'horizontal_rule': return [{ type: 'horizontalRule' }];

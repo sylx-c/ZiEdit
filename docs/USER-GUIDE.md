@@ -22,11 +22,12 @@
 - 工具栏中段的「编辑 | 只读」切换当前文本标签的形态：点「编辑」进入可编辑形态，点「只读」进入只读形态（按标签的会话只读锁）；Markdown 标签在此处显示「源码 | 预览 | 即时」三态开关（见第 6 节）。编辑菜单中的「全局只读锁定（所有标签）」作用于所有标签。
 - 注释切换：Markdown 文档的 `Ctrl+/` 用于源码与即时渲染互切（见第 6 节）；需要切换注释时，用「编辑 → 切换注释」、源码面右键「切换注释」或命令面板。其它语言的 `Ctrl+/` 仍切换注释。
 - 视图菜单的「缩略图」控制右侧缩略图；开启时右侧显示自绘滚动条与全文缩略图（按行号与缩进抽象绘制），可点击或拖动定位、用滚轮翻页。关闭缩略图只收起地图，竖向滚动条保留；设置中的「短文档自动收起缩略图」可按文档长度自动隐藏。
+- 视图菜单的「列标尺」与「列标线」为可选开关，仅在等宽文本视图（源码编辑面与大文件流式查看面）生效：列标尺在正文上方显示列号刻度，列标线默认在 80、120 列画竖向参考线。
 - 点击状态栏的编码格可切换常用编码（与「编码转换另存」同一张清单），文档按新编码重新读取；有未保存修改时先确认。
 
 ## 3. 保存、备份与崩溃恢复
 
-- `Ctrl+S` 保存当前内容；`Ctrl+Shift+S` 另存为。按标签的只读锁只保护原文件：锁住时不能写回，但仍可另存到新路径。CSV / TSV 在表格形态下同样可以另存为。「编码转换另存」「换行转换另存」与 Unicode 规范化另存（编辑菜单与命令面板提供入口）把转换结果写入新文件。
+- `Ctrl+S` 保存当前内容；`Ctrl+Shift+S` 另存为。按标签的只读锁只保护原文件：锁住时不能写回，但仍可另存到新路径。CSV / TSV 在表格形态下同样可以另存为。「编码转换另存」「换行转换另存」与 Unicode 规范化另存统一在命令面板提供入口（`Ctrl+Shift+P` 后搜索「另存」），把转换结果写入新文件。
 - 默认自动保存目标是旁路恢复快照，原文件不会因定时快照被改写。设置中可改为直接写原文件，或把自动保存间隔设为 `0` 关闭定时保存和快照。
 - “关闭时自动保存”单独控制关闭流程。关闭标签或恢复会话遇到未保存修改时，按提示选择保存、放弃或取消。
 - 异常退出后启动时会显示可恢复的缓冲。选择要恢复的项目后检查内容，再用 `Ctrl+S` 保存；也可全部丢弃。快照可能缺少最后几次输入。
@@ -96,7 +97,7 @@
 
 - `Ctrl+,` 打开设置。面板按「常规与外观 / 编辑与排版 / Markdown 与图床 / 文件与备份 / 日志与诊断」五个分组组织，顶部页签切换分组，搜索框可按「字体」「图床」「缩略图」「备份」「日志」等关键词跨组查找。
 - 窗口采用统一的单行合并标题栏：单行 32px，主菜单靠左，顶栏其余部分只作拖拽区、不显示文字（品牌名也不显示），当前文件名由标签栏承载、不在顶栏重复，打开文档与未打开文档时顶栏一致；工具栏紧随头部之下。系统任务栏与 Alt+Tab 的窗口标题为 `ZiEdit — 文档名`（有未保存修改时前置 `● `），无文档时为 `ZiEdit`；同名标签显示所在目录（如 `config.json (a)`）；窗口按钮贴齐右上角，最大化按钮在最大化 / 还原图标与提示之间切换。
-- 「视图 → 外观」提供六套浅深皮肤：浅色的简洁白、冷锋蓝、复古白与深色的石墨、曜石黑、松烟。六套皮肤统一覆盖编辑器、Markdown、代码高亮与差异对比，重设计的冷锋蓝（净白微冰画布 + 深海蓝强调）、复古白（宣纸暖米白 + 古铜赭墨强调）与石墨（深空石板蓝 + 冰青蓝强调）配色层次更分明；文字与交互对比度全部满足 WCAG AA。
+- 「视图 → 外观」提供六套浅深皮肤：浅色的简洁白、冷锋蓝、复古白与深色的石墨、曜石黑、松烟。六套皮肤统一覆盖编辑器、Markdown、代码高亮与差异对比，重设计的冷锋蓝（北欧冰川蓝灰画布 + 利落钴蓝强调）、复古白（象牙宣纸画布 + 深炭墨正文 + 赤陶朱砂强调）与石墨（中性中深铅灰画布 + 沉稳下沉外壳 + 雾钴蓝强调）配色层次更分明；文字与交互对比度全部满足 WCAG AA。
 - 工具栏中段的「文字」控件（文本与 Markdown 视图可见）、`Ctrl+=`/`Ctrl+-` 调整字号（10–18），`Ctrl+0` 恢复 12（即时渲染内 `Ctrl+0` 改为把当前块转成普通段落，不改变字号）；源码与流式文本视图中也可用 `Ctrl+滚轮`。视图菜单“外观”也提供主题、文字大小与字体。
 - 从“视图 → 外观 → 导入本地字体…”选择编辑字体，或恢复默认 JetBrains Mono。
 - 关闭按钮可设置为询问、直接退出或最小化到托盘；“记住我的选择”可在设置中清除。语言切换保留当前编辑内容，设置表单里尚未保存的修改也不会丢失。
@@ -104,7 +105,7 @@
 - 文件与备份分组：新建文档默认保存位置可选当前文件所在目录、固定保存目录或交给系统；固定保存目录行提供「选择」与「清除」，未设置固定目录时「没有打开文件夹时，也把上面的固定目录显示在左侧文件树里」自动置灰并说明前置条件。
 - 自动保存方式分为「临时恢复快照（推荐：不改写原文件，异常退出后可恢复）」与「直接写入原文件（每 N 秒保存一次）」，N 随上方间隔实时变化；选项下方的说明卡解释它与「保存前自动备份旧版本」的区别。快照目录显示真实路径、份数与占用，可恢复默认、打开目录或经确认一键清空快照。
 - 「保存前自动备份旧版本」可设置保留份数；备份目录同样显示路径与占用，可选择、恢复默认、打开目录或经确认一键清空备份。备份目录尚未创建时点击「打开备份目录」会弹出说明对话框，可直达设置备份目录或立即创建并打开。
-- 日志与诊断分组显示本地运行日志的路径与占用，可打开日志目录或经确认清空日志；关于对话框只提供打开日志目录，清空日志入口在设置页。日志只保留当前一份，单文件上限 512 KB。
+- 日志与诊断分组显示本地运行日志的路径与占用，可选择目录、恢复默认、打开日志目录或经确认清空日志（修改目录保存后即时生效，无需重启）；关于对话框只提供打开日志目录，清空日志入口在设置页。日志只保留当前一份，单文件上限 512 KB。
 
 ## 11. 快捷键与命令面板
 
@@ -138,11 +139,12 @@ This guide follows the same eleven topics as the in-app Help panel. Menu names f
 - The Edit | Read-only segment in the toolbar switches the current text tab's form: Edit enters the editable form and Read-only applies a per-tab session lock. Markdown tabs show a Source | Preview | Instant switch here instead (see section 6). Global read-only lock (all tabs) in the Edit menu applies to every tab. A disk read-only file can still be changed in memory; use Save As if writing back fails. A per-tab read-only lock only protects the original file: while locked it cannot be written back, but Save As to a new path still works.
 - Toggle Comment: in Markdown documents `Ctrl+/` switches between source and Instant Rendering (see section 6); to toggle comments there, use Edit → Toggle Comment, Toggle Comment in the source context menu, or the command palette. In other languages `Ctrl+/` still toggles comments.
 - View → Minimap controls the right-hand minimap; when on, a custom scrollbar and a whole-document minimap (abstracted by line number and indent) appear, with click, drag and wheel navigation. Turning the minimap off hides only the map and keeps the vertical scrollbar; Auto-hide minimap for short documents in Settings hides it by document length.
+- View → Column Ruler and View → Column Guides are optional switches for monospaced text views (the editable source view and the large-file streaming view): Column Ruler shows column numbers above the text, and Column Guides draws vertical guide lines at columns 80 and 120.
 - Click the encoding cell in the status bar to switch between the common encodings (the same list as Convert Encoding & Save As); the document is read again with the new encoding, confirming first when there are unsaved edits.
 
 ## 3. Save, backups and crash recovery
 
-- `Ctrl+S` saves the current content; an untitled document asks for a path. `Ctrl+Shift+S` saves a copy. CSV / TSV files can also be saved as a copy from the table view. Convert Encoding & Save As, Convert Line Endings & Save As and Unicode-normalization Save As (entry points in the Edit menu and the command palette) write the converted result into a new file.
+- `Ctrl+S` saves the current content; an untitled document asks for a path. `Ctrl+Shift+S` saves a copy. CSV / TSV files can also be saved as a copy from the table view. Convert Encoding & Save As, Convert Line Endings & Save As and Unicode-normalization Save As live in the command palette (`Ctrl+Shift+P`, then search for Save As) and write the converted result into a new file.
 - Autosave defaults to sidecar recovery snapshots, so timed snapshots do not rewrite the original file. Settings can switch to direct file writes, or set the interval to `0` to disable timed saves and snapshots.
 - Auto-save on close is separate. When closing tabs or restoring a session with unsaved edits, choose Save, Discard or Cancel in the confirmation.
 - After an abnormal exit, startup lists recoverable buffers. Restore selected items and review them before pressing `Ctrl+S`, or discard all. A snapshot may miss the last few keystrokes.
@@ -213,7 +215,7 @@ This guide follows the same eleven topics as the in-app Help panel. Menu names f
 
 - Press `Ctrl+,` to open Settings. The panel is organised into General & Appearance, Editor & Layout, Markdown & Image Host, Files & Backup, and Logs & Diagnostics; tabs switch groups and the search box finds options across groups by keywords such as font, image host, minimap, backup and log.
 - The window uses a single merged title bar: one 32 px row with the main menu on the left and no text at all in the remaining space (the brand name is not shown either); the active file name stays in the tab bar and is not repeated in the title bar, whether a document is open or not. The toolbar sits directly below the header. The taskbar and Alt+Tab window title reads `ZiEdit — document name` (with a leading `● ` when modified) and `ZiEdit` with no document; tabs with the same name show their parent directory (for example `config.json (a)`); the window controls are flush with the top-right corner, and the maximize button switches between maximize and restore icons and tooltips.
-- View → Appearance offers six light and dark themes: Paper, Frost Blue and Vintage Paper in the light family, Graphite, Onyx and Pine Smoke in the dark family. All six uniformly cover the editor, Markdown, syntax highlighting and diff views. The redesigned Frost Blue (icy white canvas with a deep-sea blue accent), Vintage Paper (warm rice-paper canvas with bronze-ochre ink accents) and Graphite (deep slate-blue canvas with an icy cyan accent) have clearer color layering, and every theme meets WCAG AA text and interaction contrast.
+- View → Appearance offers six light and dark themes: Paper, Frost Blue and Vintage Paper in the light family, Graphite, Onyx and Pine Smoke in the dark family. All six uniformly cover the editor, Markdown, syntax highlighting and diff views. The redesigned Frost Blue (Nordic glacier blue-gray canvas with a crisp cobalt accent), Vintage Paper (ivory rice-paper canvas with dark charcoal text and terracotta accents) and Graphite (neutral mid-dark lead-gray canvas with a settled chrome and a misty cobalt accent) have clearer color layering, and every theme meets WCAG AA text and interaction contrast.
 - Use the Text control in the middle of the toolbar (visible for text and Markdown views), `Ctrl+=`/`Ctrl+-` for sizes 10–18; `Ctrl+0` resets to 12 (inside Instant Rendering, `Ctrl+0` turns the current block into a plain paragraph instead). `Ctrl+wheel` also works in source and streaming text views. View → Appearance also contains theme, text size and font controls.
 - Import a font through View → Appearance → Import local font, or restore JetBrains Mono.
 - Close behavior can ask, exit directly or minimize to the tray. Clear a remembered choice in Settings. Changing language preserves current edits, including unsaved settings-form changes.
@@ -221,7 +223,7 @@ This guide follows the same eleven topics as the in-app Help panel. Menu names f
 - Files & Backup: the default location for new documents can be the current file folder, a fixed save folder or the system; the fixed folder row offers Choose and Clear, and when no fixed folder is set, “When no folder is open, show the fixed folder above in the left file tree” is disabled with a prerequisite note.
 - The autosave target offers Temporary recovery snapshots (recommended: the original file is not rewritten and recovery is possible after an abnormal exit) and Write directly to the original file (save every N seconds); N follows the interval field live, and the note card below explains how this differs from Back up previous versions before saving. The snapshot folder shows its real path, file count and size, and can be reset, opened or cleared after confirmation.
 - Back up previous versions before saving sets how many backups to keep; the backup folder also shows its path and size and can be chosen, reset, opened or cleared after confirmation. If the backup folder does not exist, Open Backup Folder shows an explanatory dialog with direct links to Settings or to create and open it immediately.
-- Logs & Diagnostics shows the local run log path and size, and can open the folder or clear the log after confirmation; the About dialog only opens the log folder, and the clear-log entry lives on the Settings page. Only one log file is kept, capped at 512 KB.
+- Logs & Diagnostics shows the local run log path and size, and can choose a folder, reset to default, open the folder or clear the log after confirmation (folder changes take effect immediately on save); the About dialog only opens the log folder, and the clear-log entry lives on the Settings page. Only one log file is kept, capped at 512 KB.
 
 ## 11. Shortcuts and command palette
 

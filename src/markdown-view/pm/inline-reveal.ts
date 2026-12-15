@@ -192,8 +192,10 @@ function maskLiterals(text: string): string {
 export function isClosedInlineSyntax(text: string): boolean {
   const syntax = maskLiterals(text);
   const count = (needle: string): number => syntax.split(needle).length - 1;
-  return ['**', '==', '^', '~', '`'].every(needle => count(needle) % 2 === 0)
-    && count('[') === count(']') && count('(') === count(')');
+  // 链接目标 `](...)` 已被 maskLiterals 遮罩；若还残留 `](` 或链接起首的 `[` 未配对 `]`，说明链接未闭合。
+  // 普通正文里单边圆括号/方括号（如 `**1) 第一步**`）不再误判为未闭合语法。
+  const hasUnclosedLink = syntax.includes('](') || (/^\s*!?\[/.test(syntax) && count('[') !== count(']'));
+  return ['**', '==', '^', '~', '`'].every(needle => count(needle) % 2 === 0) && !hasUnclosedLink;
 }
 
 /** 选区所在文档位置的行内标记片段（同一标记的连续文字节点，含 inline code 以外的全部支持标记）。 */
@@ -234,24 +236,30 @@ function spanAtSelection(selection: EditorState['selection']): { from: number; t
   return null;
 }
 
-/** writer 以 HTML 标签写出的三个标记，就地展开时按约定用 Markdown 定界符显示（==、^、~，解析器同样接受）。 */
-const HTML_TAG_DELIMITERS: Readonly<Record<string, string>> = { mark: '==', sup: '^', sub: '~' };
-
 /** 序列化一个行内片段为 Markdown 源码（走整篇 writer，口径与写盘一致）。 */
 function markdownOf(fragment: Fragment, schema: Schema): string {
   const paragraph = schema.nodes.paragraph.create(null, fragment);
   const written = serializeMarkdown(schema.nodes.doc.create(null, [paragraph])).trimEnd();
   const html = /^<(mark|sup|sub)>([\s\S]*)<\/\1>$/.exec(written);
-  const delimiter = html ? HTML_TAG_DELIMITERS[html[1]!] : undefined;
-  return html && delimiter ? `${delimiter}${html[2]}${delimiter}` : written;
+  if (!html) return written;
+  const tag = html[1] ?? '', body = html[2] ?? '';
+  // 只在内容满足对应 Markdown 定界符的解析前提时才折叠为 == / ^ / ~，否则保留 HTML 标签避免编辑破坏格式
+  if (tag === 'sup') return /^[^\s^<>]+$/.test(body) ? `^${body}^` : written;
+  if (tag === 'sub') return /^[^\s~<>]+$/.test(body) && !body.startsWith('~') ? `~${body}~` : written;
+  if (tag === 'mark') {
+    return body !== '' && !/^\s|\s$/.test(body) && !body.includes('==') && !body.startsWith('=') && !body.endsWith('=')
+      && !/\n[ \t]*=+[ \t]*(?:\n|$)/.test(body) && !/<[^>]+>/.test(body)
+      ? `==${body}==` : written;
+  }
+  return written;
 }
 
 /** 源码定界符的长度（开头 / 结尾），用来给 .md-inline-syntax 装饰定位。 */
 export function syntaxEdges(text: string): { open: number; close: number } {
   const lead = text.length - text.trimStart().length;
-  const open = /^\*+|^~+|^==|^\^+|^`+|^\[|^<u>|^<a\s[^<>]*>/.exec(text.slice(lead))?.[0].length ?? 0;
+  const open = /^\*+|^~+|^==|^\^+|^`+|^\[|^<(?:strong|em|del|mark|sup|sub|u|kbd|b|i|s)>|^<a\s[^<>]*>/.exec(text.slice(lead))?.[0].length ?? 0;
   const tail = text.length - text.trimEnd().length;
-  const close = /\*+$|~+$|==$|\^+$|`+$|\](?:\([^)\n]*\))?$|<\/u>$|<\/a>$/.exec(text.slice(0, text.length - tail))?.[0].length ?? 0;
+  const close = /\*+$|~+$|==$|\^+$|`+$|\](?:\([^)\n]*\))?$|<\/(?:strong|em|del|mark|sup|sub|u|kbd|b|i|s)>$|<\/a>$/.exec(text.slice(0, text.length - tail))?.[0].length ?? 0;
   return { open: lead + open, close: tail + close };
 }
 

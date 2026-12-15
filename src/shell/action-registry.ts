@@ -11,6 +11,7 @@
  * 本模块不持有视图：一切经 ctx 注入的活绑定（动作 run 时才求值）。
  */
 import { openShortcuts, openUserGuide } from './help';
+import { DEFAULT_COLUMN_MARKERS, markerColumns } from './ruler';
 
 import { treeTarget } from '../file-tree/target';
 
@@ -113,7 +114,7 @@ export interface ActionRegistryCtx {
   openImageHost: () => void;
   openNormalizeDialog: () => void;
   openPath: (path: string, line?: number, isDir?: boolean, opts?: { syncTree?: boolean }) => Promise<void>;
-  openSettings: () => void;
+  openSettings: (options?: { group?: import('./settings').SettingsGroupId; focus?: string }) => void;
   paletteFileSource: () => PaletteFileSource;
   popupAbove: (anchor: HTMLElement, items: CtxMenuItem[]) => void;
   recoveryPending: SessionField<"recovery">;
@@ -121,6 +122,11 @@ export interface ActionRegistryCtx {
   refreshViewCommands: () => void;
   /** 把「缩略图」与「短文档自动收起」两个设置写给右轨宿主 */
   railConfigure: () => void;
+  /** 标尺显隐对账（「视图 → 列标尺」与活动视图变化后调用）；列标线 / 字号变化后重建。 */
+  applyRulerVisible: () => void;
+  updateMarkers: () => void;
+  /** 当前活动视图是否是等宽文本（源码 / 流式查看面）：只有这类视图才有列标尺与列标线可切。 */
+  hasRulerTarget: () => boolean;
   render: () => void;
   renderStatus: () => void;
   renderTabs: () => void;
@@ -644,6 +650,8 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       },
       canRestore: () => snapshotHistoryAvailable(ctx.activeTab()) && ctx.settings.readOnlyMode !== true && !ctx.tabLock.has(path),
       restore: text => restoreSnapshotText(path, text),
+      backupDisabled: () => ctx.settings.backupEnabled === false || (ctx.settings.backupKeep ?? 3) <= 0,
+      openBackupSettings: () => ctx.openSettings({ group: 'files', focus: 'backupDir' }),
     });
   }
 
@@ -722,6 +730,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
     syncFsWidget();
     applyViewFontSize(activeInstance(), v);
     syncMdFontSize();
+    ctx.updateMarkers(); // 列标尺 / 列标线随字符宽联动
   }
   /** 活动视图挂载 / 切换后按已保存偏好补齐字号：出厂 12 不派发（不改默认外观），其余按基准映射补齐。 */
   function syncViewFontSize(): void {
@@ -769,6 +778,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       ctx.settings = { ...ctx.settings, editorFont: 'local', localFontPath: p };
       void ctx.settingsSave(ctx.settings);
       applyEditorFontOverride();
+      ctx.updateMarkers(); // 字体族变了：列标尺 / 列标线随字符宽重建
       flash($t('font.imported'));
     }
   }
@@ -1219,6 +1229,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       ctx.settings = { ...ctx.settings, showLineNumbers: ctx.settings.showLineNumbers === false };
       void ctx.settingsSave(ctx.settings);
       callMethod('setLineNumbersVisible', ctx.settings.showLineNumbers !== false);
+      ctx.updateMarkers();
     },
   });
   reg.add({
@@ -1558,6 +1569,31 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       ctx.railConfigure();
     },
   });
+  // 列标尺与列标线是「视图」菜单里的可选开关：只对当前活动的等宽文本视图（源码 / 流式查看面）生效。
+  reg.add({
+    id: 'view.toggleRuler', label: 'act.toggleRuler', group: 'view', icon: 'ruler',
+    checked: () => ctx.settings.showRuler !== false,
+    enabled: () => ctx.hasRulerTarget(),
+    run: () => {
+      ctx.settings = { ...ctx.settings, showRuler: ctx.settings.showRuler === false };
+      void ctx.settingsSave(ctx.settings);
+      ctx.applyRulerVisible();
+    },
+  });
+  reg.add({
+    id: 'view.toggleColumnMarkers', label: 'act.toggleColumnMarkers', group: 'view', icon: 'ruler',
+    // 勾选态 = 实际在画线：开关开着且配了列位（出厂两者都没有，所以菜单里不打勾）
+    checked: () => ctx.settings.showColumnMarkers !== false && markerColumns(ctx.settings).length > 0,
+    enabled: () => ctx.hasRulerTarget(),
+    run: () => {
+      const on = !(ctx.settings.showColumnMarkers !== false && markerColumns(ctx.settings).length > 0);
+      // 从关到开且还没配过列位时给一组常用列位，开关一点就有线；关掉只收线、列位保留。列位在设置的「列标线列位置」里改
+      const columnMarkers = markerColumns(ctx.settings).length > 0 ? ctx.settings.columnMarkers : DEFAULT_COLUMN_MARKERS;
+      ctx.settings = { ...ctx.settings, showColumnMarkers: on, columnMarkers };
+      void ctx.settingsSave(ctx.settings);
+      ctx.updateMarkers();
+    },
+  });
   reg.add({
     id: 'view.theme', label: 'act.theme', group: 'view', icon: 'theme',
     run: () => openThemeDialog(ctx.settings.theme ?? 'paper', key => {
@@ -1574,6 +1610,7 @@ export function createActionRegistry(ctx: ActionRegistryCtx) {
       ctx.settings = { ...ctx.settings, editorFont: 'bundled', localFontPath: undefined };
       void ctx.settingsSave(ctx.settings);
       applyEditorFontOverride();
+      ctx.updateMarkers(); // 字体族回落捆绑栈：列标尺 / 列标线随字符宽重建
       flash($t('font.reset'));
     },
   });

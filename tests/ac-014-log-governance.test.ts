@@ -50,12 +50,17 @@ function openSettings(initial: Settings = {}) {
 }
 
 describe('设置中的日志与诊断', () => {
-  it('日志行展示路径与当前占用，并提供打开目录与清空', async () => {
+  it('日志行展示路径与当前占用，并提供选择、恢复默认、打开目录与清空', async () => {
     enableNative();
     ipcMocks.logStats.mockResolvedValue({ dir: '/logs', exists: true, isCustom: false, fileCount: 1, totalBytes: 4096 });
     const f = openSettings();
     await vi.waitFor(() => expect(f.row.querySelector('output')?.textContent).toBe(`/logs · ${tf('set.logSize', '4.0 KB')}`));
-    expect([...f.row.querySelectorAll('button')].map(button => button.textContent)).toEqual([t('set.openLogDir'), t('set.clearLogs')]);
+    expect([...f.row.querySelectorAll('button')].map(button => button.textContent)).toEqual([
+      t('set.snapDirBrowse'),
+      t('set.snapDirDefault'),
+      t('set.openLogDir'),
+      t('set.clearLogs'),
+    ]);
     expect(f.row.textContent).toContain(t('set.logBoundNote'));
   });
 

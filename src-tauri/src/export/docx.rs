@@ -279,7 +279,11 @@ impl<'a> Docx<'a> {
                 };
                 self.write_blocks(blocks, nested);
             }
-            ExportBlock::Callout { kind, blocks } => self.write_callout(*kind, blocks, ctx),
+            ExportBlock::Callout {
+                kind,
+                title,
+                blocks,
+            } => self.write_callout(*kind, title.as_deref(), blocks, ctx),
             ExportBlock::List {
                 ordered,
                 start,
@@ -414,7 +418,13 @@ impl<'a> Docx<'a> {
         self.xml.end("w:p");
     }
 
-    fn write_callout(&mut self, kind: CalloutKind, blocks: &[ExportBlock], ctx: RenderCtx) {
+    fn write_callout(
+        &mut self,
+        kind: CalloutKind,
+        title: Option<&str>,
+        blocks: &[ExportBlock],
+        ctx: RenderCtx,
+    ) {
         self.xml.start("w:tbl", &[]);
         self.xml.start("w:tblPr", &[]);
         self.xml
@@ -456,7 +466,11 @@ impl<'a> Docx<'a> {
             bold: Some(true),
             ..Default::default()
         };
-        self.write_text_runs(kind.label(self.is_en), Some(&marks));
+        let label = title
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| kind.label(self.is_en));
+        self.write_text_runs(label, Some(&marks));
         self.xml.end("w:p");
         self.write_blocks(blocks, ctx);
         if self.last_is_table {
@@ -1028,7 +1042,30 @@ fn write_footnote_blocks(xml: &mut Xml, is_en: bool, blocks: &[ExportBlock]) -> 
                 xml.end("w:p");
                 wrote = true;
             }
-            ExportBlock::Blockquote { blocks } | ExportBlock::Callout { blocks, .. } => {
+            ExportBlock::Blockquote { blocks } => {
+                wrote |= write_footnote_blocks(xml, is_en, blocks);
+            }
+            ExportBlock::Callout {
+                kind,
+                title,
+                blocks,
+            } => {
+                // 标题推导与正文 write_callout 一致：trim 后非空的自定义/扩展标题优先，
+                // 否则退回类型标签。HTML/PDF 的脚注走完整提示块渲染保留标题，DOCX
+                // 脚注平铺内部块前也须先输出标题段。
+                let label = title
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| kind.label(is_en));
+                xml.start("w:p", &[]);
+                let marks = ExportMarks {
+                    bold: Some(true),
+                    ..Default::default()
+                };
+                write_plain_text(xml, label, Some(&marks));
+                xml.end("w:p");
+                wrote = true;
                 wrote |= write_footnote_blocks(xml, is_en, blocks);
             }
             ExportBlock::Details { summary, blocks } => {
@@ -1833,6 +1870,7 @@ mod tests {
                 },
                 ExportBlock::Callout {
                     kind: CalloutKind::Warning,
+                    title: None,
                     blocks: vec![ExportBlock::Paragraph {
                         align: None,
                         inlines: vec![ExportInline::Text {
@@ -2239,6 +2277,34 @@ mod tests {
     }
 
     #[test]
+    fn footnote_callout_keeps_custom_title_before_body() {
+        let dir = temp_dir("footnote-callout");
+        let mut ir = sample_ir(&dir);
+        ir.footnotes.clear();
+        ir.footnotes.insert(
+            "callout".to_string(),
+            vec![ExportBlock::Callout {
+                kind: CalloutKind::Warning,
+                title: Some("  自定义标题  ".into()),
+                blocks: vec![ExportBlock::Paragraph {
+                    align: None,
+                    inlines: vec![ExportInline::Text {
+                        text: "callout body".into(),
+                        marks: None,
+                    }],
+                }],
+            }],
+        );
+        let footnotes = package_part(&ir, "word/footnotes.xml");
+        // trim 后的自定义标题出现在平铺的正文段之前（HTML/PDF 同样保留标题）
+        let title = footnotes
+            .find("自定义标题")
+            .expect("trimmed custom title kept");
+        let body = footnotes.find("callout body").expect("body");
+        assert!(title < body, "{footnotes}");
+    }
+
+    #[test]
     fn missing_image_degrades_to_text() {
         let dir = temp_dir("missing");
         let mut ir = sample_ir(&dir);
@@ -2482,6 +2548,7 @@ mod tests {
                 .iter()
                 .map(|kind| ExportBlock::Callout {
                     kind: *kind,
+                    title: None,
                     blocks: Vec::new(),
                 })
                 .collect(),

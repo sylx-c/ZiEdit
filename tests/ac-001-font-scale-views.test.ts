@@ -69,7 +69,7 @@ describe('行高派生纯函数（001 规则 31 v2.5：基准锚 = 出厂观感�
   it('Compare：行高/折叠行高随字号派生，fs12 与 ROW_H/SKIP_H 相等；正文 +0.5px 偏移', () => {
     expect(cmpRowHeight(12)).toBe(ROW_H);
     expect(cmpSkipHeight(12)).toBe(SKIP_H);
-    expect(cmpRowHeight(18)).toBe(30);
+    expect(cmpRowHeight(18)).toBe(33);
     expect(cmpSkipHeight(18)).toBe(36);
     expect(cmpFontPx(12)).toBe(12.5); // styles.css .cmp-scroller 基准 12.5px@fs12
     expect(cmpFontPx(16)).toBe(16.5);
@@ -116,10 +116,10 @@ describe('CompareView.setFontSize 行为锁', () => {
     return { host, v };
   }
 
-  it('出厂态：正文 12.5px、行高 20px（fs12 观感不变）', async () => {
+  it('出厂态：正文 12.5px、行高 22px（与 ROW_H 一致）', async () => {
     const { host } = await mountCompare();
     expect((host.querySelector('.cmp-scroller') as HTMLElement).style.fontSize).toBe('12.5px');
-    expect((host.querySelector('.cmp-row') as HTMLElement).style.height).toBe('20px');
+    expect((host.querySelector('.cmp-row') as HTMLElement).style.height).toBe(`${ROW_H}px`);
   });
 
   it('setFontSize(16)：字号落滚动区，行高/折叠行高/布局总高全部按派生值重排', async () => {

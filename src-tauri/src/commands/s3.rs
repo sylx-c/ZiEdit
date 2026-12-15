@@ -250,11 +250,17 @@ fn check_metadata_hostname(host: &str) -> Result<(), String> {
 }
 
 fn forbidden_v4(ip: Ipv4Addr) -> bool {
-    // 0.0.0.0/8、169.254.0.0/16、100.100.100.200（云厂商元数据保留地址）
-    ip.octets()[0] == 0 || ip.is_link_local() || ip == Ipv4Addr::new(100, 100, 100, 200)
+    // 0.0.0.0/8、169.254.0.0/16、100.100.100.200（云厂商元数据保留地址）、多播、广播、文档段与 240.0.0.0/4 保留段
+    ip.octets()[0] == 0
+        || ip.octets()[0] >= 240
+        || ip.is_link_local()
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        || ip.is_documentation()
+        || ip == Ipv4Addr::new(100, 100, 100, 200)
 }
 
-/// 允许 RFC1918 与 loopback（局域网 MinIO），拒绝元数据/链路本地/IPv4-mapped 等价段。
+/// 允许 RFC1918 与 loopback（局域网 MinIO），拒绝元数据/链路本地/IPv4-mapped/IPv4-compat/NAT64/多播等保留段。
 fn forbidden_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => forbidden_v4(v4),
@@ -262,10 +268,36 @@ fn forbidden_ip(ip: IpAddr) -> bool {
             if let Some(mapped) = v6.to_ipv4_mapped() {
                 return forbidden_v4(mapped);
             }
+            // IPv4-compatible IPv6（::a.b.c.d，排除合法 ::1 loopback）
+            if !v6.is_loopback()
+                && let Some(compat) = v6.to_ipv4()
+            {
+                return forbidden_v4(compat);
+            }
             let segments = v6.segments();
+            // NAT64 熟知前缀 64:ff9b::/96 内嵌 IPv4
+            if segments[0] == 0x0064
+                && segments[1] == 0xff9b
+                && segments[2] == 0
+                && segments[3] == 0
+                && segments[4] == 0
+                && segments[5] == 0
+            {
+                let embedded = Ipv4Addr::new(
+                    (segments[6] >> 8) as u8,
+                    (segments[6] & 0xff) as u8,
+                    (segments[7] >> 8) as u8,
+                    (segments[7] & 0xff) as u8,
+                );
+                if forbidden_v4(embedded) {
+                    return true;
+                }
+            }
             (segments[0] & 0xffc0) == 0xfe80
+                || (segments[0] & 0xffc0) == 0xfec0
                 || v6 == Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x254)
                 || v6.is_unspecified()
+                || v6.is_multicast()
         }
     }
 }
@@ -511,6 +543,7 @@ pub struct S3PutRequest {
     pub key: String,
     pub content_base64: String,
     /// 前端声明的 MIME 不参与校验（一律按真实魔数判定），保留字段仅兼容 IPC 结构。
+    #[allow(dead_code)]
     pub content_type: String,
 }
 
@@ -690,6 +723,7 @@ fn origin_matches(url: &str, base: &str) -> Result<bool, String> {
 }
 
 /// 公网基址全等校验（保留旧纯函数名：目标与基址的 scheme+host+port 必须完全一致）
+#[cfg(test)]
 pub fn host_allowed(url: &str, allowed_base: &str) -> Result<bool, String> {
     origin_matches(url, allowed_base)
 }
@@ -711,7 +745,9 @@ pub fn sniff_image_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"BM") {
         return Some("image/bmp");
     }
-    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && &bytes[8..12] == b"avif" {
+    // AVIF 判决复用上传安全检查的同一口径（is_avif）：主 brand avif/avis，或主 brand
+    // mif1 且兼容 brand 含 avif/avis——上传拒绝集与下载可缓存集一致。
+    if is_avif(bytes) {
         return Some("image/avif");
     }
     // SVG 文本嗅探（容忍 BOM/空白/XML 声明前导；S3 错误页同为 XML 但根非 <svg>——
@@ -823,18 +859,32 @@ pub async fn s3_get_image(app: tauri::AppHandle, url: String) -> Result<S3GetIma
     std::fs::create_dir_all(&dir).map_err(|e| format!("E6011:cache:{e}"))?;
     let key = cache_key(&url);
     let path = dir.join(&key);
-    // 命中：touch（LRU 序）+ 嗅探 MIME 返回（离线命中零新请求）
+    // 命中：touch（LRU 序）+ 嗅探 MIME 返回（离线命中零新请求；SVG 命中前同样经白名单净化兜底）
     if let Ok(bytes) = std::fs::read(&path) {
         if let Some(mime) = sniff_image_mime(&bytes) {
-            touch(&path);
-            return Ok(S3GetImageResult {
-                mime: mime.to_string(),
-                data_base64: super::misc::base64_encode(&bytes),
-                cached: true,
-            });
+            let safe_bytes = if mime == "image/svg+xml" {
+                match sanitize_svg(&bytes) {
+                    Ok(cleaned) => cleaned,
+                    Err(_) => {
+                        let _ = std::fs::remove_file(&path);
+                        Vec::new()
+                    }
+                }
+            } else {
+                bytes
+            };
+            if !safe_bytes.is_empty() {
+                touch(&path);
+                return Ok(S3GetImageResult {
+                    mime: mime.to_string(),
+                    data_base64: super::misc::base64_encode(&safe_bytes),
+                    cached: true,
+                });
+            }
+        } else {
+            // 内容不再是可识别图片（损坏/半写残留）→ 删除走网络
+            let _ = std::fs::remove_file(&path);
         }
-        // 内容不再是可识别图片（损坏/半写残留）→ 删除走网络
-        let _ = std::fs::remove_file(&path);
     }
     let (pin_host, addrs) = resolve_target(&url, REQ_TIMEOUT).await?;
     let client = guarded_client(&pin_host, &addrs, REQ_TIMEOUT, REQ_TIMEOUT)?;
@@ -865,21 +915,18 @@ pub async fn s3_get_image(app: tauri::AppHandle, url: String) -> Result<S3GetIma
             return Err(format!("E6003:{}", bytes.len()));
         }
     }
-    // 只缓存可识别图片（错误页 XML/HTML 不入缓存，下次渲染自然重试）
-    let mime = sniff_image_mime(&bytes)
-        .map(|m| m.to_string())
-        .or_else(|| {
-            resp.headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.strip_prefix("image/").map(|_| v.to_string()))
-        })
-        .ok_or_else(|| "E6007:not an image".to_string())?;
+    // 仅以魔数/内容嗅探为准，绝不信任远端 Content-Type 回退；下载的 SVG 须经白名单净化后再落盘与返回
+    let mime = sniff_image_mime(&bytes).ok_or_else(|| "E6007:not an image".to_string())?;
+    let bytes = if mime == "image/svg+xml" {
+        sanitize_svg(&bytes)?
+    } else {
+        bytes
+    };
     // 原子落盘：tmp + rename（并发同 URL 双写不致半写可见）
     crate::store::atomic_write(&path, &bytes).map_err(|e| format!("E6011:cache:{e}"))?;
     trim_cache_lru(&dir, IMAGE_CACHE_CAP);
     Ok(S3GetImageResult {
-        mime,
+        mime: mime.to_string(),
         data_base64: super::misc::base64_encode(&bytes),
         cached: false,
     })
@@ -903,10 +950,35 @@ struct PreparedUpload {
 
 const PNG_MAGIC: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
+/// AVIF ftyp 判决（上传安全检查与下载嗅探共用，两侧口径一致）：主 brand `avif`
+///（静态）或 `avis`（序列/动画）直接成立；主 brand `mif1`（HEIF 静态图封装，部分
+/// 编码器写 AVIF 仍用它）须 ftyp 兼容 brand 列表含 `avif`/`avis` 才算。
 fn is_avif(bytes: &[u8]) -> bool {
-    bytes.len() >= 12
-        && &bytes[4..8] == b"ftyp"
-        && (&bytes[8..12] == b"avif" || &bytes[8..12] == b"avis")
+    if bytes.len() < 12 || &bytes[4..8] != b"ftyp" {
+        return false;
+    }
+    let major = &bytes[8..12];
+    if major == b"avif" || major == b"avis" {
+        return true;
+    }
+    if major != b"mif1" {
+        return false;
+    }
+    // 兼容 brand 从 box 体内 minor_version（4 字节）之后起，即文件偏移 16；只认 box 声明的范围之内。
+    // ISO BMFF 规定 size 0 延伸到文件尾；声明的 size 小于一个完整头（16）时没有兼容 brand。
+    let size = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    let end = if size == 0 {
+        bytes.len()
+    } else {
+        size.min(bytes.len())
+    };
+    if end < 16 {
+        return false;
+    }
+    let (brands, _) = bytes[16..end].as_chunks::<4>();
+    brands
+        .iter()
+        .any(|brand| brand == b"avif" || brand == b"avis")
 }
 
 fn detect_image_kind(bytes: &[u8]) -> Option<ImageKind> {
@@ -1311,24 +1383,36 @@ const ALLOWED_SVG_ELEMENTS: &[&str] = &[
     "animatetransform",
 ];
 
-/// SMIL 动画元素把 href / xlink:href 改指外部目标（运行时生效，静态的 href 过滤拦不住）：
-/// attributeName 指向链接属性的动画整元素丢弃。
+/// SMIL 动画元素把 href / *:href / style / 事件属性改指外部或脚本目标（运行时生效，静态 href 过滤拦不住）：
+/// attributeName 含冒号（任意自定义命名空间前缀如 x:href）或指向危险属性、或动画值含外链/脚本时整元素丢弃。
 fn retargets_href(event: &BytesStart<'_>) -> bool {
     if !element_name(event).starts_with("animate") {
         return false;
     }
     event.attributes().flatten().any(|attribute| {
-        attribute
-            .key
-            .local_name()
-            .as_ref()
-            .eq_ignore_ascii_case("attributeName")
-            && quick_xml::escape::unescape(attribute.value.as_ref())
-                .map(|value| {
-                    let target = value.trim();
-                    target.eq_ignore_ascii_case("href") || target.eq_ignore_ascii_case("xlink:href")
-                })
-                .unwrap_or(false)
+        let key = attribute.key.local_name().as_ref().to_ascii_lowercase();
+        let decoded = quick_xml::escape::unescape(attribute.value.as_ref())
+            .map(|value| value.into_owned())
+            .unwrap_or_else(|_| attribute.value.as_ref().to_string());
+        if key == "attributename" {
+            let target = decoded.trim().to_ascii_lowercase();
+            return target.contains(':')
+                || target.starts_with("on")
+                || matches!(
+                    target.as_str(),
+                    "href" | "src" | "srcset" | "action" | "formaction" | "style"
+                );
+        }
+        if matches!(key.as_str(), "to" | "from" | "values" | "by") {
+            let lower = decoded.to_ascii_lowercase();
+            return contains_external_url(&decoded)
+                || lower.contains("javascript:")
+                || lower.contains("vbscript:")
+                || lower.contains("data:image/svg")
+                || lower.contains("http:")
+                || lower.contains("https:");
+        }
+        false
     })
 }
 
@@ -1342,13 +1426,35 @@ fn element_name(event: &BytesStart<'_>) -> String {
 
 fn safe_href(value: &str) -> bool {
     let trimmed = value.trim();
-    trimmed.is_empty()
-        || trimmed.starts_with('#')
-        || trimmed.to_ascii_lowercase().starts_with("data:image/")
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    // 仅允许安全位图 data URI，明确排除可携带脚本的 data:image/svg+xml
+    matches!(
+        lower.split(';').next().unwrap_or(""),
+        "data:image/png"
+            | "data:image/jpeg"
+            | "data:image/jpg"
+            | "data:image/gif"
+            | "data:image/webp"
+            | "data:image/bmp"
+            | "data:image/avif"
+    )
 }
 
 fn contains_external_url(value: &str) -> bool {
     let lowered = value.to_ascii_lowercase();
+    if lowered.contains('\\')
+        || lowered.contains("/*")
+        || lowered.contains("@import")
+        || lowered.contains("expression(")
+        || lowered.contains("image-set(")
+        || lowered.contains("javascript:")
+        || lowered.contains("vbscript:")
+    {
+        return true;
+    }
     let mut rest = lowered.as_str();
     while let Some(position) = rest.find("url(") {
         let after = &rest[position + 4..];
@@ -1375,7 +1481,7 @@ fn sanitize_start(event: &BytesStart<'_>) -> Result<BytesStart<'static>, String>
     let mut start = BytesStart::new(event.local_name().into_inner().to_string());
     for attribute in event.attributes().flatten() {
         let key = attribute.key.local_name().as_ref().to_ascii_lowercase();
-        if key.starts_with("on") {
+        if key.starts_with("on") || key == "srcset" || key == "formaction" {
             continue;
         }
         let raw_value = attribute.value.as_ref();
@@ -1385,7 +1491,7 @@ fn sanitize_start(event: &BytesStart<'_>) -> Result<BytesStart<'static>, String>
         let decoded = quick_xml::escape::unescape(raw_value)
             .map(|value| value.into_owned())
             .unwrap_or_else(|_| raw_value.to_string());
-        if key == "href" && !safe_href(&decoded) {
+        if (key == "href" || key == "src") && !safe_href(&decoded) {
             continue;
         }
         if contains_external_url(&decoded) {
@@ -1687,6 +1793,51 @@ mod tests {
         assert_eq!(cache_key(""), "e3b0c44298fc1c14");
         assert_eq!(cache_key("https://x/a.png").len(), 16);
         assert_ne!(cache_key("https://x/a.png"), cache_key("https://x/b.png"));
+    }
+
+    /// 最小 ftyp box：size + "ftyp" + 主 brand + minor version + 兼容 brand 列表
+    fn ftyp_box(major: &[u8; 4], compatible: &[&[u8; 4]]) -> Vec<u8> {
+        let mut b = ((16 + 4 * compatible.len()) as u32).to_be_bytes().to_vec();
+        b.extend_from_slice(b"ftyp");
+        b.extend_from_slice(major);
+        b.extend_from_slice(&0u32.to_be_bytes());
+        for brand in compatible {
+            b.extend_from_slice(*brand);
+        }
+        b
+    }
+
+    #[test]
+    fn avif_ftyp_major_and_compatible_brands_agree_between_sniff_and_upload() {
+        // 主 brand `avis`（AVIF 序列/动画）：下载可缓存、上传按 AVIF 拒绝
+        let avis = ftyp_box(b"avis", &[b"avif", b"avis"]);
+        assert_eq!(sniff_image_mime(&avis), Some("image/avif"));
+        // 静态图主 brand `mif1`：兼容 brand 含 avif 才算 AVIF
+        let mif1 = ftyp_box(b"mif1", &[b"mif1", b"avif"]);
+        assert_eq!(sniff_image_mime(&mif1), Some("image/avif"));
+        // mif1 但兼容 brand 不含 avif/avis（HEIC 容器）不算——不入缓存
+        let heic = ftyp_box(b"mif1", &[b"mif1", b"heic"]);
+        assert_eq!(sniff_image_mime(&heic), None);
+        // 兼容 brand 从 minor_version 之后（偏移 16）起：minor_version 的字节恰好是 avif 不算；
+        // 声明 16 字节的 mif1 box 没有兼容 brand，也不是 AVIF
+        let mut minor_only = 16u32.to_be_bytes().to_vec();
+        minor_only.extend_from_slice(b"ftypmif1avif");
+        assert_eq!(sniff_image_mime(&minor_only), None);
+        let mut short = 12u32.to_be_bytes().to_vec();
+        short.extend_from_slice(b"ftypmif1");
+        short.extend_from_slice(b"avif");
+        assert_eq!(sniff_image_mime(&short), None);
+        // 上传与下载同一口径：avis / mif1+avif 都按 AVIF 拒绝，heic 按未知格式拒绝
+        for avif in [&avis, &mif1] {
+            assert_eq!(
+                prepare_upload(avif, true).err().as_deref(),
+                Some("E6007:avif-unsupported")
+            );
+        }
+        assert_eq!(
+            prepare_upload(&heic, true).err().as_deref(),
+            Some("E6007:unsupported-image")
+        );
     }
 
     #[test]
@@ -2513,5 +2664,35 @@ mod tests {
         assert!(!looks_like_svg(
             br#"<?xml version="1.0"?><!-- note --><html/>"#
         ));
+    }
+
+    #[test]
+    fn svg_sanitizer_blocks_custom_prefix_animate_data_svg_and_css_evasion() {
+        let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink">
+            <a x:href="data:image/svg+xml;base64,PHN2Zy8+"><rect width="4" height="4"/></a>
+            <animate attributeName="x:href" to="javascript:alert(1)"/>
+            <animate attributeName="fill" values="url(https://evil.test/x)"/>
+            <rect style="background:\75rl(https://evil.test/a);background-image:image-set(url(https://evil.test/b) 1x)"/>
+            <rect fill="url(#ok) url(https://evil.test/c)"/>
+            <image href="data:image/png;base64,AAAA"/>
+        </svg>"##;
+        let out = String::from_utf8(sanitize_svg(svg).unwrap()).unwrap();
+        assert!(!out.contains("data:image/svg+xml"), "{out}");
+        assert!(!out.contains("javascript:"), "{out}");
+        assert!(!out.contains("evil.test"), "{out}");
+        assert!(!out.contains("image-set"), "{out}");
+        assert!(out.contains("data:image/png;base64,AAAA"), "{out}");
+    }
+
+    #[test]
+    fn forbidden_ip_blocks_nat64_compat_v6_and_multicast() {
+        assert!(forbidden_ip("64:ff9b::169.254.169.254".parse().unwrap()));
+        assert!(forbidden_ip("::169.254.169.254".parse().unwrap()));
+        assert!(forbidden_ip("224.0.0.1".parse().unwrap()));
+        assert!(forbidden_ip("240.0.0.1".parse().unwrap()));
+        assert!(forbidden_ip("ff02::1".parse().unwrap()));
+        assert!(!forbidden_ip("::1".parse().unwrap()));
+        assert!(!forbidden_ip("127.0.0.1".parse().unwrap()));
+        assert!(!forbidden_ip("192.168.1.10".parse().unwrap()));
     }
 }

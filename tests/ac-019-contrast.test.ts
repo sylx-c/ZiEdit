@@ -128,6 +128,40 @@ describe('007 对比配色对比度', () => {
     }
   });
 
+  it('强调色文字用专门的 --accent-text：菜单展开项与对比视图按下按钮在六主题的壳层底上都不低于 4.5:1', () => {
+    for (const theme of themes) {
+      const body = block(theme);
+      const ink = token(body, '--accent-text');
+      const soft = token(body, '--accent-soft');
+      const chrome = token(body, '--chrome');
+      const chrome2 = token(body, '--chrome-2');
+      // 强调色文字作正文色时（不带强调底）在壳层 / 表面底上都达标
+      for (const surface of ['--chrome', '--chrome-2', '--surface-2']) {
+        const bg = token(body, surface);
+        expect(contrast(ink, bg, bg), `${theme} --accent-text on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      }
+      // 菜单展开项：强调底（--accent-soft）落在壳层底上
+      expect(contrast(ink, soft, chrome), `${theme} 菜单展开项`).toBeGreaterThanOrEqual(4.5);
+      // 对比视图按下按钮：强调底落在二级表面底上
+      expect(contrast(ink, soft, chrome2), `${theme} 对比视图按下按钮`).toBeGreaterThanOrEqual(4.5);
+    }
+    // 这两处确实用 --accent-text 作文字色
+    expect(block('.menu-item.open{')).toMatch(/color:var\(--accent-text\)/);
+    expect(block('.cmp-btn.on{')).toMatch(/color:var\(--accent-text\)/);
+  });
+
+  it('差异行号用 --diff-del-text / --diff-add-text：在行号槽洗底上六主题都不低于 4.5:1', () => {
+    for (const theme of themes) {
+      const body = block(theme);
+      const bg = token(body, '--bg');
+      const tone = body.includes('color-scheme:dark') ? block('[data-tone="dark"]{') : block('[data-tone="light"]{');
+      expect(contrast(token(body, '--diff-del-text'), token(tone, '--diff-del-gutter'), bg), `${theme} 删除侧行号`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(token(body, '--diff-add-text'), token(tone, '--diff-add-gutter'), bg), `${theme} 新增侧行号`).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(block('.cmp-block.replace .cmp-row > .cmp-ln:first-child:not(:empty),')).toMatch(/color:var\(--diff-del-text\)/);
+    expect(block('.cmp-block.replace .cmp-row > .cmp-ln:nth-child(4):not(:empty),')).toMatch(/color:var\(--diff-add-text\)/);
+  });
+
   it.each(['.th-paper{', '.th-graphite{', '.th-black{'])('%s 的正文、辅助文字、交互色、按钮文字与语法色均不低于 4.5:1', theme => {
     const body = block(theme);
     for (const surface of ['--bg', '--chrome', '--surface-2']) {
@@ -160,7 +194,7 @@ describe('007 对比配色对比度', () => {
     const startup = /fn startup_background[\s\S]*?\n\}/.exec(lib)?.[0] ?? '';
 +    expect(startup).toContain('Color(');
     const to255 = (value: string): number[] => toRgb(value).map(n => Math.round(n * 255));
-    for (const [theme, rgb] of [['.th-graphite{', [25, 31, 40]], ['.th-black{', [25, 25, 27]], ['.th-pine{', [38, 34, 32]], ['.th-paper{', [250, 250, 249]]] as const) {
+    for (const [theme, rgb] of [['.th-graphite{', [25, 27, 30]], ['.th-black{', [25, 25, 27]], ['.th-pine{', [38, 34, 32]], ['.th-paper{', [250, 250, 249]], ['.th-warm{', [231, 240, 246]], ['.th-classic{', [241, 235, 223]]] as const) {
       expect(to255(token(block(theme), '--chrome')), theme).toEqual(rgb);
       expect(startup).toContain(`Color(${rgb.join(', ')}, 255)`);
     }

@@ -678,7 +678,7 @@ export type ExportBlock =
   | { type: 'paragraph'; align?: 'left' | 'center' | 'right'; inlines: ExportInline[] }
   | { type: 'codeBlock'; lang: string; code: string }
   | { type: 'blockquote'; blocks: ExportBlock[] }
-  | { type: 'callout'; kind: 'note' | 'tip' | 'important' | 'warning' | 'caution'; blocks: ExportBlock[] }
+  | { type: 'callout'; kind: 'note' | 'tip' | 'important' | 'warning' | 'caution'; title?: string; blocks: ExportBlock[] }
   | { type: 'list'; ordered: boolean; start: number; items: ExportListItem[] }
   | { type: 'table'; rows: ExportTableRow[] }
   | { type: 'horizontalRule' }
@@ -784,9 +784,11 @@ export interface Settings {
   closeAutoSave?: boolean;
   /** 用户主动只读，独立于磁盘权限，默认关闭。 */
   readOnlyMode?: boolean;
-  /** 已退役：源码列标线。历史配置里的值读入即忽略，不再渲染、不再下发。 */
+  /** 列标线的列位（正整数数组；默认空 = 不画线）。「视图 → 列标线」的开关与这里的列位配合：开关开且列位非空才画。 */
   columnMarkers?: number[];
-  /** 已退役：标尺可见性。历史配置里的值读入即忽略，标尺整体不再渲染。 */
+  /** 列标线开关（「视图 → 列标线」）；缺省按「配过列位即显示」理解，与 1.0.1 的行为连续。 */
+  showColumnMarkers?: boolean;
+  /** 列标尺开关（「视图 → 列标尺」）；缺省显示，与 1.0.1 的行为连续。 */
   showRuler?: boolean;
   /** 行号可见性（默认开可切；查看面/编辑面一致） */
   showLineNumbers?: boolean;
@@ -812,6 +814,8 @@ export interface Settings {
   snapshotDir?: string;
   /** 历史备份目录；空 / 未设置使用配置目录下 backups（校验口径同 snapshotDir）。 */
   backupDir?: string;
+  /** 本地运行日志目录；空 / 未设置使用系统默认日志目录（校验口径同 snapshotDir，修改保存后立即切换写入流）。 */
+  logDir?: string;
   /** 备份保留份数（ADR 012：保存时滚动，0=关，默认 3） */
   backupKeep?: number;
   /** 界面语言（i18n：zh-CN / en-US；缺省跟随系统，见 detectLang） */
@@ -903,9 +907,8 @@ export type HeaderLayoutMode = 'compact' | 'classic';
 export const RETIRED_SETTING_KEYS = [
   'legacyDocLayout', 'diffColors', 'outlineCur',
   'headerLayout', 'tintedToolbarIcons', 'uiDensity', 'sidebarTabs', 'mdTableHeaderDark', 'mdTableHeaderDarkMigrated',
-  'columnMarkers', 'showRuler',
 ] as const;
-export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, theme: 'paper', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, mdAllowRemoteImages: true, mdReadingWidth: 'standard', minimapAutoHideShort: false, showMinimap: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false };
+export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, columnMarkers: [], theme: 'paper', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, mdAllowRemoteImages: true, mdReadingWidth: 'standard', minimapAutoHideShort: false, showMinimap: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false };
 
 /** 本地受控资源地址。协议形态由平台决定：Windows / Android 的 WebView 把自定义 scheme 映射为
  *  http://<scheme>.localhost，macOS 与 Linux 则是 <scheme>://localhost —— 交给 Tauri 运行时的

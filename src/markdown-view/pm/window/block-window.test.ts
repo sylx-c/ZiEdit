@@ -378,6 +378,36 @@ describe('阅读锚点：取整残差与估算差', () => {
     expect(Math.abs(scroller.scrollTop - (target - inflation))).toBeLessThanOrEqual(1);
     expect(topOf(children[window_.readingAnchor.index]!)).toBeGreaterThanOrEqual(-1);
   });
+
+  it('换窗途中刚挂上来的块与布局表的高度差不在这里补（参照物补偿已补那一次）；一直在窗口里的块变高照旧补', async () => {
+    const { surface, scroller, view, layout } = await open(paragraphs(400));
+    const window_ = internals(surface) as unknown as {
+      apply(ranges: unknown): void; desiredRanges(): unknown; measureShift: number; table: { height(index: number): number };
+      measuredTop: Set<Element>;
+    };
+    scroller.scrollTop = 200 * SLOT_PX; await flush();
+    const anchorIndex = layout.topIndex(scroller);
+    const block = childrenOf(view)[anchorIndex - 5] as HTMLElement, settled = window_.table.height(anchorIndex - 5);
+    expect(window_.measuredTop.has(block)).toBe(true);
+    // 对照：一直在窗口里的块比布局表高 25px——当场补
+    heightOverrides.set(block, settled + 25);
+    window_.apply(window_.desiredRanges());
+    await flush();
+    expect(window_.measureShift).toBe(25);
+    // 刚随换窗挂上来的块（上一次量顶层块时还不在页面里）：重新呈现的图片段落先按「加载中」提示量到、比布局表高 25px。
+    // 布局表记的是它上一次到位的高度，此刻的差是换窗本身带来的位移，参照物补偿按「挂上前记的位置」比，已经补过那一次
+    heightOverrides.set(block, settled);
+    window_.apply(window_.desiredRanges());
+    await flush();
+    heightOverrides.set(block, settled + 25);
+    window_.measuredTop.delete(block);
+    const before = scroller.scrollTop;
+    window_.apply(window_.desiredRanges());
+    await flush();
+    expect(window_.measureShift).toBe(0);
+    expect(scroller.scrollTop).toBeCloseTo(before, 6);
+    expect(window_.measuredTop.has(block)).toBe(true);
+  });
 });
 
 describe('阅读锚点：贴底', () => {

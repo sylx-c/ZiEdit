@@ -37,6 +37,8 @@ export interface AppDialogsCtx {
   RichDocxView: import('./view-modules').ViewModules['RichDocxView'];
   activeTab: () => TabState | null;
   applyFontSize: (n: number) => void;
+  /** 列标线列位 / 字号变更后重建标尺与列标线。 */
+  updateMarkers: () => void;
   applyLineHlOverride: () => void;
   applySavedTheme: (s: Settings) => void;
   currentMarkdown: MarkdownSurfaceT | undefined;
@@ -642,6 +644,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
         void ctx.tree?.setShowAllFiles(ctx.settings.fileTreeShowAll === true);
         void ctx.settingsSave(ctx.settings as Record<string, unknown>);
         if (ctx.RichDocxView && ctx.currentView instanceof ctx.RichDocxView) ctx.currentView.setPaper(ctx.settings.docxPaper === 'white' ? 'white' : 'theme');
+        ctx.updateMarkers();
         ctx.applyFontSize(next.fontSize ?? 12);
         if (picked) {
           switchLanguage(picked, {

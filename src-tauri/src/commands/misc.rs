@@ -575,11 +575,32 @@ fn log_file_stem(app: &tauri::AppHandle) -> String {
     app.package_info().name.clone()
 }
 
-fn log_dir(app: &tauri::AppHandle) -> Result<PathBuf, ZiEditError> {
+/// 日志目录裁决：持久化 `settings.logDir` 经 `paths::validate_storage_dir` 校验，
+/// 合法则返回自定义路径，空/非法/不存在回落 OS 默认 `app_log_dir()`。
+fn resolve_log_dir(default_dir: &Path, setting: Option<&str>) -> (PathBuf, bool) {
+    match setting.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => match crate::paths::validate_storage_dir(raw) {
+            Ok(dir) => (dir, true),
+            Err(err) => {
+                log::warn!("[ZiEdit] 自定义日志目录无效（{raw}），回落默认目录：{err}");
+                (default_dir.to_path_buf(), false)
+            }
+        },
+        None => (default_dir.to_path_buf(), false),
+    }
+}
+
+pub(crate) fn effective_log_dir(app: &tauri::AppHandle) -> Result<(PathBuf, bool), ZiEditError> {
     use tauri::Manager;
-    app.path()
+    let default_dir = app
+        .path()
         .app_log_dir()
-        .map_err(|e| ZiEditError::Msg(format!("app_log_dir: {e}")))
+        .map_err(|e| ZiEditError::Msg(format!("app_log_dir: {e}")))?;
+    let settings = settings_snapshot(app.clone());
+    Ok(resolve_log_dir(
+        &default_dir,
+        settings.get("logDir").and_then(|v| v.as_str()),
+    ))
 }
 
 /// 白名单：活跃 `<stem>.log` 与轮转 `<stem>_*.log` / `<stem>_*.log.bak`（非递归）。
@@ -591,8 +612,8 @@ fn owned_log_name(name: &str, stem: &str) -> bool {
             .is_some_and(|rest| rest.ends_with(".log") || rest.ends_with(".log.bak"))
 }
 
-fn log_stats_in(dir: &Path, stem: &str) -> StorageDirStats {
-    storage_stats::dir_stats(dir, false, |name| owned_log_name(name, stem))
+fn log_stats_in(dir: &Path, stem: &str, is_custom: bool) -> StorageDirStats {
+    storage_stats::dir_stats(dir, is_custom, |name| owned_log_name(name, stem))
 }
 
 /// 原地截断活跃日志：插件以 `append(true)` 持有句柄，`remove_file` 在 Windows 会留下
@@ -653,27 +674,28 @@ fn log_clear_in(dir: &Path, stem: &str) -> ClearDirResult {
 /// 日志目录统计（仅白名单文件；失败返回 Err 由前端提示，不影响其它流程）。
 #[tauri::command]
 pub fn log_stats(app: tauri::AppHandle) -> Result<StorageDirStats, String> {
-    let dir = log_dir(&app).map_err(|e| e.to_string())?;
-    Ok(log_stats_in(&dir, &log_file_stem(&app)))
+    let (dir, is_custom) = effective_log_dir(&app).map_err(|e| e.to_string())?;
+    Ok(log_stats_in(&dir, &log_file_stem(&app), is_custom))
 }
 
-/// 一键清空日志：活跃文件原地截断、历史轮转删除；IO 异常降级为部分成功，绝不阻断。
+/// 一键清空日志：先释放活跃文件句柄再原地截断、删除历史轮转；IO 异常降级为部分成功，绝不阻断。
 #[tauri::command]
 pub fn log_clear(app: tauri::AppHandle) -> Result<ClearDirResult, String> {
-    let dir = match log_dir(&app) {
-        Ok(dir) => dir,
+    let (dir, _) = match effective_log_dir(&app) {
+        Ok(pair) => pair,
         Err(e) => {
             log::warn!("[ZiEdit] 解析日志目录失败，跳过清理：{e}");
             return Ok(ClearDirResult::default());
         }
     };
+    crate::app_log::release_handle_if_in(&dir);
     Ok(log_clear_in(&dir, &log_file_stem(&app)))
 }
 
 /// 返回日志目录真实路径并在缺失时安全创建（供设置 / 关于页「打开日志目录」）。
 #[tauri::command]
 pub fn log_open_dir(app: tauri::AppHandle) -> Result<String, String> {
-    let dir = log_dir(&app).map_err(|e| e.to_string())?;
+    let (dir, _) = effective_log_dir(&app).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(storage_stats::display_path(&dir))
 }
@@ -920,9 +942,14 @@ pub async fn image_probe(path: String) -> Result<Option<ImageProbeInfo>, ZiEditE
     })
 }
 
+const FORMAT_MAX_BYTES: usize = 20 * 1024 * 1024;
+
 /// JSON 只读格式化（async + spawn_blocking：整文解析重排不冻结主线程）
 #[tauri::command]
 pub async fn format_json(text: String) -> Result<String, ZiEditError> {
+    if text.len() > FORMAT_MAX_BYTES {
+        return Err(ZiEditError::Msg("TOO_LARGE".into()));
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let v: serde_json::Value = serde_json::from_str(&text)
             .map_err(|e| ZiEditError::Msg(format!("JSON parse error: {e}")))?;
@@ -936,6 +963,9 @@ pub async fn format_json(text: String) -> Result<String, ZiEditError> {
 /// async + spawn_blocking：整文解析重排不冻结主线程
 #[tauri::command]
 pub async fn format_xml(text: String) -> Result<String, ZiEditError> {
+    if text.len() > FORMAT_MAX_BYTES {
+        return Err(ZiEditError::Msg("TOO_LARGE".into()));
+    }
     tauri::async_runtime::spawn_blocking(move || format_xml_impl(&text))
         .await
         .map_err(|e| ZiEditError::Msg(e.to_string()))?
@@ -1608,16 +1638,25 @@ pub fn settings_load(app: tauri::AppHandle) -> Result<serde_json::Value, ZiEditE
 #[tauri::command]
 pub fn settings_save(
     app: tauri::AppHandle,
-    settings: serde_json::Value,
+    mut settings: serde_json::Value,
 ) -> Result<(), ZiEditError> {
     let dir = crate::paths::config_dir(&app)?;
     let _tx = super::persistence_lock();
     require_settings_object(&settings)?;
+    // 纵深防御：无论前端哪条路径写入 settings.json，后端一律剥离遗留明文凭据字段 s3Credentials
+    if let Some(map) = settings.as_object_mut() {
+        map.remove("s3Credentials");
+    }
     crate::store::save_limited(
         &crate::store::config_file(&dir, "settings.json"),
         &settings,
         8 * 1024 * 1024,
-    )
+    )?;
+    // 日志目录变更后即时热切换写入流，无需重启应用
+    if let Ok((next_log_dir, _)) = effective_log_dir(&app) {
+        crate::app_log::set_dir(next_log_dir);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -2107,7 +2146,7 @@ mod log_tests {
         }
         std::fs::create_dir(dir.join("sub")).unwrap();
 
-        let stats = log_stats_in(&dir, "ZiEdit");
+        let stats = log_stats_in(&dir, "ZiEdit", false);
         assert!(stats.exists);
         assert!(!stats.is_custom);
         assert_eq!(stats.file_count, 3);

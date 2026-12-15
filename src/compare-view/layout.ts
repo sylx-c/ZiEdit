@@ -6,7 +6,7 @@ import type { CmpBlock, CmpDetailLine } from '../common/ipc';
 /** 相等段折叠阈值：>CTX_MAX 行折叠为「⋯ N 行相同」，≤CTX_MAX 行且被差异夹住则铺开作上下文 */
 export const CTX_MAX = 2;
 
-export const ROW_H = 20;
+export const ROW_H = 22;
 export const SKIP_H = 24;
 
 /** 字号基准：settings.fontSize 出厂 12（行距派生的锚点） */

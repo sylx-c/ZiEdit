@@ -65,8 +65,8 @@ describe('菜单结构', () => {
   it('已下线的入口在顶层菜单里不再出现（任何活动格式下）', () => {
     for (const ctx of CONTEXTS) under(ctx, () => {
       const every = menus.flatMap(m => allActions(m.entries()));
-      // 列标尺 / 列标线、行书签步进、日志尾随台、经典双行标题栏、转换另存三连（收归命令面板）
-      for (const id of every) expect(id).not.toMatch(/toggleRuler|Bookmark|tailboard|columnMarkers|headerLayout|^edit\.(normalize|encSave|nlSave)$/);
+      // 行书签步进、日志尾随台、经典双行标题栏、转换另存三连（收归命令面板）
+      for (const id of every) expect(id).not.toMatch(/Bookmark|tailboard|headerLayout|^edit\.(normalize|encSave|nlSave)$/);
     });
   });
 
@@ -158,6 +158,8 @@ describe('菜单结构', () => {
         'view.toggleTree',
         undefined, // 分隔线
         'view.minimap',
+        'view.toggleRuler',
+        'view.toggleColumnMarkers',
         'view.lineNumbers',
         'view.invisible',
         'view.wrap',

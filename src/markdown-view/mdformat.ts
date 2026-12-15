@@ -146,23 +146,24 @@ function relevelHeadings(doc: Text, from: number, to: number, cmd: 'promoteHeadi
   return result;
 }
 
-/** 提示块（源码面）：覆盖的行整体写成一层的提示块——首行 `> [!类型]`，其余行 `> `；已是该类型时再按一次解除，换类型只替换首行标记。 */
+/** 提示块（源码面）：覆盖的行整体写成一层的提示块——首行 `> [!类型]`，其余行 `> `；已是该类型时再按一次解除，换类型只替换首行标记并保留折叠标记与自定义标题。 */
 function calloutLines(doc: Text, from: number, to: number, type: CalloutType): { first: number; lines: Map<number, string>; caret: number } | null {
   const { first, last } = coveredLines(doc, from, to);
-  const ANY = /^>\s*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*/i;
+  const ANY = /^>\s*\[!([A-Za-z][A-Za-z0-9_-]*)\]([+-])?[ \t]*/i;
   const firstText = doc.line(first).text;
   const existing = ANY.exec(firstText);
-  const removing = !!existing && existing[0].toUpperCase().includes(`[!${type}]`);
+  const removing = !!existing && (existing[1] ?? '').toUpperCase() === type;
+  const fold = existing?.[2] ?? '';
   const body = (text: string): string => text.replace(/^>\s?/, '');
   const lines = new Map<number, string>();
   for (let n = first; n <= last; n++) {
     const raw = doc.line(n).text;
     // 首行已有提示块标记：先剥掉旧标记，再替换（换类型）或解除（同类型）
     const text = n === first && existing ? firstText.slice(existing[0].length) : body(raw);
-    const next = removing ? text : (n === first ? `> [!${type}]` : '>') + (text ? ` ${text}` : '');
+    const next = removing ? text : (n === first ? `> [!${type}]${fold}` : '>') + (text ? ` ${text}` : '');
     if (next !== raw) lines.set(n, next);
   }
-  const head = removing ? '' : (first === last && firstText === '' ? `> [!${type}] ` : `> [!${type}]`);
+  const head = removing ? '' : (first === last && firstText === '' ? `> [!${type}] ` : `> [!${type}]${fold}`);
   // 光标落在首行标记之后，但不能越过首行实际文本（空行插入时标记后没有多余空格）
   return { first, lines, caret: Math.min(head.length, (lines.get(first) ?? firstText).length) };
 }

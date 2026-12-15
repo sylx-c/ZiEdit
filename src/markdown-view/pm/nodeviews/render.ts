@@ -5,6 +5,7 @@ import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { NodeSelection, Plugin } from 'prosemirror-state';
 import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
 import {
+  applyRenderHtml,
   cachedRender,
   createRenderContext,
   rememberedRenderHeight,
@@ -39,7 +40,7 @@ const kindFor = (node: ProseMirrorNode): RenderNodeKind | null => {
 const blockFor = (node: ProseMirrorNode, position: number): RenderBlock => ({
   kind: node.type.name === 'mermaid_block' ? 'mermaid' : 'math',
   source: String(node.attrs.source ?? ''),
-  display: node.type.name !== 'math_inline',
+  display: node.type.name !== 'math_inline' || node.attrs.display === true,
   from: position,
   to: position + node.nodeSize,
 });
@@ -47,21 +48,18 @@ const blockFor = (node: ProseMirrorNode, position: number): RenderBlock => ({
 const defaultDark = (): boolean => document.documentElement.dataset.tone === 'dark';
 
 /**
- * 按文档世代缓存的全文同类块表上下文：阅读面与导出共用同一套跨块语义（\ref/\label、编号、宏按整篇同类块顺序解析）。
- * 每个文档版本只遍历一次文档构建，同一世代的所有 NodeView 复用同一份上下文（不逐节点重建）；
- * 文档一变（任一同类块增删改）即换新 doc 对象，WeakMap 自然失效，含整篇顺序的缓存键随之改变，相关块照常重渲染。
+ * 按文档世代缓存的全文渲染块上下文：一次遍历同时收集公式与图表块，避免先挂载图表时缓存出空公式上下文导致
+ * 整篇 `\newcommand` / `\label` / `\ref` 与跨块编号失效；文档一变即换新 doc 对象，WeakMap 自然失效。
  */
 const documentContexts = new WeakMap<ProseMirrorNode, RenderContext>();
-function documentRenderContext(view: EditorView, kind: RenderNodeKind): RenderContext {
+function documentRenderContext(view: EditorView): RenderContext {
   const doc = view.state.doc;
   const cached = documentContexts.get(doc);
   if (cached) return cached;
-  const sameKind = kind === 'mermaid_block' ? 'mermaid' : 'math';
   const blocks: RenderBlock[] = [];
   doc.descendants((node, position) => {
     const name = node.type.name;
-    if ((sameKind === 'math' && (name === 'math_block' || name === 'math_inline'))
-      || (sameKind === 'mermaid' && name === 'mermaid_block')) blocks.push(blockFor(node, position));
+    if (name === 'math_block' || name === 'math_inline' || name === 'mermaid_block') blocks.push(blockFor(node, position));
     return true;
   });
   const context = createRenderContext(blocks);
@@ -221,6 +219,16 @@ export class RenderNodeView implements NodeView {
     this.sourceEditor.value = String(node.attrs.source ?? '');
     this.sourceEditor.setAttribute('aria-label', t(kind === 'mermaid_block' ? 'md.sourceMermaid' : 'md.sourceMath'));
     this.sourceEditor.addEventListener('input', () => this.commitSource(), { signal: this.listeners.signal });
+    if (inline) {
+      // 行内公式不允许换行：按回车直接收起编辑卡（不插入会破坏 $...$ 定界符的字面换行）
+      this.sourceEditor.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.isComposing) {
+          event.preventDefault();
+          this.closeEditor();
+          this.view.focus();
+        }
+      }, { signal: this.listeners.signal });
+    }
     // 源码编辑器里的输入法组字：落在节点里的事件被 stopEvent 拦下，ProseMirror 的 view.composing 不会置位——节点自己记。
     // 不记的话，组字期间每次 input 都会立刻在主线程排一张图（上百毫秒）。
     this.sourceEditor.addEventListener('compositionstart', () => { this.sourceComposing = true; }, { signal: this.listeners.signal });
@@ -260,7 +268,7 @@ export class RenderNodeView implements NodeView {
   private dark(): boolean { return !!this.isDark(); }
 
   private makeSignature(block: RenderBlock, context: RenderContext): string {
-    return JSON.stringify([block.kind, block.source, block.display, this.dark(), context.mathDigest]);
+    return JSON.stringify([block.kind, block.source, block.display, this.dark(), block.kind === 'math' ? context.mathDigest : '']);
   }
 
   private live(generation: number, signature: string): boolean {
@@ -312,7 +320,7 @@ export class RenderNodeView implements NodeView {
   private scheduleRender(): void {
     if (this.destroyed) return;
     const block = blockFor(this.node, this.currentPosition() ?? 0);
-    const context = documentRenderContext(this.view, this.kind);
+    const context = documentRenderContext(this.view);
     if (cachedRender(block, context, this.dark()) && !isWholeDocumentPresentation(this.view)) { this.render(); return; }
     ++this.renderGeneration; // 此前在途的结果作废
     this.hold(block, context, 'pending');
@@ -323,7 +331,7 @@ export class RenderNodeView implements NodeView {
     if (this.destroyed) return;
     const position = this.currentPosition() ?? 0;
     const block = blockFor(this.node, position);
-    const context = documentRenderContext(this.view, this.kind);
+    const context = documentRenderContext(this.view);
     const diagram = this.node.type.name === 'mermaid_block';
     // 图表在主线程排版、一张要上百毫秒：输入法组合期间不开始（正文里组字看 view.composing，源码编辑器里组字看节点自己记的），等组合结束（内核空闲）再排
     if (diagram && (this.view.composing || this.sourceComposing)) {
@@ -368,8 +376,7 @@ export class RenderNodeView implements NodeView {
         this.failure = null;
         this.shown = true;
         this.hideIssue();
-        this.preview.innerHTML = result.html;
-        this.preview.dataset.renderState = 'ready';
+        applyRenderHtml(this.preview, block, result.html);
       }
       this.preview.dataset.renderDone = '1';
       this.preview.style.minHeight = '';
@@ -393,7 +400,7 @@ export class RenderNodeView implements NodeView {
   refreshForDocChange(): void {
     if (this.destroyed || this.editing) return;
     const block = blockFor(this.node, this.currentPosition() ?? 0);
-    if (this.makeSignature(block, documentRenderContext(this.view, this.kind)) === this.signature) return;
+    if (this.makeSignature(block, documentRenderContext(this.view)) === this.signature) return;
     // 仍在等视口的保持 pending 占位（重新走惰性门），已出图 / 加载中的按新摘要立即重排
     if (this.preview.dataset.renderState === 'pending') this.scheduleRender(); else this.render();
   }
@@ -457,7 +464,11 @@ export class RenderNodeView implements NodeView {
     if (this.destroyed || this.updating || !this.view.editable) return;
     const position = this.currentPosition();
     if (position == null) return;
-    const value = this.sourceEditor.value;
+    let value = this.sourceEditor.value;
+    if (this.kind === 'math_inline' && /[\r\n]/.test(value)) {
+      value = value.replace(/[\r\n]+/g, ' ');
+      this.sourceEditor.value = value;
+    }
     if (value === String(this.node.attrs.source ?? '')) return;
     this.updating = true;
     try {

@@ -196,6 +196,19 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     }, () => undefined);
   const theme = select('theme', initial.theme ?? 'paper', THEMES.map(({ key, name }) => [key, t(name)] as [string, string]));
   const line = color('lineHl', 'set.lineHl', initial.lineHl, '#f5f5f4');
+  const resetLineHl = button('set.lineHlReset');
+  resetLineHl.dataset.action = 'resetLineHl';
+  const syncLineHlReset = (): void => { resetLineHl.disabled = !line.enabled.checked; };
+  line.enabled.addEventListener('change', syncLineHlReset);
+  resetLineHl.addEventListener('click', () => {
+    line.enabled.checked = false;
+    line.picker.disabled = true;
+    line.picker.value = '#f5f5f4';
+    syncLineHlReset();
+  });
+  syncLineHlReset();
+  const lineRow = row('set.lineHl', line.enabled, line.picker, resetLineHl);
+  addHint(lineRow, t('set.lineHlHint'));
   const treeShowAll = checkbox('fileTreeShowAll', initial.fileTreeShowAll === true);
   // 界面只保留一套出厂协调的视觉：标题栏布局、密度、侧栏页签、图标配色不设开关；
   // Word 纸张只在 DOCX 视图活动态的上下文工具栏里切换，不进常规设置。
@@ -203,7 +216,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     row('common.language', language),
     closeRow,
     row('set.theme', theme),
-    row('set.lineHl', line.enabled, line.picker),
+    lineRow,
     row('set.treeShowAll', treeShowAll));
 
   // ---- 编辑与排版 ----
@@ -497,6 +510,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     backupRow);
 
   // ---- 日志与诊断 ----
+  let logDir = initial.logDir;
   let logInfo: StorageDirStats | null = null;
   const logRow = node('div', 'settings-row settings-directory');
   logRow.dataset.setting = 'logs';
@@ -507,13 +521,25 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   logPath.id = `${prefix}-log-path`;
   logPath.setAttribute('aria-labelledby', logTitle.id);
   const logError = errorLine();
+  const logBrowse = button('set.snapDirBrowse');
+  const logDefault = button('set.snapDirDefault');
   const openLogs = button('set.openLogDir');
   const clearLogs = button('set.clearLogs');
+  const logStatsFor = (): StorageDirStats | null => {
+    if (!logInfo) return null;
+    if (logDir === undefined) return logInfo.isCustom ? null : logInfo;
+    return logInfo.dir === logDir ? logInfo : null;
+  };
   const renderLog = (): void => {
-    logPath.textContent = logInfo
-      ? `${logInfo.dir} · ${tf('set.logSize', fmtSize(logInfo.totalBytes))}`
-      : t('set.logUnavailable');
-    logPath.title = logInfo?.dir ?? '';
+    const active = logStatsFor();
+    const dir = active?.dir ?? logDir;
+    logPath.textContent = active
+      ? `${dir} · ${tf('set.logSize', fmtSize(active.totalBytes))}`
+      : dir || t('set.logDirUnset');
+    logPath.title = dir ?? '';
+    const unsaved = (logDir || undefined) !== (ctx.getSettings().logDir || undefined);
+    clearLogs.disabled = unsaved;
+    openLogs.disabled = unsaved && !dir;
   };
   const refreshLog = (): void => {
     renderLog();
@@ -523,9 +549,28 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       renderLog();
     });
   };
+  logBrowse.addEventListener('click', () => {
+    logBrowse.disabled = true;
+    void ctx.browseSnapshot(logDir).then(async selected => {
+      if (!mask.isConnected || selected === null) return;
+      try {
+        const dir = await validateUserDir(selected);
+        logDir = dir; logInfo = null; logError.hidden = true;
+        refreshLog();
+      } catch (error) {
+        showError(logError, error);
+      }
+    }).catch(error => showError(logError, error)).finally(() => { logBrowse.disabled = false; });
+  });
+  logDefault.addEventListener('click', () => {
+    logDir = undefined; logInfo = null; logError.hidden = true;
+    refreshLog();
+  });
   openLogs.addEventListener('click', () => {
     if (!canInvoke()) return;
-    void logOpenDir().then(dir => revealInDir(dir)).catch(error => showError(logError, error));
+    const targetDir = logStatsFor()?.dir ?? logDir;
+    const open = targetDir ? Promise.resolve(targetDir) : logOpenDir();
+    void open.then(dir => revealInDir(dir)).catch(error => showError(logError, error));
   });
   clearLogs.addEventListener('click', () => {
     void dlgConfirm(t('set.clearLogsConfirm')).then(ok => {
@@ -534,7 +579,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     }).catch(error => showError(logError, error));
   });
   const logNote = node('p', 'settings-hint', t('set.logBoundNote'));
-  logControls.append(logPath, logError, openLogs, clearLogs, logNote);
+  logControls.append(logPath, logError, logBrowse, logDefault, openLogs, clearLogs, logNote);
   logRow.append(logTitle, logControls);
   const guideRow = node('div', 'settings-row');
   const guideControls = node('div', 'settings-controls');
@@ -616,6 +661,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     autoSaveTarget: target.value as Settings['autoSaveTarget'],
     snapshotDir: snapshotDir || undefined,
     backupDir: backupDir || undefined,
+    logDir: logDir || undefined,
     closeAutoSave: closeAutoSave.checked,
     backupKeep: Math.min(10, Math.max(0, parseInt(keep.value, 10) || 0)),
     backupEnabled: backup.checked,

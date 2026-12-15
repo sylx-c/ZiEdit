@@ -167,8 +167,12 @@ impl<'a> Emitter<'a> {
                 self.write_blocks(blocks);
                 self.out.push_str("</blockquote>");
             }
-            ExportBlock::Callout { kind, blocks } => {
-                self.write_callout(*kind, blocks);
+            ExportBlock::Callout {
+                kind,
+                title,
+                blocks,
+            } => {
+                self.write_callout(*kind, title.as_deref(), blocks);
             }
             ExportBlock::List {
                 ordered,
@@ -254,7 +258,7 @@ impl<'a> Emitter<'a> {
         }
     }
 
-    fn write_callout(&mut self, kind: CalloutKind, blocks: &[ExportBlock]) {
+    fn write_callout(&mut self, kind: CalloutKind, title: Option<&str>, blocks: &[ExportBlock]) {
         let class = match kind {
             CalloutKind::Note => "note",
             CalloutKind::Tip => "tip",
@@ -262,11 +266,15 @@ impl<'a> Emitter<'a> {
             CalloutKind::Warning => "warning",
             CalloutKind::Caution => "caution",
         };
+        let label = title
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| kind.label(self.ir.is_english()));
         let _ = write!(
             self.out,
             "<div class=\"callout {class}\"><div class=\"callout-label\">"
         );
-        escape_into(&mut self.out, kind.label(self.ir.is_english()));
+        escape_into(&mut self.out, label);
         self.out.push_str("</div>");
         self.write_blocks(blocks);
         self.out.push_str("</div>");
@@ -661,27 +669,65 @@ const ALLOWED_SVG_ELEMENTS: &[&str] = &[
     "symbol",
 ];
 
+fn all_urls_local_fragment(lower_value: &str) -> bool {
+    let mut rest = lower_value;
+    while let Some(pos) = rest.find("url(") {
+        let after = &rest[pos + 4..];
+        let target = after
+            .split(')')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_matches(['"', '\''])
+            .trim();
+        if !target.starts_with('#') {
+            return false;
+        }
+        rest = after;
+    }
+    true
+}
+
 fn attribute_allowed(name: &str, value: &str) -> bool {
     let lower_name = name.to_ascii_lowercase();
-    if lower_name.starts_with("on") {
+    if lower_name.starts_with("on")
+        || lower_name == "src"
+        || lower_name == "srcset"
+        || lower_name == "formaction"
+    {
         return false;
     }
-    if lower_name == "href" || lower_name == "xlink:href" {
-        return value.starts_with('#');
+    // 拦截 href、xlink:href 以及任意自定义命名空间前缀 *:href
+    if lower_name == "href" || lower_name.ends_with(":href") {
+        return value.trim().starts_with('#');
     }
     let lower_value = value.to_ascii_lowercase();
     if lower_name == "style"
         && (lower_value.contains("url(")
             || lower_value.contains("@import")
             || lower_value.contains("expression(")
+            || lower_value.contains("image-set(")
             || lower_value.contains("http:")
             || lower_value.contains("https:")
-            // CSS 转义（\75 rl(…) / \68 ttps:）解码后才成 URL：含反斜杠转义的样式一律不放过
-            || lower_value.contains('\\'))
+            || lower_value.contains("javascript:")
+            || lower_value.contains("vbscript:")
+            // CSS 转义（\75 rl(…) / \68 ttps:）与注释（url/*x*/(…)）解码后才成 URL：一律不放过
+            || lower_value.contains('\\')
+            || lower_value.contains("/*"))
     {
         return false;
     }
-    if lower_value.contains("url(") && !lower_value.contains("url(#") {
+    if lower_value.contains("image-set(")
+        || lower_value.contains("javascript:")
+        || lower_value.contains("vbscript:")
+    {
+        return false;
+    }
+    if lower_value.contains("url(")
+        && (lower_value.contains('\\')
+            || lower_value.contains("/*")
+            || !all_urls_local_fragment(&lower_value))
+    {
         return false;
     }
     true
@@ -773,8 +819,11 @@ pub fn sanitize_svg(svg: &str) -> Result<String, String> {
                         // CSS 转义与注释可绕过子串检查（@\69 mport、u\72 l），带反斜杠或注释的样式整体丢弃
                         if !lower.contains("@import")
                             && !lower.contains("url(")
+                            && !lower.contains("image-set(")
+                            && !lower.contains("expression(")
                             && !lower.contains("http:")
                             && !lower.contains("https:")
+                            && !lower.contains("javascript:")
                             && !lower.contains('\\')
                             && !lower.contains("/*")
                         {
@@ -1104,6 +1153,7 @@ mod tests {
             blocks: vec![
                 ExportBlock::Callout {
                     kind: CalloutKind::Warning,
+                    title: None,
                     blocks: Vec::new(),
                 },
                 ExportBlock::ImageBlock {
@@ -1133,5 +1183,20 @@ mod tests {
         assert!(html.contains(">Warning<"));
         assert!(html.contains("<h2>Footnotes</h2>"));
         assert!(html.contains("[Image: gone.png]"));
+    }
+
+    #[test]
+    fn sanitize_svg_blocks_multi_url_custom_href_and_image_set() {
+        let evil = r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink">
+            <use x:href="https://evil.test/s.svg#a"/>
+            <path fill="url(#ok) url(https://evil.test/b.svg#x)"/>
+            <rect style="background-image:image-set(url(#ok) 1x)"/>
+            <style>.a{background-image:image-set(url(#ok) 1x)}</style>
+            <circle cx="5" cy="5" r="4" fill="url(#safe)"/>
+        </svg>"##;
+        let clean = sanitize_svg(evil).unwrap();
+        assert!(!clean.contains("evil.test"), "{clean}");
+        assert!(!clean.contains("image-set"), "{clean}");
+        assert!(clean.contains("url(#safe)"), "{clean}");
     }
 }

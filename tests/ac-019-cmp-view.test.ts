@@ -152,7 +152,7 @@ describe('对比视图行为', () => {
 
   it('折叠相同块里的查找命中会展开并滚到命中行', async () => {
     const view = await mount();
-    const scroller = host.querySelector<HTMLElement>('.cmp-scroller')!;
+    const scroller = host.querySelector<HTMLElement>('.cmp-scroller') as HTMLElement;
     const state = view as unknown as {
       findHits: Array<{ side: 'a' | 'b'; line: number }>;
       findAt: number;
@@ -178,6 +178,74 @@ describe('对比视图行为', () => {
     expect(text).toContain('旧行');
     expect(text).toContain('新行');
     expect(host.querySelector('.cmp-unified.cat-encoding, .cmp-unified .cat-encoding')).toBeTruthy();
+  });
+
+  it('统一视图折行纠偏量的是文本内层：多轮纠偏后行高不再逐轮增长', async () => {
+    vi.mocked(compareOpen).mockResolvedValue({
+      binary: false,
+      inputState: { aMtimeMs: 0, aSize: 0, bMtimeMs: 0, bSize: 0 },
+      blocks: [{ kind: 'replace', aStart: 1, aEnd: 1, bStart: 1, bEnd: 1 }],
+      metaA: meta('C:/a.txt'), metaB: meta('C:/b.txt'),
+      encMarksA: [], encMarksB: [], degraded: false, revisions: false,
+    } as never);
+    vi.mocked(compareDetail).mockResolvedValue([
+      [{ no: 1, text: '很长的旧行', lineCat: 'content', spans: [] }],
+      [{ no: 1, text: '很长的新行', lineCat: 'content', spans: [] }],
+    ] as never);
+    const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
+    await tick();
+    const scroller = host.querySelector<HTMLElement>('.cmp-scroller')!;
+    Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+    const proto = HTMLElement.prototype;
+    const priorHeight = Object.getOwnPropertyDescriptor(proto, 'offsetHeight');
+    const priorScroll = Object.getOwnPropertyDescriptor(proto, 'scrollHeight');
+    // 模拟真实布局：文本内层的高度是内容的自然高度（不随行盒固定高度变化），
+    // 文本格随行拉伸，高度等于行盒已赋值的高度。
+    Object.defineProperty(proto, 'offsetHeight', {
+      configurable: true,
+      get() {
+        const el = this as HTMLElement;
+        if (el.classList?.contains('cmp-tx-in')) return 40;
+        if (el.classList?.contains('cmp-tx')) {
+          const row = el.closest('.cmp-row') as HTMLElement | null;
+          return Number.parseFloat(row?.style.height ?? '0') || 0;
+        }
+        return 0;
+      },
+    });
+    Object.defineProperty(proto, 'scrollHeight', {
+      configurable: true,
+      get() {
+        const el = this as HTMLElement;
+        if (el.classList?.contains('cmp-tx-in')) return 40;
+        if (el.classList?.contains('cmp-tx')) {
+          const row = el.closest('.cmp-row') as HTMLElement | null;
+          return Number.parseFloat(row?.style.height ?? '0') || 0;
+        }
+        return 0;
+      },
+    });
+    try {
+      view.setLayout('unified');
+      view.setWrap(true);
+      await tick(120);
+      const rowHeight = (): number => Number.parseFloat(host.querySelector<HTMLElement>('.cmp-unified')?.style.height ?? '0');
+      const first = rowHeight();
+      expect(first, '统一视图行应按文本内层自然高度纠偏').toBeGreaterThan(20);
+      // 再走几轮回填（缓存命中）：纠偏每次都量同一段文字，行高不得再涨
+      const rerender = view as unknown as { render: () => void };
+      for (let i = 0; i < 5; i++) {
+        rerender.render();
+        await tick(60);
+      }
+      expect(rowHeight(), '重复纠偏后行高不得逐轮增长').toBe(first);
+      view.destroy();
+    } finally {
+      if (priorHeight) Object.defineProperty(proto, 'offsetHeight', priorHeight);
+      else delete (proto as unknown as { offsetHeight?: number }).offsetHeight;
+      if (priorScroll) Object.defineProperty(proto, 'scrollHeight', priorScroll);
+      else delete (proto as unknown as { scrollHeight?: number }).scrollHeight;
+    }
   });
 
   it('并排对比缺行宽时按实测高度撑开，不维持单行', async () => {
@@ -835,5 +903,125 @@ describe('并排非折行双栏独立横滚', () => {
     expect(decl('.cmp-nowrap .cmp-tx-in', 'min-width')).toBe('max-content');
     // 非折行的统一视图保持原有单栏横滚语义：文本格不裁剪，长行撑出滚动区的横向行程
     expect(decl('.cmp-nowrap .cmp-tx', 'overflow')).toBe('visible');
+  });
+
+  it('窄窗折行：即便后端已传回 aw/bw 估算值，仍按真实容器宽度计算并经实测纠偏，行不重叠', async () => {
+    vi.mocked(compareOpen).mockResolvedValue({
+      binary: false,
+      inputState: { aMtimeMs: 0, aSize: 0, bMtimeMs: 0, bSize: 0 },
+      // 模拟长行：aw=7200（在 80em 下只需 1 行，在 400px 窄窗单栏下会折成多行）
+      blocks: [{ kind: 'replace', aStart: 1, aEnd: 1, bStart: 1, bEnd: 1, aw: [7200], bw: [800] }],
+      metaA: meta('C:/a.txt'), metaB: meta('C:/b.txt'),
+      encMarksA: [], encMarksB: [], degraded: false, revisions: false,
+    } as never);
+    vi.mocked(compareDetail).mockResolvedValue([
+      [{ no: 1, text: '这是一段很长的旧行'.repeat(10), lineCat: null, spans: [{ eq: false, cat: 'content', textA: '这是一段很长的旧行'.repeat(10), textB: '短行' }] }],
+      [{ no: 1, text: '短行', lineCat: null, spans: [{ eq: false, cat: 'content', textA: '这是一段很长的旧行'.repeat(10), textB: '短行' }] }],
+    ] as never);
+    const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
+    await tick();
+    const scroller = host.querySelector<HTMLElement>('.cmp-scroller');
+    expect(scroller).toBeTruthy();
+    if (scroller) {
+      Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+      Object.defineProperty(scroller, 'clientWidth', { value: 640, configurable: true });
+    }
+    const proto = HTMLElement.prototype;
+    const priorHeight = Object.getOwnPropertyDescriptor(proto, 'scrollHeight');
+    Object.defineProperty(proto, 'scrollHeight', {
+      configurable: true,
+      get() { return this.classList?.contains('cmp-row') ? 110 : 0; },
+    });
+    try {
+      view.setWrap(true);
+      await tick();
+      // 即使存在 aw/bw，仍经实测把行高纠偏到 110px，绝不锁死单行导致溢出重叠
+      expect(Number.parseFloat(host.querySelector<HTMLElement>('.cmp-row')?.style.height ?? '0')).toBe(110);
+      // 整行全为纯内容差异时不额外叠加 .cmp-cat.cat-content 深词块
+      expect(host.querySelectorAll('.cmp-tx.cmp-a .cmp-cat.cat-content')).toHaveLength(0);
+      // 关闭自动折行后必须清空实测折行高，立即回归单行高度（不留残余大空白）
+      view.setWrap(false);
+      await tick();
+      expect(Number.parseFloat(host.querySelector<HTMLElement>('.cmp-row')?.style.height ?? '0')).toBe(22);
+      view.destroy();
+    } finally {
+      if (priorHeight) Object.defineProperty(proto, 'scrollHeight', priorHeight);
+      else delete (proto as unknown as { scrollHeight?: number }).scrollHeight;
+    }
+  });
+
+  it('词级高亮：局部修改高亮改动词，整行全异不叠加多余词级深块', async () => {
+    vi.mocked(compareOpen).mockResolvedValue({
+      binary: false,
+      inputState: { aMtimeMs: 0, aSize: 0, bMtimeMs: 0, bSize: 0 },
+      blocks: [{ kind: 'replace', aStart: 1, aEnd: 2, bStart: 1, bEnd: 2 }],
+      metaA: meta('C:/a.txt'), metaB: meta('C:/b.txt'),
+      encMarksA: [], encMarksB: [], degraded: false, revisions: false,
+    } as never);
+    vi.mocked(compareDetail).mockResolvedValue([
+      [
+        { no: 1, text: 'hello old world', lineCat: null, spans: [{ eq: true, cat: null, textA: 'hello ', textB: 'hello ' }, { eq: false, cat: 'content', textA: 'old', textB: 'new' }, { eq: true, cat: null, textA: ' world', textB: ' world' }] },
+        { no: 2, text: 'totally different A', lineCat: null, spans: [{ eq: false, cat: 'content', textA: 'totally different A', textB: 'totally different B' }] },
+      ],
+      [
+        { no: 1, text: 'hello new world', lineCat: null, spans: [{ eq: true, cat: null, textA: 'hello ', textB: 'hello ' }, { eq: false, cat: 'content', textA: 'old', textB: 'new' }, { eq: true, cat: null, textA: ' world', textB: ' world' }] },
+        { no: 2, text: 'totally different B', lineCat: null, spans: [{ eq: false, cat: 'content', textA: 'totally different A', textB: 'totally different B' }] },
+      ],
+    ] as never);
+    const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
+    await tick();
+    const scroller = host.querySelector<HTMLElement>('.cmp-scroller');
+    expect(scroller).toBeTruthy();
+    if (scroller) Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+    view.setWrap(false);
+    await tick();
+    const rows = host.querySelectorAll<HTMLElement>('.cmp-row');
+    expect(rows[0]?.querySelector('.cmp-tx.cmp-a .cmp-cat.cat-content')?.textContent).toBe('old');
+    expect(rows[0]?.querySelector('.cmp-tx.cmp-b .cmp-cat.cat-content')?.textContent).toBe('new');
+    expect(rows[1]?.querySelectorAll('.cmp-cat.cat-content')).toHaveLength(0);
+    expect(rows[1]?.querySelector('.cmp-tx.cmp-a')?.textContent).toBe('totally different A');
+    view.destroy();
+  });
+
+  it('词级高亮：长行偶合零星字词（差异占比 >= 75%）不叠加破碎深词块', async () => {
+    vi.mocked(compareOpen).mockResolvedValue({
+      binary: false,
+      inputState: { aMtimeMs: 0, aSize: 0, bMtimeMs: 0, bSize: 0 },
+      blocks: [{ kind: 'replace', aStart: 1, aEnd: 1, bStart: 1, bEnd: 1 }],
+      metaA: meta('C:/a.txt'), metaB: meta('C:/b.txt'),
+      encMarksA: [], encMarksB: [], degraded: false, revisions: false,
+    } as never);
+    vi.mocked(compareDetail).mockResolvedValue([
+      [{
+        no: 1,
+        text: '这是一段完全不同的旧段落的说明文字',
+        lineCat: null,
+        spans: [
+          { eq: false, cat: 'content', textA: '这是一段完全不同的旧段落', textB: '全新架构初始化规范' },
+          { eq: true, cat: null, textA: '的', textB: '的' },
+          { eq: false, cat: 'content', textA: '说明文字', textB: '实现细节' },
+        ],
+      }],
+      [{
+        no: 1,
+        text: '全新架构初始化规范的实现细节',
+        lineCat: null,
+        spans: [
+          { eq: false, cat: 'content', textA: '这是一段完全不同的旧段落', textB: '全新架构初始化规范' },
+          { eq: true, cat: null, textA: '的', textB: '的' },
+          { eq: false, cat: 'content', textA: '说明文字', textB: '实现细节' },
+        ],
+      }],
+    ] as never);
+    const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
+    await tick();
+    const scroller = host.querySelector<HTMLElement>('.cmp-scroller');
+    if (scroller) Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
+    view.setWrap(false);
+    await tick();
+    const row = host.querySelector<HTMLElement>('.cmp-row');
+    expect(row?.querySelectorAll('.cmp-cat.cat-content')).toHaveLength(0);
+    expect(row?.querySelector('.cmp-tx.cmp-a')?.textContent).toBe('这是一段完全不同的旧段落的说明文字');
+    view.destroy();
   });
 });

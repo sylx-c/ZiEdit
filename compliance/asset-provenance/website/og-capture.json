@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "capturedAt": "2026-12-14T03:22:01.146Z",
+  "capturedAt": "2026-12-14T13:27:54.520Z",
   "origin": "New real website first-viewport capture in this remediation session. No DOM/CSS injection, composition or image resampling.",
   "script": {
     "path": "scripts/capture-website-assets.mjs",
@@ -114,8 +114,8 @@
     },
     {
       "path": "website/styles.css",
-      "bytes": 20148,
-      "sha256": "79336960af6e7c0677413ffe35a168bd4610ff29d22904d3a0194487dab4d13b"
+      "bytes": 20155,
+      "sha256": "8f4309095791554e7ebd337605e1f948445d643dcc8b7935eef9fea3d46ef626"
     },
     {
       "path": "website/third-party-licenses.txt",
@@ -126,13 +126,13 @@
   "raw": {
     "path": "compliance/asset-provenance/website/raw/og.png",
     "bytes": 70725,
-    "sha256": "362c85e365fd8f3d20f7212a0cebd64fddf48445f1fec3b33032acfb817c8ed0",
+    "sha256": "9d2a37005499ff37bc11762d69af9fddc351e46dacfb06073cce7494a8d9c8e9",
     "width": 1262,
     "height": 624
   },
   "published": {
     "path": "website/og.png",
     "bytes": 70725,
-    "sha256": "362c85e365fd8f3d20f7212a0cebd64fddf48445f1fec3b33032acfb817c8ed0"
+    "sha256": "9d2a37005499ff37bc11762d69af9fddc351e46dacfb06073cce7494a8d9c8e9"
   }
 }

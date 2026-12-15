@@ -749,7 +749,13 @@ fn cached_regex(pat: &str) -> Result<Arc<regex::Regex>, String> {
         c.push(entry); // 移到尾部 = 最近使用
         return Ok(c.last().expect("just pushed").1.clone());
     }
-    let re = Arc::new(regex::Regex::new(pat).map_err(|e| e.to_string())?);
+    let re = Arc::new(
+        regex::RegexBuilder::new(pat)
+            .size_limit(1 << 20)
+            .dfa_size_limit(1 << 20)
+            .build()
+            .map_err(|e| e.to_string())?,
+    );
     if let Ok(mut c) = cache().lock() {
         if c.len() >= CAP {
             c.remove(0); // 淘汰最旧

@@ -62,7 +62,9 @@ const loadCpp = (): Promise<Extension[]> => import('@codemirror/lang-cpp').then(
 export const CODE_LANGUAGE_LOADERS: Record<string, () => Promise<Extension[]>> = {
   JSON: () => import('@codemirror/lang-json').then(module => [module.json()]),
   JavaScript: () => import('@codemirror/lang-javascript').then(module => [module.javascript()]),
+  JSX: () => import('@codemirror/lang-javascript').then(module => [module.javascript({ jsx: true })]),
   TypeScript: () => import('@codemirror/lang-javascript').then(module => [module.javascript({ typescript: true })]),
+  TSX: () => import('@codemirror/lang-javascript').then(module => [module.javascript({ typescript: true, jsx: true })]),
   Markdown: () => Promise.all([import('../../editor-language'), import('../../code-highlight')])
     .then(([language, highlight]) => [language.editorMarkdown(), highlight.codeHighlight([])]),
   YAML: () => import('@codemirror/lang-yaml').then(module => [module.yaml()]),

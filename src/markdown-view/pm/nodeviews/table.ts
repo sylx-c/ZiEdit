@@ -258,7 +258,7 @@ function moveRowCommand(direction: -1 | 1): Command {
 /** 位置所在行在表格里的序号（不在表格行里为 -1）。 */
 function rowIndexOf($pos: ResolvedPos): number {
   for (let depth = $pos.depth; depth > 0; depth--) {
-    if ($pos.node(depth).type === nodes.table_row) return $pos.index(depth);
+    if ($pos.node(depth).type === nodes.table_row) return $pos.index(depth - 1);
   }
   return -1;
 }
@@ -324,14 +324,75 @@ export function tableMarkdownAt(state: EditorState, pos: number): string | null 
   try { return writeMarkdown(schema.nodes.doc.create(null, found.node)); } catch { return null; }
 }
 
+/** 维持 Markdown 表格语义：首行恒为 table_header，其余行恒为 table_cell，并保留对齐属性。 */
+function normalizeTableHeaderRow(tr: Transaction, tablePos: number): void {
+  const table = tr.doc.nodeAt(tablePos);
+  if (!table || table.type !== nodes.table) return;
+  let rowPos = tablePos + 1;
+  for (let r = 0; r < table.childCount; r++) {
+    const row = table.child(r);
+    const expected = r === 0 ? nodes.table_header : nodes.table_cell;
+    let cellPos = rowPos + 1;
+    for (let c = 0; c < row.childCount; c++) {
+      const cell = row.child(c);
+      if (cell.type !== expected) {
+        // 新插在表头之上的行若缺失 align，继承当前列其余行的对齐属性
+        let align = cell.attrs.align;
+        if (align == null && r === 0 && table.childCount > 1 && c < table.child(1).childCount) {
+          align = table.child(1).child(c).attrs.align;
+        }
+        tr.setNodeMarkup(cellPos, expected, { ...cell.attrs, align });
+      }
+      cellPos += cell.nodeSize;
+    }
+    rowPos += row.nodeSize;
+  }
+}
+
+const safeAddRowBefore: Command = (state, dispatch) => {
+  if (!isInTable(state)) return false;
+  const tableStart = selectedRect(state).tableStart;
+  return addRowBefore(state, dispatch ? tr => {
+    const mapped = tr.mapping.map(tableStart - 1);
+    normalizeTableHeaderRow(tr, mapped);
+    dispatch(tr);
+  } : undefined);
+};
+
+const safeDeleteRow: Command = (state, dispatch) => {
+  if (!isInTable(state)) return false;
+  const tableStart = selectedRect(state).tableStart;
+  return deleteRow(state, dispatch ? tr => {
+    if (!tr.doc.content.size) {
+      tr.insert(0, nodes.paragraph.create());
+      tr.setSelection(TextSelection.create(tr.doc, 1));
+    } else {
+      const mapped = tr.mapping.map(tableStart - 1);
+      normalizeTableHeaderRow(tr, mapped);
+    }
+    dispatch(tr);
+  } : undefined);
+};
+
+/** 删掉文档里唯一的表时留一个空段落（文档不能为空），光标落进去。 */
+const safeDeleteTable: Command = (state, dispatch) => deleteTable(state, dispatch ? tr => {
+  if (!tr.doc.content.size) {
+    tr.insert(0, nodes.paragraph.create());
+    tr.setSelection(TextSelection.create(tr.doc, 1));
+  }
+  dispatch(tr);
+} : undefined);
+
 type RowColumnCommand = 'addRowBefore' | 'addRowAfter' | 'addColumnBefore' | 'addColumnAfter';
-const rowColumnCommands: Record<RowColumnCommand, Command> = { addRowBefore, addRowAfter, addColumnBefore, addColumnAfter };
+const rowColumnCommands: Record<RowColumnCommand, Command> = {
+  addRowBefore: safeAddRowBefore, addRowAfter, addColumnBefore, addColumnAfter,
+};
 
 const contextCommands: Readonly<Record<Exclude<TableContextAction, 'alignLeft' | 'alignCenter' | 'alignRight'>, Command>> = {
   rowAbove: rowColumnCommands.addRowBefore, rowBelow: rowColumnCommands.addRowAfter,
   colLeft: rowColumnCommands.addColumnBefore, colRight: rowColumnCommands.addColumnAfter,
   moveRowUp: moveRowCommand(-1), moveRowDown: moveRowCommand(1), moveColLeft: moveColumnCommand(-1), moveColRight: moveColumnCommand(1),
-  deleteRow, deleteCol: deleteColumn, deleteTable,
+  deleteRow: safeDeleteRow, deleteCol: deleteColumn, deleteTable: safeDeleteTable,
 };
 
 /**
@@ -342,11 +403,6 @@ const contextCommands: Readonly<Record<Exclude<TableContextAction, 'alignLeft' |
 export function runTableContextAction(view: EditorView, action: TableContextAction): boolean {
   if (!view.editable || !isInTable(view.state)) return false;
   const command = action in ALIGN_VALUES ? alignCommand(ALIGN_VALUES[action as keyof typeof ALIGN_VALUES])
-    // 删掉文档里唯一的表：留一个空段落（文档不能为空），光标落进去
-    : action === 'deleteTable' ? (state: EditorState, dispatch: ((tr: Transaction) => void) | undefined) => deleteTable(state, tr => {
-      if (!tr.doc.content.size) { tr.insert(0, nodes.paragraph.create()); tr.setSelection(TextSelection.create(tr.doc, 1)); }
-      dispatch?.(tr);
-    })
     : contextCommands[action as keyof typeof contextCommands];
   return command(view.state, tr => view.dispatch(closeHistory(tr)), view);
 }
@@ -356,7 +412,8 @@ const TABLE_MAX_ROWS = 100, TABLE_MAX_COLS = 50;
 
 /**
  * 在当前选区处插入 rows × cols 的空表格：rows 含表头（首行是表头，其余是数据行），行列数各夹在 1 与上限之间。
- * 光标在空段落时表格取代它（表格在文末时后面补一个空段落）；否则在光标处把当前段落下开。光标落进左上角的表头格。
+ * 光标在空段落时表格取代它（表格在文末时后面补一个空段落）；光标在不可拆分块（如 <details><summary>）内时落在该块之后，
+ * 避免撕裂父容器；否则在光标处把当前段落拆开。光标落进左上角的表头格。
  * 不可编辑、或选区已经在表格里时返回 false（表格不能嵌套）。
  */
 export function insertTable(view: EditorView, rows: number, cols: number): boolean {
@@ -370,11 +427,20 @@ export function insertTable(view: EditorView, rows: number, cols: number): boole
   const { $from, empty } = view.state.selection;
   const tr = view.state.tr;
   let at: number;
-  if (empty && $from.parent.type === nodes.paragraph && !$from.parent.content.size) {
+  const parentContainer = $from.depth > 0 ? $from.node(-1) : null;
+  const parentIndex = $from.depth > 0 ? $from.index(-1) : 0;
+  if (empty && $from.parent.type === nodes.paragraph && !$from.parent.content.size
+    && parentContainer?.canReplaceWith(parentIndex, parentIndex + 1, nodes.table)) {
     // 空段落：表格取而代之；它在文末（或后面不是可落的文字块）时补一个空段落
     at = $from.before();
     tr.replaceWith(at, at + $from.parent.nodeSize, table);
     if (!tr.doc.nodeAt(at + table.nodeSize)?.isTextblock) tr.insert(at + table.nodeSize, nodes.paragraph.create());
+  } else if ($from.parent.isTextblock && parentContainer
+    && ($from.parent.type === nodes.details_summary || !parentContainer.canReplaceWith(parentIndex + 1, parentIndex + 1, $from.parent.type))) {
+    // 不可拆分或必须排首位的文字块（如 <details><summary>）：紧随该块之后落位，避免撕裂外层容器
+    if (!parentContainer.canReplaceWith(parentIndex + 1, parentIndex + 1, nodes.table)) return false;
+    at = $from.after();
+    tr.insert(at, table);
   } else {
     at = $from.pos;
     tr.insert(at, table);
@@ -408,7 +474,7 @@ function toolbarActions(): ToolbarAction[] {
     text(t('md.table.rowBelow'), rowColumnCommands.addRowAfter),
     { kind: 'button', label: '↑↑', title: t('md.table.moveRowUp'), run: runCommand(moveRowCommand(-1)) },
     { kind: 'button', label: '↓↓', title: t('md.table.moveRowDown'), run: runCommand(moveRowCommand(1)) },
-    text(t('md.table.deleteRow'), deleteRow),
+    text(t('md.table.deleteRow'), safeDeleteRow),
     { kind: 'sep' },
     text(t('md.table.colLeft'), rowColumnCommands.addColumnBefore),
     text(t('md.table.colRight'), rowColumnCommands.addColumnAfter),
@@ -417,7 +483,7 @@ function toolbarActions(): ToolbarAction[] {
     text(t('md.table.deleteCol'), deleteColumn),
     { kind: 'sep' },
     { kind: 'button', label: t('md.table.copyShort'), title: t('md.table.copyMarkdown'), copy: true, run: () => {} },
-    text(t('md.table.deleteTable'), deleteTable),
+    text(t('md.table.deleteTable'), safeDeleteTable),
   ];
 }
 

@@ -106,6 +106,8 @@ export interface ShellTestBridge {
   getMarkdownSurface: () => { kernel?: unknown } | undefined;
   /** app.ts boot 后回填：右轨归属判定。 */
   getRailOwner: () => unknown;
+  /** app.ts boot 后回填：列标尺当前绑定的滚动容器（未绑定即 null）。 */
+  getRulerTarget: () => HTMLElement | null;
   /** app.ts boot 后回填：以动作 id 直接触发命令。 */
   runAction: (id: string) => void;
   /** app.ts boot 后回填：Markdown 内核缓存。 */
@@ -138,6 +140,7 @@ const shell = vi.hoisted((): ShellTestBridge => ({
   getMode: null as unknown as ShellTestBridge['getMode'],
   getMarkdownSurface: null as unknown as ShellTestBridge['getMarkdownSurface'],
   getRailOwner: null as unknown as ShellTestBridge['getRailOwner'],
+  getRulerTarget: null as unknown as ShellTestBridge['getRulerTarget'],
   runAction: null as unknown as ShellTestBridge['runAction'],
   markdownKernels: null as unknown as MarkdownKernelCache,
   dirtyPaths: null as unknown as Map<string, boolean>,

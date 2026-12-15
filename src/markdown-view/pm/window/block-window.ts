@@ -192,6 +192,8 @@ export class BlockWindow {
   private dirtyMeasure = false;
   /** 尺寸观察器正盯着的块（强引用，离开窗口时解除）。 */
   private readonly liveElements = new Set<Element>();
+  /** 上一次量顶层块时在页面里的那些块元素：换窗途中据此分辨「一直在窗口里的块变高 / 变矮」和「刚随换窗挂上来的块」（见 measureTop）。 */
+  private measuredTop = new Set<Element>();
   /** 此刻在窗口里、异步内容还没到位的顶层块（见 noteSettled）：离开窗口时高度退回估算。 */
   private readonly pending = new Set<number>();
   /**
@@ -506,6 +508,7 @@ export class BlockWindow {
     this.cancelReestimate();
     for (const element of this.liveElements) this.resizeObserver?.unobserve(element);
     this.liveElements.clear();
+    this.measuredTop.clear(); // 同理：不留对已摘下的块的强引用
     this.releaseHolds();
   }
 
@@ -1096,6 +1099,7 @@ export class BlockWindow {
     this.resizeObserver?.disconnect();
     this.styleObserver?.disconnect();
     this.liveElements.clear();
+    this.measuredTop.clear(); // 同理：不留对已摘下的块的强引用
     for (const element of this.spacers) clearSpacer(element);
     this.spacers = [];
     this.columnHost?.remove();
@@ -1775,6 +1779,7 @@ export class BlockWindow {
     const deferred = this.deferredContainers;
     deferred.length = 0;
     let previous = -1, previousTop = 0, previousHeight = 0;
+    const mounted: Element[] = [];
     for (const range of this.ranges) {
       if (range.parent >= 0) continue;
       // 主区间在最前；钉住的块各自独立，不和别的块连着量间隙
@@ -1783,6 +1788,7 @@ export class BlockWindow {
         const element = this.blockElement(index);
         const rect = element?.getBoundingClientRect();
         if (!element || !rect || !(rect.height > 0)) continue;
+        mounted.push(element);
         const y = rect.top - base;
         const height = snapToLayout(rect.height, y);
         // 紧挨着的两块：前一块的间隙按实测（实测值对齐到引擎的最小单位，见 layout-unit.ts）
@@ -1801,7 +1807,11 @@ export class BlockWindow {
         // 这里再补一次就是补两次——向上滚进没呈现过的区域时，视口内容按「估算差」整段跳走（jsdom：一块估高 400、实高 40，跳 360px）。
         // 别的入口不等对齐，照旧当场补；暂缓的条目只由同一次 updateSpacers 处理，不会留到下一次。
         // 补多少按 compensationShare（落位时没到位的目标块按视口顶落在它里面的深度占比）。
-        if (this.applying && knownMeasured && Math.abs(height - known) >= 1 && known > 0) {
+        // 刚随换窗挂上来的块也不在此列（上一次量顶层块时它还不在页面里）：它此刻的高度与布局表的差是换窗本身带来的位移，
+        // 重新呈现的图片段落先出「加载中」提示、比到位时高，这里补了，参照物补偿按同一版面再补一次，提示撤掉后只撤回一次，
+        // 净多出一段滚动位置（真机 dense-500k：三块各多 25.5px，向上滚一格只走了 41px）。
+        // 一直在窗口里的块在同一任务里变高 / 变矮（图片加载提示撤掉、公式出图）照旧当场补。
+        if (this.applying && knownMeasured && Math.abs(height - known) >= 1 && known > 0 && this.measuredTop.has(element)) {
           const share = this.compensationShare(rect.top, known, landed, viewportTop);
           if (share) {
             if (deferContainers && this.subs.size && this.isSubContainer(index)) deferred.push({ index, known, share });
@@ -1815,6 +1825,7 @@ export class BlockWindow {
         previous = index; previousTop = y; previousHeight = height;
       }
     }
+    this.measuredTop = new Set(mounted);
     if (previous >= 0) {
       this.lastMarginBottom = this.learnMargins(this.blockElement(previous)!, doc.child(previous).type.name).bottom;
       const next = previous + 1 < doc.childCount ? doc.child(previous + 1) : undefined;

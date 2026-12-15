@@ -201,6 +201,17 @@ pub fn parse_endpoint(endpoint: &str) -> Result<ParsedEndpoint, String> {
 /// PUT 请求三要素：完整 URL / Host 头 / 规范 URI（对象键按 SigV4 编码）。
 /// 键在此剥离首尾斜杠：前缀或模板拼出的 `/前缀/键` 若不归一，URL 与规范 URI 会出现
 /// `//键` 双斜杠——客户端签名 URI 与服务端规范化 URI 不一致会直接 403。
+fn valid_bucket_name(bucket: &str) -> bool {
+    !bucket.is_empty()
+        && bucket.len() <= 63
+        && !bucket.contains("..")
+        && !bucket.starts_with(['.', '-'])
+        && !bucket.ends_with(['.', '-'])
+        && bucket
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
+}
+
 pub fn build_put_parts(
     endpoint: &str,
     bucket: &str,
@@ -210,8 +221,7 @@ pub fn build_put_parts(
     let ep = parse_endpoint(endpoint)?;
     let key = key.trim_matches('/');
     let enc_key = uri_encode(key, true);
-    let bucket_ok = !bucket.is_empty() && !bucket.contains('/') && !bucket.contains('\\');
-    if !bucket_ok {
+    if !valid_bucket_name(bucket) {
         return Err("E6001:bucket".into());
     }
     let parts = match address_style {
@@ -240,8 +250,7 @@ pub fn build_head_parts(
     address_style: &str,
 ) -> Result<(String, String, String), String> {
     let ep = parse_endpoint(endpoint)?;
-    let bucket_ok = !bucket.is_empty() && !bucket.contains('/') && !bucket.contains('\\');
-    if !bucket_ok {
+    if !valid_bucket_name(bucket) {
         return Err("E6001:bucket".into());
     }
     Ok(match address_style {
@@ -761,5 +770,41 @@ mod tests {
                 "{endpoint}"
             );
         }
+    }
+
+    #[test]
+    fn bucket_name_rejects_injection_and_traversal_chars() {
+        for bad in [
+            "",
+            "a/b",
+            "a\\b",
+            "a?x=1",
+            "a#frag",
+            "a@evil.com",
+            "a..b",
+            ".leading",
+            "trailing.",
+            "has space",
+        ] {
+            assert_eq!(
+                build_put_parts("https://s3.example.local", bad, "k.png", "path").unwrap_err(),
+                "E6001:bucket",
+                "{bad}"
+            );
+            assert_eq!(
+                build_head_parts("https://s3.example.local", bad, "virtual-host").unwrap_err(),
+                "E6001:bucket",
+                "{bad}"
+            );
+        }
+        assert!(
+            build_put_parts(
+                "https://s3.example.local",
+                "my-bucket_01.ok",
+                "k.png",
+                "path"
+            )
+            .is_ok()
+        );
     }
 }

@@ -114,7 +114,7 @@ describe('S06-1：PM 面图片入稿，等待期间文档或视图有变', () =>
     await done;
     expect(imageCount()).toBe(0);
     expect(ipc.imageWrite).toHaveBeenCalledOnce(); // 文件确实写成功了
-    expect(flash).toHaveBeenCalledWith(tf('ih.insertAbortedLocal', 'abc123.png'));
+    expect(flash).toHaveBeenCalledWith(tf('ih.insertAbortedLocal', 'assets/abc123.png'));
     expect(clipboard.write).not.toHaveBeenCalled();
   });
 });

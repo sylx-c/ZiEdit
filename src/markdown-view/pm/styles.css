@@ -60,11 +60,11 @@
 .md-prose [data-callout="warning"]{--callout-color:var(--c-amber)}
 .md-prose [data-callout="caution"]{--callout-color:var(--c-red)}
 /* 扩展类型按语义归入五类配色（图标同归入的那一类）：类型名仍写在 data-callout 上，便于按类型再自定义。 */
-.md-prose :where([data-callout="info"],[data-callout="abstract"],[data-callout="summary"],[data-callout="quote"],[data-callout="cite"],[data-callout="example"],[data-callout="snippet"]){--callout-color:var(--c-blue)}
-.md-prose :where([data-callout="success"],[data-callout="done"],[data-callout="check"],[data-callout="todo"],[data-callout="help"],[data-callout="hint"]){--callout-color:var(--c-green)}
-.md-prose :where([data-callout="question"],[data-callout="faq"],[data-callout="pin"]){--callout-color:var(--c-violet)}
-.md-prose :where([data-callout="warn"],[data-callout="attention"],[data-callout="hazard"]){--callout-color:var(--c-amber)}
-.md-prose :where([data-callout="bug"],[data-callout="error"],[data-callout="failure"],[data-callout="fail"],[data-callout="danger"]){--callout-color:var(--c-red)}
+.md-prose :is([data-callout="info"],[data-callout="abstract"],[data-callout="summary"],[data-callout="quote"],[data-callout="cite"],[data-callout="example"],[data-callout="snippet"]){--callout-color:var(--c-blue)}
+.md-prose :is([data-callout="success"],[data-callout="done"],[data-callout="check"],[data-callout="todo"],[data-callout="help"],[data-callout="hint"]){--callout-color:var(--c-green)}
+.md-prose :is([data-callout="question"],[data-callout="faq"],[data-callout="pin"]){--callout-color:var(--c-violet)}
+.md-prose :is([data-callout="warn"],[data-callout="attention"],[data-callout="hazard"]){--callout-color:var(--c-amber)}
+.md-prose :is([data-callout="bug"],[data-callout="error"],[data-callout="failure"],[data-callout="fail"],[data-callout="danger"]){--callout-color:var(--c-red)}
 /* 自定义标题：标题用正文色，后面跟一枚小号类型名；折叠按钮贴标题行右端，只切换展示、不进文档 */
 .md-prose .md-callout-title .md-callout-label.is-custom{color:var(--fg)}
 .md-prose .md-callout-title .md-callout-kind{color:var(--callout-color);font:11px var(--mono);letter-spacing:.02em}
@@ -95,9 +95,25 @@
 .md-prose [data-md-align="left"]{text-align:left}
 .md-prose [data-md-align="center"]{text-align:center}
 .md-prose [data-md-align="right"]{text-align:right}
-/* ── 脚注：引用可点（跳到定义），定义右下角有返回标记 ↩（跳回正文里的引用）── */
-.md-prose [data-footnote-def]{position:relative;margin:0.6em 0;padding:2px 30px 2px 10px;border-left:2px solid var(--border);color:var(--muted)}
+/* ── 脚注：引用可点（跳到定义），定义前显式标出标签、右下角有返回标记 ↩（跳回正文里的引用）── */
+.md-prose [data-footnote-def]{display:flex;align-items:baseline;gap:8px;position:relative;margin:0.6em 0;padding:2px 30px 2px 10px;border-left:2px solid var(--border);color:var(--muted)}
+.md-prose [data-footnote-def]::before{content:"[" attr(data-footnote-def) "]";flex:none;color:var(--accent);font:600 .82em/1.5 var(--mono);user-select:none}
+.md-prose [data-footnote-def=""]::before{display:none}
+.md-prose .md-footnote-body{flex:1;min-width:0}
+.md-prose .md-footnote-body > :first-child{margin-top:0}
 .md-prose .md-footnote-body > :last-child{margin-bottom:0}
+/* ── 折叠块（<details>）：独立切换按钮与原生 details 分离，编辑 summary 不误触发折叠 ── */
+.md-prose .md-details-wrap{position:relative;margin:12px 0;padding:8px 12px 8px 30px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2)}
+.md-prose .md-details-toggle{position:absolute;left:6px;top:8px;display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--muted);cursor:pointer}
+.md-prose .md-details-toggle:hover{background:var(--hover);color:var(--fg)}
+.md-prose .md-details-toggle:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.md-prose .md-details-chevron{width:12px;height:12px;transition:transform .12s ease}
+.md-prose .md-details-wrap[data-open="false"] .md-details-chevron{transform:rotate(-90deg)}
+.md-prose .md-details{margin:0}
+.md-prose .md-details > summary{list-style:none;font-weight:600;color:var(--fg);cursor:text;outline:none}
+.md-prose .md-details > summary::-webkit-details-marker{display:none}
+.md-prose[data-editable="false"] .md-details > summary{cursor:pointer}
+.md-prose .md-details > :last-child{margin-bottom:0}
 .md-prose [data-footnote-ref]{color:var(--accent);font-size:.8em;cursor:pointer}
 .md-prose [data-footnote-ref]:hover{text-decoration:underline}
 .md-prose .md-footnote-back{position:absolute;right:6px;bottom:4px;width:22px;height:22px;padding:0;border:0;border-radius:4px;background:transparent;

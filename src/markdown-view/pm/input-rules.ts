@@ -16,6 +16,7 @@ import { markdownTablePlugins, pasteTsvIntoTable, tableEditingPlugin } from './n
 import { renderNodeViewPlugin } from './nodeviews/render';
 import { imageNodeViewPlugin, type ImageNodeViewOptions } from './nodeviews/image';
 import { createCalloutNodeView } from './nodeviews/callout';
+import { createDetailsNodeView } from './nodeviews/details';
 import { createFrontMatterNodeView } from './nodeviews/front-matter';
 import { createTaskItemNodeView } from './nodeviews/task';
 import { createTocNodeView } from './nodeviews/toc';
@@ -176,7 +177,7 @@ const imageRule = new InputRule(/!\[([^\]\n]*)\]\(([^()\s]+)(?:[ \t]+"([^"\n]*)"
   return tr.setSelection(TextSelection.create(tr.doc, start + image.nodeSize));
 }, outsideCode);
 
-const CALLOUT_MARKER = String.raw`\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]`;
+const CALLOUT_MARKER = String.raw`\[!([A-Za-z][A-Za-z0-9_-]*)\]([+-])?`;
 const SPACE_CLASS = '[ \\u00A0\\u2000-\\u200A]';
 
 // 块级规则的空格兼容 U+00A0：contenteditable 的文本节点里空格常以非断行空格存储（真机实证，
@@ -190,17 +191,21 @@ const rules = [
   paragraphRule(/^([-+*])[ \u00A0]$/, (tr, match, start) => wrapParagraph(tr, start, nodes.bullet_list, { markup: match[1] })),
   paragraphRule(/^(\d{1,9})([.)])[ \u00A0]$/, (tr, match, start) => wrapParagraph(tr, start, nodes.ordered_list, { order: Number(match[1]), markup: match[2] })),
   paragraphRule(/^>[ \u00A0]$/, (tr, _match, start) => wrapParagraph(tr, start, nodes.blockquote)),
-  // 提示块：段落里键入「> [!类型] 」整段换成提示块，后面的文字接着写在提示块里
+  // 提示块：段落里键入「> [!类型] 」或「> [!类型]- 」整段换成提示块，后面的文字接着写在提示块里
   paragraphRule(new RegExp(`^>${SPACE_CLASS}*${CALLOUT_MARKER}${SPACE_CLASS}$`, 'i'), (tr, match, start) => {
     const $start = tr.doc.resolve(start);
-    return replaceBlock(tr, $start.before(), nodes.callout.create({ type: match[1]!.toUpperCase() }, nodes.paragraph.create(null, $start.parent.content)), start + 1);
+    return replaceBlock(tr, $start.before(), nodes.callout.create({
+      type: match[1]!.toUpperCase(), fold: match[2] ?? '', title: '',
+    }, nodes.paragraph.create(null, $start.parent.content)), start + 1);
   }),
-  // 已在引用里（「> 」先一步成了引用）：在它的第一段开头键入「[!类型] 」，整段引用变成提示块
+  // 已在引用里（「> 」先一步成了引用）：在它的第一段开头键入「[!类型] 」或「[!类型]- 」，整段引用变成提示块
   new InputRule(new RegExp(`^${CALLOUT_MARKER}${SPACE_CLASS}$`, 'i'), (state, match, start, end) => {
     const $start = state.doc.resolve(start);
     if ($start.parentOffset !== 0 || $start.depth < 2 || inTable($start) || !inlineTargetOk(state, start, end)) return null;
     if ($start.node(-1).type !== nodes.blockquote || $start.index(-1) !== 0) return null;
-    const tr = state.tr.delete(start, end).setNodeMarkup($start.before(-1), nodes.callout, { type: match[1]!.toUpperCase() });
+    const tr = state.tr.delete(start, end).setNodeMarkup($start.before(-1), nodes.callout, {
+      type: match[1]!.toUpperCase(), fold: match[2] ?? '', title: '',
+    });
     return tr.setSelection(TextSelection.create(tr.doc, start));
   }, outsideCode),
   inlineRule('**', marks.strong), inlineRule('*', marks.em),
@@ -255,8 +260,14 @@ const convertOnEnter: Command = (state, dispatch) => {
   const pos = $from.before();
   let tr: Transaction | null;
   if (fence) {
-    // 常见别名归一成规范语言名（py → python、yml → yaml……），没登记的语言名原样保留
-    tr = replaceBlock(state.tr, pos, nodes.code_block.create({ fence: fence[1][0], fenceLength: fence[1].length, lang: canonicalCodeLanguage(fence[2]) ?? fence[2] }), pos + 1);
+    // 常见别名归一成规范语言名（py → python、yml → yaml、mmd → mermaid……），没登记的语言名原样保留
+    const lang = canonicalCodeLanguage(fence[2]) ?? fence[2];
+    if (/^mermaid$/i.test(lang)) {
+      const atom = nodes.mermaid_block.create({ source: '' });
+      tr = replaceBlock(state.tr, pos, [atom, nodes.paragraph.create()], pos + atom.nodeSize + 1);
+    } else {
+      tr = replaceBlock(state.tr, pos, nodes.code_block.create({ fence: fence[1][0], fenceLength: fence[1].length, lang }), pos + 1);
+    }
   } else if (/^\[toc\]$/i.test(line)) {
     // 目录：[TOC] 回车后换成目录块，后面留一个空段落给光标
     const toc = nodes.toc.create();
@@ -449,7 +460,7 @@ const composingKey = (view: EditorView, event: KeyboardEvent) =>
  */
 function structurePlugin(): Plugin {
   return new Plugin({
-    props: { nodeViews: { toc: createTocNodeView(), task_item: createTaskItemNodeView(), front_matter: createFrontMatterNodeView(), callout: createCalloutNodeView() } },
+    props: { nodeViews: { toc: createTocNodeView(), task_item: createTaskItemNodeView(), front_matter: createFrontMatterNodeView(), callout: createCalloutNodeView(), details: createDetailsNodeView() } },
     view(view) {
       const listeners = new AbortController();
       const signal = listeners.signal;

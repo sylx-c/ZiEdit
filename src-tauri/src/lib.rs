@@ -1,5 +1,6 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-pub mod commands;
+pub mod app_log;
+mod commands;
 pub mod compare;
 pub mod dir_watch;
 pub mod encoding;
@@ -193,8 +194,8 @@ fn cli_base_cwd(cwd: Option<&str>) -> std::path::PathBuf {
 /// Rust 侧直调，权限面保持收紧（前端不经手 open-path 权限）。
 #[tauri::command]
 fn open_with_default(path: String) -> Result<(), ZiEditError> {
-    paths::validate_viewer_path(&path)?;
-    tauri_plugin_opener::open_path(path, None::<&str>)
+    let canon = paths::resolve_viewer_path(&path)?;
+    tauri_plugin_opener::open_path(canon, None::<&str>)
         .map_err(|e| ZiEditError::Msg(format!("open with default: {e}")))
 }
 
@@ -353,9 +354,9 @@ fn startup_background(app: &tauri::AppHandle) -> tauri::webview::Color {
         .unwrap_or("paper");
     match theme {
         // 各三元组由对应皮肤块的 --chrome 按 OKLCH → sRGB 换算后取整得到
-        "warm" => tauri::webview::Color(240, 245, 249, 255),
-        "classic" => tauri::webview::Color(244, 238, 228, 255),
-        "graphite" => tauri::webview::Color(25, 31, 40, 255),
+        "warm" => tauri::webview::Color(231, 240, 246, 255),
+        "classic" => tauri::webview::Color(241, 235, 223, 255),
+        "graphite" => tauri::webview::Color(25, 27, 30, 255),
         "black" => tauri::webview::Color(25, 25, 27, 255),
         "pine" => tauri::webview::Color(38, 34, 32, 255),
         _ => tauri::webview::Color(250, 250, 249, 255),
@@ -476,20 +477,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        // 运行日志：OS 日志目录 ZiEdit.log，单文件轮转 512KB、本地时区时间戳；
-        // 全局 Warn 屏蔽依赖库 INFO 灌水（常规窗口/启动事件已降为 debug），
-        // panic=abort 下日志是"闪退"问题的唯一线索，关键路径仍 log::warn!
-        .plugin(
-            tauri_plugin_log::Builder::new()
-                .targets([tauri_plugin_log::Target::new(
-                    tauri_plugin_log::TargetKind::LogDir { file_name: None },
-                )])
-                .rotation_strategy(tauri_plugin_log::RotationStrategy::KeepOne)
-                .max_file_size(512 * 1024)
-                .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseLocal)
-                .level(log::LevelFilter::Warn)
-                .build(),
-        )
         .manage(TextRegistry::default())
         .manage(commands::csv::CsvRegistry::default())
         .manage(commands::ooxml::OoxmlRegistry::default())
@@ -631,6 +618,9 @@ pub fn run() {
             }
         }))
         .setup(|app| {
+            if let Ok((dir, _)) = commands::misc::effective_log_dir(app.handle()) {
+                app_log::init(dir, app.package_info().name.clone());
+            }
             log::info!("ZiEdit {} starting", env!("CARGO_PKG_VERSION"));
             // 主窗口编程创建：零网络红线最后防线——on_navigation 钩子只能
             // 在 webview 构建期挂上（Builder 无此 API），故自 tauri.conf.json 迁出窗口配置。

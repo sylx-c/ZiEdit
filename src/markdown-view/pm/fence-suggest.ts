@@ -167,9 +167,16 @@ function createFenceSuggestController(view: EditorView): FenceSuggestController 
     const { pos, fence, fenceLength } = currentMatch;
     const block = view.state.doc.nodeAt(pos);
     if (!block || block.type !== nodes.paragraph) return false;
-    const codeBlock = nodes.code_block.create({ fence, fenceLength, lang: entry.id });
-    const tr = view.state.tr.replaceWith(pos, pos + block.nodeSize, codeBlock);
-    tr.setSelection(TextSelection.create(tr.doc, pos + 1));
+    let tr: ReturnType<EditorView['state']['tr']['replaceWith']>;
+    if (entry.id === 'mermaid') {
+      const atom = nodes.mermaid_block.create({ source: '' });
+      tr = view.state.tr.replaceWith(pos, pos + block.nodeSize, [atom, nodes.paragraph.create()]);
+      tr.setSelection(TextSelection.create(tr.doc, pos + atom.nodeSize + 1));
+    } else {
+      const codeBlock = nodes.code_block.create({ fence, fenceLength, lang: entry.id });
+      tr = view.state.tr.replaceWith(pos, pos + block.nodeSize, codeBlock);
+      tr.setSelection(TextSelection.create(tr.doc, pos + 1));
+    }
     dismissedKey = null;
     close();
     view.dispatch(closeHistory(tr).scrollIntoView());

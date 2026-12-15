@@ -285,4 +285,92 @@ describe('Word 富预览离线净化', () => {
     expect(css).toContain('data:image/png;base64,AAAA');
     expect(css).toContain('#123456');
   });
+
+  it('双反斜杠转义不再双重解码成活语法：解码出反斜杠的转义被丢弃，引号外零反斜杠', () => {
+    const root = document.createElement('div');
+    const style = document.createElement('style');
+    // 文档可构造的绕过：净化器解码一次得 @\69mport / \75rl( / e\78pression(，WebView 再解码即成活 @import / url( / expression(。
+    style.textContent = '@\\\\69mport url(https://evil.example/a.css);'
+      + '.x{background:\\\\75rl(https://evil.example/b.png)}'
+      + '.y{width:e\\\\78pression(alert(1))}'
+      + '.z{font-family:\\\\9ED1}'
+      + '.c{color:#123456}';
+    const p = document.createElement('p');
+    p.setAttribute('style', 'background:\\\\75rl(https://evil.example/f.png);color:green');
+    root.append(style, p);
+
+    sanitizeRenderedDom(root);
+
+    const css = style.textContent ?? '';
+    expect(css).not.toContain('\\');
+    expect(css).not.toMatch(/@import/i);
+    expect(css).not.toMatch(/url\(/i);
+    expect(css).not.toMatch(/expression\(/i);
+    expect(css).toContain('#123456');
+    const inline = p.getAttribute('style') ?? '';
+    expect(inline).not.toContain('\\');
+    expect(inline).not.toMatch(/url\(/i);
+    expect(inline).toContain('color:green');
+  });
+
+  it('单层转义照常还原后拦截（@\\69mport / \\75rl / \\65xpression），良性转义按同一策略保留', () => {
+    const root = document.createElement('div');
+    const style = document.createElement('style');
+    style.textContent = '@\\69mport url(https://evil.example/c.css);'
+      + '.p{background:\\75rl(https://evil.example/d.png)}'
+      + '.q{width:\\65xpression(alert(1))}'
+      + '.r{font-family:\\9ED1\\4F53}'
+      + '.s{content:"\\2022 "}';
+    root.append(style);
+
+    sanitizeRenderedDom(root);
+
+    const css = style.textContent ?? '';
+    expect(css).toBe('.p{background:none}.q{width:none}.r{font-family:黑体}.s{content:"\\2022 "}');
+  });
+
+  it('docxOpen 预检先于 fetch/renderAsync 执行，且 renderAsync 在未挂入活 DOM 的离屏节点上完成后再消毒挂载', async () => {
+    const order: string[] = [];
+    let connectedDuringRender: boolean | null = null;
+    ipc.docxOpen.mockImplementationOnce(async () => {
+      order.push('docxOpen');
+      return { paraCount: 1, totalChars: 2, truncated: false, revisions: false };
+    });
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      order.push('fetch');
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    }));
+    preview.renderAsync.mockImplementationOnce(async (_data: ArrayBuffer, body: HTMLElement) => {
+      order.push('renderAsync');
+      connectedDuringRender = body.isConnected;
+      body.innerHTML = RENDERED + '<style>.bad{background:url(https://evil.example/leak.png)}</style>';
+      const section = body.querySelector('section.docx') as HTMLElement;
+      box(section, 794, PAGE_HEIGHT);
+      for (const block of Array.from(body.querySelectorAll('article > *'))) box(block, 600, 1000);
+    });
+    const root = host();
+    const view = new RichDocxView(root, PATH, vi.fn());
+    await view.mount();
+    expect(order).toEqual(['docxOpen', 'fetch', 'renderAsync']);
+    expect(connectedDuringRender).toBe(false);
+    expect(root.innerHTML).not.toContain('evil.example');
+    view.destroy();
+    root.remove();
+  });
+
+  it('docxOpen 报压缩炸弹时直接降级，绝不调用 fetch 或 docx-preview', async () => {
+    ipc.docxOpen.mockRejectedValueOnce(new Error('OOXML_ZIP_BOMB_LIMIT:total:512MiB'));
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    preview.renderAsync.mockClear();
+    const fallback = vi.fn();
+    const root = host();
+    const view = new RichDocxView(root, PATH, fallback);
+    await view.mount();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(preview.renderAsync).not.toHaveBeenCalled();
+    expect(fallback).toHaveBeenCalledWith(PATH, expect.stringContaining('OOXML_ZIP_BOMB_LIMIT'));
+    view.destroy();
+    root.remove();
+  });
 });

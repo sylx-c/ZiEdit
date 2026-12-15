@@ -171,6 +171,8 @@ pub enum ExportBlock {
     },
     Callout {
         kind: CalloutKind,
+        #[serde(default)]
+        title: Option<String>,
         blocks: Vec<ExportBlock>,
     },
     List {

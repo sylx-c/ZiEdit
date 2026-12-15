@@ -33,9 +33,26 @@ export function toMarkdownLf(source: string): string {
 
 class DocumentBuilder {
   private readonly frames: { type: NodeType; attrs: Record<string, unknown> | null; content: Node[] }[] = [];
-  readonly marks: Mark[] = [];
+  readonly marks: { mark: Mark; origin: 'md' | 'html' }[] = [];
   /** 当前所在的表格单元格层数：单元格里的文本换行要折成硬换行节点（见 text）。 */
   cellDepth = 0;
+
+  pushMark(mark: Mark, origin: 'md' | 'html'): void {
+    this.marks.push({ mark, origin });
+  }
+  popMark(type: MarkType, origin: 'md' | 'html'): boolean {
+    for (let i = this.marks.length - 1; i >= 0; i--) {
+      const entry = this.marks[i];
+      if (entry && entry.origin === origin && entry.mark.type === type) {
+        this.marks.splice(i, 1);
+        return true;
+      }
+    }
+    return false;
+  }
+  hasMark(type: MarkType): boolean {
+    return this.marks.some(entry => entry.mark.type === type);
+  }
 
   constructor() { this.frames.push({ type: markdownSchema.nodes.doc, attrs: null, content: [] }); }
   get current(): NodeType { return this.frames[this.frames.length - 1]!.type; }
@@ -76,7 +93,7 @@ class DocumentBuilder {
     this.add(markdownSchema.text(content, this.activeMarks()));
   }
   activeMarks(): readonly Mark[] {
-    return this.marks.reduce<readonly Mark[]>((active, mark) => mark.addToSet(active), Mark.none);
+    return this.marks.reduce<readonly Mark[]>((active, entry) => entry.mark.addToSet(active), Mark.none);
   }
   finish(): Node {
     if (this.frames.length !== 1) throw new Error(`Unclosed Markdown node: ${this.current.name}`);
@@ -142,19 +159,18 @@ function convertHtmlInline(builder: DocumentBuilder, token: Token, md: MarkdownI
     if (span.size !== 1 || !span.has('style')) return false;
     const color = safeHtmlColorStyle(span.get('style') ?? '');
     if (!color) return false;
-    builder.marks.push(markdownSchema.marks.text_color.create({ color }));
+    builder.pushMark(markdownSchema.marks.text_color.create({ color }), 'html');
     return true;
   }
   if (/^<\/span\s*>$/i.test(source)) {
-    const index = builder.marks.map(mark => mark.type).lastIndexOf(markdownSchema.marks.text_color);
-    if (index >= 0) { builder.marks.splice(index, 1); return true; }
+    if (builder.popMark(markdownSchema.marks.text_color, 'html')) return true;
   }
   const open = /^<([a-z][\w]*)\s*>$/i.exec(source);
   if (open) {
     const name = open[1]!.toLowerCase();
     if (htmlMarks[name]) {
       const type = markdownSchema.marks[htmlMarks[name]!]!;
-      builder.marks.push(type.create());
+      builder.pushMark(type.create(), 'html');
       return true;
     }
   }
@@ -162,20 +178,18 @@ function convertHtmlInline(builder: DocumentBuilder, token: Token, md: MarkdownI
   if (close) {
     const markName = htmlMarks[close[1]!.toLowerCase()];
     const type = markName ? markdownSchema.marks[markName] : undefined;
-    const index = type ? builder.marks.map(mark => mark.type).lastIndexOf(type) : -1;
-    if (index >= 0) { builder.marks.splice(index, 1); return true; }
+    if (type && builder.popMark(type, 'html')) return true;
   }
   const anchor = /^<a\s/i.test(source) ? htmlAttributes(source, md) : null;
   if (anchor) {
     for (const key of anchor.keys()) if (!['href', 'title'].includes(key)) return false;
     const href = anchor.get('href') ?? '';
-    if (!anchor.has('href') || !md.validateLink(href) || builder.marks.some(mark => mark.type === markdownSchema.marks.link)) return false;
-    builder.marks.push(markdownSchema.marks.link.create({ href, title: anchor.get('title') ?? null }));
+    if (!anchor.has('href') || !md.validateLink(href) || builder.hasMark(markdownSchema.marks.link)) return false;
+    builder.pushMark(markdownSchema.marks.link.create({ href, title: anchor.get('title') ?? null }), 'html');
     return true;
   }
   if (/^<\/a\s*>$/i.test(source)) {
-    const index = builder.marks.map(mark => mark.type).lastIndexOf(markdownSchema.marks.link);
-    if (index >= 0) { builder.marks.splice(index, 1); return true; }
+    if (builder.popMark(markdownSchema.marks.link, 'html')) return true;
   }
   return false;
 }
@@ -192,15 +206,14 @@ function convertInlineToken(builder: DocumentBuilder, token: Token, md: Markdown
     superscript_open: markdownSchema.marks.superscript, subscript_open: markdownSchema.marks.subscript,
   };
   const openingMark = simpleMark[token.type];
-  if (openingMark) { builder.marks.push(openingMark.create()); return; }
+  if (openingMark) { builder.pushMark(openingMark.create(), 'md'); return; }
   if (token.type.endsWith('_close')) {
     const openType = token.type.replace(/_close$/, '_open');
     const type = simpleMark[openType]
       ?? (openType === 'link_open' ? markdownSchema.marks.link : undefined);
     if (type) {
-      const index = builder.marks.map(mark => mark.type).lastIndexOf(type);
-      if (index < 0) throw new Error(`Unbalanced inline mark token ${token.type}`);
-      builder.marks.splice(index, 1); return;
+      if (!builder.popMark(type, 'md')) throw new Error(`Unbalanced inline mark token ${token.type}`);
+      return;
     }
   }
   switch (token.type) {
@@ -214,7 +227,7 @@ function convertInlineToken(builder: DocumentBuilder, token: Token, md: Markdown
     case 'link_open': {
       const href = tokenAttr(token, 'href') ?? '';
       if (!md.validateLink(href)) throw new Error('Unsafe link rejected by markdown-it');
-      builder.marks.push(markdownSchema.marks.link.create({ href, title: tokenAttr(token, 'title') })); return;
+      builder.pushMark(markdownSchema.marks.link.create({ href, title: tokenAttr(token, 'title') }), 'md'); return;
     }
     case 'image': builder.add(markdownSchema.nodes.image.create({
       src: tokenAttr(token, 'src') ?? '', alt: plainAlt(token.children ?? []),
@@ -292,8 +305,15 @@ function convertTokens(source: string, tokens: Token[], md: MarkdownIt, env: Env
         const inline = firstParagraph(tokens, i);
         const marker = inline ? getCalloutMarker(inline.content) : null;
         if (inline && marker) {
-          inlineOverrides.set(inline, marker.rest);
           builder.open(markdownSchema.nodes.callout, { type: marker.type, fold: marker.fold, title: marker.title });
+          // 标记行独占首段（后面紧跟空行或其他块，如列表/代码块）且提示块还有后续块时，跳过这个空壳首段，
+          // 避免渲染出多余的开头空段落（> [!NOTE] Title\n>\n> Body 与 > [!TIP] Steps\n> - one）。
+          if (marker.rest === '' && tokens[i + 3]?.type === 'paragraph_close'
+            && tokens[i + 4] && tokens[i + 4]?.type !== 'blockquote_close') {
+            i += 3;
+          } else {
+            inlineOverrides.set(inline, marker.rest);
+          }
         } else builder.open(markdownSchema.nodes.blockquote, { depth: quoteDepth });
         continue;
       }

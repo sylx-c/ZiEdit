@@ -26,6 +26,10 @@ export interface SnapshotHistoryDeps {
   canRestore(): boolean;
   /** 把文本写回文档并保存；返回是否成功（失败原因由实现负责提示） */
   restore(text: string): Promise<boolean>;
+  /** 备份功能当前是否未开启（开启关闭项或保留份数为 0）；用于空态直达设置引导 */
+  backupDisabled?: () => boolean;
+  /** 打开设置中的「文件与备份」分组 */
+  openBackupSettings?: () => void;
 }
 
 const timeOf = (modifiedMs: number): string => new Date(modifiedMs).toLocaleString();
@@ -77,6 +81,14 @@ export function openSnapshotHistory(deps: SnapshotHistoryDeps): OverlayMask {
       list.append(item);
     }
     body.replaceChildren(hint, status, list);
+    const openBackup = deps.openBackupSettings;
+    if (rows.length === 0 && deps.backupDisabled?.() && openBackup) {
+      const guide = button($t('snap.openBackupSettings'), 'primary snap-open-backup-btn', () => {
+        mask.close();
+        openBackup();
+      });
+      body.appendChild(guide);
+    }
   };
 
   const load = async (): Promise<void> => {
@@ -84,7 +96,9 @@ export function openSnapshotHistory(deps: SnapshotHistoryDeps): OverlayMask {
     list.replaceChildren();
     try {
       rows = await deps.list();
-      status.textContent = rows.length ? '' : $t('snap.empty');
+      status.textContent = rows.length
+        ? ''
+        : (deps.backupDisabled?.() ? $t('snap.backupDisabled') : $t('snap.empty'));
     } catch (err) {
       rows = [];
       status.textContent = $tf('snap.loadFailed', errorText(err));

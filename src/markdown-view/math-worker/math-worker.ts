@@ -52,7 +52,7 @@ const post = (message: unknown): void => { root.postMessage(message); };
 
 /** 只认随包资源的同源路径：文档里的内容永远到不了这里，字体文件名由 MathJax 自己拼出来。 */
 function loadMathAsset(url: string): void {
-  if (!ALLOWED.test(url)) throw new Error(`MATH_ASSET_FORBIDDEN: ${url.slice(0, 120)}`);
+  if (url.includes('..') || !ALLOWED.test(url)) throw new Error(`MATH_ASSET_FORBIDDEN: ${url.slice(0, 120)}`);
   importScripts(url);
 }
 

@@ -61,7 +61,7 @@ it('右轨宿主对公共契约只做类型引入，运行期引入缩略图组�
 // 008 US5（contracts/rail-host.md §9）：把「右轨是界面自带能力」锁进源码契约——视图不再引用右轨容器，
 // 也不自行挂接缩略图；新增文本类视图只需实现 railAdapter()，不实现协议的视图自动没有右轨。
 // 否定断言遍历全部模块，肯定断言指明模块（tests/shell-sources.ts 文件头的口径）。
-it('视图模块不引用右轨容器、不自行挂接缩略图；渲染面不引入缩略图组件；引用右轨容器标识的壳层模块只有 app.ts', () => {
+it('视图模块不引用右轨容器、不自行挂接缩略图；渲染面不引入缩略图组件；引用右轨容器标识的壳层模块只有三个', () => {
   const banned = /editorRail|editor-rail|attachMinimap/;
   for (const file of ['view', 'edit']) expect(read(`src/text-view/${file}.ts`), file).not.toMatch(banned);
   const pmModules = readdirSync(new URL('../src/markdown-view/pm', import.meta.url), { recursive: true })
@@ -74,10 +74,14 @@ it('视图模块不引用右轨容器、不自行挂接缩略图；渲染面不�
   }
   const modules = readdirSync(new URL('../src/shell', import.meta.url)).filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts'));
   const referencing = modules.filter(name => /editorRail|editor-rail/.test(shellSource(name)));
-  // 只允许 app（骨架归一化）：右轨宿主经参数接收容器元素，不再引用标识本身
-  for (const name of referencing) expect(['app.ts'], name).toContain(name);
-  expect(referencing).toEqual(['app.ts']);
+  // 只允许三个：app（骨架归一化）、rail-host（宿主）、ruler（只切换 no-ruler 类）
+  for (const name of referencing) expect(['app.ts', 'rail-host.ts', 'ruler.ts'], name).toContain(name);
+  expect(referencing).toEqual(expect.arrayContaining(['app.ts', 'ruler.ts']));
   expect(shellSource('app')).toContain("getElementById('editorRail')"); // 骨架归一化
+  // ruler 只切换 no-ruler 类，不再写右轨容器的显隐
+  const ruler = shellSource('ruler');
+  expect(ruler).toContain("getElementById('editorRail')?.classList.toggle('no-ruler'");
+  expect(ruler).not.toMatch(/rail\.style\.display/);
   // 开关动作与自动收起只经宿主配置，不再有逐视图分支
   expect(shellSources().join('\n')).not.toMatch(/setMinimapVisible|setMinimapAutoHideShort|attachMinimap|detachMinimap|reattachMinimap|hasMinimap/);
 });

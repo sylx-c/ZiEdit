@@ -291,18 +291,19 @@ describe('布局契约锁（防视觉条款回漂）', () => {
     expect(css).toContain(`.cmp-row{\n  display:grid;grid-template-columns:${grid};`);
   });
 
-  it('块铺色为稀洗 + 3px 类别色轨（替换/删除在 A 栏左缘，插入在 B 栏起点）', () => {
-    expect(css).toContain('color-mix(in oklch,var(--diff-chg) 62%,transparent)');
-    expect(css).toContain('color-mix(in oklch,var(--diff-del) 62%,transparent)');
-    expect(css).toContain('color-mix(in oklch,var(--diff-add) 62%,transparent)');
-    expect(css).toContain('.cmp-block.replace::before{left:0;background:var(--c-amber)}');
-    expect(css).toContain('.cmp-block.delete::before{left:0;background:var(--c-red)}');
-    expect(css).toContain('.cmp-block.insert::before{left:calc(126px + (100% - 126px) / 2)');
-    expect(css).toMatch(/\.cmp-block\.replace::before,\.cmp-block\.delete::before,\.cmp-block\.insert::before\{\s*content:''[^}]*width:3px/);
+  it('块铺色为左右语义柔红/柔绿 + 3px 行号槽色轨（旧侧 A 栏柔红，新侧 B 栏柔绿）', () => {
+    expect(css).toContain('background:var(--diff-del-row)');
+    expect(css).toContain('background:var(--diff-add-row)');
+    expect(css).toContain('background:var(--diff-del-gutter);color:var(--diff-del-text);');
+    expect(css).toContain('box-shadow:inset 3px 0 0 var(--c-red);');
+    expect(css).toContain('background:var(--diff-add-gutter);color:var(--diff-add-text);');
+    expect(css).toContain('box-shadow:inset 3px 0 0 var(--c-green);');
   });
 
-  it('行内双通道标记（淡底 + 2px 下划线）与未变文本降档、缺失侧斜纹', () => {
-    expect(css).toMatch(/\.cmp-cat\{[^}]*box-shadow:inset 0 -2px 0 currentColor/);
+  it('行内类别标记（特殊类别柔洗底 + 彩底线、纯内容局部差异清透圆角块）与未变文本降档、缺失侧斜纹', () => {
+    expect(css).toMatch(/\.cmp-cat\.cat-homoglyph\{[^}]*box-shadow:inset 0 -1\.5px 0 currentColor/);
+    expect(css).toContain('.cmp-tx.cmp-a .cmp-cat.cat-content,.cmp-unified.side-a .cmp-cat.cat-content{background:var(--diff-del-word)');
+    expect(css).toContain('.cmp-tx.cmp-b .cmp-cat.cat-content,.cmp-unified.side-b .cmp-cat.cat-content{background:var(--diff-add-word)');
     expect(css).toContain('.cmp-eq{color:var(--muted)}');
     expect(css).toMatch(/\.cmp-tx\.cmp-absent\{[^}]*repeating-linear-gradient/);
   });
