@@ -338,6 +338,14 @@ fn resolve_dir_path(path: &str, policy: &DirPolicy) -> Result<PathBuf, crate::er
         return Err(ZiEditError::Msg("DIR_FORBIDDEN_ROOT:relative".into()));
     }
     use std::path::Component;
+    // UNC 共享根（\\server\share）本身就是禁项，不交给文件系统判定：探测它的结果随网络状态变
+    // （共享不存在是「找不到」，主机不可达是别的 OS 错误），裁决不能因此在外层错误与禁项哨兵之间摆动。
+    let mut components = given.components();
+    if matches!(components.next(), Some(Component::Prefix(_)))
+        && !components.any(|c| matches!(c, Component::Normal(_)))
+    {
+        return Err(ZiEditError::Msg("DIR_FORBIDDEN_ROOT".into()));
+    }
     let mut ancestor = given.to_path_buf();
     let mut trailing: Vec<std::ffi::OsString> = Vec::new();
     loop {
