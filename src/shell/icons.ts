@@ -74,14 +74,14 @@ export function icon(name: keyof typeof ICONS, cls = ''): string {
 }
 
 // ── ZiEdit 品牌标：Z 与插入光标组成 "Zi" ──
-// 512 主图 icons/icon-master.svg 的 16 栅格版：深石墨底 #1C2027 + 白 Z + 蓝光标 #6FA8E8；
+// 512 主图 icons/icon-master.svg 的 16 栅格版：深石墨底 #1C2027 + 白 Z + 绿光标 #b7ef68（早期版本为蓝 #6FA8E8，配色记录见主图文件）；
 // 标题栏 / 关于 / 欢迎页三处统一，45° 斜画等重笔画，16px 下光标约 1px 仍可辨。
 export function brandSvg(cls = ''): string {
   return (
     `<svg class="brand ${cls}" viewBox="0 0 16 16" aria-hidden="true">` +
     '<rect x="0.5" y="0.5" width="15" height="15" rx="3.5" fill="#1C2027"/>' +
     '<path d="M3.1 4.3h7.5v1.8L6.9 9.9h3.7v1.9H3.1V9.9h1.1L8 6.1H3.1Z" fill="#FFFFFF"/>' +
-    '<rect x="11.75" y="4.6" width="1.2" height="6.8" fill="#6FA8E8"/>' +
+    '<rect x="11.75" y="4.6" width="1.2" height="6.8" fill="#b7ef68"/>' +
     '</svg>'
   );
 }
