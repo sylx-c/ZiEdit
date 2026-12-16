@@ -210,8 +210,8 @@ describe('三模式切换：未改动的往返不重新解析', { timeout: 60_00
     expect(destroy).toHaveBeenCalledTimes(1);
   });
 
-  // 首次解析 200 KB 文本在慢 runner 上可达十几秒：这是真实工作量而不是挂起，单独给足超时（判据不变）
-  it('200 KB 文档：首次解析后让出一拍，未改动往返不重新解析且只靠微任务', { timeout: 60_000 }, async () => {
+  // 首次解析 200 KB 文本在慢 runner 上可达十几秒、并行负载下更久：这是真实工作量而不是挂起，单独给足超时（判据不变）
+  it('200 KB 文档：首次解析后让出一拍，未改动往返不重新解析且只靠微任务', { timeout: 180_000 }, async () => {
     const text = await start(200 * 1024);
     expect(text.length).toBeGreaterThanOrEqual(190 * 1024);
     await switchTo('md', true); // 首次：解析一次；只在解析／挂载之间推进设计好的 0ms 让出
