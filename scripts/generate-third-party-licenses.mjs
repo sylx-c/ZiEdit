@@ -296,7 +296,7 @@ const bundledNoticeSpecs = [
   { name: 'highlightjs-solidity', version: '2.0.5', license: 'WTFPL-2.0', source: 'public/renderers/highlight/licenses/highlightjs-solidity-2.0.5/LICENSE', dest: 'texts/bundled-notices/highlightjs-solidity-2.0.5/LICENSE' },
   { name: 'mhchemparser', version: '4.2.1', license: 'Apache-2.0', source: 'public/renderers/mathjax/licenses/mhchemparser-4.2.1/LICENSE.txt', dest: 'texts/bundled-notices/mhchemparser-4.2.1/LICENSE.txt' },
   { name: 'core-js', version: '3.50.0', license: 'MIT', source: 'public/pdfjs-assets/licenses/core-js-3.50.0/LICENSE', dest: 'texts/bundled-notices/core-js-3.50.0/LICENSE' },
-  { name: 'nsis', version: '3.13', license: 'Zlib AND bzip2-1.0.6 AND CPL-1.0 (installer uses zlib only)', source: 'compliance/third-party-sources/windows-installer/NSIS-COPYING.txt', dest: 'texts/bundled-notices/nsis-3.13/COPYING.txt' },
+  { name: 'nsis', version: '3.13', license: 'Zlib AND bzip2-1.0.6 (installer uses zlib and bzip2; CPL-1.0 LZMA module not selected)', source: 'compliance/third-party-sources/windows-installer/NSIS-COPYING.txt', dest: 'texts/bundled-notices/nsis-3.13/COPYING.txt' },
   { name: 'nsis-tauri-utils', version: '0.5.3', license: 'MIT OR Apache-2.0', source: 'compliance/third-party-sources/windows-installer/tauri-utils-LICENSE_MIT', dest: 'texts/bundled-notices/nsis-tauri-utils-0.5.3/LICENSE_MIT' },
   { name: 'nsis-tauri-utils', version: '0.5.3', license: 'MIT OR Apache-2.0', source: 'compliance/third-party-sources/windows-installer/tauri-utils-LICENSE_APACHE-2.0', dest: 'texts/bundled-notices/nsis-tauri-utils-0.5.3/LICENSE_APACHE-2.0' },
 ];

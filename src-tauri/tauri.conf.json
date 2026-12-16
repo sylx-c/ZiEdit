@@ -51,7 +51,7 @@
     ],
     "windows": {
       "nsis": {
-        "compression": "zlib",
+        "compression": "bzip2",
         "languages": [
           "SimpChinese",
           "English"

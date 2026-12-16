@@ -45,7 +45,9 @@ for(const pkg of inventory.packages){
  }
 }
 const config=read('src-tauri/tauri.conf.json');
-if(config.bundle.windows?.nsis?.compression!=='zlib')throw Error('Unreviewed installer compressor; audit its original license/source obligations first');
+// bzip2: the only Tauri-offered compressor whose solid NSIS stream opens with a real block header instead of being guessed by archive tools, under a permissive license.
+// Solid zlib is misparsed by 7-Zip (see verify-installer-licenses.mjs); LZMA is CPL-1.0 inside the NSIS stub. Evidence: compliance/third-party-sources/windows-installer/.
+if(config.bundle.windows?.nsis?.compression!=='bzip2')throw Error('Unreviewed installer compressor; audit its original license/source obligations first');
 const resources=config.bundle.resources;
 // 分发口径：安装包只随附许可原文与 NOTICE（third-party-licenses/font-licenses）；
 // 对应源码与审计证据留在公开仓库 compliance/，以包内 SOURCE-OFFERS.txt 的获取指引履约，不再实体入包。

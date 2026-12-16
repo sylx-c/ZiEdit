@@ -37,9 +37,9 @@ if(process.platform==='win32'){
   const sets=[{version:installer.nsisVersion,tools:installer.tools},{version:defaultSet.nsisVersion,tools:defaultSet.tools}];
   const match=sets.find(set=>set.tools.every(item=>{try{checked(toolRoot,item);return true;}catch{return false;}}));
   if(!match)throw Error('NSIS compiler/stub/plugin changed or unreviewed');
-  const solidStubs={'3.11':'e6c2afdd03c7bc5f1dc24449e5c92f3859f7586f399dff01c175d52e052bc943','3.13':'5c376c4b417d81cb17fcb576471b64abb49d6d99ef75699d4968d803ea5d5f4e'};
-  // Exact official3.11 ZIP / local3.13 source-matched toolset solid-zlib stub.
-  checked(toolRoot,{path:'Stubs/zlib_solid-x86-unicode',bytes:40960,sha256:solidStubs[match.version]});
+  const solidStubs={'3.11':'ec69630d3b5faa18a97dd6679c4d1af88ff00786920e36d654ea142fd410147c','3.13':'eed1d6a5c912512fbac588d2d063dd52e611b36ff1e264936417cf9ce885a8ff'};
+  // Exact official3.11 ZIP / official3.13 ZIP (tauri-apps/binary-releases) toolset solid-bzip2 stub, the one SetCompressor /SOLID bzip2 selects.
+  checked(toolRoot,{path:'Stubs/bzip2_solid-x86-unicode',bytes:39424,sha256:solidStubs[match.version]});
   const cli=json(path.join(root,'node_modules/@tauri-apps/cli/package.json')).version;
   if(cli!=='2.12.2')throw Error('Tauri bundler version changed; installer source/notice review required');
   tools='NSIS '+match.version+' toolset byte-verified';

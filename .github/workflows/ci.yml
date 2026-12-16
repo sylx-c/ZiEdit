@@ -164,9 +164,6 @@ jobs:
       - run: node scripts/build-verified.mjs --ci-validated
         env:
           ZIEDIT_CHANNEL: release
-          # 7-Zip 解析 NSIS 的缺陷尚无上游修复：Windows 候选包的解包核验走（维护者批准的）静默安装回退。
-          # 见 scripts/verify-installer-licenses.mjs 文件头；上游修复后移除。
-          ZIEDIT_INSTALLER_VERIFY_FALLBACK: ${{ runner.os == 'Windows' && '1' || '0' }}
       # Linux 无头冒烟：动态库齐全，且应用在虚拟显示屏上稳定运行到超时——缺库、启动即崩、启动期 panic 都在这里暴露。
       # HOME 与 XDG 目录隔离到临时目录：运行日志 ZiEdit.log 落在里面，查得到才算真正启动过。
       - name: Linux 动态库完整性与无头启动冒烟
