@@ -8,7 +8,8 @@ import { editorMarkdown } from './editor-language';
 
 it('keeps GFM, folding, language data and list editing with the shared parser', () => {
   const state = EditorState.create({ doc: '# heading\n\n- [x] task\n\n| a |\n| --- |\n| b |\n\n```js\nconst x = 1;\n```\n', extensions: [editorMarkdown()] });
-  ensureSyntaxTree(state, state.doc.length, 1000);
+  // 预算给足：慢机器上 1000 个节点不够把表格解析出来，断言就会随机落空
+  ensureSyntaxTree(state, state.doc.length, 10000);
   const tree = syntaxTree(state).toString();
   expect(tree).toContain('Task'); expect(tree).toContain('Table'); expect(tree).toContain('FencedCode');
   expect(state.languageDataAt('commentTokens', 0)).toContainEqual({ block: { open: '<!--', close: '-->' } });
