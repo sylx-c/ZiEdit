@@ -4324,6 +4324,7 @@ row('CTL-382', 'mdir', async () => {
 row('CTL-383', 'md-fm', async () => {
   const toggle = await rectOf(`document.querySelector('.md-prose [data-front-matter] .md-front-matter-toggle') ?? (() => { const b = [...document.querySelectorAll('button,[role=button]')].find(x => x.offsetParent !== null && ((x.getAttribute('aria-label') ?? '') + (x.title ?? '')).includes('元信息')); return b; })()`);
   if (!toggle) return false;
+  // 切入即时渲染时元信息卡片保持预览里的折叠态（不自动弹开把正文顶偏）；按钮往返各翻转一次。
   const state = () => ev(`(() => { const n = document.querySelector('[data-front-matter]'); const src = n?.querySelector('.md-front-matter-source'); return { collapsed: n?.dataset.collapsed ?? null, hidden: src ? src.hidden : null }; })()`);
   const before = await state();
   await clickAt(Math.round(toggle.x), Math.round(toggle.y));
@@ -4332,7 +4333,8 @@ row('CTL-383', 'md-fm', async () => {
   await clickAt(Math.round(toggle.x), Math.round(toggle.y));
   await sleep(250);
   const again = await state();
-  return before.collapsed === 'false' && after.collapsed === 'true' && after.hidden === true && again.collapsed === 'false';
+  const flipped = s => s.collapsed === (before.collapsed === 'true' ? 'false' : 'true') && s.hidden === (s.collapsed === 'true');
+  return (before.collapsed === 'true' || before.collapsed === 'false') && flipped(after) && again.collapsed === before.collapsed && again.hidden === before.hidden;
 });
 row('CTL-384', 'md-fm', async () => {
   // 编辑框由点击 front-matter 原文打开；Enter 不提交，Ctrl+Enter 才提交
