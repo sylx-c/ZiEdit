@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generator": "scripts/generate-third-party-licenses.mjs",
   "inputSHA256": {
-    "package-lock.json": "8a0e660205d99f72513311ae4b33b68ca245f930a886c2d458bd9b272764df87",
+    "package-lock.json": "38487fc9ff2bee60d91dc125e963432a89e3c14c3e4320c90d73b3e8c59e2e15",
     "src-tauri/Cargo.lock": "850aaecf93e437e32f9749306d3807e2642d58ef56a7ae379f848c74a9b05ad0",
     "src-tauri/Cargo.toml": "7dcc7e19bb12aac08b857ee9ce1c634627011e601acfb6ace026f48e55f1b1da"
   },
@@ -25,14 +25,14 @@
     "vendoredSource": "Inline third-party source snippets are listed explicitly as vendored-source records: pinned upstream originals and license texts are retained under compliance/asset-provenance; the generator verifies the pinned file hashes and the inline geometry against the original and ships the original license text."
   },
   "counts": {
-    "npm": 336,
+    "npm": 343,
     "npmInstalled": 277,
-    "npmDevelopmentOnly": 254,
+    "npmDevelopmentOnly": 261,
     "cargo": 572,
     "packagesWithReviewItems": 0,
     "reviewItems": 0,
-    "collectedDocuments": 1397,
-    "collectedTextBytes": 6229611
+    "collectedDocuments": 1404,
+    "collectedTextBytes": 6227420
   },
   "packages": [
     {
@@ -1714,6 +1714,144 @@
     },
     {
       "ecosystem": "npm",
+      "name": "@emnapi/core",
+      "version": "2.0.0-beta.2",
+      "location": "node_modules/@emnapi/core",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "MIT",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmjs.org/@emnapi/core/-/core-2.0.0-beta.2.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40emnapi%2Fcore/2.0.0-beta.2",
+        "integrity": "sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/_emnapi_core-2.0.0-beta.2-7aa18ed93c/audited-upstream/archive/LICENSE",
+          "originalPath": "archive/LICENSE",
+          "sha256": "2088f55c6731498410b20c95ebd345ed4a4a800bf74c0fba4d282fd2a021daaa",
+          "bytes": 1076,
+          "sourceURL": "https://registry.npmjs.org/@emnapi/core/-/core-2.0.0-beta.2.tgz",
+          "sourceArchiveURL": "https://registry.npmjs.org/@emnapi/core/-/core-2.0.0-beta.2.tgz",
+          "sourceArchiveSHA256": "fe0f9490bc841e59e50ecfd7b7ab0f198e275fcca27c12736e94f69e7c7f5edf",
+          "sourceArchiveSHA512": "333095a16b5c8383e6d81de37b998cbd832f8f732604ac3e7d4eef6ec25cf7f893f22a7afde6081e8fc3b26fe6afec2c1c1e92132243bb1074f58cbaafff3ee0",
+          "sourceIntegrity": "sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A==",
+          "archivePath": "package/LICENSE",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_emnapi_core-2.0.0-beta.2/archive/LICENSE"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/@emnapi/core/-/core-2.0.0-beta.2.tgz",
+          "sourceArchiveSHA256": "fe0f9490bc841e59e50ecfd7b7ab0f198e275fcca27c12736e94f69e7c7f5edf",
+          "sourceArchiveSHA512": "333095a16b5c8383e6d81de37b998cbd832f8f732604ac3e7d4eef6ec25cf7f893f22a7afde6081e8fc3b26fe6afec2c1c1e92132243bb1074f58cbaafff3ee0",
+          "sourceIntegrity": "sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A=="
+        }
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@emnapi/runtime",
+      "version": "2.0.0-beta.2",
+      "location": "node_modules/@emnapi/runtime",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "MIT",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-2.0.0-beta.2.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40emnapi%2Fruntime/2.0.0-beta.2",
+        "integrity": "sha512-JcrSPzPvZuNZvJqPTF9Fw25LbOJ8avzFVlaf2grmH4Cku0oGP47tRgqPZadcfj3YoZMHkFVnCYFbQM8I+i5QEw==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/_emnapi_runtime-2.0.0-beta.2-3bbaefa8dc/audited-upstream/archive/LICENSE",
+          "originalPath": "archive/LICENSE",
+          "sha256": "2088f55c6731498410b20c95ebd345ed4a4a800bf74c0fba4d282fd2a021daaa",
+          "bytes": 1076,
+          "sourceURL": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-2.0.0-beta.2.tgz",
+          "sourceArchiveURL": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-2.0.0-beta.2.tgz",
+          "sourceArchiveSHA256": "b2295c046d70bd46f85a906065b002443e3c9399bcd194fdf335fae9e9b700cb",
+          "sourceArchiveSHA512": "25cad23f33ef66e359bc9a8f4c5f45c36e4b6ce27c6afcc556569fda0ae61f80a4bb4a063f8eed460a8f65a75c7e3dd8a1930790556709815b40cf08fa2e5013",
+          "sourceIntegrity": "sha512-JcrSPzPvZuNZvJqPTF9Fw25LbOJ8avzFVlaf2grmH4Cku0oGP47tRgqPZadcfj3YoZMHkFVnCYFbQM8I+i5QEw==",
+          "archivePath": "package/LICENSE",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_emnapi_runtime-2.0.0-beta.2/archive/LICENSE"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/@emnapi/runtime/-/runtime-2.0.0-beta.2.tgz",
+          "sourceArchiveSHA256": "b2295c046d70bd46f85a906065b002443e3c9399bcd194fdf335fae9e9b700cb",
+          "sourceArchiveSHA512": "25cad23f33ef66e359bc9a8f4c5f45c36e4b6ce27c6afcc556569fda0ae61f80a4bb4a063f8eed460a8f65a75c7e3dd8a1930790556709815b40cf08fa2e5013",
+          "sourceIntegrity": "sha512-JcrSPzPvZuNZvJqPTF9Fw25LbOJ8avzFVlaf2grmH4Cku0oGP47tRgqPZadcfj3YoZMHkFVnCYFbQM8I+i5QEw=="
+        }
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@emnapi/wasi-threads",
+      "version": "2.2.0",
+      "location": "node_modules/@emnapi/wasi-threads",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "MIT",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-2.2.0.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40emnapi%2Fwasi-threads/2.2.0",
+        "integrity": "sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/_emnapi_wasi-threads-2.2.0-36a9fb7b6e/audited-upstream/archive/LICENSE",
+          "originalPath": "archive/LICENSE",
+          "sha256": "2088f55c6731498410b20c95ebd345ed4a4a800bf74c0fba4d282fd2a021daaa",
+          "bytes": 1076,
+          "sourceURL": "https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-2.2.0.tgz",
+          "sourceArchiveURL": "https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-2.2.0.tgz",
+          "sourceArchiveSHA256": "f4c934b40a8a60763115a1da4e570fc8f2a549f9c0fac468c6a91169a154e110",
+          "sourceArchiveSHA512": "24fece607dfc43bfa9c9301ed78ada6472d020aec10ca6ddc238be5e2de971dffa424258407dd25f8c2ee84a651ab1895917a9a0dcde75f9b41b707d6787bd47",
+          "sourceIntegrity": "sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw==",
+          "archivePath": "package/LICENSE",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_emnapi_wasi-threads-2.2.0/archive/LICENSE"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/@emnapi/wasi-threads/-/wasi-threads-2.2.0.tgz",
+          "sourceArchiveSHA256": "f4c934b40a8a60763115a1da4e570fc8f2a549f9c0fac468c6a91169a154e110",
+          "sourceArchiveSHA512": "24fece607dfc43bfa9c9301ed78ada6472d020aec10ca6ddc238be5e2de971dffa424258407dd25f8c2ee84a651ab1895917a9a0dcde75f9b41b707d6787bd47",
+          "sourceIntegrity": "sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw=="
+        }
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
       "name": "@exodus/bytes",
       "version": "1.16.0",
       "location": "node_modules/@exodus/bytes",
@@ -2822,8 +2960,60 @@
     },
     {
       "ecosystem": "npm",
+      "name": "@napi-rs/wasm-runtime",
+      "version": "1.2.6",
+      "location": "node_modules/@napi-rs/wasm-runtime",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "MIT",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmjs.org/@napi-rs/wasm-runtime/-/wasm-runtime-1.2.6.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40napi-rs%2Fwasm-runtime/1.2.6",
+        "integrity": "sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/_napi-rs_wasm-runtime-1.2.6-24af2c3b1a/audited-upstream/upstream/LICENSE",
+          "originalPath": "upstream/LICENSE",
+          "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215",
+          "bytes": 2138,
+          "sourceURL": "https://raw.githubusercontent.com/napi-rs/napi-rs/4fff029f67693d08be0ff16818eb9ead2637a99e/LICENSE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@napi-rs/wasm-runtime/-/wasm-runtime-1.2.6.tgz",
+          "sourceArchiveSHA256": "49fc597f07717343452de3f9accf3c89000bdb299a11ca1cb7c8fb5bf0b01815",
+          "sourceArchiveSHA512": "991c83984c3dfdf0835c219f2f5b1b808c3f1942b43d5c515b863080f37ad45dcb43e7d2ca80456ab255ce01b2845ea447311067415e8c3aa6e162d749ea909b",
+          "sourceIntegrity": "sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/%40napi-rs%2Fwasm-runtime/1.2.6",
+          "sourceRevision": "4fff029f67693d08be0ff16818eb9ead2637a99e",
+          "sourceRepositoryURL": "https://github.com/napi-rs/napi-rs",
+          "sourcePath": "LICENSE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_napi-rs_wasm-runtime-1.2.6/upstream/LICENSE"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/@napi-rs/wasm-runtime/-/wasm-runtime-1.2.6.tgz",
+          "sourceArchiveSHA256": "49fc597f07717343452de3f9accf3c89000bdb299a11ca1cb7c8fb5bf0b01815",
+          "sourceArchiveSHA512": "991c83984c3dfdf0835c219f2f5b1b808c3f1942b43d5c515b863080f37ad45dcb43e7d2ca80456ab255ce01b2845ea447311067415e8c3aa6e162d749ea909b",
+          "sourceIntegrity": "sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw=="
+        },
+        "sourceRevision": "4fff029f67693d08be0ff16818eb9ead2637a99e",
+        "sourceRepositoryURL": "https://github.com/napi-rs/napi-rs"
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
       "name": "@oxc-project/types",
-      "version": "0.153.0",
+      "version": "0.156.0",
       "location": "node_modules/@oxc-project/types",
       "dependencyClass": "development-only",
       "optional": false,
@@ -2834,9 +3024,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@oxc-project/types/-/types-0.153.0.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40oxc-project%2Ftypes/0.153.0",
-        "integrity": "sha512-jSNrRIyvPVLL5E1z/tS5zLAprosGz/FuI1PWwEOz59j3E4TTTzSpqKb/RDGqJhhW0QHYISGXxq582wGx6T11Tw==",
+        "archiveURL": "https://registry.npmjs.org/@oxc-project/types/-/types-0.156.0.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40oxc-project%2Ftypes/0.156.0",
+        "integrity": "sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw==",
         "repositoryURL": "https://github.com/oxc-project/oxc"
       },
       "review": [],
@@ -2844,7 +3034,7 @@
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/npm/_oxc-project_types-0.153.0-c978204330/LICENSE",
+          "path": "texts/npm/_oxc-project_types-0.156.0-c978204330/LICENSE",
           "bytes": 1119,
           "sha256": "95ced5ecf1133fbf41d409b5555c86c344f83f3b019926057ddbc07cfdcc27b3"
         }
@@ -2854,7 +3044,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-android-arm-eabi",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-android-arm-eabi",
       "dependencyClass": "development-only",
       "optional": true,
@@ -2869,9 +3059,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-android-arm-eabi/1.2.13",
-        "integrity": "sha512-Vu/NICrgdRvUOeaJZIyB2FP63s6fO/4ud5l8dXmxDx9yDyn+mN0y+gsvsVviSli+T361Aqo0h46EuMoobrwawA==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-android-arm-eabi/1.2.19",
+        "integrity": "sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A==",
         "repositoryURL": null
       },
       "review": [],
@@ -2883,7 +3073,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-android-arm64",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-android-arm64",
       "dependencyClass": "development-only",
       "optional": true,
@@ -2898,9 +3088,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-android-arm64/-/binding-android-arm64-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-android-arm64/1.2.13",
-        "integrity": "sha512-6LEoIrGy5vvCd2boNnv2soPSUZj/PRvhp8R/t9KlX+mIZxThIE/ZqxrGXxmuNX0FuvQFvLdZr7S4HrYpYBVhEQ==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-android-arm64/-/binding-android-arm64-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-android-arm64/1.2.19",
+        "integrity": "sha512-hOombrTJ+szt2ciEzS7oCA78lMPBgF5UMQWCJIyNfnrI7GLl8HYoFqCnpL2gcPOaXMqryGCU5ExdQKyDDcC+yA==",
         "repositoryURL": null
       },
       "review": [],
@@ -2912,7 +3102,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-darwin-arm64",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-darwin-arm64",
       "dependencyClass": "development-only",
       "optional": true,
@@ -2927,40 +3117,40 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-darwin-arm64/1.2.13",
-        "integrity": "sha512-CaJSRzlQ6Q+zkDMVA9OkVxBjVoPRCDEE3v0FSJ9kIQBgRjFApA3Si4ijhbNVUji7ZJt+PfO0e46qy4nPInHUPA==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-darwin-arm64/1.2.19",
+        "integrity": "sha512-XoMA2pwCKGTQzUjPgtRwkedH4WmXhdIPKT6l6oOxd1PUbNodGI6DcBekgN7EC//+x3pfBYX/qL1gNmZAqivw5g==",
         "repositoryURL": null
       },
       "review": [],
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-darwin-arm64-1.2.13-1cc5d76970/audited-upstream/upstream/LICENSE",
+          "path": "texts/npm/_rolldown_binding-darwin-arm64-1.2.19-1cc5d76970/audited-upstream/upstream/LICENSE",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
-          "sourceURL": "https://raw.githubusercontent.com/rolldown/rolldown/f7de35f45bcd4cb8e4b6d8d11e74fbfb20b03127/LICENSE",
-          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.2.13.tgz",
-          "sourceArchiveSHA256": "1b03e925ffdd1f952fdc76a6aebdb5a79cb64cc3f659644458f002e952443a06",
-          "sourceArchiveSHA512": "09a252473950e90fb390331503d3a45710635683d1083104defd05489f64210060463140a40dd28b88a385b3555238bb649b7e3df3b47b8eaacb89cf2271d43c",
-          "sourceIntegrity": "sha512-CaJSRzlQ6Q+zkDMVA9OkVxBjVoPRCDEE3v0FSJ9kIQBgRjFApA3Si4ijhbNVUji7ZJt+PfO0e46qy4nPInHUPA==",
-          "revisionEvidenceURL": "https://registry.npmjs.org/-/npm/v1/attestations/@rolldown%2fbinding-darwin-arm64@1.2.13",
-          "sourceRevision": "f7de35f45bcd4cb8e4b6d8d11e74fbfb20b03127",
+          "sourceURL": "https://raw.githubusercontent.com/rolldown/rolldown/b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab/LICENSE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.2.19.tgz",
+          "sourceArchiveSHA256": "11e227c770f1cac211b069df4e20479702a1f49542200a294f80633bacf33a87",
+          "sourceArchiveSHA512": "5e8300da9c022864d0cd48cf82d47091e747e1699785d20f293ea5ea83b17753d46cda1d188e837017a480dec40bfffec77a5f0585ffa8bd60366640aa2bf0e6",
+          "sourceIntegrity": "sha512-XoMA2pwCKGTQzUjPgtRwkedH4WmXhdIPKT6l6oOxd1PUbNodGI6DcBekgN7EC//+x3pfBYX/qL1gNmZAqivw5g==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/-/npm/v1/attestations/@rolldown%2fbinding-darwin-arm64@1.2.19",
+          "sourceRevision": "b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
           "sourceRepositoryURL": "https://github.com/rolldown/rolldown",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-darwin-arm64-1.2.13/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-darwin-arm64-1.2.19/upstream/LICENSE"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
       "upstreamProvenance": {
         "archive": {
-          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.2.13.tgz",
-          "sourceArchiveSHA256": "1b03e925ffdd1f952fdc76a6aebdb5a79cb64cc3f659644458f002e952443a06",
-          "sourceArchiveSHA512": "09a252473950e90fb390331503d3a45710635683d1083104defd05489f64210060463140a40dd28b88a385b3555238bb649b7e3df3b47b8eaacb89cf2271d43c",
-          "sourceIntegrity": "sha512-CaJSRzlQ6Q+zkDMVA9OkVxBjVoPRCDEE3v0FSJ9kIQBgRjFApA3Si4ijhbNVUji7ZJt+PfO0e46qy4nPInHUPA=="
+          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-darwin-arm64/-/binding-darwin-arm64-1.2.19.tgz",
+          "sourceArchiveSHA256": "11e227c770f1cac211b069df4e20479702a1f49542200a294f80633bacf33a87",
+          "sourceArchiveSHA512": "5e8300da9c022864d0cd48cf82d47091e747e1699785d20f293ea5ea83b17753d46cda1d188e837017a480dec40bfffec77a5f0585ffa8bd60366640aa2bf0e6",
+          "sourceIntegrity": "sha512-XoMA2pwCKGTQzUjPgtRwkedH4WmXhdIPKT6l6oOxd1PUbNodGI6DcBekgN7EC//+x3pfBYX/qL1gNmZAqivw5g=="
         },
-        "sourceRevision": "f7de35f45bcd4cb8e4b6d8d11e74fbfb20b03127",
+        "sourceRevision": "b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
         "sourceRepositoryURL": "https://github.com/rolldown/rolldown"
       },
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -2968,7 +3158,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-darwin-x64",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-darwin-x64",
       "dependencyClass": "development-only",
       "optional": true,
@@ -2983,9 +3173,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-darwin-x64/1.2.13",
-        "integrity": "sha512-e4r340I5hxSzJkD3YJBxgzq/rJ3wwxwdLLb2FPt1Zpyem20nrQPT11DDEEkazwxaHumH8wpglsp/Ozgj/wT6mw==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-darwin-x64/-/binding-darwin-x64-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-darwin-x64/1.2.19",
+        "integrity": "sha512-zo8EsSSwMZCY/e+fRnGaX02YGgvJD0yvhNi/9hpGPA2MJ9ZF8dPCw75UGfpI6OpQ/myR/dIYmogRvqiZD0TrXg==",
         "repositoryURL": null
       },
       "review": [],
@@ -2997,7 +3187,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-freebsd-x64",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-freebsd-x64",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3012,9 +3202,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-freebsd-x64/1.2.13",
-        "integrity": "sha512-hoBWDZ4/K/mJKVMbsgUd1jfpA2DiOrJ54mpegObU9TBHBBrtX4FLIXJJQRDPZ/2Dn91GvPob+Z2hwKJzf4E5SQ==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-freebsd-x64/-/binding-freebsd-x64-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-freebsd-x64/1.2.19",
+        "integrity": "sha512-O8ISAOfI1nj7AuBPd30FSF47z7f7lzlk5poQVGgiikvQuGEBFYvW8ki+UEnT+YJPnNGjQzn304klt4O9FUE7mA==",
         "repositoryURL": null
       },
       "review": [],
@@ -3026,7 +3216,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-linux-arm-gnueabihf",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-linux-arm-gnueabihf",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3041,9 +3231,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-arm-gnueabihf/1.2.13",
-        "integrity": "sha512-oF9fZu3vTWnTiVAkDFxU9PJLt1nh20K9RRpuHsR7ZnE2L7XookBbDBVLojCVSLGbvtSlxeUNnjAj6DbNsKyzbg==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-arm-gnueabihf/-/binding-linux-arm-gnueabihf-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-arm-gnueabihf/1.2.19",
+        "integrity": "sha512-/lYCba5NO0yq4S0jGMH8QTBtkvQxoXjoQWzF5BcWp9MjB9jxVRD1GQDNofkVjcOj30DWyhLIN/4Oe60JKzaONw==",
         "repositoryURL": null
       },
       "review": [],
@@ -3055,7 +3245,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-linux-arm64-gnu",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-linux-arm64-gnu",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3070,9 +3260,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-arm64-gnu/1.2.13",
-        "integrity": "sha512-DTpb/+jMiqWMPgphn4ksW1zW+XLJ6dJJ9FMvnIk9I291LhCctMPhMYJrP5t9p6C9qa3KXadDdUEZHBaPh3kNxQ==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-arm64-gnu/-/binding-linux-arm64-gnu-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-arm64-gnu/1.2.19",
+        "integrity": "sha512-pm/apFMBnSbFb3O6nG5pHO1iqHhZrjGDFEjSm+ot9J17XXPvH9L90y5h+jgfHCE+Qdlsvy8qKEcU4VKxgjD+vA==",
         "repositoryURL": null
       },
       "review": [],
@@ -3084,7 +3274,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-linux-arm64-musl",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-linux-arm64-musl",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3099,9 +3289,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-arm64-musl/1.2.13",
-        "integrity": "sha512-xU+Kvv9N2A3SY35zFh1FWWNjxbadE/BKeqnkXe7vScU4GZsw757BlVmDLITZEq8DPpk6m7uoDYkK7P+x/uU5Ow==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-arm64-musl/-/binding-linux-arm64-musl-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-arm64-musl/1.2.19",
+        "integrity": "sha512-K1SmQp3FFichn8oqrNIwvFoZ5wcvjC7goBzpaMNvLf9FZc+QB/QvLmnpJZgAAGHiD980tP8FZZnXk2K94rvlxg==",
         "repositoryURL": null
       },
       "review": [],
@@ -3113,7 +3303,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-linux-ppc64-gnu",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-linux-ppc64-gnu",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3128,9 +3318,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-ppc64-gnu/1.2.13",
-        "integrity": "sha512-XMk/hnhh25oQ756Lclb1Q11h4ll0xC0Esa5w4Vzp+mAE2S3AGJgeM0SonrIgY8fHhjarb6hcoTuwoFG0VVP2ig==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-ppc64-gnu/-/binding-linux-ppc64-gnu-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-ppc64-gnu/1.2.19",
+        "integrity": "sha512-I0xwD57jP/3A7+5UPZin2w8Y7XHEmEM5zqpYZOcQ45MlNW6tUJUziymV3yRr7rL4vwyfEcRsRksC4a7Kc08p5Q==",
         "repositoryURL": null
       },
       "review": [],
@@ -3142,7 +3332,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-linux-s390x-gnu",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-linux-s390x-gnu",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3157,9 +3347,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-s390x-gnu/1.2.13",
-        "integrity": "sha512-U1BoTHYmlywE2n3HUWjzZ+8EQsKr+OwpxYuDWaubx42tUL8QSL7nOqRz/NVHanibbFP3M1Rxuprz/wNcbMKjqw==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-s390x-gnu/-/binding-linux-s390x-gnu-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-s390x-gnu/1.2.19",
+        "integrity": "sha512-BrtEHT24SNXj9HiXqy+s/kXiSiQGt6EKCPUlRirAoIioVxKGnbXBUEkbZASAei7iZJB0/Ynm+0JP00Ipx7AnSw==",
         "repositoryURL": null
       },
       "review": [],
@@ -3171,7 +3361,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-linux-x64-gnu",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-linux-x64-gnu",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3186,40 +3376,40 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-x64-gnu/1.2.13",
-        "integrity": "sha512-J4cm80Pc6wEwV5AZ42o62sIQgDk+Y7R2s646jIwuvO+4V46QB58N4vVuMPWCBaNgursXLpmUWJV//WQAkPvHBQ==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-x64-gnu/1.2.19",
+        "integrity": "sha512-rm75/9DkHKeU2WnA8w4X94WGYgLlDCFCfkQC+4bguVJmC/jvDRv2B+2wLOYhyE0fVuv7//Ckk39OoOufyCu76Q==",
         "repositoryURL": null
       },
       "review": [],
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-linux-x64-gnu-1.2.13-d9f56a2db2/audited-upstream/upstream/LICENSE",
+          "path": "texts/npm/_rolldown_binding-linux-x64-gnu-1.2.19-d9f56a2db2/audited-upstream/upstream/LICENSE",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
-          "sourceURL": "https://raw.githubusercontent.com/rolldown/rolldown/f7de35f45bcd4cb8e4b6d8d11e74fbfb20b03127/LICENSE",
-          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.2.13.tgz",
-          "sourceArchiveSHA256": "210481d7a9e91606e57cebc8d64ee175eda2c042ad4f6369da347caf43cc874f",
-          "sourceArchiveSHA512": "278726f343dceb0130579019e36a3adac21080393e63b476b3ae3a8c8c2ebcefb8578e90079f0de2f56e30f58205a360babb172e999458957ffd640090fbc705",
-          "sourceIntegrity": "sha512-J4cm80Pc6wEwV5AZ42o62sIQgDk+Y7R2s646jIwuvO+4V46QB58N4vVuMPWCBaNgursXLpmUWJV//WQAkPvHBQ==",
-          "revisionEvidenceURL": "https://registry.npmjs.org/-/npm/v1/attestations/@rolldown%2fbinding-linux-x64-gnu@1.2.13",
-          "sourceRevision": "f7de35f45bcd4cb8e4b6d8d11e74fbfb20b03127",
+          "sourceURL": "https://raw.githubusercontent.com/rolldown/rolldown/b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab/LICENSE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.2.19.tgz",
+          "sourceArchiveSHA256": "0e190f8d423a92ec707b65712372556f6740db159491e2df1da89d012f71d83e",
+          "sourceArchiveSHA512": "ae6ef9ffd0e41ca794d969c0f30e17f785866202e50c21427e4402fb86e0b952660bf8ef0d1bf607edb02ce621c84d1f56ebfbfff0a4937f4ea0eb9fc82bbbe9",
+          "sourceIntegrity": "sha512-rm75/9DkHKeU2WnA8w4X94WGYgLlDCFCfkQC+4bguVJmC/jvDRv2B+2wLOYhyE0fVuv7//Ckk39OoOufyCu76Q==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/-/npm/v1/attestations/@rolldown%2fbinding-linux-x64-gnu@1.2.19",
+          "sourceRevision": "b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
           "sourceRepositoryURL": "https://github.com/rolldown/rolldown",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-linux-x64-gnu-1.2.13/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-linux-x64-gnu-1.2.19/upstream/LICENSE"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
       "upstreamProvenance": {
         "archive": {
-          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.2.13.tgz",
-          "sourceArchiveSHA256": "210481d7a9e91606e57cebc8d64ee175eda2c042ad4f6369da347caf43cc874f",
-          "sourceArchiveSHA512": "278726f343dceb0130579019e36a3adac21080393e63b476b3ae3a8c8c2ebcefb8578e90079f0de2f56e30f58205a360babb172e999458957ffd640090fbc705",
-          "sourceIntegrity": "sha512-J4cm80Pc6wEwV5AZ42o62sIQgDk+Y7R2s646jIwuvO+4V46QB58N4vVuMPWCBaNgursXLpmUWJV//WQAkPvHBQ=="
+          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.2.19.tgz",
+          "sourceArchiveSHA256": "0e190f8d423a92ec707b65712372556f6740db159491e2df1da89d012f71d83e",
+          "sourceArchiveSHA512": "ae6ef9ffd0e41ca794d969c0f30e17f785866202e50c21427e4402fb86e0b952660bf8ef0d1bf607edb02ce621c84d1f56ebfbfff0a4937f4ea0eb9fc82bbbe9",
+          "sourceIntegrity": "sha512-rm75/9DkHKeU2WnA8w4X94WGYgLlDCFCfkQC+4bguVJmC/jvDRv2B+2wLOYhyE0fVuv7//Ckk39OoOufyCu76Q=="
         },
-        "sourceRevision": "f7de35f45bcd4cb8e4b6d8d11e74fbfb20b03127",
+        "sourceRevision": "b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
         "sourceRepositoryURL": "https://github.com/rolldown/rolldown"
       },
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -3227,7 +3417,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-linux-x64-musl",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-linux-x64-musl",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3242,9 +3432,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-x64-musl/1.2.13",
-        "integrity": "sha512-W0euZS40U4V6JkmEnVCIX9mcsL6cbXQ4X8c2w+MMOIjFg68TXUW+u3RT+2e1t1pv9mg/EP3pDtK3POXdQ7Rxyw==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-linux-x64-musl/-/binding-linux-x64-musl-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-linux-x64-musl/1.2.19",
+        "integrity": "sha512-irh/4+iYFM4GAzpluDErgjz89bj6NDtqqMAG/6O1LG38Ed3NpyebzCpcVNkFW8uhy+/3/BocUvnXDR33CXWe9A==",
         "repositoryURL": null
       },
       "review": [],
@@ -3256,7 +3446,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-openharmony-arm64",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-openharmony-arm64",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3271,9 +3461,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-openharmony-arm64/1.2.13",
-        "integrity": "sha512-do/AF/4n9MRshia3a5aXoy8xM2c6mgfT6D7H/dY6my5z+hfCIR4ab7mk4IRj++nsEQpKy39kd0DQnDq+r692tw==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-openharmony-arm64/-/binding-openharmony-arm64-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-openharmony-arm64/1.2.19",
+        "integrity": "sha512-+KWTWNoPt+CfSq94CiceWu3yPE+QzkaG+phPyz9G60tmZLwfQkcA4AeksafzvJAw4pvg1mcd5a1TkUqVv0s4JA==",
         "repositoryURL": null
       },
       "review": [],
@@ -3284,8 +3474,62 @@
     },
     {
       "ecosystem": "npm",
+      "name": "@rolldown/binding-wasm32-wasi",
+      "version": "1.2.19",
+      "location": "node_modules/@rolldown/binding-wasm32-wasi",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [
+        "wasm32"
+      ],
+      "license": "MIT",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-wasm32-wasi/1.2.19",
+        "integrity": "sha512-7EH+skOsl5qpWnK0vzamgJFhOv1cwxQpsxm8tI883K9fur5c27p8q87fzEO6BbBPabA2/+s/zR63/pLc137iOg==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/_rolldown_binding-wasm32-wasi-1.2.19-1929bd3a75/audited-upstream/upstream/LICENSE",
+          "originalPath": "upstream/LICENSE",
+          "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
+          "bytes": 1302,
+          "sourceURL": "https://raw.githubusercontent.com/rolldown/rolldown/b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab/LICENSE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.2.19.tgz",
+          "sourceArchiveSHA256": "ac92bc777ff743588bf25509191a7fdacfafc272413b32ae1ea33be4ae29fd15",
+          "sourceArchiveSHA512": "ec41feb243ac979aa95a72b4bf36a68091613afd5cc31429b319bcb48f3cdcaf5fbabe5cdbba7cabcedfcc43ba05b04f69b036ffeb3fcd1eb7fe92dcd77ee23a",
+          "sourceIntegrity": "sha512-7EH+skOsl5qpWnK0vzamgJFhOv1cwxQpsxm8tI883K9fur5c27p8q87fzEO6BbBPabA2/+s/zR63/pLc137iOg==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/-/npm/v1/attestations/@rolldown%2fbinding-wasm32-wasi@1.2.19",
+          "sourceRevision": "b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
+          "sourceRepositoryURL": "https://github.com/rolldown/rolldown",
+          "sourcePath": "LICENSE",
+          "inheritance": "package-or-ancestor-license",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-wasm32-wasi-1.2.19/upstream/LICENSE"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-wasm32-wasi/-/binding-wasm32-wasi-1.2.19.tgz",
+          "sourceArchiveSHA256": "ac92bc777ff743588bf25509191a7fdacfafc272413b32ae1ea33be4ae29fd15",
+          "sourceArchiveSHA512": "ec41feb243ac979aa95a72b4bf36a68091613afd5cc31429b319bcb48f3cdcaf5fbabe5cdbba7cabcedfcc43ba05b04f69b036ffeb3fcd1eb7fe92dcd77ee23a",
+          "sourceIntegrity": "sha512-7EH+skOsl5qpWnK0vzamgJFhOv1cwxQpsxm8tI883K9fur5c27p8q87fzEO6BbBPabA2/+s/zR63/pLc137iOg=="
+        },
+        "sourceRevision": "b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
+        "sourceRepositoryURL": "https://github.com/rolldown/rolldown"
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
       "name": "@rolldown/binding-win32-arm64-msvc",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-win32-arm64-msvc",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3300,9 +3544,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-win32-arm64-msvc/1.2.13",
-        "integrity": "sha512-6FtUf2cJZobutJdxnGYX8z0vtbgqU0b2v8vfBhkXb9wp2MppMFtkunE+IaOntyi01rkIQoPW2GHABtfzsC0BRQ==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-win32-arm64-msvc/-/binding-win32-arm64-msvc-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-win32-arm64-msvc/1.2.19",
+        "integrity": "sha512-3Q1Yg1Q7tEvBWoZf5rFvG/GKZQPgwfru+p4wBajDfJFBs0SHCpL++dfTjW9gyAKd1T7ZpIYvdaUax7Pa/IhFVQ==",
         "repositoryURL": null
       },
       "review": [],
@@ -3314,7 +3558,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/binding-win32-x64-msvc",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/@rolldown/binding-win32-x64-msvc",
       "dependencyClass": "development-only",
       "optional": true,
@@ -3329,40 +3573,40 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-win32-x64-msvc/1.2.13",
-        "integrity": "sha512-UKhFaZTeTcbKrb3iU82m17jVcPEAoqDkCN5MBqgPyZSwp/cQmib21crTS0DdH7T1B7wZRWEI89YQAOJMet5yhg==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fbinding-win32-x64-msvc/1.2.19",
+        "integrity": "sha512-y/sqRRc6d7hECzOFc5n3LSeqctmIp9mMjY1Kq4s14uLPd/LZ4z7i1zrW6fMtp2mPeuQIC4e6ULMcwQzMomqQag==",
         "repositoryURL": null
       },
       "review": [],
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-win32-x64-msvc-1.2.13-19a3719514/audited-upstream/upstream/LICENSE",
+          "path": "texts/npm/_rolldown_binding-win32-x64-msvc-1.2.19-19a3719514/audited-upstream/upstream/LICENSE",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
-          "sourceURL": "https://raw.githubusercontent.com/rolldown/rolldown/f7de35f45bcd4cb8e4b6d8d11e74fbfb20b03127/LICENSE",
-          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.2.13.tgz",
-          "sourceArchiveSHA256": "4be3eb3db40c945a518b977ce5c180a23337b5dbd80b25be0c60cadcb7d90491",
-          "sourceArchiveSHA512": "50a8456994de4dc6caadbde253cda6d7b8d570f100a2a0e408de4c06a80fc994b0a7f7109a26f6d5cad34b40dd1fb4f507bc19456108f3d61000e24c7ade7286",
-          "sourceIntegrity": "sha512-UKhFaZTeTcbKrb3iU82m17jVcPEAoqDkCN5MBqgPyZSwp/cQmib21crTS0DdH7T1B7wZRWEI89YQAOJMet5yhg==",
-          "revisionEvidenceURL": "https://registry.npmjs.org/-/npm/v1/attestations/@rolldown%2fbinding-win32-x64-msvc@1.2.13",
-          "sourceRevision": "f7de35f45bcd4cb8e4b6d8d11e74fbfb20b03127",
+          "sourceURL": "https://raw.githubusercontent.com/rolldown/rolldown/b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab/LICENSE",
+          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.2.19.tgz",
+          "sourceArchiveSHA256": "a84c57e86c32f0dcf36b8c5591782315972e2cfd18cba3e1a9c64db24a266cd6",
+          "sourceArchiveSHA512": "cbfb2a45173a77b8440b33857399f72d27aa72d988a7d98c8d8d4aab8b35e2e2cf77f2d9e33ee2d73ad6e9f32da7698f7ae4080b87ba50b31cc10ccca26a906a",
+          "sourceIntegrity": "sha512-y/sqRRc6d7hECzOFc5n3LSeqctmIp9mMjY1Kq4s14uLPd/LZ4z7i1zrW6fMtp2mPeuQIC4e6ULMcwQzMomqQag==",
+          "revisionEvidenceURL": "https://registry.npmjs.org/-/npm/v1/attestations/@rolldown%2fbinding-win32-x64-msvc@1.2.19",
+          "sourceRevision": "b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
           "sourceRepositoryURL": "https://github.com/rolldown/rolldown",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-win32-x64-msvc-1.2.13/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-win32-x64-msvc-1.2.19/upstream/LICENSE"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
       "upstreamProvenance": {
         "archive": {
-          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.2.13.tgz",
-          "sourceArchiveSHA256": "4be3eb3db40c945a518b977ce5c180a23337b5dbd80b25be0c60cadcb7d90491",
-          "sourceArchiveSHA512": "50a8456994de4dc6caadbde253cda6d7b8d570f100a2a0e408de4c06a80fc994b0a7f7109a26f6d5cad34b40dd1fb4f507bc19456108f3d61000e24c7ade7286",
-          "sourceIntegrity": "sha512-UKhFaZTeTcbKrb3iU82m17jVcPEAoqDkCN5MBqgPyZSwp/cQmib21crTS0DdH7T1B7wZRWEI89YQAOJMet5yhg=="
+          "sourceArchiveURL": "https://registry.npmjs.org/@rolldown/binding-win32-x64-msvc/-/binding-win32-x64-msvc-1.2.19.tgz",
+          "sourceArchiveSHA256": "a84c57e86c32f0dcf36b8c5591782315972e2cfd18cba3e1a9c64db24a266cd6",
+          "sourceArchiveSHA512": "cbfb2a45173a77b8440b33857399f72d27aa72d988a7d98c8d8d4aab8b35e2e2cf77f2d9e33ee2d73ad6e9f32da7698f7ae4080b87ba50b31cc10ccca26a906a",
+          "sourceIntegrity": "sha512-y/sqRRc6d7hECzOFc5n3LSeqctmIp9mMjY1Kq4s14uLPd/LZ4z7i1zrW6fMtp2mPeuQIC4e6ULMcwQzMomqQag=="
         },
-        "sourceRevision": "f7de35f45bcd4cb8e4b6d8d11e74fbfb20b03127",
+        "sourceRevision": "b9c75ddc8bd50f2c1a4c7be0b548bdab5cba85ab",
         "sourceRepositoryURL": "https://github.com/rolldown/rolldown"
       },
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -3370,7 +3614,7 @@
     {
       "ecosystem": "npm",
       "name": "@rolldown/pluginutils",
-      "version": "1.0.1",
+      "version": "1.1.2",
       "location": "node_modules/@rolldown/pluginutils",
       "dependencyClass": "development-only",
       "optional": false,
@@ -3381,9 +3625,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.0.1.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fpluginutils/1.0.1",
-        "integrity": "sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==",
+        "archiveURL": "https://registry.npmjs.org/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40rolldown%2Fpluginutils/1.1.2",
+        "integrity": "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==",
         "repositoryURL": "https://github.com/rolldown/plugins"
       },
       "review": [],
@@ -3391,7 +3635,7 @@
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/npm/_rolldown_pluginutils-1.0.1-28892b95cd/LICENSE",
+          "path": "texts/npm/_rolldown_pluginutils-1.1.2-28892b95cd/LICENSE",
           "bytes": 1106,
           "sha256": "e1919b3b98b8bf6c1b99fcc60a0ed46027c97ac947432e1278446c9606f50161"
         }
@@ -4102,6 +4346,52 @@
           "sha256": "eb8a6c84630461b352badcab1dbe5d0168c56d377358b2b8c86b51003272d5ef"
         }
       ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tybys/wasm-util",
+      "version": "0.10.5",
+      "location": "node_modules/@tybys/wasm-util",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "MIT",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmjs.org/@tybys/wasm-util/-/wasm-util-0.10.5.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/%40tybys%2Fwasm-util/0.10.5",
+        "integrity": "sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/_tybys_wasm-util-0.10.5-ff43517331/audited-upstream/archive/LICENSE",
+          "originalPath": "archive/LICENSE",
+          "sha256": "09e436100bf926e78df875ec80cf3d0c643dfec779b52cfe2aa96afa0de714cb",
+          "bytes": 1076,
+          "sourceURL": "https://registry.npmjs.org/@tybys/wasm-util/-/wasm-util-0.10.5.tgz",
+          "sourceArchiveURL": "https://registry.npmjs.org/@tybys/wasm-util/-/wasm-util-0.10.5.tgz",
+          "sourceArchiveSHA256": "2fde32883fdd2533f5c594b6bd861456ba1f351170878b10df5158d849c95499",
+          "sourceArchiveSHA512": "74e18e3f195a355f86d38ea667337ef42d1d01c41979229c5e255a3344d8cbf2cce2db539a04810f161fa2f71823c126dfe7806e2018a6f58b3aff3e65544928",
+          "sourceIntegrity": "sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA==",
+          "archivePath": "package/LICENSE",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tybys_wasm-util-0.10.5/archive/LICENSE"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/@tybys/wasm-util/-/wasm-util-0.10.5.tgz",
+          "sourceArchiveSHA256": "2fde32883fdd2533f5c594b6bd861456ba1f351170878b10df5158d849c95499",
+          "sourceArchiveSHA512": "74e18e3f195a355f86d38ea667337ef42d1d01c41979229c5e255a3344d8cbf2cce2db539a04810f161fa2f71823c126dfe7806e2018a6f58b3aff3e65544928",
+          "sourceIntegrity": "sha512-dOGOPxlaNV+G046mZzN+9C0dAcQZeSKcXiVaM0TYy/LM4ttTmgSBDxYfovcYI8Em3+eAbiAYpvWLOv8+ZVRJKA=="
+        }
+      },
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
     },
     {
@@ -9326,7 +9616,7 @@
     {
       "ecosystem": "npm",
       "name": "postcss",
-      "version": "8.5.30",
+      "version": "8.5.35",
       "location": "node_modules/postcss",
       "dependencyClass": "development-only",
       "optional": false,
@@ -9337,9 +9627,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/postcss/-/postcss-8.5.30.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/postcss/8.5.30",
-        "integrity": "sha512-zkd+e9S1AQHhmaBKye9zlFHWjOwVgqXl1q3ECYy8561K7qxR2cREf/STLskulBFd78k6AOFeA+ff1TtEzk9bAA==",
+        "archiveURL": "https://registry.npmjs.org/postcss/-/postcss-8.5.35.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/postcss/8.5.35",
+        "integrity": "sha512-BcO2AITrmcLMT9E6ePMePF2b8zIO3bDQrwcojnCZFncJ0V5cdITS09TOST7mj1wm/lCCMPmwkYUX3kY5zdLifA==",
         "repositoryURL": "postcss/postcss"
       },
       "review": [],
@@ -9347,7 +9637,7 @@
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/npm/postcss-8.5.30-0830b7c0be/LICENSE",
+          "path": "texts/npm/postcss-8.5.35-0830b7c0be/LICENSE",
           "bytes": 1095,
           "sha256": "5be1f3465bba68a626777f984878814aaf35e7ef8e9fd314d469bcf887050fb8"
         }
@@ -9915,7 +10205,7 @@
     {
       "ecosystem": "npm",
       "name": "rolldown",
-      "version": "1.2.13",
+      "version": "1.2.19",
       "location": "node_modules/rolldown",
       "dependencyClass": "development-only",
       "optional": false,
@@ -9926,9 +10216,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/rolldown/-/rolldown-1.2.13.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/rolldown/1.2.13",
-        "integrity": "sha512-/5apOkwWxtACcQtZ5WlrAsKS4JwXVThQPJZ3RqIruRY9UG9M8e0VlXN068xum/JRKA4aIUoJ13ghe/kGCvidiQ==",
+        "archiveURL": "https://registry.npmjs.org/rolldown/-/rolldown-1.2.19.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/rolldown/1.2.19",
+        "integrity": "sha512-QIiV1J9d0pzN4jeeTH4sjPy0AZ6cAy2cG0ExeoE1+U8Rvj+hR3gYkokx0YbeUNGlZqiQJJ2utcETe0oKXwzsuA==",
         "repositoryURL": "https://github.com/rolldown/rolldown"
       },
       "review": [],
@@ -9936,7 +10226,7 @@
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/npm/rolldown-1.2.13-e21b483fd2/LICENSE",
+          "path": "texts/npm/rolldown-1.2.19-e21b483fd2/LICENSE",
           "bytes": 1302,
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
         }
@@ -10214,7 +10504,7 @@
     {
       "ecosystem": "npm",
       "name": "source-map-js",
-      "version": "1.2.2",
+      "version": "1.3.0",
       "location": "node_modules/source-map-js",
       "dependencyClass": "development-only",
       "optional": false,
@@ -10225,9 +10515,9 @@
       "license": "BSD-3-Clause",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.2.2.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/source-map-js/1.2.2",
-        "integrity": "sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==",
+        "archiveURL": "https://registry.npmjs.org/source-map-js/-/source-map-js-1.3.0.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/source-map-js/1.3.0",
+        "integrity": "sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q==",
         "repositoryURL": "7rulnik/source-map-js"
       },
       "review": [],
@@ -10235,7 +10525,7 @@
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/npm/source-map-js-1.2.2-c447b62b9e/LICENSE",
+          "path": "texts/npm/source-map-js-1.3.0-c447b62b9e/LICENSE",
           "bytes": 1526,
           "sha256": "6cb0631f71c7749763fd3dd1d5bee52dd1070ec17f2edc1710079ad070bd2fbd"
         }
@@ -10678,6 +10968,52 @@
     },
     {
       "ecosystem": "npm",
+      "name": "tslib",
+      "version": "2.9.1",
+      "location": "node_modules/tslib",
+      "dependencyClass": "development-only",
+      "optional": true,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "0BSD",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/tslib/2.9.1",
+        "integrity": "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==",
+        "repositoryURL": null
+      },
+      "review": [],
+      "documents": [
+        {
+          "path": "texts/npm/tslib-2.9.1-7e89d502d0/audited-upstream/archive/LICENSE.txt",
+          "originalPath": "archive/LICENSE.txt",
+          "sha256": "210b19e543130388c68654b7497e967119ce17145f66ab7d85688fbd70f08751",
+          "bytes": 655,
+          "sourceURL": "https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz",
+          "sourceArchiveURL": "https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz",
+          "sourceArchiveSHA256": "8092ae46b512c361b086443cc1b6ae94bfe2587b75034663e4b89d24ba40670a",
+          "sourceArchiveSHA512": "6b8531f552ae20c1ec392ec435b12aea12b66466084f6ed1b65d04e1e0fd2aac3184a89078c644ffdc5bdc8758c166923b220140b1318508170d3628882c6758",
+          "sourceIntegrity": "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA==",
+          "archivePath": "package/LICENSE.txt",
+          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/tslib-2.9.1/archive/LICENSE.txt"
+        }
+      ],
+      "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
+      "upstreamProvenance": {
+        "archive": {
+          "sourceArchiveURL": "https://registry.npmjs.org/tslib/-/tslib-2.9.1.tgz",
+          "sourceArchiveSHA256": "8092ae46b512c361b086443cc1b6ae94bfe2587b75034663e4b89d24ba40670a",
+          "sourceArchiveSHA512": "6b8531f552ae20c1ec392ec435b12aea12b66466084f6ed1b65d04e1e0fd2aac3184a89078c644ffdc5bdc8758c166923b220140b1318508170d3628882c6758",
+          "sourceIntegrity": "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA=="
+        }
+      },
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
       "name": "typescript",
       "version": "6.0.3",
       "location": "node_modules/typescript",
@@ -10877,7 +11213,7 @@
     {
       "ecosystem": "npm",
       "name": "vite",
-      "version": "8.3.4",
+      "version": "8.3.8",
       "location": "node_modules/vite",
       "dependencyClass": "development-only",
       "optional": false,
@@ -10888,9 +11224,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/vite/-/vite-8.3.4.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/vite/8.3.4",
-        "integrity": "sha512-IftLE8phJhdNRIGNEV4JCCvfNScoZQVfcXaN8TQropWGJtOHcu+iAB9pHcuGvmEb/kddw0LBe/jS8ztdC6xdiQ==",
+        "archiveURL": "https://registry.npmjs.org/vite/-/vite-8.3.8.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/vite/8.3.8",
+        "integrity": "sha512-LzOn3h9rG/0vhLdXrV4yJ4QFA9eEoqCl+Yx+kGJd7aB9w6nfNgVHKSYwLPZUHrz4ZGa+t+kXjV9itvcHDLQouA==",
         "repositoryURL": "https://github.com/vitejs/vite"
       },
       "review": [],
@@ -10898,9 +11234,9 @@
       "documents": [
         {
           "originalPath": "LICENSE.md",
-          "path": "texts/npm/vite-8.3.4-bae5313630/LICENSE.md",
-          "bytes": 108786,
-          "sha256": "a47172e44a86a7e2cd1c16282341f7726ec60caafe3a6166fe3e0602005b6fa6"
+          "path": "texts/npm/vite-8.3.8-bae5313630/LICENSE.md",
+          "bytes": 98196,
+          "sha256": "a22152baa1aef74402443008e767e7c689a524c0909d19b0431d97f5ab066a13"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"

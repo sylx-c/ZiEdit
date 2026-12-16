@@ -51,6 +51,9 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | @csstools/css-parser-algorithms | 4.0.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @csstools/css-syntax-patches-for-csstree | 1.1.15 | development-only | MIT-0 | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @csstools/css-tokenizer | 4.0.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @emnapi/core | 2.0.0-beta.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @emnapi/runtime | 2.0.0-beta.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @emnapi/wasi-threads | 2.2.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @exodus/bytes | 1.16.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @iconify/types | 2.0.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @iconify/utils | 3.1.7 | development-only | MIT | 3 | LOCAL_TEXT_COLLECTED |
@@ -84,23 +87,25 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | @napi-rs/canvas-linux-x64-musl | 1.0.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
 | npm | @napi-rs/canvas-win32-arm64-msvc | 1.0.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
 | npm | @napi-rs/canvas-win32-x64-msvc | 1.0.13 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | @oxc-project/types | 0.153.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | @rolldown/binding-android-arm-eabi | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-android-arm64 | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-darwin-arm64 | 1.2.13 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | @rolldown/binding-darwin-x64 | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-freebsd-x64 | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-linux-arm-gnueabihf | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-linux-arm64-gnu | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-linux-arm64-musl | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-linux-ppc64-gnu | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-linux-s390x-gnu | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-linux-x64-gnu | 1.2.13 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | @rolldown/binding-linux-x64-musl | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-openharmony-arm64 | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-win32-arm64-msvc | 1.2.13 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
-| npm | @rolldown/binding-win32-x64-msvc | 1.2.13 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | @rolldown/pluginutils | 1.0.1 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @napi-rs/wasm-runtime | 1.2.6 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @oxc-project/types | 0.156.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @rolldown/binding-android-arm-eabi | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-android-arm64 | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-darwin-arm64 | 1.2.19 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @rolldown/binding-darwin-x64 | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-freebsd-x64 | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-linux-arm-gnueabihf | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-linux-arm64-gnu | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-linux-arm64-musl | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-linux-ppc64-gnu | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-linux-s390x-gnu | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-linux-x64-gnu | 1.2.19 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @rolldown/binding-linux-x64-musl | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-openharmony-arm64 | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-wasm32-wasi | 1.2.19 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @rolldown/binding-win32-arm64-msvc | 1.2.19 | development-only | MIT | 0 | OUT_OF_BUILD_PLATFORM_SCOPE |
+| npm | @rolldown/binding-win32-x64-msvc | 1.2.19 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @rolldown/pluginutils | 1.1.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @standard-schema/spec | 1.1.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @tauri-apps/api | 2.12.3 | production-or-optional | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | npm | @tauri-apps/cli | 2.12.2 | development-only | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
@@ -118,6 +123,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | @tauri-apps/plugin-clipboard-manager | 2.4.2 | production-or-optional | MIT OR Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @tauri-apps/plugin-dialog | 2.8.2 | production-or-optional | MIT OR Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @tauri-apps/plugin-opener | 2.7.1 | production-or-optional | MIT OR Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
+| npm | @tybys/wasm-util | 0.10.5 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @types/chai | 5.2.3 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @types/d3 | 7.4.3 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | @types/d3-array | 3.2.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -281,7 +287,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | picomatch | 4.0.7 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | points-on-curve | 0.2.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | points-on-path | 0.2.1 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | postcss | 8.5.30 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | postcss | 8.5.35 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | process-nextick-args | 2.0.1 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | prosemirror-commands | 1.7.2 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | prosemirror-dropcursor | 1.8.4 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -300,7 +306,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | readable-stream | 2.3.8 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | require-from-string | 2.0.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | robust-predicates | 3.0.3 | development-only | Unlicense | 1 | LOCAL_TEXT_COLLECTED |
-| npm | rolldown | 1.2.13 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | rolldown | 1.2.19 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | rope-sequence | 1.3.4 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | roughjs | 4.6.6 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | rw | 1.3.3 | development-only | BSD-3-Clause | 1 | LOCAL_TEXT_COLLECTED |
@@ -309,7 +315,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | saxes | 6.0.0 | development-only | ISC | 1 | LOCAL_TEXT_COLLECTED |
 | npm | setimmediate | 1.0.5 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | siginfo | 2.0.0 | development-only | ISC | 1 | LOCAL_TEXT_COLLECTED |
-| npm | source-map-js | 1.2.2 | development-only | BSD-3-Clause | 1 | LOCAL_TEXT_COLLECTED |
+| npm | source-map-js | 1.3.0 | development-only | BSD-3-Clause | 1 | LOCAL_TEXT_COLLECTED |
 | npm | stackback | 0.0.2-ziedit.1 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | std-env | 4.3.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | string_decoder | 1.1.1 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -324,13 +330,14 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | tough-cookie | 6.0.2 | development-only | BSD-3-Clause | 1 | LOCAL_TEXT_COLLECTED |
 | npm | tr46 | 7.0.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | ts-dedent | 2.3.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | tslib | 2.9.1 | development-only | 0BSD | 1 | LOCAL_TEXT_COLLECTED |
 | npm | typescript | 6.0.3 | development-only | Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | npm | uc.micro | 3.0.0 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | undici | 8.12.2 | development-only | MIT | 3 | LOCAL_TEXT_COLLECTED |
 | npm | undici-types | 7.24.6 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | util-deprecate | 1.0.2 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | uuid | 14.0.3 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | vite | 8.3.4 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | vite | 8.3.8 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | vitest | 4.1.12 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | w3c-keyname | 2.2.8 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | w3c-xmlserializer | 6.0.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
