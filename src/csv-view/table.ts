@@ -479,7 +479,7 @@ export class CsvView {
     if (jump && result.matches.length) {
       this.findIndex = this.findIndex < 0 ? (dir === 1 ? 0 : result.matches.length - 1)
         : (this.findIndex + dir + result.matches.length) % result.matches.length;
-      const match = result.matches[this.findIndex]!;
+      const match = result.matches[this.findIndex];
       this.revealRecord(match.recordNo, match.col);
       return { hit: { line: match.recordNo, col: match.col }, counts: { total: result.matches.length, before: this.findIndex } };
     }
@@ -671,7 +671,7 @@ export class CsvView {
     this.columnWidths.ensure(this.maxCols, this.header, firstBatch.records.map(record => record.cells), csvFontPx(this.fontSize));
 
     this.sizer.style.height = `${(this.total + 1) * this.rowH}px`;
-    const cache = this.cache!;
+    const cache = this.cache;
     const sizes = new Map<number, number>();
     let cacheBytes = 0;
     const cacheRecord = (no: number, cells: string[]) => {
@@ -682,7 +682,9 @@ export class CsvView {
       sizes.set(no, bytes);
       cacheBytes += bytes;
       while (cacheBytes > 8 * 1024 * 1024 && cache.size > 1) {
-        const oldest = cache.keys().next().value!;
+        const first = cache.keys().next();
+        if (first.done) break;
+        const oldest = first.value;
         cacheBytes -= sizes.get(oldest) ?? 0;
         cache.delete(oldest);
         sizes.delete(oldest);
@@ -749,9 +751,9 @@ export class CsvView {
       const pending: Array<{ row: HTMLDivElement; cells: string[]; no: number }> = [];
       const keep = new Set<number>();
       for (let n = from; n <= to; n++) {
-        if (!cache.has(n)) break;
+        const cells = cache.get(n);
+        if (!cells) break;
         keep.add(n);
-        const cells = cache.get(n)!;
         let row = rowPool.get(n);
         if (!row) {
           row = document.createElement('div');
@@ -874,7 +876,7 @@ export class CsvView {
     this.scroller.addEventListener('scroll', () => {
       this.syncHeaderScroll();
       renderFromScroll();
-    });
+    }, { passive: true });
     // 重挂路径（setDelim）会重建 body，renderedKey 必须一并失效——
     // 否则重挂后首个 render() 命中旧 key 直接跳过，表格只剩表头没有数据行
     this.renderedKey = '';
@@ -993,7 +995,7 @@ export class CsvView {
       } else return;
       event.preventDefault();
       buttons[next]?.focus();
-      buttons.forEach((button, index) => button.tabIndex = index === next ? 0 : -1);
+      buttons.forEach((button, index) => { button.tabIndex = index === next ? 0 : -1; });
     });
     this.sheetNames.forEach((name, index) => {
       const button = document.createElement('button');

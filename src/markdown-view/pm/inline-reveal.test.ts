@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 行内语法按光标展开 / 收起：九种行内标记、移入移出、改定界符与地址、未闭合回退、嵌套、组字守卫、
 // 未编辑不标脏且不进撤销栈、方向键线性穿越、只读抑制、序列化前强制收起、大文档只与片段长度相关。
+import { required } from '../../../tests/required';
 import { afterEach, describe, expect, it } from 'vitest';
 import { history, redo, undo, undoDepth } from 'prosemirror-history';
 import { EditorState, TextSelection } from 'prosemirror-state';
@@ -17,8 +18,8 @@ Range.prototype.getBoundingClientRect = () => new DOMRect() as DOMRect;
 const views: EditorView[] = [];
 const kernels: MarkdownKernel[] = [];
 afterEach(() => {
-  views.splice(0).forEach(view => view.destroy());
-  kernels.splice(0).forEach(kernel => kernel.destroy());
+  views.splice(0).forEach(view => { view.destroy(); });
+  kernels.splice(0).forEach(kernel => { kernel.destroy(); });
   document.body.replaceChildren();
 });
 
@@ -46,7 +47,7 @@ function mountKernel(source: string) {
   return { kernel, view, doc };
 }
 
-const activeOf = (view: EditorView) => inlineRevealKey.getState(view.state)!.active;
+const activeOf = (view: EditorView) => required(inlineRevealKey.getState(view.state)).active;
 
 function caret(view: EditorView, pos: number): void {
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
@@ -66,7 +67,7 @@ function findText(view: EditorView, needle: string): { from: number; to: number 
   return found;
 }
 
-const paragraphText = (view: EditorView) => view.state.doc.firstChild!.textContent;
+const paragraphText = (view: EditorView) => required(view.state.doc.firstChild).textContent;
 
 describe('inlineRevealPlugin：九种行内标记移入展开、移出无损收起', () => {
   const cases: Array<[string, string, string]> = [
@@ -83,12 +84,12 @@ describe('inlineRevealPlugin：九种行内标记移入展开、移出无损收�
   for (const [name, markdown, source] of cases) {
     it(`${name}：光标移入显示源码与定界符装饰，移出后文档与原文档完全相等、撤销栈零新增`, () => {
       const { view, doc } = mount(`前 ${markdown} 后`);
-      const inner = findText(view, { strong: '重点', em: '斜体', strikethrough: '删除', code: '代码', highlight: '高亮', superscript: '上标', subscript: '下标', underline: '下划', link: '官网' }[name]!);
+      const inner = findText(view, required({ strong: '重点', em: '斜体', strikethrough: '删除', code: '代码', highlight: '高亮', superscript: '上标', subscript: '下标', underline: '下划', link: '官网' }[name]));
       caret(view, inner.from + 1);
       const active = activeOf(view);
       expect(active).not.toBeNull();
-      expect(view.state.doc.textBetween(active!.from, active!.to, '\n')).toBe(source);
-      expect(active!.dirty).toBe(false);
+      expect(view.state.doc.textBetween(required(active).from, required(active).to, '\n')).toBe(source);
+      expect(required(active).dirty).toBe(false);
       expect(view.state.doc.childCount).toBe(1);
       expect(view.dom.querySelector('.md-inline-syntax')).not.toBeNull();
       expect(paragraphText(view)).toBe(`前 ${source} 后`);
@@ -106,9 +107,9 @@ describe('inlineRevealPlugin：九种行内标记移入展开、移出无损收�
     const inner = findText(view, '重点');
     caret(view, inner.from + 1);
     expect(activeOf(view)).not.toBeNull();
-    caret(view, activeOf(view)!.to); // 展开文本末尾
+    caret(view, required(activeOf(view)).to); // 展开文本末尾
     expect(activeOf(view)).not.toBeNull();
-    caret(view, view.state.doc.firstChild!.content.size); // 「后」之前
+    caret(view, required(view.state.doc.firstChild).content.size); // 「后」之前
     expect(activeOf(view)).toBeNull();
     expect(view.state.doc.eq(doc)).toBe(true);
   });
@@ -117,10 +118,10 @@ describe('inlineRevealPlugin：九种行内标记移入展开、移出无损收�
     const { view, doc } = mount('**粗 *斜*** 尾');
     const inner = findText(view, '斜');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     expect(active).not.toBeNull();
     expect(view.state.doc.textBetween(active.from, active.to, '\n')).toBe('**粗 *斜***');
-    caret(view, view.state.doc.firstChild!.content.size);
+    caret(view, required(view.state.doc.firstChild).content.size);
     expect(view.state.doc.eq(doc)).toBe(true);
   });
 
@@ -128,13 +129,13 @@ describe('inlineRevealPlugin：九种行内标记移入展开、移出无损收�
     const { view, doc } = mount('**一** 中 **二** 尾');
     const one = findText(view, '一');
     caret(view, one.from + 1);
-    expect(view.state.doc.textBetween(activeOf(view)!.from, activeOf(view)!.to, '\n')).toBe('**一**');
+    expect(view.state.doc.textBetween(required(activeOf(view)).from, required(activeOf(view)).to, '\n')).toBe('**一**');
     caret(view, findText(view, '二').from); // 第一个片段展开后第二个片段整体后移，按当前文档定位
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     expect(active).not.toBeNull();
     expect(view.state.doc.textBetween(active.from, active.to, '\n')).toBe('**二**');
     expect(paragraphText(view)).toBe('一 中 **二** 尾');
-    caret(view, view.state.doc.firstChild!.content.size);
+    caret(view, required(view.state.doc.firstChild).content.size);
     expect(view.state.doc.eq(doc)).toBe(true);
     expect(undoDepth(view.state)).toBe(0);
   });
@@ -146,7 +147,7 @@ describe('inlineRevealPlugin：九种行内标记移入展开、移出无损收�
     expect(activeOf(view)).toBeNull();
     caret(view, inner.from + 1);
     expect(activeOf(view)).not.toBeNull();
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, active.from + 2, active.from + 4)));
     expect(activeOf(view)).toBeNull();
     expect(view.state.doc.eq(doc)).toBe(true);
@@ -158,11 +159,11 @@ describe('inlineRevealPlugin：就地编辑源码', () => {
     const { view } = mount('前 [官网](https://example.com) 后');
     const inner = findText(view, '官网');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     const text = view.state.doc.textBetween(active.from, active.to, '\n');
     const at = text.indexOf('example.com');
     view.dispatch(view.state.tr.replaceWith(active.from + at, active.from + at + 'example.com'.length, schema.text('example.org')));
-    expect(activeOf(view)!.dirty).toBe(true);
+    expect(required(activeOf(view)).dirty).toBe(true);
     caret(view, 1);
     expect(activeOf(view)).toBeNull();
     const link = findText(view, '官网');
@@ -175,7 +176,7 @@ describe('inlineRevealPlugin：就地编辑源码', () => {
     const { view } = mount('前 **重点** 后');
     const inner = findText(view, '重点');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     view.dispatch(view.state.tr.insertText('新', active.from + 2));
     caret(view, 1);
     const bold = findText(view, '新重点');
@@ -186,9 +187,9 @@ describe('inlineRevealPlugin：就地编辑源码', () => {
     const { view } = mount('前 **重点** 后');
     const inner = findText(view, '重点');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     view.dispatch(view.state.tr.delete(active.to - 1, active.to));
-    expect(activeOf(view)!.dirty).toBe(true);
+    expect(required(activeOf(view)).dirty).toBe(true);
     caret(view, 1);
     expect(paragraphText(view)).toBe('前 **重点* 后');
     expect(findText(view, '前 **重点* 后').to).toBeGreaterThan(0);
@@ -199,7 +200,7 @@ describe('inlineRevealPlugin：就地编辑源码', () => {
     const { view } = mount('前 [官网](https://example.com) 后');
     const inner = findText(view, '官网');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     view.dispatch(view.state.tr.delete(active.to - 1, active.to));
     caret(view, 1);
     expect(paragraphText(view)).toBe('前 [官网](https://example.com 后');
@@ -211,11 +212,11 @@ describe('inlineRevealPlugin：就地编辑源码', () => {
     const { view, doc } = mount('前 **重点** 后');
     const inner = findText(view, '重点');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     view.dispatch(view.state.tr.insertText('新', active.from + 2));
-    expect(activeOf(view)!.dirty).toBe(true);
+    expect(required(activeOf(view)).dirty).toBe(true);
     undo(view.state, view.dispatch);
-    expect(activeOf(view)!.dirty).toBe(false);
+    expect(required(activeOf(view)).dirty).toBe(false);
     expect(undoDepth(view.state)).toBe(0);
     caret(view, 1);
     expect(view.state.doc.eq(doc)).toBe(true);
@@ -225,7 +226,7 @@ describe('inlineRevealPlugin：就地编辑源码', () => {
     const { view } = mount('前 **重点** 后');
     const inner = findText(view, '重点');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     view.dispatch(view.state.tr.delete(active.from, active.to));
     expect(activeOf(view)).toBeNull();
     expect(paragraphText(view)).toBe('前  后');
@@ -242,7 +243,7 @@ describe('inlineRevealPlugin：组字、只读与边界收起', () => {
     expect(activeOf(view)).toBeNull();
     input.composing = false;
     caret(view, inner.from + 2);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     expect(active).not.toBeNull();
     input.composing = true;
     view.dispatch(view.state.tr.insertText('字', active.from + 2));
@@ -315,12 +316,12 @@ describe('InlineRevealController 与内核：判脏、序列化、切模式、�
     const { kernel, view } = mountKernel('前 **重点** 后\n');
     const inner = findText(view, '重点');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     expect(kernel.dirty).toBe(false);
     // 段末追加一个字：不触及片段、选区不动
-    view.dispatch(view.state.tr.insertText('!', 1 + view.state.doc.firstChild!.content.size));
+    view.dispatch(view.state.tr.insertText('!', 1 + required(view.state.doc.firstChild).content.size));
     expect(view.state.selection.head).toBe(active.from + 2 + 1);
-    expect(activeOf(view)!.dirty).toBe(false);
+    expect(required(activeOf(view)).dirty).toBe(false);
     expect(kernel.dirty).toBe(true);
     caret(view, 1);
     expect(activeOf(view)).toBeNull();
@@ -332,7 +333,7 @@ describe('InlineRevealController 与内核：判脏、序列化、切模式、�
     const { kernel, view } = mountKernel('前 **重点** 后\n');
     const inner = findText(view, '重点');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     view.dispatch(view.state.tr.insertText('新', active.from + 2));
     expect(kernel.dirty).toBe(true);
     caret(view, 1);
@@ -392,10 +393,10 @@ describe('inline-reveal 纯函数', () => {
 
   it('parseInlineMarkdown：合法源码 → 行内片段；不支持的节点 → null', () => {
     const link = parseInlineMarkdown('[官网](https://example.com "标题")');
-    expect(link!.textBetween(0, link!.size, ' ')).toBe('官网');
-    expect(link!.firstChild!.marks.map(mark => [mark.type.name, mark.attrs.title])).toEqual([['link', '标题']]);
-    expect(parseInlineMarkdown('==高亮==')!.firstChild!.marks.map(mark => mark.type.name)).toEqual(['highlight']);
-    expect(parseInlineMarkdown('<u>下划</u>')!.firstChild!.marks.map(mark => mark.type.name)).toEqual(['underline']);
+    expect(required(link).textBetween(0, required(link).size, ' ')).toBe('官网');
+    expect(required(required(link).firstChild).marks.map(mark => [mark.type.name, mark.attrs.title])).toEqual([['link', '标题']]);
+    expect(required(required(parseInlineMarkdown('==高亮==')).firstChild).marks.map(mark => mark.type.name)).toEqual(['highlight']);
+    expect(required(required(parseInlineMarkdown('<u>下划</u>')).firstChild).marks.map(mark => mark.type.name)).toEqual(['underline']);
     expect(parseInlineMarkdown('$x$')).toBeNull();
     expect(parseInlineMarkdown('<script>x</script>')).toBeNull();
     expect(parseInlineMarkdown('')).toBeNull();
@@ -444,7 +445,7 @@ describe('inlineRevealPlugin：写回边界——跨软换行、代码内字面�
     const { view } = mount('前 **第一行\n第二行** 后');
     const inner = findText(view, '第一行');
     caret(view, inner.from + 1);
-    expect(view.state.doc.textBetween(activeOf(view)!.from, activeOf(view)!.to, '\n')).toBe('**第一行\n第二行**');
+    expect(view.state.doc.textBetween(required(activeOf(view)).from, required(activeOf(view)).to, '\n')).toBe('**第一行\n第二行**');
     typeAtRevealEnd(view, 'x');
     caret(view, 1);
     expect(activeOf(view)).toBeNull();
@@ -457,7 +458,7 @@ describe('inlineRevealPlugin：写回边界——跨软换行、代码内字面�
     const { view } = mount('前 **重点** 后');
     const inner = findText(view, '重点');
     caret(view, inner.from + 1);
-    const active = activeOf(view)!;
+    const active = required(activeOf(view));
     view.dispatch(view.state.tr.delete(active.from, active.to));
     caret(view, 1);
     expect(activeOf(view)).toBeNull();
@@ -480,7 +481,7 @@ describe('inlineRevealPlugin：写回边界——跨软换行、代码内字面�
     const { view } = mount(`前 [维基](${href}) 后`);
     const inner = findText(view, '维基');
     caret(view, inner.from + 1);
-    expect(view.state.doc.textBetween(activeOf(view)!.from, activeOf(view)!.to, '\n')).toBe(`<a href="${href}">维基</a>`);
+    expect(view.state.doc.textBetween(required(activeOf(view)).from, required(activeOf(view)).to, '\n')).toBe(`<a href="${href}">维基</a>`);
     typeAtRevealEnd(view, 'x');
     caret(view, 1);
     expect(paragraphText(view)).toBe('前 维基x 后');
@@ -507,10 +508,10 @@ describe('inlineRevealPlugin：写回边界——跨软换行、代码内字面�
     const { view } = mount('前 **重点内容** 后');
     const inner = findText(view, '重点内容');
     caret(view, inner.from + 2);
-    expect(view.state.selection.head).toBe(activeOf(view)!.from + 2 + 2);
+    expect(view.state.selection.head).toBe(required(activeOf(view)).from + 2 + 2);
     caret(view, 1);
     caret(view, inner.from);
-    expect(view.state.selection.head).toBe(activeOf(view)!.from + 2);
+    expect(view.state.selection.head).toBe(required(activeOf(view)).from + 2);
   });
 });
 
@@ -534,7 +535,7 @@ describe('inlineRevealPlugin：伴随标记的可写性闸', () => {
     caret(view, inner.from + 1);
     const active = activeOf(view);
     expect(active).not.toBeNull();
-    expect(view.state.doc.textBetween(active!.from, active!.to, '\n')).toBe('**<u>重点</u>**');
+    expect(view.state.doc.textBetween(required(active).from, required(active).to, '\n')).toBe('**<u>重点</u>**');
     caret(view, 1); // 移到片段之前，触发收起（移到紧邻处会被同一事务再展开，见「片段边界」用例）
     expect(activeOf(view)).toBeNull();
     expect(view.state.doc.eq(doc)).toBe(true);
@@ -545,7 +546,7 @@ describe('inlineRevealPlugin：伴随标记的可写性闸', () => {
     const { view, doc } = mount('Inline `codeMark` and a [cardLinkText](https://example.com/card) here.\n\n```ts\nconst line = 1;\n```\n');
     const code = findText(view, 'codeMark');
     caret(view, code.to);
-    const activeCode = activeOf(view)!;
+    const activeCode = required(activeOf(view));
     view.dispatch(view.state.tr.insertText('PASTED', activeCode.to - 1));
     caret(view, 1);
     expect(serializeMarkdown(view.state.doc)).toContain('`codeMarkPASTED`');
@@ -556,7 +557,7 @@ describe('inlineRevealPlugin：伴随标记的可写性闸', () => {
 
     const link = findText(view, 'cardLinkText');
     caret(view, link.to);
-    const activeLink = activeOf(view)!;
+    const activeLink = required(activeOf(view));
     const labelEnd = activeLink.from + 1 + 'cardLinkText'.length;
     view.dispatch(view.state.tr.insertText('PASTED', labelEnd));
     caret(view, 1);

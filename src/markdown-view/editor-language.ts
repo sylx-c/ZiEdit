@@ -1,6 +1,6 @@
 import { Language, LanguageSupport } from '@codemirror/language';
 import { commonmarkLanguage, markdown } from '@codemirror/lang-markdown';
-import { MarkdownParser } from '@lezer/markdown';
+import type { MarkdownParser } from '@lezer/markdown';
 import { markdownSyntaxExtensions } from './extensions';
 
 // markdown() 的 parseCode 包装会在一次 advance 中遍历整树，无法被解析预算打断。

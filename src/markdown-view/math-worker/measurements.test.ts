@@ -7,7 +7,7 @@ import { MeasurementTable, environmentSignature, textKey, type MathMetrics } fro
 const metrics = (em: number, containerWidth: number): MathMetrics => ({ em, ex: em * 0.48, containerWidth, scale: 1, family: '' });
 
 const created: MeasurementTable[] = [];
-afterEach(() => { created.splice(0).forEach(table => table.dispose()); });
+afterEach(() => { created.splice(0).forEach(table => { table.dispose(); }); });
 
 function setup() {
   let signature = '13px|1280|serif';
@@ -56,10 +56,10 @@ describe('度量与宽度表', () => {
     await table.snapshot();
     const learned = await table.learn([{ text: '速度', variant: 'normal' }, { text: '😀', variant: 'normal' }]);
     expect(tex2svgPromise).toHaveBeenCalledTimes(2);
-    expect(tex2svgPromise.mock.calls[0]![0]).toBe('\\text{速度}');
+    expect(tex2svgPromise.mock.calls[0][0]).toBe('\\text{速度}');
     expect(measureTextNode).toHaveBeenCalledWith(expect.objectContaining({ textContent: '速度' }));
     // 度量跟着行间的那一组（字号 13、栏宽 800）
-    expect(tex2svgPromise.mock.calls[0]![1]).toMatchObject({ display: true, em: 13, containerWidth: 800 });
+    expect(tex2svgPromise.mock.calls[0][1]).toMatchObject({ display: true, em: 13, containerWidth: 800 });
     expect(learned.texts).toEqual({ [textKey('速度', 'normal')]: 1, [textKey('😀', 'normal')]: 1 });
     const version = learned.version;
     const repeat = await table.learn([{ text: '速度', variant: 'normal' }]);

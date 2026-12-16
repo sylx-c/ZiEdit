@@ -1,3 +1,7 @@
+import type { WorkbenchState } from './workbench-state';
+import type { DocumentSessionService } from './document-session-service';
+import type { ChromeService } from './chrome-service';
+import { isSourceView } from './view-capabilities';
 /**
  * 图床与图片入稿（ADR 016：应用出网的唯一例外——出网仅 s3PutObject / s3GetImage 两处注入；未启用时零入口零连接）。
  * 职责：贴图 / 拖图 / 右键上传三条触发链的公共执行体（判决 → 三选弹窗 → 上传或本地落盘 → 单事务入稿），
@@ -5,46 +9,29 @@
  * 依赖方向：app → image-ingest → common/ipc、markdown-view/imagehost；不 import 其它壳层模块，不直接写盘保存文档。
  * 由 app.ts 以工厂注入（ctx）：视图类、设置、文档会话、标签/当前视图等都是活绑定，本模块不保存文档状态。
  */
-import { fontRead, fileStat, imageWrite, zassetAllow, zassetUrl, s3GetImage, s3PutObject, type TabState, type Settings } from '../common/ipc';
+import { withWebviewBusy } from '../common/webview-idle';
+import { fontRead, fileStat, imageWrite, zassetAllow, zassetUrl, s3GetImage, s3PutObject, type TabState } from '../common/ipc';
 import { writeClipboardText } from '../common/clipboard';
 import type { EditorView } from '@codemirror/view';
 import type { ImageHostConfig, IngestPlan, trackImageTarget } from '../markdown-view/imagehost';
-import { publicBaseUrlProblem } from '../markdown-view/s3-presets';
+import { publicBaseUrlProblem } from '../markdown-view/s3-url';
 import { flash, overlayDialog, type OverlayMask } from './chrome';
 import { errorText, t as $t, tf as $tf } from '../common/i18n';
 import { dirOf, isRealFilePath } from '../common/paths';
 import type { EditorView as MarkdownEditorView } from 'prosemirror-view';
 import type { Node as MarkdownNode } from 'prosemirror-model';
 import { localImagePath, joinRelPath as resolveLocalPath, decodeLocalRef as decodeImageRef, uncHost } from '../markdown-view/local-image';
-import type { MarkdownSurface as MarkdownSurfaceT } from '../markdown-view/pm/view';
-import type { TextView as TextViewT } from '../text-view/view';
-import type { EditView as EditViewT } from '../text-view/edit';
-import type { CsvView as CsvViewT } from '../csv-view/table';
-import type { CompareView as CompareViewT } from '../compare-view/view';
-import type { ImageView as ImageViewT } from '../image-view/view';
-import type { PdfView } from '../pdf-view/view';
-import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
-import { DocumentSessionStore } from './document-session';
-import type { ViewMode } from '../common/mode';
 
 type ImagehostModule = typeof import('../markdown-view/imagehost');
 
 // ---- ctx 类型（依据 app.ts 的注入字面量生成，成员随拆分自动更新；改名/收窄请改 app.ts 的绑定）----
 export interface ImageIngestCtx {
-  EditView: import('./view-modules').ViewModules['EditView'];
-  activeTab: () => TabState | null;
+  readonly state: WorkbenchState;
+  readonly docs: DocumentSessionService;
+  readonly chrome: ChromeService;
   bytesToBase64: import('./view-modules').ViewModules['bytesToBase64'];
-  currentMarkdown: MarkdownSurfaceT | undefined;
-  currentView: TextViewT | EditViewT | CsvViewT | CompareViewT | ImageViewT | PdfView | RichDocxViewT | null;
-  documents: DocumentSessionStore;
   ensureImagehost: typeof import('./view-modules').ensureImagehost;
-  ihEnabled: () => boolean;
   mimeOfPath: import('./view-modules').ViewModules['mimeOfPath'];
-  modeOf: (tab: TabState) => ViewMode;
-  openImageHost: () => void;
-  renderStatus: () => void;
-  settings: Settings;
-  uploadActive: number;
 }
 // ---- ctx 类型结束 ----
 export function createImageIngest(ctx: ImageIngestCtx) {
@@ -58,7 +45,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
   };
   const ihCfg = async (): Promise<{ cfg: ImageHostConfig; missing: string[] }> => {
     const m: ImagehostModule = await ctx.ensureImagehost();
-    return m.imageHostConfigOf(ctx.settings as Record<string, unknown>);
+    return m.imageHostConfigOf(ctx.state.settings as Record<string, unknown>);
   };
   /** E6001 缺失字段名 → 本地化标签 */
   const IH_FIELD_KEYS: Record<string, string> = {
@@ -74,9 +61,9 @@ export function createImageIngest(ctx: ImageIngestCtx) {
   /** md 可编辑上下文判定（源码编辑面；草稿本地保存时提示先另存）。
    *  即时渲染（PM）面的贴图/拖图由内核的 onPasteImages / onDropImages 直接承接，不经壳层这条 CM 落点。 */
   function mdEditableContext(t: TabState | null): boolean {
-    if (ctx.settings.readOnlyMode || !t || t.route !== 'text' || t.language !== 'Markdown') return false;
-    const m = ctx.modeOf(t);
-    return (m === 'edit' || m === 'wysiwyg') && ctx.currentView instanceof ctx.EditView;
+    if (ctx.state.settings.readOnlyMode || !t || t.route !== 'text' || t.language !== 'Markdown') return false;
+    const m = ctx.state.modeOf(t);
+    return (m === 'edit' || m === 'wysiwyg') && isSourceView(ctx.state.currentView);
   }
   /** 贴图/拖图入稿判定：只有可编辑的源码面 / 即时渲染面承接——严格只读的渲染预览
    *  不再有「追加图片到文档末尾」的特例（只读下一切写路径被拒，
@@ -86,15 +73,15 @@ export function createImageIngest(ctx: ImageIngestCtx) {
   }
   /** 该标签的 CM6 源码视图（插入/改写落点；非激活或已切走返回 null） */
   function viewOfTab(t: TabState): EditorView | null {
-    if (ctx.activeTab()?.path !== t.path) return null;
-    if (ctx.currentView instanceof ctx.EditView) return ctx.currentView.view;
+    if (ctx.state.activeTab()?.path !== t.path) return null;
+    if (isSourceView(ctx.state.currentView)) return ctx.state.currentView.view;
     return null;
   }
   /** 光标处插入 Markdown 片段（三形态同一插入——单事务 userEvent 'input'，一步撤销；
    *  失焦兜底：URL 复制到剪贴板（异常表「URL 已得仍插入」的可达成口径） */
   function insertMdIntoTab(t: TabState, snippet: string, fallbackUrl: string, target: ReturnType<typeof trackImageTarget>): void {
     const view = viewOfTab(t);
-    if (ctx.settings.readOnlyMode) return;
+    if (ctx.state.settings.readOnlyMode) return;
     const range = target.range();
     target.dispose();
     if (!view || view !== target.view || !range) {
@@ -145,7 +132,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
     return new Promise(resolve => {
       const cancel = (): void => resolve(false);
       if (code === 'E6001' || code === 'E6002') {
-        uploadIssueDialog(msg, [[$t('ih.openSettings'), () => { cancel(); ctx.openImageHost(); }], [$t('common.cancel'), cancel]], cancel);
+        uploadIssueDialog(msg, [[$t('ih.openSettings'), () => { cancel(); ctx.chrome.openImageHost(); }], [$t('common.cancel'), cancel]], cancel);
       } else if (code === 'E6003') {
         uploadIssueDialog(msg, [[$t('common.ok'), cancel]], cancel);
       } else {
@@ -156,18 +143,18 @@ export function createImageIngest(ctx: ImageIngestCtx) {
   /** publicBaseUrl 未配置（上传前提示补全，不猜测端点公网形态） */
   function needBaseUrlDialog(): void {
     uploadIssueDialog($t('ih.needBaseUrl'), [
-      [$t('ih.openSettings'), () => ctx.openImageHost()],
+      [$t('ih.openSettings'), () => ctx.chrome.openImageHost()],
       [$t('common.cancel'), () => void 0],
     ]);
   }
   /** 上传核心：配置闸（E6001/基址提示）→ 「上传中…」→ uploader（去重/队列在彼处） */
   async function uploadForUrl(bytes: Uint8Array, mime: string, name: string): Promise<string | null> {
-    if (ctx.settings.readOnlyMode) return null;
+    if (ctx.state.settings.readOnlyMode) return null;
     const { cfg, missing } = await ihCfg();
     if (missing.length > 0) {
       uploadIssueDialog(
         $tf('ih.E6001', missing.map(k => $t(IH_FIELD_KEYS[k] ?? 'set.ihEndpoint')).join('、')),
-        [[$t('ih.openSettings'), () => ctx.openImageHost()], [$t('common.cancel'), () => void 0]]
+        [[$t('ih.openSettings'), () => ctx.chrome.openImageHost()], [$t('common.cancel'), () => void 0]]
       );
       return null;
     }
@@ -176,11 +163,11 @@ export function createImageIngest(ctx: ImageIngestCtx) {
       return null;
     }
     for (;;) {
-      ctx.uploadActive++;
-      ctx.renderStatus();
+      ctx.state.uploadActive++;
+      ctx.chrome.renderStatus();
       let failure: string;
       try {
-        return (await uploader.upload(bytes, mime, name, cfg)).url;
+        return (await withWebviewBusy(() => uploader.upload(bytes, mime, name, cfg))).url;
       } catch (err) {
         // 上传器在本地拒绝时抛的是带错误码的 UploadError（消息里不含码）：把码带进文案，
         // 错误对话框才能按码分类（否则一律当成网络错误，给出无意义的「重试」）
@@ -189,8 +176,8 @@ export function createImageIngest(ctx: ImageIngestCtx) {
           ? `${code}: ${err instanceof Error ? err.message : String(err)}`
           : err instanceof Error ? err.message : String(err);
       } finally {
-        ctx.uploadActive--;
-        ctx.renderStatus();
+        ctx.state.uploadActive--;
+        ctx.chrome.renderStatus();
       }
       if (!await uploadErrorDialog(failure)) return null;
     }
@@ -198,7 +185,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
   /** 「保存为本地文件」分支：落文档同级 `./assets/` 子目录（内容哈希命名，冲突加 -N），插入相对引用 `assets/...`；
    *  草稿无磁盘路径→存应用默认图片目录（config_dir/pasted-images），插入绝对路径（首次保存为 .md 时自动搬入 `./assets/`）。 */
   async function saveLocalImage(t: TabState, bytes: Uint8Array, name: string, mime: string): Promise<{ snippet: string; url: string } | null> {
-    if (ctx.settings.readOnlyMode) return null;
+    if (ctx.state.settings.readOnlyMode) return null;
     const m: ImagehostModule = await ctx.ensureImagehost();
     const stem = m.sanitizeName(name);
     const filename = await m.localImageName(bytes, mime);
@@ -219,7 +206,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
       rel = filename.replace(/\.[^.]+$/, `-${i}$&`);
     }
     try {
-      if (ctx.settings.readOnlyMode) return null;
+      if (ctx.state.settings.readOnlyMode) return null;
       await imageWrite(`${dir}/${rel}`, ctx.bytesToBase64(bytes));
       if (isDraft) await zassetAllow(dir).catch(() => {});
     } catch (err) {
@@ -243,17 +230,17 @@ export function createImageIngest(ctx: ImageIngestCtx) {
     sources: Array<{ bytes: Uint8Array; mime: string; name: string }>,
     requestedPos?: number,
   ): Promise<void> {
-    const kernel = ctx.currentMarkdown?.path === t.path ? ctx.currentMarkdown.kernel : undefined;
-    if (!kernel || kernel.view !== view || !kernel.editable || ctx.settings.readOnlyMode || !sources.length) return;
+    const kernel = ctx.state.currentMarkdown?.path === t.path ? ctx.state.currentMarkdown.kernel : undefined;
+    if (!kernel || kernel.view !== view || !kernel.editable || ctx.state.settings.readOnlyMode || !sources.length) return;
     const revision = kernel.revision;
-    const session = ctx.documents.get(t.path);
+    const session = ctx.docs.store.get(t.path);
     if (!session) return;
     const from = requestedPos ?? view.state.selection.from;
     const to = requestedPos ?? view.state.selection.to;
     const m: ImagehostModule = await ctx.ensureImagehost();
     const plan: IngestPlan = m.imageIngestPlan({
-      enabled: m.imageHostEnabled(ctx.settings as Record<string, unknown>),
-      pasteAction: ctx.settings.pasteImageAction,
+      enabled: m.imageHostEnabled(ctx.state.settings as Record<string, unknown>),
+      pasteAction: ctx.state.settings.pasteImageAction,
     });
     const action = plan === 'ask' ? await askImageIngest() : plan;
     if (action !== 'upload' && action !== 'local') return;
@@ -270,8 +257,8 @@ export function createImageIngest(ctx: ImageIngestCtx) {
       }
     }
     if (!images.length) return;
-    if (ctx.currentMarkdown?.kernel !== kernel || kernel.view !== view || !kernel.editable ||
-        kernel.revision !== revision || !ctx.documents.isCurrent(session)) {
+    if (ctx.state.currentMarkdown?.kernel !== kernel || kernel.view !== view || !kernel.editable ||
+        kernel.revision !== revision || !ctx.docs.store.isCurrent(session)) {
       // 结果已经到手（上传成功 / 文件已落盘），只是这里不再适合落笔（见上）。静默丢弃会让用户
       // 以为粘贴失败、再去传一遍：与源码面落点失效的兜底同口径——地址进剪贴板，并如实说明未插入。
       if (action === 'upload') {
@@ -302,11 +289,11 @@ export function createImageIngest(ctx: ImageIngestCtx) {
     if (/^(?:data:|asset:|zasset:)/i.test(src)) return src;
     if (/^https?:/i.test(src)) {
       // 未启用图床（或未配置公网基址）时零模块加载：外链图沿用既有放行口径。
-      if (ctx.settings.imageHostEnabled !== true || !ctx.settings.publicBaseUrl) return src;
+      if (ctx.state.settings.imageHostEnabled !== true || !ctx.state.settings.publicBaseUrl) return src;
       // 自有图床图必须经受限通道取回并写入本地磁盘缓存（断网可读）；失败按加载失败占位，不再直接放行 WebView 出网。
       return ctx.ensureImagehost().then(m => {
-        if (!m.isOwnedImageHostUrl(src, ctx.settings)) return src;
-        const { cfg } = m.imageHostConfigOf(ctx.settings as Record<string, unknown>);
+        if (!m.isOwnedImageHostUrl(src, ctx.state.settings)) return src;
+        const { cfg } = m.imageHostConfigOf(ctx.state.settings as Record<string, unknown>);
         return m.fetchRemoteDataUrl(src, cfg.publicBaseUrl, s3GetImage).catch(() => null);
       });
     }
@@ -344,15 +331,15 @@ export function createImageIngest(ctx: ImageIngestCtx) {
     load: () => Promise<Array<{ bytes: Uint8Array; mime: string; name: string }>>
   ): Promise<void> {
     const view = viewOfTab(t);
-    if (!view || ctx.settings.readOnlyMode) return;
+    if (!view || ctx.state.settings.readOnlyMode) return;
     const sel = view.state.selection.main;
     let target: ReturnType<typeof trackImageTarget> | undefined;
     try {
       const m: ImagehostModule = await ctx.ensureImagehost();
       target = m.trackImageTarget(view, sel.from, sel.to);
       const plan: IngestPlan = m.imageIngestPlan({
-        enabled: m.imageHostEnabled(ctx.settings as Record<string, unknown>),
-        pasteAction: ctx.settings.pasteImageAction,
+        enabled: m.imageHostEnabled(ctx.state.settings as Record<string, unknown>),
+        pasteAction: ctx.state.settings.pasteImageAction,
       });
       const action = plan === 'ask' ? await askImageIngest() : plan;
       if (action !== 'upload' && action !== 'local') return;
@@ -366,7 +353,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
       const snippets: string[] = [];
       const urls: string[] = [];
       for (const s of srcs) {
-        if (ctx.settings.readOnlyMode) return;
+        if (ctx.state.settings.readOnlyMode) return;
         if (action === 'upload') {
           const url = await uploadForUrl(s.bytes, s.mime, s.name);
           if (url) { snippets.push(m.imageMarkdown(m.sanitizeName(s.name), url)); urls.push(url); }
@@ -408,7 +395,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
         });
         row.appendChild(b);
       };
-      if (ctx.ihEnabled()) mk($t('ih.upload'), true, 'upload');
+      if (ctx.docs.ihEnabled()) mk($t('ih.upload'), true, 'upload');
       mk($t('ih.local'), false, 'local');
       mk($t('common.cancel'), false, null);
       body.append(p, row);
@@ -418,7 +405,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
   }
   /** 触发③公共上传体：读本地文件 → 上传 → 公开 URL（null=失败/取消，不改文档） */
   async function uploadLocalRef(t: TabState, ref: string): Promise<string | null> {
-    if (ctx.settings.readOnlyMode) return null;
+    if (ctx.state.settings.readOnlyMode) return null;
     if (!isRealFilePath(t.path)) return null;
     const m: ImagehostModule = await ctx.ensureImagehost();
     // 本地引用 → 绝对路径（Windows 盘符 / POSIX 根之外的都按文档目录拼 joinRelPath 同口径）
@@ -463,23 +450,6 @@ export function createImageIngest(ctx: ImageIngestCtx) {
       view.dispatch({ changes: { ...range, insert: url }, userEvent: 'input' });
     } finally { target?.dispose(); }
   }
-  /** 源码态光标处本地图片引用：光标行与前一行内 ![…](url)，光标落 URL 段内才算 */
-  function localImageRefAt(view: EditorView): { ref: string; from: number } | null {
-    const pos = view.state.selection.main.head;
-    const line = view.state.doc.lineAt(pos);
-    const lines = [line.number > 1 ? view.state.doc.line(line.number - 1) : null, line];
-    for (const l of lines) {
-      if (!l) continue;
-      for (const m of l.text.matchAll(/!\[[^\]]*\]\(\s*(<[^<>]*>|[^()\s]+)(?:\s+("[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g)) {
-        const urlRaw = m[1]!;
-        const ref = urlRaw.startsWith('<') ? urlRaw.slice(1, -1) : urlRaw;
-        const urlFrom = l.from + (m.index ?? 0) + m[0].indexOf(urlRaw);
-        if (!ref || /^(https?:|data:|asset:|blob:|\/\/)/i.test(ref)) continue;
-        if (pos >= urlFrom && pos <= urlFrom + urlRaw.length) return { ref, from: urlFrom };
-      }
-    }
-    return null;
-  }
   /** RGBA 位图 → PNG bytes（Tauri clipboard 返回 RGBA，需转 PNG 才能作为图片文件保存）。局部名用 g2d，不遮蔽注入的 ctx */
   async function rgbaToPng(rgba: Uint8Array, width: number, height: number): Promise<Uint8Array | null> {
     try {
@@ -499,17 +469,23 @@ export function createImageIngest(ctx: ImageIngestCtx) {
    *  判定基于 mdImageIngestContext：渲染预览形态拖入同样入稿 */
   function dropImagesIntoMd(paths: string[]): boolean {
     if (paths.length === 0) return false;
-    const t = ctx.activeTab();
-    if (!t || !paths.every(path => ctx.mimeOfPath(path))) return false;
-    const pmView = ctx.currentMarkdown?.path === t.path && ctx.currentMarkdown.kernel.editable
-      ? ctx.currentMarkdown.kernel.view : undefined;
+    const t = ctx.state.activeTab();
+    if (!t) return false;
+    const images: Array<{ path: string; mime: string }> = [];
+    for (const path of paths) {
+      const mime = ctx.mimeOfPath(path);
+      if (!mime) return false;
+      images.push({ path, mime });
+    }
+    const pmView = ctx.state.currentMarkdown?.path === t.path && ctx.state.currentMarkdown.kernel.editable
+      ? ctx.state.currentMarkdown.kernel.view : undefined;
     if (pmView) {
       void (async () => {
-        const sources = await Promise.all(paths.map(async path => {
+        const sources = await Promise.all(images.map(async ({ path, mime }) => {
           const base64 = await fontRead(path);
           return {
             bytes: Uint8Array.from(atob(base64), char => char.charCodeAt(0)),
-            mime: ctx.mimeOfPath(path)!, name: path.split(/[\\/]/).pop() ?? 'image',
+            mime, name: path.split(/[\\/]/).pop() ?? 'image',
           };
         }));
         await ingestPmImageSources(t, pmView, sources);
@@ -519,11 +495,11 @@ export function createImageIngest(ctx: ImageIngestCtx) {
     if (!mdImageIngestContext(t)) return false;
     void ingestImageBytes(t, async () => {
       const out: Array<{ bytes: Uint8Array; mime: string; name: string }> = [];
-      for (const p of paths) {
+      for (const { path: p, mime } of images) {
         const b64 = await fontRead(p); // 32MB 读上限；>20MB 由上传分支 E6003 前置拒绝
         out.push({
           bytes: Uint8Array.from(atob(b64), c => c.charCodeAt(0)),
-          mime: ctx.mimeOfPath(p)!,
+          mime,
           name: p.split(/[\\/]/).pop() ?? 'image',
         });
       }
@@ -547,6 +523,6 @@ export function createImageIngest(ctx: ImageIngestCtx) {
     mdEditableContext, mdImageIngestContext, viewOfTab, insertMdIntoTab, uploadIssueDialog,
     uploadErrorMsg, uploadErrorDialog, needBaseUrlDialog, uploadForUrl, saveLocalImage, ingestPmImageSources,
     pmLocalPath, resolvePmImageDisplay, readPmImageSource, getImageDir, ingestImageBytes, askImageIngest,
-    uploadLocalRef, rewriteLocalRef, localImageRefAt, rgbaToPng, dropImagesIntoMd, hideDropOverlay, showDropOverlay,
+    uploadLocalRef, rewriteLocalRef, rgbaToPng, dropImagesIntoMd, hideDropOverlay, showDropOverlay,
   };
 }

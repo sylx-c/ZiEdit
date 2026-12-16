@@ -3,6 +3,7 @@
 // 每一项都落到「界面上的动作 → 文档 → 写回的 Markdown」这条链上，并保证没有改动的文档一字不差地写回。
 // 覆盖：目录、任务列表、表格（对齐 / 移动 / 增删）、提示块、脚注双向跳转、可编辑的 Front Matter、
 // 公式与图表的实时预览、输入规则、智能粘贴、安全的高格式复制、专注 / 打字机模式、字数统计弹层、往返保真。
+import { required } from './required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Node as PMNode } from 'prosemirror-model';
 import { TextSelection, type EditorState } from 'prosemirror-state';
@@ -22,8 +23,8 @@ vi.mock('../src/markdown-view/render-service', async importOriginal => {
     cachedRender: () => undefined,
     requestRender: vi.fn(async (block: { kind: string; source: string }) => {
       if (/\\error/.test(block.source)) return { error: `syntax error in ${block.kind}` };
-      const escape = (text: string): string => text.replace(/[&<>]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[char]!));
-      return { html: `<div class="fake-render" data-kind="${block.kind}">${escape(block.source)}</div>` };
+      const escapeMarkup = (text: string): string => text.replace(/[&<>]/g, char => (required({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[char])));
+      return { html: `<div class="fake-render" data-kind="${block.kind}">${escapeMarkup(block.source)}</div>` };
     }),
   };
 });
@@ -51,7 +52,7 @@ function mount(source: string, mode: 'md' | 'wysiwyg' = 'wysiwyg') {
   const kernel = createMarkdownKernel({ mode, source });
   const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
   mounted.push({ surface });
-  const view = kernel.view!;
+  const view = required(kernel.view);
   return { host, kernel, surface, view };
 }
 type Doc = EditorState['doc'];
@@ -104,7 +105,7 @@ const click = (target: Element, init: MouseEventInit = {}): MouseEvent => {
 const q = <T extends Element = HTMLElement>(root: ParentNode, selector: string): T => {
   const found = root.querySelector<T>(selector);
   expect(found, `应有 ${selector}`).not.toBeNull();
-  return found!;
+  return required(found);
 };
 
 // ── 目录 ──
@@ -119,22 +120,22 @@ describe('目录 [TOC]', () => {
     expect(links.map(link => link.textContent)).toEqual(['一', '一点一', '很深', '一点二', '二']);
     // 层级：一级标题是根列表的直接子项；二级挂在「一」之下；跳级的三级只比上一条深一级
     expect([...toc.querySelectorAll<HTMLLIElement>(':scope > ul.md-toc-list > li')].map(item => item.dataset.level)).toEqual(['1', '1']);
-    expect(links[1]!.closest('li')!.closest('ul')!.closest('li')!.querySelector(':scope > .md-toc-link')!.textContent).toBe('一');
-    expect(links[2]!.closest('ul')!.closest('li')!.querySelector(':scope > .md-toc-link')!.textContent).toBe('一点一');
-    expect(links[2]!.closest('li')!.dataset.level).toBe('3');
+    expect(required(required(required(required(required(links[1]).closest('li')).closest('ul')).closest('li')).querySelector(':scope > .md-toc-link')).textContent).toBe('一');
+    expect(required(required(required(required(links[2]).closest('ul')).closest('li')).querySelector(':scope > .md-toc-link')).textContent).toBe('一点一');
+    expect(required(required(links[2]).closest('li')).dataset.level).toBe('3');
     // 目录自己不是可编辑内容：读屏名称齐全
     expect(toc.getAttribute('aria-label')).toBe(t('md.toc'));
     expect(toc.contentEditable).toBe('false');
     expect(kernel.getMarkdown()).toBe(source);
 
     scrollIntoView.mockClear();
-    click(links[3]!); // 「一点二」
+    click(links[3]); // 「一点二」
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     const { pos } = nodeAt(view.state.doc, 'heading', 3);
     expect(scrollIntoView.mock.instances[0]).toBe(view.nodeDOM(pos));
     expect(view.state.selection.from).toBeGreaterThan(pos);
     expect(view.state.selection.from).toBeLessThanOrEqual(pos + nodeAt(view.state.doc, 'heading', 3).node.nodeSize);
-    click(links[0]!);
+    click(links[0]);
     expect(view.state.selection.from).toBe(nodeAt(view.state.doc, 'heading', 0).pos + 1);
   });
 
@@ -180,13 +181,13 @@ describe('任务列表', () => {
     expect(items.map(item => item.dataset.task)).toEqual(['unchecked', 'checked']);
     const boxes = items.map(item => q<HTMLInputElement>(item, 'input.md-task-check'));
     expect(boxes.map(box => box.checked)).toEqual([false, true]);
-    expect(boxes[0]!.disabled).toBe(false);
-    expect(items[1]!.querySelector('.md-task-body')!.textContent).toBe('做饭'); // 项内正文照旧可编辑
-    click(boxes[0]!);
-    expect(boxes[0]!.checked).toBe(true);
-    expect(items[0]!.dataset.task).toBe('checked');
+    expect(boxes[0].disabled).toBe(false);
+    expect(required(required(items[1]).querySelector('.md-task-body')).textContent).toBe('做饭'); // 项内正文照旧可编辑
+    click(boxes[0]);
+    expect(boxes[0].checked).toBe(true);
+    expect(items[0].dataset.task).toBe('checked');
     expect(kernel.getMarkdown()).toBe('- [x] 买菜\n- [x] 做饭\n- 普通项');
-    click(boxes[1]!);
+    click(boxes[1]);
     expect(kernel.getMarkdown()).toBe('- [x] 买菜\n- [ ] 做饭\n- 普通项');
     // 两次点击是两个撤销步
     view.focus();
@@ -197,7 +198,7 @@ describe('任务列表', () => {
     press(view, 'y', { ctrlKey: true });
     expect(kernel.getMarkdown()).toBe('- [x] 买菜\n- [x] 做饭\n- 普通项');
     // 读屏名称是任务文字
-    expect(boxes[1]!.getAttribute('aria-label')).toBe('做饭');
+    expect(boxes[1].getAttribute('aria-label')).toBe('做饭');
   });
 
   it('渲染预览里复选框禁用（只读面不改文档）；切到即时渲染后同一个复选框变为可用', () => {
@@ -229,7 +230,7 @@ describe('表格：对齐、移动、增删与复制（右键菜单的动作经�
   /** 把光标放进第 row 行（含表头行）、第 col 列的单元格里。 */
   function caretInCell(view: EditorView, row: number, col: number): HTMLElement {
     const { pos } = nodeAt(view.state.doc, 'table');
-    const table = view.state.doc.nodeAt(pos)!;
+    const table = required(view.state.doc.nodeAt(pos));
     const cell = table.child(row).child(col);
     let offset = pos + 1;
     for (let r = 0; r < row; r++) offset += table.child(r).nodeSize;
@@ -238,7 +239,7 @@ describe('表格：对齐、移动、增删与复制（右键菜单的动作经�
     view.focus();
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, offset + 2))); // +1 进单元格，+1 进段落
     expect(view.state.selection.$from.parent.textContent).toBe(cell.textContent);
-    return view.nodeDOM(offset)! as HTMLElement;
+    return required(view.nodeDOM(offset)) as HTMLElement;
   }
 
   it('落点判别：单元格内 → inTable 与该列的对齐方式；表格外 → 不是表格', () => {
@@ -247,25 +248,25 @@ describe('表格：对齐、移动、增删与复制（右键菜单的动作经�
     const place = (container: Element): void => {
       const range = document.createRange();
       range.selectNodeContents(container.tagName === 'P' ? container : q(container, 'p'));
-      const selection = window.getSelection()!;
+      const selection = required(window.getSelection());
       selection.removeAllRanges();
       selection.addRange(range);
     };
     const cells = [...host.querySelectorAll('table tr:nth-child(2) > *')];
-    place(cells[1]!);
-    const hit = surface.contextHitAt(0, 0, cells[1]!);
+    place(cells[1]);
+    const hit = surface.contextHitAt(0, 0, cells[1]);
     expect(hit).toMatchObject({ mode: 'md', inTable: true, tableAlign: 'right', codeBlock: null, image: null, link: null });
     expect(hit.hasSelection).toBe(true); // 判别时读屏上的选区（复制类动作据此决定可用）
-    place(cells[2]!);
-    expect(surface.contextHitAt(0, 0, cells[2]!).tableAlign).toBeNull(); // 「丙」列没有指定对齐
-    place([...host.querySelectorAll('p')].at(-1)!); // 表格之后的那一段
+    place(cells[2]);
+    expect(surface.contextHitAt(0, 0, cells[2]).tableAlign).toBeNull(); // 「丙」列没有指定对齐
+    place(required([...host.querySelectorAll('p')].at(-1))); // 表格之后的那一段
     expect(surface.contextHitAt(0, 0).inTable).toBe(false);
-    window.getSelection()!.removeAllRanges();
+    required(window.getSelection()).removeAllRanges();
   });
 
   it('列对齐写回分隔行；插行插列、移动行列、删行删列删表都落进 Markdown', () => {
     const { surface } = mount(source);
-    const view = surface.kernel.view!;
+    const view = required(surface.kernel.view);
     const md = (): string => surface.kernel.getMarkdown();
     const head = '| 甲 | 乙 | 丙 |\n| --- | ---: | --- |\n';
     // 移动行列之后光标仍停在原来的那一格内容上（选区跟着内容走）
@@ -331,7 +332,7 @@ describe('表格：对齐、移动、增删与复制（右键菜单的动作经�
     setClipboardWriteSink(async text => { copied.push(text); return true; });
     try {
       const editable = mount(source);
-      const cell = caretInCell(editable.kernel.view!, 0, 0);
+      const cell = caretInCell(required(editable.kernel.view), 0, 0);
       expect(editable.surface.contextHitAt(0, 0, cell).inTable).toBe(true);
       expect(await editable.surface.execContextAction('copyTable')).toBe(true);
       expect(copied).toEqual([source]);
@@ -340,7 +341,7 @@ describe('表格：对齐、移动、增删与复制（右键菜单的动作经�
       const firstCell = q(preview.host, 'table td, table th');
       const range = document.createRange();
       range.selectNodeContents(q(firstCell, 'p'));
-      const selection = window.getSelection()!;
+      const selection = required(window.getSelection());
       selection.removeAllRanges();
       selection.addRange(range);
       expect(preview.surface.contextHitAt(0, 0, firstCell).inTable).toBe(true);
@@ -369,7 +370,7 @@ describe('提示块（Callout）', () => {
     expect(glyph.namespaceURI).toBe('http://www.w3.org/2000/svg'); // 线条必须画在 SVG 命名空间里才渲染得出来
     expect(glyph.getAttribute('viewBox')).toBe('0 0 16 16');
     expect(glyph.firstElementChild).not.toBeNull();
-    expect(glyph.querySelector('path, circle')!.namespaceURI).toBe('http://www.w3.org/2000/svg');
+    expect(required(glyph.querySelector('path, circle')).namespaceURI).toBe('http://www.w3.org/2000/svg');
     expect(q(callout, '.md-callout-title').contentEditable).toBe('false'); // 标题行不进文档内容
     expect(q(callout, '.md-callout-body').textContent).toContain('注意事项');
     expect(kernel.getMarkdown()).toBe(source);
@@ -377,7 +378,7 @@ describe('提示块（Callout）', () => {
 
   it('五种类型两两互转：换类型只重画标题与配色，正文区的 DOM 不重建', () => {
     const { host, surface } = mount('> [!NOTE]\n> 内容');
-    const view = surface.kernel.view!;
+    const view = required(surface.kernel.view);
     const callout = q(host, 'blockquote.md-callout');
     const body = q(callout, '.md-callout-body');
     caretIn(view, 'callout');
@@ -392,7 +393,7 @@ describe('提示块（Callout）', () => {
 
   it('普通段落 → 提示块 →（再按同类型）回到普通段落；引用 → 指定类型的提示块', () => {
     const { surface } = mount('一段正文\n\n> 引用');
-    const view = surface.kernel.view!;
+    const view = required(surface.kernel.view);
     caretIn(view, 'paragraph', 0);
     expect(surface.execContextAction({ format: 'callout:TIP' })).toBe(true);
     expect(surface.kernel.getMarkdown()).toBe('> [!TIP]\n> 一段正文\n\n> 引用');
@@ -439,18 +440,18 @@ describe('脚注：引用与定义双向跳转', () => {
     const refPos = nodeAt(view.state.doc, 'footnote_ref', 1).pos;
     const defPos = nodeAt(view.state.doc, 'footnote_def', 1).pos;
     scrollIntoView.mockClear();
-    click(refs[1]!);
+    click(refs[1]);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(scrollIntoView.mock.instances[0]).toBe(view.nodeDOM(defPos)); // 引用 → 同标签的定义
     expect(view.state.selection.from).toBe(selectionBefore); // 按下不夺焦：正文选区原样
     scrollIntoView.mockClear();
-    click(backs[1]!);
+    click(backs[1]);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(scrollIntoView.mock.instances[0]).toBe(view.nodeDOM(refPos)); // 返回标记 → 正文里的引用
     // 键盘：焦点在引用上按回车 / 空格同样跳转
     scrollIntoView.mockClear();
     const keydown = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
-    refs[0]!.dispatchEvent(keydown);
+    refs[0].dispatchEvent(keydown);
     expect(keydown.defaultPrevented).toBe(true);
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
     expect(scrollIntoView.mock.instances[0]).toBe(view.nodeDOM(nodeAt(view.state.doc, 'footnote_def', 0).pos));
@@ -561,12 +562,12 @@ describe('公式与图表：编辑源码时预览实时更新，出错有提示'
     expect(document.activeElement).toBe(textarea);
     expect(textarea.value).toBe('x^2 + y^2 = z^2');
     expect(preview.hidden).toBe(false); // 编辑期间预览留在源码框下面
-    expect(math.querySelector('.md-render-source')!.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(required(math.querySelector('.md-render-source')).compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     edit(textarea, 'a^2 + b^2 = c^2');
     expect(nodeAt(view.state.doc, 'math_block').node.attrs.source).toBe('a^2 + b^2 = c^2'); // 源码同步进文档
     expect(preview.querySelector('.fake-render')?.textContent).toBe('x^2 + y^2 = z^2'); // 防抖窗口内还是上一版成图
     await vi.waitFor(() => expect(preview.querySelector('.fake-render')?.textContent).toBe('a^2 + b^2 = c^2'));
-    expect(math.querySelector('.md-render-issue')!.hasAttribute('hidden')).toBe(true);
+    expect(required(math.querySelector('.md-render-issue')).hasAttribute('hidden')).toBe(true);
     textarea.dispatchEvent(new FocusEvent('blur', { relatedTarget: null }));
     expect(math.classList.contains('is-editing')).toBe(false);
     expect(textarea.hidden).toBe(true);
@@ -697,7 +698,7 @@ describe('输入规则', () => {
       type(view, `${delimiter}字${delimiter}`);
       const paragraph = nodeAt(view.state.doc, 'paragraph').node;
       expect(paragraph.textContent, delimiter).toBe('字');
-      expect(paragraph.firstChild!.marks.map(item => item.type.name), delimiter).toContain(mark);
+      expect(required(paragraph.firstChild).marks.map(item => item.type.name), delimiter).toContain(mark);
     }
     const sub = mount(''); type(sub.view, 'H~2~O');
     expect(nodeAt(sub.view.state.doc, 'paragraph').node.child(1).marks.map(mark => mark.type.name)).toContain('subscript');
@@ -705,18 +706,18 @@ describe('输入规则', () => {
     const sup = mount(''); type(sup.view, 'x^2^');
     expect(nodeAt(sup.view.state.doc, 'paragraph').node.child(1).marks.map(mark => mark.type.name)).toContain('superscript');
     const code = mount(''); type(code.view, '`码`');
-    expect(nodeAt(code.view.state.doc, 'paragraph').node.firstChild!.marks.map(mark => mark.type.name)).toContain('code');
+    expect(required(nodeAt(code.view.state.doc, 'paragraph').node.firstChild).marks.map(mark => mark.type.name)).toContain('code');
     const math = mount(''); type(math.view, '行内 $a+b$ 公式');
     expect(nodeAt(math.view.state.doc, 'math_inline').node.attrs.source).toBe('a+b');
     expect(math.view.state.doc.textContent).toBe('行内  公式'); // 公式前后的空格各留一个
     const link = mount(''); type(link.view, '[文字](https://example.com/a)');
-    const linkText = nodeAt(link.view.state.doc, 'paragraph').node.firstChild!;
+    const linkText = required(nodeAt(link.view.state.doc, 'paragraph').node.firstChild);
     expect(linkText.text).toBe('文字');
     expect(linkText.marks.find(mark => mark.type.name === 'link')?.attrs.href).toBe('https://example.com/a');
     const image = mount(''); type(image.view, '![替代](./images/a.png)');
     expect(nodeAt(image.view.state.doc, 'image').node.attrs).toMatchObject({ src: './images/a.png', alt: '替代' });
     const titled = mount(''); type(titled.view, '[文字](https://example.com "标题")');
-    expect(nodeAt(titled.view.state.doc, 'paragraph').node.firstChild!.marks.find(mark => mark.type.name === 'link')?.attrs.title).toBe('标题');
+    expect(required(nodeAt(titled.view.state.doc, 'paragraph').node.firstChild).marks.find(mark => mark.type.name === 'link')?.attrs.title).toBe('标题');
   });
 
   it('下划线系的定界符不拆词：file_name_ 这类标识符在输入途中不会被改成斜体', () => {
@@ -823,7 +824,7 @@ describe('智能粘贴', () => {
     view.focus();
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 4))); // 选中「去这里」
     paste(view, { text: 'https://example.com/page' });
-    const text = nodeAt(view.state.doc, 'paragraph').node.firstChild!;
+    const text = required(nodeAt(view.state.doc, 'paragraph').node.firstChild);
     expect(text.text).toBe('去这里');
     expect(text.marks.find(mark => mark.type.name === 'link')?.attrs.href).toBe('https://example.com/page');
     const readonly = mount('原文', 'md');
@@ -864,7 +865,7 @@ describe('复制为 HTML：给富文本目标保留格式，且永远是安全�
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 3)));
       expect(await surface.copyAsHtml()).toBe(true);
       expect(writeHtml).toHaveBeenCalledTimes(1);
-      const [html, plain] = vi.mocked(writeHtml).mock.calls[0]!;
+      const [html, plain] = vi.mocked(writeHtml).mock.calls[0];
       expect(html).toContain('<h1>标题</h1>');
       // 「复制为 HTML」的纯文本回退就是 HTML 源码本身：贴进纯文本目标得到的仍是用户要的 HTML
       expect(plain).toBe(html);
@@ -872,13 +873,13 @@ describe('复制为 HTML：给富文本目标保留格式，且永远是安全�
       // 选中段落开头的「粗体」（标题占 0–3，段落开标记在 4，文字从 5 起）
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 5, 7)));
       expect(await surface.execContextAction('copy')).toBe(true); // 「复制」同样带 HTML
-      expect(vi.mocked(writeHtml).mock.calls[0]![0]).toContain('<strong>粗体</strong>');
-      expect(vi.mocked(writeHtml).mock.calls[0]![1]).toBe('粗体');
+      expect(vi.mocked(writeHtml).mock.calls[0][0]).toContain('<strong>粗体</strong>');
+      expect(vi.mocked(writeHtml).mock.calls[0][1]).toBe('粗体');
       vi.mocked(writeText).mockClear();
       expect(await surface.copyAsMarkdown()).toBe(true); // 「复制为 Markdown」走纯文本通道
-      expect(vi.mocked(writeText).mock.calls.at(-1)![0]).toBe('**粗体**');
+      expect(required(vi.mocked(writeText).mock.calls.at(-1))[0]).toBe('**粗体**');
       expect(await surface.copyAsPlainText()).toBe(true);
-      expect(vi.mocked(writeText).mock.calls.at(-1)![0]).toBe('粗体');
+      expect(required(vi.mocked(writeText).mock.calls.at(-1))[0]).toBe('粗体');
     } finally { delete internals.__TAURI_INTERNALS__; }
   });
 });
@@ -925,6 +926,36 @@ describe('专注模式与打字机模式', () => {
     expect([...host.querySelectorAll('.md-focus-active')].map(el => el.textContent)).toEqual(['标题']);
   });
 
+  it('预览挂载时不量写作留白，首次开启时才从应用样式后的实际值计算位移', () => {
+    const computed = window.getComputedStyle;
+    const pads: string[] = [];
+    const measure = vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
+      const style = computed(el, pseudo);
+      if (!el.classList.contains('ProseMirror')) return style;
+      return new Proxy(style, {
+        get(target, prop) {
+          if (prop !== 'paddingTop') return Reflect.get(target, prop);
+          const value = el.classList.contains('md-typewriter') ? '360px' : el.classList.contains('md-prose') ? '32px' : '0px';
+          pads.push(value);
+          return value;
+        },
+      });
+    });
+    try {
+      const { host, surface, kernel } = mount(source, 'md');
+      expect(pads).toEqual([]);
+      kernel.setMode('wysiwyg');
+      const scroller = required(host.querySelector<HTMLElement>('.md-pm-scroll'));
+      Object.defineProperty(scroller, 'scrollHeight', { value: 2400, configurable: true });
+      Object.defineProperty(scroller, 'clientHeight', { value: 600, configurable: true });
+      scroller.scrollTop = 200;
+      surface.setTypewriterMode(true);
+      expect(scroller.scrollTop).toBe(528);
+      surface.setTypewriterMode(false);
+      expect(scroller.scrollTop).toBe(200);
+    } finally { measure.mockRestore(); }
+  });
+
   it('打字机模式：开启后编辑把光标行送到视口中部，关闭后不再滚；同样只对可编辑形态生效', async () => {
     const { surface, view, kernel, host } = mount(source);
     const scroller = host.querySelector<HTMLElement>('.md-pm-scroll') ?? view.dom;
@@ -951,12 +982,12 @@ describe('专注模式与打字机模式', () => {
       caretTop = 260;
       type(view, '再');
       await vi.waitFor(() => expect(scrollTo).toHaveBeenCalled());
-      expect(scrollTo.mock.calls[0]![0]).toMatchObject({ top: 0, behavior: 'smooth' }); // 260+10-300 = -30 → 停在顶部
+      expect(scrollTo.mock.calls[0][0]).toMatchObject({ top: 0, behavior: 'smooth' }); // 260+10-300 = -30 → 停在顶部
       scrollTo.mockClear();
       caretTop = 120;
       view.dispatch(view.state.tr.insertText('又'));
       await vi.waitFor(() => expect(scrollTo).toHaveBeenCalled());
-      expect(scrollTo.mock.calls[0]![0]).toMatchObject({ top: 0, behavior: 'smooth' });
+      expect(scrollTo.mock.calls[0][0]).toMatchObject({ top: 0, behavior: 'smooth' });
       surface.setTypewriterMode(false);
       expect(view.dom.classList.contains('md-typewriter')).toBe(false);
       scrollTo.mockClear();
@@ -973,7 +1004,7 @@ describe('专注模式与打字机模式', () => {
 describe('字数统计弹层', () => {
   const stats = { cjkChars: 4, latinWords: 2, words: 6, charsWithSpaces: 17, charsNoSpaces: 13, blocks: 2, readingMinutes: 1 };
   const values = (pop: Element): Record<string, string> => Object.fromEntries(
-    [...pop.querySelectorAll('.wc-row')].map(row => [row.querySelector('.wc-label')!.textContent!, row.querySelector('.wc-value')!.textContent!]));
+    [...pop.querySelectorAll('.wc-row')].map(row => [required(required(row.querySelector('.wc-label')).textContent), required(required(row.querySelector('.wc-value')).textContent)]));
 
   it('逐项给出字词数与字符数；统计变了就地刷新（弹层不重建）；再点一次收起', () => {
     const anchor = document.createElement('button'); document.body.append(anchor);
@@ -1004,8 +1035,8 @@ describe('字数统计弹层', () => {
     expect(q(pop, '.wc-reading').textContent).toBe('');
     click(pop);
     expect(pop.isConnected).toBe(true);
-    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    document.dispatchEvent(escape);
+    const escapeKey = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(escapeKey);
     expect(pop.isConnected).toBe(false);
     toggleWordCountPopover(anchor, stats, t('wc.title'));
     const second = q(document, '.wc-pop');
@@ -1153,5 +1184,164 @@ describe('扩展提示块（自定义标题与折叠）', () => {
     const text = surface.kernel.getMarkdown();
     expect(text).toBe('> [!WARNING] 注意\n> 正文');
     expect(mount(text).kernel.getMarkdown()).toBe(text);
+  });
+});
+
+// ── 只读预览与即时渲染插件热分离、零跳动与状态保持回归 ──
+
+describe('只读预览表格自然选区、插件热插拔与模式切换零跳动', () => {
+  const richDoc = [
+    '---',
+    'title: 切换稳定性样本',
+    'tags: [perf, ux]',
+    '---',
+    '',
+    '# 标题一',
+    '',
+    '第一段正文内容用于测试只读与即时渲染切换。',
+    '',
+    '| 列 A | 列 B |',
+    '| --- | --- |',
+    '| 单元格一 | 单元格二 |',
+    '| 单元格三 | 单元格四 |',
+    '',
+    '末段正文内容。',
+  ].join('\n');
+
+  it('预览代码块右键复制只含所选字符，保留高亮标签内的端点', async () => {
+    const { writeHtml } = await import('@tauri-apps/plugin-clipboard-manager');
+    vi.stubGlobal('__TAURI_INTERNALS__', {});
+    try {
+      const { surface, view } = mount('~~~ts\nconst selectedText = 1;\n~~~', 'md');
+      const pre = required(view.dom.querySelector('.md-code-static'));
+      const token = document.createElement('span');
+      token.textContent = 'const';
+      pre.replaceChildren(token, ' selectedText = 1;');
+      const selection = required(document.getSelection());
+      selection.setBaseAndExtent(required(token.firstChild), 2, required(pre.lastChild), 9);
+      const hit = surface.contextHitAt(0, 0, token);
+      expect(hit.hasSelection).toBe(true);
+      expect(hit.codeBlock?.text).toBe('const selectedText = 1;');
+      expect(await surface.execContextAction('copy')).toBe(true);
+      const [html, plain] = required(vi.mocked(writeHtml).mock.calls.at(-1));
+      expect(plain).toBe('nst selected');
+      expect(html).toContain('nst selected');
+      expect(html).not.toContain('selectedText');
+      expect(surface.copySelectionText()).toBe(plain);
+      expect(view.state.doc.textContent).toBe('const selectedText = 1;');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('预览中左键按下保留原生选择，切回编辑后仍交给编辑器定位', () => {
+    const { view, surface } = mount(richDoc, 'md');
+    const locate = vi.spyOn(view, 'posAtCoords').mockReturnValue(null);
+    const press = (selector: string) => {
+      const target = required(view.dom.querySelector(selector));
+      const event = new MouseEvent('mousedown', { button: 0, cancelable: true, bubbles: true });
+      target.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+    };
+    press('p');
+    press('td');
+    expect(locate).not.toHaveBeenCalled();
+    surface.setMode('wysiwyg');
+    press('p');
+    expect(locate).toHaveBeenCalled();
+    surface.setMode('md');
+    locate.mockClear();
+    press('p');
+    expect(locate).not.toHaveBeenCalled();
+  });
+
+  it('只读 md 态不挂载 tableEditing 与 tableToolbar；切入 wysiwyg 原地激活且保留同一 DOM 与撤销栈', () => {
+    const { host, kernel, surface, view } = mount(richDoc, 'md');
+    const firstDomChild = view.dom.firstChild;
+    expect(view.editable).toBe(false);
+    // 只读态下不挂载 prosemirror-tables 的 selecting/tableEditing 插件，也不挂表格编辑浮条
+    expect(view.state.plugins.some(p => String((p as { key?: string }).key ?? '').includes('selectingCells'))).toBe(false);
+    expect(host.querySelector('.md-table-toolbar')).toBeNull();
+
+    // 原地切入 wysiwyg：不重建 EditorView 与既有节点，自动激活表格编辑插件
+    surface.setMode('wysiwyg');
+    expect(kernel.view).toBe(view);
+    expect(view.editable).toBe(true);
+    expect(view.dom.firstChild).toBe(firstDomChild);
+    expect(view.state.plugins.some(p => String((p as { key?: string }).key ?? '').includes('selectingCells'))).toBe(true);
+
+    // 编辑正文后切回 md 再切回 wysiwyg，撤销栈完整保留
+    caretIn(view, 'paragraph', 0);
+    view.dispatch(view.state.tr.insertText('新增', view.state.selection.from));
+    expect(kernel.getMarkdown()).toContain('新增');
+    surface.setMode('md');
+    expect(view.editable).toBe(false);
+    expect(view.state.plugins.some(p => String((p as { key?: string }).key ?? '').includes('selectingCells'))).toBe(false);
+    surface.setMode('wysiwyg');
+    expect(view.editable).toBe(true);
+    expect(surface.canUndo()).toBe(true);
+    expect(surface.undo()).toBe(true);
+    expect(kernel.getMarkdown()).toBe(richDoc);
+  });
+
+  it('YAML 元信息卡片在 md ↔ wysiwyg 切换时保持用户当前折叠/展开态，不强行展开顶偏正文', () => {
+    const { host, surface } = mount(richDoc, 'md');
+    const front = required(host.querySelector<HTMLElement>('.md-front-matter'));
+    expect(front.dataset.collapsed).toBe('true');
+
+    // 从只读切入即时渲染：仍保持折叠态
+    surface.setMode('wysiwyg');
+    expect(front.dataset.collapsed).toBe('true');
+
+    // 手动展开后再切回只读预览：保持展开态
+    required(front.querySelector<HTMLButtonElement>('.md-front-matter-toggle')).click();
+    expect(front.dataset.collapsed).toBe('false');
+    surface.setMode('md');
+    expect(front.dataset.collapsed).toBe('false');
+  });
+
+  it('切入即时渲染严禁自动聚焦（keep-blurred），并保持滚动位置位移 <= 2px', () => {
+    const { host, surface, view } = mount(richDoc, 'md');
+    const scroller = required(host.querySelector<HTMLElement>('.md-pm-scroll'));
+    Object.defineProperty(scroller, 'scrollHeight', { value: 2400, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 600, configurable: true });
+    scroller.scrollTop = 420;
+    const focusSpy = vi.spyOn(view, 'focus');
+
+    surface.setMode('wysiwyg');
+    expect(focusSpy).not.toHaveBeenCalled();
+    expect(view.hasFocus()).toBe(false);
+    expect(Math.abs(scroller.scrollTop - 420)).toBeLessThanOrEqual(2);
+  });
+
+  it('非窗口化常规文档开启打字机模式时，md ↔ wysiwyg 切换自动补偿 .md-typewriter 上内边距差值', () => {
+    const { host, surface, view } = mount(richDoc, 'md');
+    const scroller = required(host.querySelector<HTMLElement>('.md-pm-scroll'));
+    Object.defineProperty(scroller, 'scrollHeight', { value: 2400, configurable: true });
+    Object.defineProperty(scroller, 'clientHeight', { value: 600, configurable: true });
+    const origGetComputedStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((el: Element, pseudo?: string | null) => {
+      const style = origGetComputedStyle(el, pseudo);
+      if (el === view.dom) {
+        return new Proxy(style, {
+          get(target, prop) {
+            if (prop === 'paddingTop') return el.classList.contains('md-typewriter') ? '360px' : '32px';
+            const value = Reflect.get(target, prop);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+      }
+      return style;
+    });
+
+    surface.setTypewriterMode(true);
+    scroller.scrollTop = 200;
+    surface.setMode('wysiwyg');
+    // paddingTop 由 32px 变为 360px（+328px），非窗口化文档直接按差值补偿至 528px
+    expect(Math.abs(scroller.scrollTop - 528)).toBeLessThanOrEqual(2);
+
+    surface.setMode('md');
+    // 切回只读预览 paddingTop 回到 32px（-328px），scrollTop 精准还原至 200px
+    expect(Math.abs(scroller.scrollTop - 200)).toBeLessThanOrEqual(2);
   });
 });

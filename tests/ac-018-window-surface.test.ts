@@ -4,6 +4,7 @@
 // 钉住的是契约里的行为（contracts/responsive-surface.md §3–§7）：窗口有界、滚动跟随且视口顶的块始终真实、
 // 跨窗口的跳转 / 查找 / 复制结果不变、位置锚可还原、开关与形态切换、离开窗口的块不接收迟到结果、小文档不受影响。
 // 夹具见 tests/helpers/pm-window-harness.ts（与 ac-018-window-editing 共用）。
+import { required } from './required';
 import { describe, expect, it, vi } from 'vitest';
 import { TextSelection } from 'prosemirror-state';
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
@@ -11,7 +12,7 @@ import { createMarkdownKernel, MarkdownSurface, type MarkdownContextHit } from '
 import type { CodeToken } from '../src/markdown-view/code-tokens';
 import { MORE_CLASS, SPACER_CLASS } from '../src/markdown-view/pm/window/placeholder';
 import { __forgetColumnWidthsForTest } from '../src/markdown-view/pm/window/table-columns';
-import { setWindowEditingEnabled } from '../src/markdown-view/pm/window/window-policy';
+import { isWindowEditingEnabled, isWindowingEnabled, setWindowEditingEnabled, setWindowingEnabled } from '../src/markdown-view/pm/window/window-policy';
 import { BLOCK_PX, GAP_PX, SLOT_PX, VIEWPORT_PX, SCROLLER_TOP, ROW_PX, heightOverrides, paragraphs, mounted, flush, open, childrenOf, isSpacer, spacerHeight, isPlaceholder, isOffWindow } from './helpers/pm-window-harness';
 
 /** 重用例的超时上限：600 段 × 多轮重排本身要 3 秒上下，全量并行、机器忙时实测冲到 5.5 秒，会撞上 Vitest 默认的 5 秒；断言不变。 */
@@ -25,17 +26,17 @@ describe('视口窗口接入阅读面', () => {
     const children = childrenOf(view);
     expect(children).toHaveLength(400);
     const live = children.filter(element => !isOffWindow(element));
-    expect(live).toHaveLength(stats!.presented);
+    expect(live).toHaveLength(required(stats).presented);
     // 文首只有下侧余量：一屏 300 + 1,500 的余量，按每块 50px 换算不到 40 块
     expect(live.length).toBeLessThan(40);
     expect(live.length).toBeGreaterThan(10);
     const offWindow = children.filter(isOffWindow);
-    expect(offWindow).toHaveLength(stats!.placeholders);
+    expect(offWindow).toHaveLength(required(stats).placeholders);
     expect(offWindow.filter(isPlaceholder).every(element => element.hidden && element.childElementCount === 0)).toBe(true);
     // 文首只有下方一个合并占位，它撑出了其余各块的高度：滚动条总高度与整篇呈现相同（末块没有下外边距，差一个间隙以内）
     const spacers = offWindow.filter(isSpacer);
     expect(spacers).toHaveLength(1);
-    expect(Math.abs(spacerHeight(spacers[0]!) - (400 - stats!.presented) * SLOT_PX)).toBeLessThanOrEqual(GAP_PX);
+    expect(Math.abs(spacerHeight(spacers[0]) - (400 - required(stats).presented) * SLOT_PX)).toBeLessThanOrEqual(GAP_PX);
     expect(live.every(element => element.matches('p, h2') && !element.hidden)).toBe(true);
     expect(Math.abs((view.dom.parentElement as HTMLElement).scrollHeight - 400 * SLOT_PX)).toBeLessThanOrEqual(GAP_PX);
     expect(surface.getContent()).toBe(paragraphs(400));
@@ -50,7 +51,7 @@ describe('视口窗口接入阅读面', () => {
     for (const top of [5000, 12000, 3000, 19000, 1e6]) {
       scroller.scrollTop = top;
       await flush();
-      const stats = surface.windowStats()!;
+      const stats = required(surface.windowStats());
       const children = childrenOf(view);
       // 视口 300 + 上下各 1,500 的余量，按每块 50px 换算是 73 块上下；窗口外的块高度是估的（这里估 34.5px、实际 50px），
       // 估算偏小时第一轮换窗会多呈现一些，量准后收拢——上限仍与视口成正比，不随文档变大
@@ -58,14 +59,14 @@ describe('视口窗口接入阅读面', () => {
       expect(stats.presented).toBeGreaterThan(10);
       expect(stats.presented + stats.placeholders).toBe(400);
       const index = layout.topIndex(scroller);
-      expect(isPlaceholder(children[index]!)).toBe(false);
-      expect(children[index]!.getBoundingClientRect().top - SCROLLER_TOP).toBeLessThan(SLOT_PX);
+      expect(isPlaceholder(children[index])).toBe(false);
+      expect(children[index].getBoundingClientRect().top - SCROLLER_TOP).toBeLessThan(SLOT_PX);
       // 滚动条总高度与整篇呈现相同（差一个间隙以内）：窗口化不改变文档的总高度
       expect(Math.abs(scroller.scrollHeight - 400 * SLOT_PX)).toBeLessThanOrEqual(GAP_PX);
     }
     // 文末：最后一块在窗口里，前面是占位
     const children = childrenOf(view);
-    expect(isPlaceholder(children[399]!)).toBe(false);
+    expect(isPlaceholder(children[399])).toBe(false);
     expect(children.filter(isPlaceholder).length).toBeGreaterThan(320);
   });
 
@@ -75,12 +76,12 @@ describe('视口窗口接入阅读面', () => {
     expect(headings.map(heading => heading.text)).toEqual(Array.from({ length: 40 }, (_, index) => `H${index * 10}`));
     expect(surface.scrollToHeading(headings.length - 2)).toBe(true);
     await flush();
-    const heading = view.nodeDOM(headings[headings.length - 2]!.position) as HTMLElement;
+    const heading = view.nodeDOM(headings[headings.length - 2].position) as HTMLElement;
     expect(isPlaceholder(heading)).toBe(false);
     expect(heading.textContent).toBe('H380');
     expect(heading.getBoundingClientRect().top - scroller.getBoundingClientRect().top).toBeCloseTo(0, 6);
     expect(surface.currentHeadingIndex()).toBe(headings.length - 2);
-    expect(surface.windowStats()!.presented).toBeLessThan(75);
+    expect(required(surface.windowStats()).presented).toBeLessThan(75);
   });
 
   it('查找命中在窗口外：先换窗再设选区，命中所在的块真实呈现', async () => {
@@ -94,14 +95,14 @@ describe('视口窗口接入阅读面', () => {
     const block = node?.nodeType === 3 ? node.parentElement?.closest('.md-prose > *')
       : node instanceof Element ? node.closest('.md-prose > *') : undefined; // 非元素节点没有 closest：与原实现一致
     expect(block && isOffWindow(block)).toBe(false);
-    expect(surface.windowStats()!.presented).toBeLessThan(140);
+    expect(required(surface.windowStats()).presented).toBeLessThan(140);
   });
 
   it('位置锚按顶层块序号表达：离开时的行号（保留小数）还原后回到同一块、同一偏移', async () => {
     const { surface, scroller, layout } = await open(paragraphs(400));
     scroller.scrollTop = 9370;
     await flush();
-    const before = layout.topIndex(scroller), offset = scroller.scrollTop - before * SLOT_PX, line = surface.sourceAnchorLine()!;
+    const before = layout.topIndex(scroller), offset = scroller.scrollTop - before * SLOT_PX, line = required(surface.sourceAnchorLine());
     expect(Number.isFinite(line)).toBe(true);
     scroller.scrollTop = 100;
     await flush();
@@ -132,19 +133,19 @@ describe('视口窗口接入阅读面', () => {
     surface.onContextMenu = requested;
     const children = childrenOf(view);
     expect(children.slice(40, 290).every(isPlaceholder)).toBe(true); // 中间隔着占位
-    expect(isOffWindow(children[5]!) || isOffWindow(children[299]!)).toBe(false); // 两端都在页面里
-    expect(surface.windowStats()!.presented).toBeLessThan(45);
-    host.querySelector('.md-pm-scroll')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    expect(isOffWindow(children[5]) || isOffWindow(children[299])).toBe(false); // 两端都在页面里
+    expect(required(surface.windowStats()).presented).toBeLessThan(45);
+    required(host.querySelector('.md-pm-scroll')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     expect(requested).toHaveBeenCalledTimes(1);
     // 右键落在已有的跨窗口选区里：选区保持，落点判别报告「有选区」
-    const hit = requested.mock.calls[0]![1] as MarkdownContextHit;
+    const hit = requested.mock.calls[0][1] as MarkdownContextHit;
     expect(hit.hasSelection).toBe(true);
     expect(kernel.state.selection.from).toBe(anchor);
     expect(kernel.state.selection.to).toBe(head);
     // 菜单的「复制」经表面执行：文本取自文档模型，不缺窗口外的段
     const written: string[] = [];
     const original = navigator.clipboard;
-    Object.defineProperty(navigator, 'clipboard', { value: { write: vi.fn(async (items: Record<string, Blob>) => { written.push(await items['text/plain']!.text()); }), writeText: vi.fn(async (text: string) => { written.push(text); }) }, configurable: true });
+    Object.defineProperty(navigator, 'clipboard', { value: { write: vi.fn(async (items: Record<string, Blob>) => { written.push(await items['text/plain'].text()); }), writeText: vi.fn(async (text: string) => { written.push(text); }) }, configurable: true });
     try {
       await expect(surface.execContextAction('copy')).resolves.toBe(true);
     } finally {
@@ -195,7 +196,7 @@ describe('视口窗口接入阅读面', () => {
     expect(rowTo).toBeGreaterThan(rowFrom);
     table.view.dispatch(table.view.state.tr.setSelection(TextSelection.create(rows, rowFrom, rowTo)));
     await flush();
-    expect(table.surface.windowStats()!.active).toBe(true);
+    expect(required(table.surface.windowStats()).active).toBe(true);
     expect(table.surface.copySelectionText()).toContain('r200');
     expect(table.surface.copySelectionText()).toBe(rows.textBetween(rowFrom, rowTo, '\n\n'));
   });
@@ -204,7 +205,7 @@ describe('视口窗口接入阅读面', () => {
     // 600 行（超过小块上限）：按 200 行切成三块。jsdom 没有几何，分块保持离屏起步的状态——真机上视口外的分块同样离屏
     const codeText = Array.from({ length: 600 }, (_, index) => `const value${index} = ${index} * 2;`).join('\n');
     const { surface, scroller } = await open(`before\n\n\`\`\`js\n${codeText}\n\`\`\`\n\nafter\n`);
-    const code = scroller.querySelector('.md-code-static code')!;
+    const code = required(scroller.querySelector('.md-code-static code'));
     const chunks = [...code.children] as HTMLElement[];
     const offscreen = () => chunks.map(chunk => chunk.classList.contains('is-offscreen'));
     expect(chunks).toHaveLength(3);
@@ -213,14 +214,14 @@ describe('视口窗口接入阅读面', () => {
     const range = document.createRange();
     const pageSelection = (text: string) => vi.spyOn(document, 'getSelection')
       .mockReturnValue({ rangeCount: 1, getRangeAt: () => range, toString: () => text } as unknown as Selection);
-    range.selectNodeContents(scroller.querySelector('.md-prose > p:last-of-type')!);
+    range.selectNodeContents(required(scroller.querySelector('.md-prose > p:last-of-type')));
     pageSelection('PAGE\tSELECTION');
     expect(surface.copySelectionText()).toBe('PAGE\tSELECTION');
     expect(offscreen()).toEqual([true, true, true]);
     // 从第 0 块中间选到第 2 块开头：浏览器给这种选区的文本会跳过不排版的分块（Chromium 实证），复制前先把它们亮出来
-    range.setStart(chunks[0]!.firstChild!, 7);
-    range.setEnd(chunks[2]!.firstChild!, 11);
-    const expected = codeText.slice(7, codeText.length - (chunks[2]!.textContent!.length - 11));
+    range.setStart(required(required(chunks[0]).firstChild), 7);
+    range.setEnd(required(required(chunks[2]).firstChild), 11);
+    const expected = codeText.slice(7, codeText.length - (chunks[2].textContent.length - 11));
     expect(expected.startsWith('alue0 = 0 * 2;')).toBe(true);
     expect(expected).toContain('const value200 = 200 * 2;\nconst value201'); // 第 1 块整块在内
     expect(expected.endsWith('const value399 = 399 * 2;\nconst value')).toBe(true); // 止于第 2 块开头 11 个字符
@@ -233,15 +234,15 @@ describe('视口窗口接入阅读面', () => {
   it('大表格的二级窗口：行占位的高度恰好等于被替掉的行之和（不扣外边距）；列宽按整表一次排版锁定后写进窗口里的真实行', async () => {
     const rows = Array.from({ length: 600 }, (_, index) => `| r${index} | ${'v'.repeat(index % 9 + 1)}${index} |`);
     const { surface, scroller, view } = await open('# T\n\n| a | b |\n| --- | --- |\n' + rows.join('\n') + '\n\nafter\n');
-    const tableEl = childrenOf(view)[1]! as HTMLTableElement;
+    const tableEl = required(childrenOf(view)[1]) as HTMLTableElement;
     expect(tableEl.tagName).toBe('TABLE');
     await flush();
     const window_ = (surface as unknown as { window: { subs: Map<number, { parent: number; table: { prefix(index: number): number }; columns: number[]; topSpacer: HTMLElement | null; bottomSpacer: HTMLElement | null }>; ranges: readonly { parent: number; first: number; last: number }[] } }).window;
     // 滚到表的中部：表格块远高于窗口预算，行由二级窗口呈现
     scroller.scrollTop = 300 * ROW_PX; await flush(); scroller.scrollTop = 301 * ROW_PX; await flush();
-    const sub = [...window_.subs.values()][0]!;
+    const sub = [...window_.subs.values()][0];
     expect(sub).toBeDefined();
-    const range = window_.ranges.find(item => item.parent === sub.parent)!;
+    const range = required(window_.ranges.find(item => item.parent === sub.parent));
     const tableNow = childrenOf(view)[1] as HTMLTableElement;
     const liveRows = [...tableNow.rows].filter(row => !row.hidden && !row.classList.contains(SPACER_CLASS));
     expect(liveRows.length).toBeGreaterThan(5);
@@ -260,7 +261,7 @@ describe('视口窗口接入阅读面', () => {
     // 窗口关闭、回到整篇呈现：列宽撤掉，交给自动布局
     (surface as unknown as { setWindowEnabled(enabled: boolean): void }).setWindowEnabled(false);
     await flush();
-    expect(surface.windowStats()!.active).toBe(false);
+    expect(required(surface.windowStats()).active).toBe(false);
     const full = childrenOf(view)[1] as HTMLTableElement;
     expect([...full.rows].every(row => [...row.cells].every(cell => !(cell as HTMLElement).style.width))).toBe(true);
   }, 60_000); // 600 行大表格：Windows CI 慢机器实测 6.3 s，超过 5 s 缺省上限；断言是高度精确相等，不是计时判据
@@ -276,7 +277,7 @@ describe('视口窗口接入阅读面', () => {
       const gap = (): number => scroller.scrollHeight - VIEWPORT_PX - scroller.scrollTop;
       const key = (name: string): void => {
         const event = new KeyboardEvent('keydown', { key: name, ctrlKey: true, bubbles: true, cancelable: true });
-        host.querySelector('.md-pm-scroll')!.dispatchEvent(event);
+        required(host.querySelector('.md-pm-scroll')).dispatchEvent(event);
         expect(event.defaultPrevented).toBe(true);
       };
       scroller.scrollTop = 10000;
@@ -284,24 +285,24 @@ describe('视口窗口接入阅读面', () => {
       key('End');
       await flush();
       expect(gap()).toBe(0); // 贴到文档底边，差出估算误差也不行
-      expect(isOffWindow(childrenOf(view)[399]!)).toBe(false);
-      expect(surface.windowStats()!.presented).toBeLessThan(140);
+      expect(isOffWindow(required(childrenOf(view)[399]))).toBe(false);
+      expect(required(surface.windowStats()).presented).toBeLessThan(140);
       const grow = (element: Element, height: number): void => {
         heightOverrides.set(element, height);
-        resized!([{ target: element, borderBoxSize: [{ blockSize: height }], contentRect: { height } }]);
+        required(resized)([{ target: element, borderBoxSize: [{ blockSize: height }], contentRect: { height } }]);
       };
       // 视口里最后一块变高：视口底边仍贴着文档底边（不贴底的话新长出来的 40px 落到视口下面）
-      const last = childrenOf(view)[399]!;
+      const last = required(childrenOf(view)[399]);
       grow(last, 80);
       await flush();
       expect(gap()).toBe(0);
       // 假版面末块后面也留着 10px 间隙：块底边在视口底边之上一个间隙处
-      expect(childrenOf(view)[399]!.getBoundingClientRect().bottom).toBe(SCROLLER_TOP + VIEWPORT_PX - GAP_PX);
+      expect(required(childrenOf(view)[399]).getBoundingClientRect().bottom).toBe(SCROLLER_TOP + VIEWPORT_PX - GAP_PX);
       // 用户往上滚：贴底结束，之后的高度变化照旧保持眼前内容不动（上方的块变高，滚动位置跟着补）
       scroller.scrollTop -= 100;
       await flush();
       const children = childrenOf(view);
-      const keptVisible = children[395]!, keptTop = keptVisible.getBoundingClientRect().top, aboveEnd = children[390]!;
+      const keptVisible = children[395], keptTop = keptVisible.getBoundingClientRect().top, aboveEnd = children[390];
       expect(isOffWindow(keptVisible) || isOffWindow(aboveEnd)).toBe(false);
       expect(aboveEnd.getBoundingClientRect().bottom).toBeLessThanOrEqual(SCROLLER_TOP);
       const before = scroller.scrollTop;
@@ -313,10 +314,10 @@ describe('视口窗口接入阅读面', () => {
       scroller.scrollTop = 100;
       await flush();
       const settled = childrenOf(view);
-      const visible = settled[layout.topIndex(scroller)]!, visibleTop = visible.getBoundingClientRect().top;
+      const visible = settled[layout.topIndex(scroller)], visibleTop = visible.getBoundingClientRect().top;
       const above = settled.find(element => !isOffWindow(element) && element.getBoundingClientRect().bottom <= SCROLLER_TOP);
       expect(above).toBeDefined();
-      grow(above!, 120);
+      grow(required(above), 120);
       await flush();
       expect(visible.getBoundingClientRect().top).toBe(visibleTop);
       key('Home');
@@ -344,32 +345,32 @@ describe('视口窗口接入阅读面', () => {
     for (let top = 0; top <= 400 * SLOT_PX; top += 250) { scroller.scrollTop = top; await flush(); }
     scroller.scrollTop = 0;
     await flush();
-    kernel.view!.dispatch(kernel.view!.state.tr.setSelection(TextSelection.create(doc, at('Marker-5'), at('Marker-299'))));
+    required(kernel.view).dispatch(required(kernel.view).state.tr.setSelection(TextSelection.create(doc, at('Marker-5'), at('Marker-299'))));
     await flush();
     // 让主区间恰好从钉住的第 299 块之后开始：按主区间实际的起点微调滚动位置（窗口外的块高度起初是估算的，一次未必到位）
     // 白盒读取窗口控制器的区间（私有字段；本文件其它用例同样经 as unknown as 读取 surface.window）
     const window_ = (surface as unknown as { window: { windowRanges: readonly { parent: number; first: number; last: number }[] } }).window;
-    for (let attempt = 0; attempt < 12 && window_.windowRanges[0]!.first !== 300; attempt++) {
-      scroller.scrollTop += (300 - window_.windowRanges[0]!.first) * SLOT_PX;
+    for (let attempt = 0; attempt < 12 && window_.windowRanges[0].first !== 300; attempt++) {
+      scroller.scrollTop += (300 - window_.windowRanges[0].first) * SLOT_PX;
       await flush();
     }
     const children = childrenOf(view);
-    const stats = surface.windowStats()!;
+    const stats = required(surface.windowStats());
     expect(stats.active).toBe(true);
     expect(window_.windowRanges.map(range => `${range.first}..${range.last}`).join(' ')).toMatch(/(^| )300\.\.\d+/);
     // 钉住的块还是真实块：没有占位类名、高度照旧
-    expect(children[299]!.classList.contains(SPACER_CLASS)).toBe(false);
-    expect(isPlaceholder(children[299]!)).toBe(false);
-    expect(children[299]!.getBoundingClientRect().height).toBe(BLOCK_PX);
+    expect(children[299].classList.contains(SPACER_CLASS)).toBe(false);
+    expect(isPlaceholder(children[299])).toBe(false);
+    expect(children[299].getBoundingClientRect().height).toBe(BLOCK_PX);
     // 占位只有三个：文首到钉住的第 5 块之间、第 5 块到第 299 块之间、主区间之后
     const spacers = children.flatMap((element, index) => element.classList.contains(SPACER_CLASS) ? [index] : []);
     expect(spacers).toEqual([4, 298, expect.any(Number)]);
     expect(spacers[2]).toBeGreaterThan(299);
     // 真实块落在整篇呈现时的位置上
     const offset = (element: Element): number => element.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
-    expect(Math.round(offset(children[5]!))).toBe(5 * SLOT_PX);
-    expect(Math.round(offset(children[299]!))).toBe(299 * SLOT_PX);
-    expect(Math.round(offset(children[300]!))).toBe(300 * SLOT_PX);
+    expect(Math.round(offset(children[5]))).toBe(5 * SLOT_PX);
+    expect(Math.round(offset(children[299]))).toBe(299 * SLOT_PX);
+    expect(Math.round(offset(children[300]))).toBe(300 * SLOT_PX);
     // 接着往上滚：视口顶的块始终是真实的，没有任何一块的高度被记成占位的高度
     const heights = () => {
       const window_ = (surface as unknown as { window: { blockHeight(index: number): number } }).window;
@@ -379,8 +380,8 @@ describe('视口窗口接入阅读面', () => {
       scroller.scrollTop -= 160;
       await flush();
       const current = childrenOf(view);
-      expect(isPlaceholder(current[layout.topIndex(scroller)]!)).toBe(false);
-      expect(surface.windowStats()!.presented).toBeLessThan(140);
+      expect(isPlaceholder(current[layout.topIndex(scroller)])).toBe(false);
+      expect(required(surface.windowStats()).presented).toBeLessThan(140);
     }
     expect(Math.max(...heights())).toBeLessThanOrEqual(BLOCK_PX);
   }, HEAVY_TEST_TIMEOUT_MS);
@@ -394,25 +395,25 @@ describe('视口窗口接入阅读面', () => {
     const samples: Array<{ index: number; windowed: number }> = [];
     const sample = async (): Promise<void> => {
       const children = childrenOf(view);
-      const first = window_.windowRanges.find(range => range.parent === -1)!.first;
+      const first = required(window_.windowRanges.find(range => range.parent === -1)).first;
       expect(isOffWindow(children[first])).toBe(false);
-      samples.push({ index: first, windowed: offset(children[first]!) }, { index: layout.topIndex(scroller), windowed: offset(children[layout.topIndex(scroller)]!) });
+      samples.push({ index: first, windowed: offset(children[first]) }, { index: layout.topIndex(scroller), windowed: offset(children[layout.topIndex(scroller)]) });
     };
     for (const top of [3000, 9370, 15000, 250, 12000, 6000]) { scroller.scrollTop = top; await flush(); await sample(); }
     // 让一个标题恰好是窗口首块：只有它紧跟着上方的合并占位，它的上外边距才是那个不在栅格上的值
     scroller.scrollTop = 2000;
     await flush();
-    for (let attempt = 0; attempt < 12 && window_.windowRanges.find(range => range.parent === -1)!.first !== 40; attempt++) {
-      scroller.scrollTop += (40 - window_.windowRanges.find(range => range.parent === -1)!.first) * SLOT_PX;
+    for (let attempt = 0; attempt < 12 && required(window_.windowRanges.find(range => range.parent === -1)).first !== 40; attempt++) {
+      scroller.scrollTop += (40 - required(window_.windowRanges.find(range => range.parent === -1)).first) * SLOT_PX;
       await flush();
     }
-    expect(window_.windowRanges.find(range => range.parent === -1)!.first).toBe(40);
-    expect(childrenOf(view)[40]!.tagName).toBe('H2');
+    expect(required(window_.windowRanges.find(range => range.parent === -1)).first).toBe(40);
+    expect(required(childrenOf(view)[40]).tagName).toBe('H2');
     await sample();
     // 同一批块在整篇呈现时的位置：逐个与窗口化时相等（差一个单位就会让离半像素近的文字行挪动 1 个设备像素）
     surface.setWindowEnabled(false);
     await flush();
-    for (const item of samples) expect(Math.abs(offset(childrenOf(view)[item.index]!) - item.windowed)).toBeLessThan(1e-9);
+    for (const item of samples) expect(Math.abs(offset(required(childrenOf(view)[item.index])) - item.windowed)).toBeLessThan(1e-9);
   }, HEAVY_TEST_TIMEOUT_MS);
 
   it('尺寸观察器报来的大小不进布局表：它被引擎按 CSS 像素的 1/64 向下取整过，比真实高度矮不到 1/64px，写进去几百块就累计出零点几像素', async () => {
@@ -430,14 +431,14 @@ describe('视口窗口接入阅读面', () => {
       expect(live.length).toBeGreaterThan(40);
       const before = live.map(item => window_.blockHeight(item.index));
       // 首次观察的通知：大小与量到的相同，只是被取整过（每块矮 0.003125px）
-      resized!(live.map(item => ({ target: item.element, borderBoxSize: [{ blockSize: BLOCK_PX - 0.003125 }], contentRect: { height: BLOCK_PX - 0.003125 } })));
+      required(resized)(live.map(item => ({ target: item.element, borderBoxSize: [{ blockSize: BLOCK_PX - 0.003125 }], contentRect: { height: BLOCK_PX - 0.003125 } })));
       await flush();
       expect(live.map(item => window_.blockHeight(item.index))).toEqual(before);
       expect(Math.max(...before)).toBe(BLOCK_PX);
       // 块真的变了高：通知只当信号，数值自己量
-      const grown = live[live.length - 1]!;
+      const grown = live[live.length - 1];
       heightOverrides.set(grown.element, 60);
-      resized!([{ target: grown.element, borderBoxSize: [{ blockSize: 59.996875 }], contentRect: { height: 59.996875 } }]);
+      required(resized)([{ target: grown.element, borderBoxSize: [{ blockSize: 59.996875 }], contentRect: { height: 59.996875 } }]);
       await flush();
       expect(window_.blockHeight(grown.index)).toBe(60);
     } finally {
@@ -457,7 +458,7 @@ describe('视口窗口接入阅读面', () => {
       const topOf = (element: Element): number => element.getBoundingClientRect().top - SCROLLER_TOP;
       const grow = (element: Element, height: number): void => {
         heightOverrides.set(element, height);
-        resized!([{ target: element, borderBoxSize: [{ blockSize: height }], contentRect: { height } }]);
+        required(resized)([{ target: element, borderBoxSize: [{ blockSize: height }], contentRect: { height } }]);
       };
       // 先滚到文档中段，再让某个真实块的顶边停在 wanted（相对视口顶）处：按实际位置微调，直到命中。
       scroller.scrollTop = 10000;
@@ -468,7 +469,7 @@ describe('视口窗口接入阅读面', () => {
           const current = live();
           const block = current.find(element => Math.abs(topOf(element) - wanted) < 0.6);
           if (block) return block;
-          const nearest = current.reduce((best, element) => Math.abs(topOf(element) - wanted) < Math.abs(topOf(best) - wanted) ? element : best, current[0]!);
+          const nearest = current.reduce((best, element) => Math.abs(topOf(element) - wanted) < Math.abs(topOf(best) - wanted) ? element : best, current[0]);
           scroller.scrollTop += topOf(nearest) - wanted;
         }
         throw new Error('could not place a live block at the wanted offset');
@@ -525,14 +526,14 @@ describe('视口窗口接入阅读面', () => {
           const current = live();
           const block = current.find(element => Math.abs(topOf(element) - wanted) < 0.6);
           if (block) return block;
-          const nearest = current.reduce((best, element) => Math.abs(topOf(element) - wanted) < Math.abs(topOf(best) - wanted) ? element : best, current[0]!);
+          const nearest = current.reduce((best, element) => Math.abs(topOf(element) - wanted) < Math.abs(topOf(best) - wanted) ? element : best, current[0]);
           scroller.scrollTop += topOf(nearest) - wanted;
         }
         throw new Error('could not place a live block at the wanted offset');
       };
       await body({ scroller, topOf, place, batch: changes => {
         for (const change of changes) heightOverrides.set(change.element, change.height);
-        resized!(changes.map(change => ({ target: change.element, borderBoxSize: [{ blockSize: change.height }], contentRect: { height: change.height } })));
+        required(resized)(changes.map(change => ({ target: change.element, borderBoxSize: [{ blockSize: change.height }], contentRect: { height: change.height } })));
       } });
     } finally {
       if (realObserver === undefined) delete globals.ResizeObserver; else globals.ResizeObserver = realObserver;
@@ -587,7 +588,7 @@ describe('视口窗口接入阅读面', () => {
   it('换窗带迟滞：视口离窗口边缘还有迟滞余量时不换窗；用到只剩迟滞余量才换，换出来的窗口仍带完整余量', async () => {
     const { surface, scroller, view } = await open(paragraphs(400));
     const window_ = (surface as unknown as { window: { windowGeneration: number; windowRanges: readonly { parent: number; first: number; last: number }[] } }).window;
-    const main = () => window_.windowRanges.find(range => range.parent === -1)!;
+    const main = () => required(window_.windowRanges.find(range => range.parent === -1));
     // 文首起步：窗口按完整余量盖住视口（300px）加上下余量
     expect(main().first).toBe(0);
     const initialBottom = main().last * SLOT_PX, generation = window_.windowGeneration;
@@ -626,14 +627,14 @@ describe('视口窗口接入阅读面', () => {
       const { surface, scroller, view } = await open(source);
       const window_ = (surface as unknown as { window: { blockHeight(index: number): number; windowRanges: readonly { parent: number; first: number; last: number }[] } }).window;
       const height = (index: number): number => window_.blockHeight(index);
-      const block = (): HTMLElement => childrenOf(view)[251]!;
+      const block = (): HTMLElement => required(childrenOf(view)[251]);
       const visit = async (index: number): Promise<void> => { scroller.scrollTop = index * SLOT_PX - 200; await flush(); };
       await visit(251);
       expect(isOffWindow(block())).toBe(false);
       expect(block().querySelector('.md-image-status')?.textContent).not.toBe(''); // 图片还在加载
       // 加载态的块量到 80：进布局表（它在页面里，位置要准），不进高度记忆
       heightOverrides.set(block(), 80);
-      resized!([{ target: block() }]);
+      required(resized)([{ target: block() }]);
       await flush();
       expect(height(251)).toBe(80);
       // 滚远：这一块要离开窗口，但图片还没到位——先留在页面里等出图（单块钉住）
@@ -648,18 +649,18 @@ describe('视口窗口接入阅读面', () => {
       vi.useRealTimers();
       // 同一内容的另一块（252）内容到位（图片出图，高 70）：真实高度记入高度记忆
       await visit(252);
-      const twin = (): HTMLElement => childrenOf(view)[252]!;
+      const twin = (): HTMLElement => required(childrenOf(view)[252]);
       expect(isOffWindow(twin())).toBe(false);
       Object.defineProperty(twin().querySelector('img'), 'complete', { configurable: true, get: () => true });
-      twin().querySelector('.md-image-status')!.textContent = '';
+      required(twin().querySelector('.md-image-status')).textContent = '';
       heightOverrides.set(twin(), 70);
-      resized!([{ target: twin() }]);
+      required(resized)([{ target: twin() }]);
       await flush();
       expect(height(252)).toBe(70);
       // 251 还在加载态时再离开窗口、到期：按高度记忆里同一内容的到位高度 70 记账（重新呈现后是新的元素，加载态高度仍是 80）
       await visit(251);
       heightOverrides.set(block(), 80);
-      resized!([{ target: block() }]);
+      required(resized)([{ target: block() }]);
       await flush();
       expect(height(251)).toBe(80);
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
@@ -671,9 +672,9 @@ describe('视口窗口接入阅读面', () => {
       // 251 自己到位（高 70）：再换出窗口，高度保持 70
       await visit(251);
       Object.defineProperty(block().querySelector('img'), 'complete', { configurable: true, get: () => true });
-      block().querySelector('.md-image-status')!.textContent = '';
+      required(block().querySelector('.md-image-status')).textContent = '';
       heightOverrides.set(block(), 70);
-      resized!([{ target: block() }]);
+      required(resized)([{ target: block() }]);
       await flush();
       scroller.scrollTop = 9000; await flush();
       expect(isOffWindow(block())).toBe(true);
@@ -695,8 +696,8 @@ describe('视口窗口接入阅读面', () => {
       const { surface, scroller, view } = await open(source);
       const window_ = (surface as unknown as { window: { blockHeight(index: number): number } }).window;
       const visit = async (index: number): Promise<void> => { scroller.scrollTop = index * SLOT_PX - 200; await flush(); };
-      const imgOf = (block: HTMLElement): HTMLImageElement => block.querySelector<HTMLImageElement>('img.md-image')!;
-      const nodeOf = (block: HTMLElement): HTMLElement => block.querySelector<HTMLElement>('.md-image-node')!;
+      const imgOf = (block: HTMLElement): HTMLImageElement => required(block.querySelector<HTMLImageElement>('img.md-image'));
+      const nodeOf = (block: HTMLElement): HTMLElement => required(block.querySelector<HTMLElement>('.md-image-node'));
       // 图片到位：jsdom 不加载资源，按出图的终态给（已 complete、有本征尺寸），再派发 load
       const arrive = (block: HTMLElement): void => {
         Object.defineProperty(imgOf(block), 'complete', { configurable: true, get: () => true });
@@ -706,37 +707,37 @@ describe('视口窗口接入阅读面', () => {
       };
       // 首次呈现：没出过图就没有尺寸可占——图片迟到出图，这一块从加载态高度撑到出图高度
       await visit(251);
-      const first = childrenOf(view)[251]!;
+      const first = required(childrenOf(view)[251]);
       expect(isOffWindow(first)).toBe(false);
       expect(imgOf(first).hasAttribute('width')).toBe(false);
       expect(nodeOf(first).dataset.reserved).toBeUndefined();
       expect(window_.blockHeight(251)).toBe(BLOCK_PX);
       arrive(first);
       heightOverrides.set(first, 141.6);
-      resized!([{ target: first }]);
+      required(resized)([{ target: first }]);
       await flush();
       expect(window_.blockHeight(251)).toBe(141.6);
       // 离开窗口再回来：块与图片节点都是新建的，地址还没解析、数据没加载——<img> 已带着出图高度占位，加载提示不占版面
       await visit(100);
-      expect(isOffWindow(childrenOf(view)[251]!)).toBe(true);
+      expect(isOffWindow(required(childrenOf(view)[251]))).toBe(true);
       await visit(251);
-      const again = childrenOf(view)[251]!;
+      const again = required(childrenOf(view)[251]);
       expect(again).not.toBe(first);
       expect(isOffWindow(again)).toBe(false);
       expect(imgOf(again).getAttribute('width')).toBe('200');
       expect(imgOf(again).getAttribute('height')).toBe('140');
       expect(nodeOf(again).dataset.reserved).toBe('true');
       expect(nodeOf(again).dataset.loading).toBe('true');
-      expect(nodeOf(again).querySelector('.md-image-status')!.textContent).not.toBe('');
+      expect(required(nodeOf(again).querySelector('.md-image-status')).textContent).not.toBe('');
       // 占位盒就是出图高度（引擎按 width / height 属性与 max-width / height:auto 排出 200×140）：布局表从呈现起即到位高度，出图前后不变
       heightOverrides.set(again, 141.6);
-      resized!([{ target: again }]);
+      required(resized)([{ target: again }]);
       await flush();
       expect(window_.blockHeight(251)).toBe(141.6);
       arrive(again);
       expect(imgOf(again).hasAttribute('width')).toBe(false); // 出图后撤掉占位，按自然尺寸呈现
       expect(nodeOf(again).dataset.reserved).toBeUndefined();
-      resized!([{ target: again }]);
+      required(resized)([{ target: again }]);
       await flush();
       expect(window_.blockHeight(251)).toBe(141.6);
     } finally {
@@ -748,7 +749,7 @@ describe('视口窗口接入阅读面', () => {
     const { surface, scroller, view } = await open(paragraphs(400));
     const window_ = (surface as unknown as { window: { blockHeight(index: number): number; ranges: readonly { parent: number; first: number; last: number }[]; memory: { has(key: unknown): boolean; invalidate(): void }; keys: string[] } }).window;
     const height = (index: number): number => window_.blockHeight(index);
-    const block = (): HTMLElement => childrenOf(view)[251]!;
+    const block = (): HTMLElement => required(childrenOf(view)[251]);
     scroller.scrollTop = 251 * SLOT_PX - 200; await flush();
     expect(isOffWindow(block())).toBe(false);
     // 这一块里有一条还没出图的公式
@@ -779,7 +780,7 @@ describe('视口窗口接入阅读面', () => {
     const held = (index: number): boolean => window_.windowRanges.some(range => range.parent === -1 && range.first === index && range.last === index + 1);
     const markPending = (index: number): void => {
       const pending = document.createElement('span'); pending.className = 'md-render-preview'; pending.dataset.renderState = 'pending';
-      childrenOf(view)[index]!.append(pending);
+      required(childrenOf(view)[index]).append(pending);
     };
     const visit = async (index: number): Promise<void> => { scroller.scrollTop = index * SLOT_PX - 200; await flush(); };
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
@@ -801,7 +802,7 @@ describe('视口窗口接入阅读面', () => {
       // 期间没有任何滚动：151 到了自己的到期时刻同样被放走
       await vi.advanceTimersByTimeAsync(1500); await flush();
       expect(held(151)).toBe(false);
-      expect(isOffWindow(childrenOf(view)[151]!)).toBe(true);
+      expect(isOffWindow(required(childrenOf(view)[151]))).toBe(true);
     } finally {
       vi.useRealTimers();
     }
@@ -811,7 +812,7 @@ describe('视口窗口接入阅读面', () => {
     const { surface, scroller } = await open(paragraphs(600));
     const window_ = (surface as unknown as { window: { staleRanges(desired: unknown): boolean; ranges: readonly { parent: number; first: number; last: number }[] } }).window;
     // 只改主区间首尾（滚动位置微调后算出的目标）：现有主区间里的块仍都被盖着，不该判为「有块要换出」
-    const main = window_.ranges.find(range => range.parent < 0)!;
+    const main = required(window_.ranges.find(range => range.parent < 0));
     const shifted = [{ parent: -1, first: main.first + 2, last: main.last + 2 }];
     expect(window_.staleRanges(shifted)).toBe(false);
     // 一个不在目标里的独立单块区间（留块到期 / 钉住块离开选区）：要立即换出
@@ -820,8 +821,8 @@ describe('视口窗口接入阅读面', () => {
     // 直接构造现有区间里有一个目标不再包含的单块区间
     const holds = [{ parent: -1, first: main.first, last: main.last }, { parent: -1, first: main.last + 20, last: main.last + 21 }];
     (window_ as unknown as { ranges: unknown }).ranges = holds;
-    expect(window_.staleRanges([shifted[0]!])).toBe(true);
-    expect(window_.staleRanges([shifted[0]!, { parent: -1, first: main.last + 20, last: main.last + 21 }])).toBe(false);
+    expect(window_.staleRanges([shifted[0]])).toBe(true);
+    expect(window_.staleRanges([shifted[0], { parent: -1, first: main.last + 20, last: main.last + 21 }])).toBe(false);
     expect(scroller.isConnected).toBe(true);
   });
 
@@ -829,16 +830,34 @@ describe('视口窗口接入阅读面', () => {
     const { surface, scroller, view, layout } = await open(paragraphs(400));
     const window_ = (surface as unknown as { window: { apply(ranges: unknown): void; desiredRanges(): unknown; measureShift: number } }).window;
     scroller.scrollTop = 200 * SLOT_PX; await flush();
-    const anchorIndex = layout.topIndex(scroller), anchor = () => childrenOf(view)[anchorIndex]!.getBoundingClientRect().top;
+    const anchorIndex = layout.topIndex(scroller), anchor = () => required(childrenOf(view)[anchorIndex]).getBoundingClientRect().top;
     const before = anchor(), top = scroller.scrollTop;
     // 视口顶之上的一块在同一任务里矮了 30px（DOM 已变、尺寸通知还没到）
-    heightOverrides.set(childrenOf(view)[anchorIndex - 5]!, BLOCK_PX - 30);
+    heightOverrides.set(required(childrenOf(view)[anchorIndex - 5]), BLOCK_PX - 30);
     window_.apply(window_.desiredRanges());
     await flush();
     expect(window_.measureShift).toBe(-30);
     // 假版面没有引擎的向下取整，合并占位的细段会比目标高出几个单位（真机由引擎取整吸收）；这里要抓的是那 30px 的撤回
     expect(Math.abs(anchor() - before)).toBeLessThan(0.5);
     expect(scroller.scrollTop).toBeCloseTo(top - 30, 6);
+  });
+
+  it('阅读面关闭窗口时，编辑面的独立开关不能在挂载时启用阅读窗口', async () => {
+    const previous = isWindowingEnabled(), editing = isWindowEditingEnabled();
+    try {
+      setWindowingEnabled(false);
+      setWindowEditingEnabled(true);
+      const { surface, view } = await open(paragraphs(280));
+      expect(surface.windowStats()?.active).toBe(false);
+      expect(childrenOf(view).some(isOffWindow)).toBe(false);
+      surface.setMode('wysiwyg');
+      expect(surface.windowStats()?.active).toBe(true);
+      surface.setMode('md');
+      expect(surface.windowStats()?.active).toBe(false);
+    } finally {
+      setWindowingEnabled(previous);
+      setWindowEditingEnabled(editing);
+    }
   });
 
   it('窗口总开关：关闭回到整篇呈现（没有占位），再打开恢复窗口', async () => {
@@ -890,17 +909,17 @@ describe('视口窗口接入阅读面', () => {
     scroller.scrollTop = 1e6;
     await flush();
     expect(highlight).toHaveBeenCalledTimes(1);
-    const stale = view.dom.querySelector('.md-code-node')!;
+    const stale = required(view.dom.querySelector('.md-code-node'));
     scroller.scrollTop = 0;
     await flush();
     expect(stale.isConnected).toBe(false); // 离开窗口：视图被销毁、DOM 被摘下
-    expect(surface.windowStats()!.presented).toBeLessThan(40);
-    pending[0]!([]); // 迟到的结果
+    expect(required(surface.windowStats()).presented).toBeLessThan(40);
+    pending[0]([]); // 迟到的结果
     await flush();
     scroller.scrollTop = 1e6;
     await flush();
     expect(highlight).toHaveBeenCalledTimes(2); // 回到窗口：重新请求
-    pending[1]!([{ from: 0, to: 5, classes: 'hljs-keyword' }]);
+    pending[1]([{ from: 0, to: 5, classes: 'hljs-keyword' }]);
     await vi.waitFor(() => expect(view.dom.querySelector('.md-code-node .md-code-static code .hljs-keyword')?.textContent).toBe('const'));
   });
 
@@ -908,25 +927,25 @@ describe('视口窗口接入阅读面', () => {
     const { surface, scroller, view, host, layout } = await open(paragraphs(400));
     const control = (side: 'after' | 'before') => host.querySelector<HTMLButtonElement>(`.md-window-more-${side}`);
     expect(control('before')).toBeNull(); // 文首没有「前面」
-    expect(control('after')?.textContent).toContain(String(400 - surface.windowStats()!.presented)); // 入口的名字报出后面还有多少块
+    expect(control('after')?.textContent).toContain(String(400 - required(surface.windowStats()).presented)); // 入口的名字报出后面还有多少块
     const firstVisible: number[] = [];
-    control('after')!.focus(); // 聚焦即载入：读屏或 Tab 到这里
+    required(control('after')).focus(); // 聚焦即载入：读屏或 Tab 到这里
     await flush();
     firstVisible.push(layout.topIndex(scroller));
     expect(document.activeElement).toBe(control('after')); // 焦点在同一侧新的入口上
     for (let round = 0; round < 20 && control('after'); round++) {
-      control('after')!.click(); // 入口留着焦点：回车 / 读屏的「激活」再一次载入
+      required(control('after')).click(); // 入口留着焦点：回车 / 读屏的「激活」再一次载入
       await flush();
       firstVisible.push(layout.topIndex(scroller));
-      expect(surface.windowStats()!.presented).toBeLessThan(140);
+      expect(required(surface.windowStats()).presented).toBeLessThan(140);
       if (!control('after')) { expect(document.activeElement).toBe(scroller); break; } // 读到文末：焦点留在阅读面上
       expect(document.activeElement).toBe(control('after'));
     }
     expect(control('after')).toBeNull(); // 读到文末：不再有入口
     expect(firstVisible.length).toBeGreaterThan(4);
     expect(firstVisible.length).toBeLessThan(12);
-    for (let i = 1; i < firstVisible.length; i++) expect(firstVisible[i]!).toBeGreaterThan(firstVisible[i - 1]!);
-    expect(isOffWindow(childrenOf(view)[399]!)).toBe(false);
+    for (let i = 1; i < firstVisible.length; i++) expect(firstVisible[i]).toBeGreaterThan(firstVisible[i - 1]);
+    expect(isOffWindow(required(childrenOf(view)[399]))).toBe(false);
     // 入口不占高度：它在合并占位里，占位高度只由窗口外的块数决定
     const spacer = childrenOf(view).find(element => element.classList.contains('md-window-spacer'));
     expect(spacer?.querySelector('.md-window-more')).not.toBeNull();
@@ -937,7 +956,7 @@ describe('视口窗口接入阅读面', () => {
     scroller.scrollTop = 10000;
     await flush();
     const previousFirst = layout.topIndex(scroller);
-    host.querySelector<HTMLButtonElement>('.md-window-more-before')!.focus(); // 聚焦即载入
+    required(host.querySelector<HTMLButtonElement>('.md-window-more-before')).focus(); // 聚焦即载入
     await flush();
     // 向上挪了「余量 + 一屏」：余量 1,500px 之内的内容本来就在页面里（读屏能直接读到），再往前的内容这次才载入
     const moved = 10000 - scroller.scrollTop;
@@ -954,7 +973,7 @@ describe('视口窗口接入阅读面', () => {
     const window_ = (surface as unknown as { window: { windowRanges: readonly { parent: number; first: number; last: number }[] } }).window;
     const markPending = (index: number): void => {
       const pending = document.createElement('span'); pending.className = 'md-render-preview'; pending.dataset.renderState = 'pending';
-      childrenOf(view)[index]!.append(pending);
+      required(childrenOf(view)[index]).append(pending);
     };
     const controls = () => [...scroller.querySelectorAll(`.${MORE_CLASS}`)].map(button => button.classList.contains(`${MORE_CLASS}-before`) ? 'before' : button.classList.contains(`${MORE_CLASS}-after`) ? 'after' : '?');
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
@@ -962,12 +981,12 @@ describe('视口窗口接入阅读面', () => {
       // 窗口顶部那一串块都有未到位的内容；往下滚出一整段迟滞余量让窗口换一次（一次挪 19 块）：它们离开窗口被留着等出图，
       // 其中紧挨新主区间上沿的那一块与主区间并成一段
       scroller.scrollTop = 100 * SLOT_PX - 200; await flush();
-      const firstTop = window_.windowRanges.find(range => range.parent === -1 && range.last > range.first + 1)!.first;
+      const firstTop = required(window_.windowRanges.find(range => range.parent === -1 && range.last > range.first + 1)).first;
       for (let index = firstTop; index < firstTop + 30; index++) markPending(index);
       let adjacent: number | null = null;
       for (let step = 0; step < 40 && adjacent === null; step++) {
         scroller.scrollTop = scroller.scrollTop + SLOT_PX; await flush();
-        const main = window_.windowRanges.find(range => range.parent === -1 && range.last > range.first + 1)!;
+        const main = required(window_.windowRanges.find(range => range.parent === -1 && range.last > range.first + 1));
         if (window_.windowRanges.some(range => range.parent === -1 && range.last === range.first + 1 && range.last === main.first)) adjacent = main.first;
       }
       expect(adjacent).not.toBeNull();
@@ -994,14 +1013,14 @@ describe('视口窗口接入阅读面', () => {
       calls.push({ placeholder, columnsAfter: sub.columns.length });
     } as typeof window_.lockColumns;
     const tableIndex = lead + 1; // 标题 + lead 段之后
-    expect(isOffWindow(childrenOf(view)[tableIndex]!)).toBe(true);
+    expect(isOffWindow(required(childrenOf(view)[tableIndex]))).toBe(true);
     scroller.scrollTop = tableIndex * SLOT_PX - 200; await flush();
-    expect(isOffWindow(childrenOf(view)[tableIndex]!)).toBe(false);
+    expect(isOffWindow(required(childrenOf(view)[tableIndex]))).toBe(false);
     // 换窗前那次（表格还是占位）确实被调到：此刻量不到可用宽度，不量（修前会按占位的 0 宽量出来并写进记忆）
     expect(calls.some(call => call.placeholder)).toBe(true);
     expect(calls.filter(call => call.placeholder).every(call => call.columnsAfter === 0)).toBe(true);
     // 真实呈现后补量：整表一次排版、取第一个没有跨列的行（夹具里单元格宽 = 文字长度 × 5 + 20），并锁进窗口里的真实行
-    const sub = [...window_.subs.values()].find(value => value.container.type.name === 'table')!;
+    const sub = required([...window_.subs.values()].find(value => value.container.type.name === 'table'));
     expect(sub.columns).toEqual([25, 25]);
     const firstLiveRow = scroller.querySelector('tr:not(.md-window-ph) td') as HTMLElement | null;
     expect(firstLiveRow?.style.width).toBe('25px');
@@ -1018,10 +1037,10 @@ describe('视口窗口接入阅读面', () => {
       const window_ = (surface as unknown as { window: Record<string, unknown> & { oscillationGuard: OscillationGuard; scheduleSync(): void } }).window;
       const originalApply = window_.apply as (ranges: unknown) => void;
       let applies = 0;
-      window_.apply = function (this: unknown, ranges: unknown): void { applies++; return originalApply.call(this, ranges); };
+      window_.apply = function (this: unknown, ranges: unknown): void { applies++; originalApply.call(this, ranges); };
       // 振荡源：目标区间永远不是当前的主区间（换到哪边，下一轮目标就是另一边），迟滞与覆盖检查都挡不住
       window_.desiredRanges = function (this: unknown) {
-        const main = (this as { ranges: { parent: number; first: number; last: number }[] }).ranges.find(range => range.parent === -1)!;
+        const main = required((this as { ranges: { parent: number; first: number; last: number }[] }).ranges.find(range => range.parent === -1));
         return main.first === 10 ? [{ parent: -1, first: 200, last: 250 }] : [{ parent: -1, first: 10, last: 60 }];
       };
       window_.scheduleSync();
@@ -1030,7 +1049,7 @@ describe('视口窗口接入阅读面', () => {
       expect(applies).toBeGreaterThan(0);
       expect(applies).toBeLessThanOrEqual(40);
       expect(warn).toHaveBeenCalledOnce();
-      expect(String(warn.mock.calls[0]![0])).toContain('暂停换窗');
+      expect(String(warn.mock.calls[0][0])).toContain('暂停换窗');
       expect(window_.oscillationGuard.breaks).toBe(1);
       expect(window_.oscillationGuard.cooling).toBe(true);
       // 时间窗按真实时刻计：scroll 与尺寸通知都清不掉冷却、也不重复报告
@@ -1050,7 +1069,7 @@ describe('视口窗口接入阅读面', () => {
     await flush();
     const reading = first.layout.topIndex(first.scroller);
     // 宿主离开旧视图时记下的锚是整数行（view-router 的 switchAnchor），重挂后经标题桥落到阅读面
-    const line = Math.max(1, Math.round(first.surface.sourceAnchorLine()!));
+    const line = Math.max(1, Math.round(required(first.surface.sourceAnchorLine())));
     // 外部修改：读的地方之前有一段被别的程序改写（行数不变），文末追加了新内容
     const changed = source.replace('Marker-120 paragraph text.', 'Marker-120 paragraph rewritten by another program.') + '## H-tail\n\nTail paragraph added on disk.\n\n';
     first.surface.destroy();
@@ -1063,20 +1082,20 @@ describe('视口窗口接入阅读面', () => {
     await flush();
     const scroller = host.querySelector('.md-pm-scroll') as HTMLElement;
     expect(surface.getContent()).toBe(changed);
-    expect(childrenOf(kernel.view!)).toHaveLength(602);
+    expect(childrenOf(required(kernel.view))).toHaveLength(602);
     surface.scrollToSourceLine(line);
     await flush();
     // 落地之后才取：换窗时 ProseMirror 原位重建节点视图，跳转前取到的元素已被替换
-    const children = childrenOf(kernel.view!);
+    const children = childrenOf(required(kernel.view));
     const top = first.layout.topIndex(scroller);
     // 回到同一块（或紧邻的一块：整数行锚本身有半行量化）；那一块真实呈现，原来的段落还在原处
     expect(Math.abs(top - reading)).toBeLessThanOrEqual(1);
-    expect(isPlaceholder(children[top]!)).toBe(false);
-    expect(children[reading]!.textContent).toBe('Marker-433 paragraph text.');
+    expect(isPlaceholder(children[top])).toBe(false);
+    expect(children[reading].textContent).toBe('Marker-433 paragraph text.');
     expect(scroller.scrollTop - top * SLOT_PX).toBeGreaterThanOrEqual(0);
     expect(scroller.scrollTop - top * SLOT_PX).toBeLessThan(BLOCK_PX);
     // 窗口呈现照常：有界、占位记账对得上、滚动条总高与整篇呈现相同
-    const stats = surface.windowStats()!;
+    const stats = required(surface.windowStats());
     expect(stats.active).toBe(true);
     expect(stats.presented).toBeGreaterThan(10);
     expect(stats.presented).toBeLessThan(140);
@@ -1100,7 +1119,7 @@ describe('视口窗口接入阅读面', () => {
       expect(layout.topIndex(scroller)).toBe(600);
       expect(layout.offsetInTop(scroller)).toBeCloseTo(15, 6);
       const bounded = () => {
-        const stats = surface.windowStats()!;
+        const stats = required(surface.windowStats());
         expect(stats.active).toBe(true);
         expect(stats.presented).toBeGreaterThan(10);
         expect(stats.presented).toBeLessThan(140);
@@ -1110,7 +1129,7 @@ describe('视口窗口接入阅读面', () => {
 
       // ① 容器变窄：滚动容器的尺寸通知触发 relayout
       layout.setWidth(560);
-      resized!([{ target: scroller }]);
+      required(resized)([{ target: scroller }]);
       await flush();
       expect(layout.topIndex(scroller)).toBe(600);
       expect(layout.offsetInTop(scroller)).toBeCloseTo(15, 6);
@@ -1168,10 +1187,10 @@ describe('视口窗口接入阅读面', () => {
       window_.memory.invalidate();
       expect(window_.table.heightMeasured(501)).toBe(false);
       expect(window_.table.heightMeasured(2301)).toBe(false);
-      const factorBefore = window_.calibration.get('paragraph')!;
+      const factorBefore = required(window_.calibration.get('paragraph'));
       const estimate = window_.blockHeight(2301) / factorBefore;
       window_.calibrate('paragraph', 1.9);
-      const factorAfter = window_.calibration.get('paragraph')!;
+      const factorAfter = required(window_.calibration.get('paragraph'));
       expect(factorAfter / factorBefore).toBeGreaterThan(1.05);
       window_.reestimate();
       expect(window_.reestimateCursor).toBe(-1); // 等读者停手才起跑：此刻只是排了个起跑定时器
@@ -1200,12 +1219,12 @@ describe('视口窗口接入阅读面', () => {
       await settleReestimate(window_);
       window_.memory.invalidate();
       expect(window_.table.heightMeasured(501)).toBe(false);
-      const estimate = window_.blockHeight(2301) / window_.calibration.get('paragraph')!;
+      const estimate = window_.blockHeight(2301) / required(window_.calibration.get('paragraph'));
       window_.calibrate('paragraph', 1.4);
       window_.reestimate();
       await vi.advanceTimersByTimeAsync(REESTIMATE_IDLE_MS + 20); await flush(); // 起跑定时器到点、第一批跑完 // 第一批（0–400）之后系数再变
       window_.calibrate('paragraph', 2.6);
-      const latest = window_.calibration.get('paragraph')!;
+      const latest = required(window_.calibration.get('paragraph'));
       await settleReestimate(window_);
       // 系数变化之前刚过的第二批里的第 501 块，与之后的第 2301 块，都按最新系数重估
       expect(window_.blockHeight(501)).toBeCloseTo(estimate * latest, 0);
@@ -1230,24 +1249,24 @@ describe('视口窗口接入阅读面', () => {
       window_.memory.invalidate();
       expect(window_.table.heightMeasured(501)).toBe(false);
       expect(window_.table.heightMeasured(2301)).toBe(false);
-      const estimate = window_.blockHeight(2301) / window_.calibration.get('paragraph')!;
+      const estimate = window_.blockHeight(2301) / required(window_.calibration.get('paragraph'));
       // 系数抬到远偏离真实值（段落实测 40 / 估算 34.5 ≈ 1.16），让「旧批次的系数」与「重排后重新量出的系数」分得开
       window_.calibrate('paragraph', 3);
       window_.reestimate();
       await vi.advanceTimersByTimeAsync(REESTIMATE_IDLE_MS + 20); await flush(); // 起跑定时器到点、第一批跑完
       expect(window_.reestimateCursor).toBeGreaterThan(0);
       layout.setWidth(560);
-      resized!([{ target: scroller }]);
+      required(resized)([{ target: scroller }]);
       await flush();
       await settleReestimate(window_);
-      const fresh = window_.calibration.get('paragraph')!;
+      const fresh = required(window_.calibration.get('paragraph'));
       expect(fresh).toBeLessThan(1.6);
       // 第一批范围（0–400）里的块在整表重建之后不会被旧批次重访：同样按新环境的系数，而不是重建时的裸估算
       expect(window_.table.heightMeasured(101)).toBe(false);
       expect(window_.blockHeight(101)).toBeCloseTo(estimate * fresh, 0);
       expect(window_.blockHeight(501)).toBeCloseTo(estimate * fresh, 0);
       expect(window_.blockHeight(2301)).toBeCloseTo(estimate * fresh, 0);
-      expect(surface.windowStats()!.presented).toBeLessThan(140);
+      expect(required(surface.windowStats()).presented).toBeLessThan(140);
     } finally {
       vi.useRealTimers();
       if (realObserver === undefined) delete globals.ResizeObserver; else globals.ResizeObserver = realObserver;
@@ -1262,7 +1281,7 @@ describe('视口窗口接入阅读面', () => {
       const window_ = batchedWindow(surface);
       await settleReestimate(window_);
       window_.memory.invalidate();
-      const estimate = window_.blockHeight(2301) / window_.calibration.get('paragraph')!;
+      const estimate = window_.blockHeight(2301) / required(window_.calibration.get('paragraph'));
       window_.calibrate('paragraph', 1.8);
       window_.reestimate();
       await vi.advanceTimersByTimeAsync(REESTIMATE_IDLE_MS + 20); await flush(); // 起跑定时器到点、第一批跑完
@@ -1279,10 +1298,10 @@ describe('视口窗口接入阅读面', () => {
       // 随后的对齐量出新的系数，另起一轮分批重估：收敛后没量过的块都按最终系数
       await flush();
       await settleReestimate(window_);
-      const factor = window_.calibration.get('paragraph')!;
+      const factor = required(window_.calibration.get('paragraph'));
       expect(window_.table.heightMeasured(2291)).toBe(false);
       expect(window_.blockHeight(2291)).toBeCloseTo(estimate * factor, 0);
-      expect(surface.windowStats()!.presented + surface.windowStats()!.placeholders).toBe(2390);
+      expect(required(surface.windowStats()).presented + required(surface.windowStats()).placeholders).toBe(2390);
     } finally { vi.useRealTimers(); setWindowEditingEnabled(false); }
   });
 
@@ -1293,7 +1312,7 @@ describe('视口窗口接入阅读面', () => {
       const window_ = batchedWindow(surface);
       await settleReestimate(window_);
       window_.memory.invalidate();
-      const estimate = window_.blockHeight(2301) / window_.calibration.get('paragraph')!;
+      const estimate = window_.blockHeight(2301) / required(window_.calibration.get('paragraph'));
       const settled = window_.blockHeight(2301);
       // 修前：校准一变就立刻起跑，读者每次落点都触发一整轮（真机 4 秒 19 轮），每批补滚动位置又引来二次换窗
       window_.calibrate('paragraph', 1.5);
@@ -1308,7 +1327,7 @@ describe('视口窗口接入阅读面', () => {
       expect(window_.blockHeight(2301)).toBe(settled);
       // 停手满 400ms：起跑并收敛（2,400 块 ÷ 400 = 6 批，约 100ms）
       await settleReestimate(window_);
-      const factor = window_.calibration.get('paragraph')!;
+      const factor = required(window_.calibration.get('paragraph'));
       expect(factor / (settled / estimate)).toBeGreaterThan(1.05); // 系数确实变了，重写不是空转
       expect(window_.blockHeight(2301)).toBeCloseTo(estimate * factor, 0);
       // 在途的批次撞上读者落点（选区追加事务触发的换入）：先停下、重新等停手，停手后从头做完
@@ -1321,7 +1340,7 @@ describe('视口窗口接入阅读面', () => {
       await vi.advanceTimersByTimeAsync(300); await flush();
       expect(window_.reestimateCursor).toBe(-1);
       await settleReestimate(window_);
-      expect(window_.blockHeight(2301)).toBeCloseTo(estimate * window_.calibration.get('paragraph')!, 0);
+      expect(window_.blockHeight(2301)).toBeCloseTo(estimate * required(window_.calibration.get('paragraph')), 0);
     } finally { vi.useRealTimers(); }
   });
 
@@ -1354,7 +1373,7 @@ describe('视口窗口接入阅读面', () => {
         return -1;
       };
       expect(window_.subs.size).toBe(1);
-      expect([...window_.subs.values()][0]!.container.type.name).toBe('bullet_list');
+      expect([...window_.subs.values()][0].container.type.name).toBe('bullet_list');
       // 在列表前按 5 次回车（每次插入一个空段落）：列表的位置每次后移一块
       for (let round = 0; round < 5; round++) {
         const doc = view.state.doc;
@@ -1364,8 +1383,8 @@ describe('视口窗口接入阅读面', () => {
       // 修前：旧位置的表被改建成「那个位置上的段落」的表并永久留下，表里的条目随编辑次数线性增长
       expect(window_.subs.size).toBe(1);
       const [sub] = [...window_.subs.values()];
-      expect(sub!.container).toBe(view.state.doc.child(3 + 5));
-      expect(surface.windowStats()!.presented).toBeLessThan(140);
+      expect(sub.container).toBe(view.state.doc.child(3 + 5));
+      expect(required(surface.windowStats()).presented).toBeLessThan(140);
     } finally { setWindowEditingEnabled(false); }
   });
 });

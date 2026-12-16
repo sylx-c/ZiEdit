@@ -352,6 +352,7 @@ pub fn print_to_pdf(
             tauri::WebviewUrl::CustomProtocol(build_url),
         )
         .title("ZiEdit Export")
+        .additional_browser_args(crate::WEBVIEW2_BASE_BROWSER_ARGS)
         .visible(false)
         .focused(false)
         .skip_taskbar(true)

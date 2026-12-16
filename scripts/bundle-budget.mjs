@@ -7,7 +7,7 @@
 // 失败条件：任一引用文件缺失、入口缺失、任一预期语种的词典分片缺失、任一口径超阈值。
 // 用法：node scripts/bundle-budget.mjs（npm run build 之后执行）
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import process from "node:process";
 import { invokedDirectly } from "./invoked-directly.mjs";
 
@@ -125,7 +125,7 @@ export function main() {
     `drop vs baseline: ${((1 - result.staticTotal / BASELINE) * 100).toFixed(1)}%`,
   );
   console.log("── 各语言启动必需 JS（静态清单 + 语种词典分片） ──");
-  for (const [lang, dict] of Object.entries(result.dicts)) console.log(`${dict.file}: ${kb(dict.bytes)}`);
+  for (const dict of Object.values(result.dicts)) console.log(`${dict.file}: ${kb(dict.bytes)}`);
   for (const [lang, bytes] of Object.entries(result.bootTotals)) {
     console.log(`boot-required ${lang}: ${kb(bytes)}  drop vs baseline: ${((1 - bytes / BASELINE) * 100).toFixed(1)}%`);
   }

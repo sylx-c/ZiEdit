@@ -1,3 +1,4 @@
+import { required } from '../required';
 import { describe, expect, it } from 'vitest';
 import { NAV_CRITERIA, analyzeJump, navFirstFrame, navInputOf, navLandedAddress, summarizeJumps } from './gate-nav-forensics.mjs';
 import type { NavInput } from './gate-nav-forensics.mjs';
@@ -6,7 +7,9 @@ import type { NavInput } from './gate-nav-forensics.mjs';
 // 帧记录的口径：每条读数取自该帧布局之后（ResizeObserver 回调），cov[f] 是输入后第一个读数帧的视口覆盖采样，gaps 是没读到数的帧时间。
 // 这里不冒充原生门禁通过——真机结论以隔离构建上的门禁运行为准；本文件只保证判据不被改回永真 / 永假。
 
-type Frame = Record<string, any>;
+type Frame = Record<string, unknown> & {
+  f: number; t: number; mid?: { p: number }; end?: { p: number }; late?: { p: number }; landed?: { p: number };
+};
 /** analyzeJump 吃的取证记录：测试合成的最小形状（真记录另有 trace / now 等只读字段；cov / first 可 delete 以模拟旧记录）。 */
 type NavRecord = {
   armedAt: number;
@@ -14,13 +17,13 @@ type NavRecord = {
   inputs: Array<NavInput & Record<string, unknown>>;
   cov?: Record<number, Frame>;
   first?: Frame;
-  coverageEnd?: Frame | null;
-  meta: Frame;
+  coverageEnd?: Record<string, number> | null;
+  meta: Record<string, unknown>;
 };
 const midBlock = (top = 400) => ({ p: 1, top, bottom: top + 25.5, h: 25.5, text: 1 });
 const endBlock = (top = 774.5, bottom = 800) => ({ p: 1, top, bottom, h: bottom - top, text: 1 });
 /** 一条帧记录：读数在该帧布局之后取（ft = 帧时间，gaps = 上一次读数以来没有读到数的帧时间）。 */
-const frame = (t: number, over: Frame = {}): Frame & { t: number } => ({ f: 0, ft: t, t, gaps: [], st: 50000, sh: 100000, ch: 800, vh: 800, sp: 0, gen: 1, mid: midBlock(), end: { p: 0 }, late: { p: 0 }, ...over });
+const frame = (t: number, over: Partial<Frame> = {}): Frame & { t: number } => ({ f: 0, ft: t, t, gaps: [], st: 50000, sh: 100000, ch: 800, vh: 800, sp: 0, gen: 1, mid: midBlock(), end: { p: 0 }, late: { p: 0 }, ...over });
 /** 中段整像素点击点到的地址所在的块：首帧它的块顶在视口顶之上 12.75px（点到的位置在视口顶），语料标记另在视口里。 */
 const landedBlock = (top = -12.75) => ({ p: 1, top, bottom: top + 25.5, h: 25.5, text: 1 });
 const landedMeta = { index: 199, type: 'paragraph', kind: null, text: 'Marker-200 paragraph text.', offset: 12.75 };
@@ -44,8 +47,8 @@ const down = (t = 100) => ({ type: 'down', t, x: 1200, y: 300, target: 'mm-canva
 describe('输入与首次呈现帧', () => {
   it('点击取最后一次按下，拖动只认最后一次移动', () => {
     const inputs = [{ type: 'down', t: 1 }, { type: 'move', t: 2 }, { type: 'move', t: 3 }, { type: 'up', t: 4 }];
-    expect(navInputOf(inputs, 'click')!.t).toBe(1);
-    expect(navInputOf(inputs, 'drag')!.t).toBe(3);
+    expect(required(navInputOf(inputs, 'click')).t).toBe(1);
+    expect(required(navInputOf(inputs, 'drag')).t).toBe(3);
     expect(navInputOf([], 'click')).toBeNull();
   });
   it('第一条不早于输入时刻的帧记录就是输入后首次呈现；没有则 -1', () => {
@@ -118,7 +121,7 @@ describe('analyzeJump：视口覆盖采样（首帧布局之后采的「这一�
   it('首帧视口里是占位块（几何上合并占位为 0，覆盖采样却显示占位）→ FAIL first-frame:placeholder-in-viewport', () => {
     const record = clean('mid');
     expect(record.cov).toBeTruthy();
-    record.cov![record.frames[3].f] = { f: record.frames[3].f, t: 110, content: 0.3, spacer: 0, placeholder: 0.7, blank: 0, other: 0 };
+    required(record.cov)[record.frames[3].f] = { f: record.frames[3].f, t: 110, content: 0.3, spacer: 0, placeholder: 0.7, blank: 0, other: 0 };
     const a = analyzeJump(record, { target: 'mid' });
     expect(a.verdict).toBe('FAIL');
     expect(a.reasons).toEqual(['first-frame:placeholder-in-viewport']);
@@ -128,7 +131,7 @@ describe('analyzeJump：视口覆盖采样（首帧布局之后采的「这一�
   it('首帧视口大部分空白（目标在、占位为 0）→ FAIL first-frame:mostly-blank', () => {
     const record = clean('mid');
     expect(record.cov).toBeTruthy();
-    record.cov![record.frames[3].f] = { f: record.frames[3].f, t: 110, content: 0.1, spacer: 0, placeholder: 0, blank: 0.9, other: 0 };
+    required(record.cov)[record.frames[3].f] = { f: record.frames[3].f, t: 110, content: 0.1, spacer: 0, placeholder: 0, blank: 0.9, other: 0 };
     const a = analyzeJump(record, { target: 'mid' });
     expect(a.reasons).toEqual(['first-frame:mostly-blank']);
     expect(a.first?.clean).toBe(false);
@@ -145,7 +148,7 @@ describe('analyzeJump：视口覆盖采样（首帧布局之后采的「这一�
     delete record.cov;
     expect(analyzeJump(record, { target: 'mid' }).first?.coverage).toMatchObject({ content: 0.78 });
     expect(record.first).toBeTruthy(); // 帧号故意对不上：首帧采样的 f 改掉后不再冒领
-    record.first!.f = record.frames[3].f + 1;
+    required(record.first).f = record.frames[3].f + 1;
     expect(analyzeJump(record, { target: 'mid' })).toMatchObject({ verdict: 'INSUFFICIENT', evidence: ['first-frame:coverage-missing'] });
   });
   it('输入之后、首个读数之前有没有读到数的帧 → 无法区分首次呈现 → INSUFFICIENT；输入之前的不算', () => {
@@ -354,9 +357,9 @@ describe('汇总与常量', () => {
   it('计数、首帧空白次数与最大位移', () => {
     const items = [clean('mid'), clean('mid'), clean('end')].map(record => ({ analysis: analyzeJump(record, { target: record.frames[3].end?.p === 1 ? 'end' : 'mid' }) }));
     expect(items[1].analysis.first).toBeTruthy();
-    items[1].analysis.first!.clean = false; items[1].analysis.verdict = 'FAIL'; items[1].analysis.reasons = ['first-frame:no-target'];
+    required(items[1].analysis.first).clean = false; items[1].analysis.verdict = 'FAIL'; items[1].analysis.reasons = ['first-frame:no-target'];
     expect(items[2].analysis.anchor).toBeTruthy();
-    items[2].analysis.anchor!.maxAbs = 0.5;
+    required(items[2].analysis.anchor).maxAbs = 0.5;
     const sum = summarizeJumps(items);
     expect(sum).toMatchObject({ n: 3, pass: 2, fail: 1, blankFirst: 1, maxDrift: 0.5 });
     expect(sum.reasons).toEqual({ 'first-frame:no-target': 1 });

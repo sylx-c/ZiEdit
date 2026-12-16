@@ -68,10 +68,14 @@ function boot(settings: Partial<Settings> = {}) {
   const ctx: RulerCtx = {
     rulerTarget: () => state.scroller,
     markerScroller: () => state.scroller,
-    get markerOverlay() { return state.overlay; },
-    set markerOverlay(value) { state.overlay = value; },
+    chrome: {
+      get markerOverlay() { return state.overlay; },
+      set markerOverlay(value: HTMLDivElement | null) { state.overlay = value; },
+      viewarea: document.getElementById('viewarea') as HTMLElement,
+    } as RulerCtx['chrome'],
+    state: {
     settings: { ...DEFAULT_SETTINGS, showRuler: true, showColumnMarkers: true, ...settings },
-    viewarea: document.getElementById('viewarea') as HTMLElement,
+    } as RulerCtx['state'],
   };
   return { rulerUi: createRuler(ctx), state, marks: document.getElementById('rulerMarks') as HTMLElement };
 }

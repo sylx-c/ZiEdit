@@ -1,0 +1,481 @@
+/* ── 图标系统：单一 16×16 网格 · miter · butt · 直角几何 ── */
+.ic{
+  width:16px;height:16px;flex-shrink:0;
+  fill:none;stroke:currentColor;stroke-width:1.25;
+  stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:8;
+  shape-rendering:geometricPrecision;
+}
+.ic.s14{width:14px;height:14px;stroke-width:1.45}
+.ic.s13{width:13px;height:13px;stroke-width:1.55}
+.ic.s12{width:12px;height:12px;stroke-width:1.7}
+.ic.s10{width:10px;height:10px;stroke-width:2}
+.ic.s9{width:9px;height:9px;stroke-width:2.2}
+.ic .sec{stroke:var(--g2,currentColor)}
+.ic .body{fill:var(--gw,none)}
+.ic .solid{fill:var(--g2,currentColor);stroke:none}
+.ic .handle{stroke:var(--g2,currentColor);stroke-width:2.2}
+.ic .fill{fill:currentColor;stroke:none}
+.ic .fill2{fill:var(--g2,currentColor);stroke:none}
+.t-blue{--tint-1:var(--c-blue);--tint-2:var(--c-blue-2);--tint-wash:var(--c-blue-wash)}
+.t-violet{--tint-1:var(--c-violet);--tint-2:var(--c-violet-2);--tint-wash:var(--c-violet-wash)}
+.t-teal{--tint-1:var(--c-teal);--tint-2:var(--c-teal-2);--tint-wash:var(--c-teal-wash)}
+.t-amber{--tint-1:var(--c-amber);--tint-2:var(--c-amber-2);--tint-wash:var(--c-amber-wash)}
+.t-green{--tint-1:var(--c-green);--tint-2:var(--c-green);--tint-wash:var(--c-green-wash)}
+.t-slate{--tint-1:var(--muted);--tint-2:var(--faint);--tint-wash:var(--hover)}
+.g-file{--g1:var(--c-blue);--g2:var(--c-blue-2);--gw:var(--c-blue-wash)}
+.g-edit{--g1:var(--c-violet);--g2:var(--c-violet-2);--gw:var(--c-violet-wash)}
+.g-find{--g1:var(--c-teal);--g2:var(--c-teal-2);--gw:var(--c-teal-wash)}
+.g-view{--g1:var(--c-amber);--g2:var(--c-amber-2);--gw:var(--c-amber-wash)}
+
+/* ── Title bar（自绘） ──
+   右内边距为 0：窗口控制贴齐右上角，最大化时屏幕最右上角的像素直接落在关闭键上。 */
+.titlebar{
+  display:flex;align-items:center;height:32px;
+  padding:0 0 0 12px;background:var(--chrome);
+  flex-shrink:0;gap:9px;
+  position:relative;z-index:5;
+}
+.titlebar-icon{
+  width:15px;height:15px;flex-shrink:0;color:var(--accent-text);
+  display:flex;align-items:center;justify-content:center;
+}
+.titlebar-icon *, .titlebar-text *{pointer-events:none}
+.titlebar-menus{display:flex;align-items:center;height:32px;flex-shrink:0}
+.titlebar-icon svg{width:15px;height:15px}
+.titlebar-icon .brand{width:15px;height:15px}
+/* 拖拽区不显示任何文字（品牌名与文档名都不进顶栏，标签栏已经承载文件名）。 */
+.titlebar-text{
+  flex:1;min-width:0;font-size:12px;color:var(--muted);font-weight:450;
+  letter-spacing:0.005em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  text-align:center;
+}
+.win-controls{display:flex;flex-shrink:0}
+.win-ctrl{
+  width:40px;height:32px;display:flex;align-items:center;justify-content:center;
+  background:none;border:none;color:var(--muted);cursor:pointer;
+  transition:background 0.12s,color 0.12s;
+}
+.win-ctrl:hover{background:var(--hover-strong);color:var(--fg)}
+.win-ctrl.close:hover{background:oklch(0.58 0.21 27);color:oklch(1 0 0)}
+.win-ctrl svg{width:10px;height:10px}
+
+/* ── Menu bar（六个菜单） ── */
+.menubar{display:none}
+.menu-item{
+  padding:3px 8px;font-size:12px;color:var(--fg);
+  border-radius:5px;cursor:pointer;position:relative;user-select:none;
+  transition:background 0.1s,color 0.1s;
+}
+.menu-item:hover{background:var(--hover)}
+.menu-item.open{background:var(--accent-soft);color:var(--accent-text)}
+.menu-item:focus-visible{outline:2px solid var(--accent);outline-offset:-1px}
+.menu-dropdown{
+  display:none;position:absolute;top:100%;left:0;
+  min-width:232px;background:var(--surface);
+  border:1px solid var(--border);border-radius:9px;
+  box-shadow:var(--shadow-lg);padding:4px;z-index:100;
+  margin-top:4px;
+}
+/* 统一 title 提示层：原生悬停提示在 WebView2 下延迟约 500ms 且同位悬停常
+   不再触发；自定义层 260ms 稳定出现、贴合主题，installPointerTips 悬停期间摘下原生 title。 */
+.app-tip{
+  position:fixed;z-index:1000;display:none;max-width:320px;
+  padding:3px 8px;border-radius:5px;background:var(--surface);color:var(--fg);
+  border:1px solid var(--border);box-shadow:var(--shadow-lg);
+  font-size:12px;line-height:1.5;pointer-events:none;
+}
+.app-tip.on{display:block}
+.menu-item.open > .menu-dropdown{display:block}
+.menu-action{
+  display:flex;align-items:center;
+  height:28px;padding:0 10px 0 4px;font-size:12px;color:var(--fg);
+  border-radius:5px;cursor:pointer;white-space:nowrap;
+  transition:background 0.08s;
+}
+.menu-action:hover,.menu-action:focus{background:var(--hover);outline:none}
+.menu-action.disabled{color:var(--faint);cursor:default}
+.menu-action.disabled:hover{background:none}
+.menu-action .ma-check{width:18px;flex-shrink:0;font-size:11px;color:var(--accent-text);text-align:center}
+.menu-action .ma-label{flex:1;overflow:hidden;text-overflow:ellipsis}
+.menu-action .ma-shortcut{color:var(--muted);font-size:11px;margin-left:28px;flex-shrink:0;font-family:var(--mono)}
+/* 同类动作内联成一行：左侧弱化组名，右侧紧凑分段控件（不再各占一行）。
+   分段控件与工具栏 .seg 同语言：无描边的浅色轨道，点亮项用表面色圆角块浮起。 */
+.menu-group{display:flex;align-items:center;gap:14px;min-height:32px;padding:3px 6px 3px 10px}
+.menu-group .ma-group-label{flex-shrink:0;color:var(--muted);font-size:12px;white-space:nowrap}
+.menu-group .ma-group-controls{display:inline-flex;align-items:center;gap:2px;margin-left:auto;padding:2px;border-radius:6px;background:var(--hover)}
+.menu-action.ma-inline{min-height:0;height:22px;min-width:24px;padding:0 8px;justify-content:center;border:0;border-radius:4px;font:inherit;font-size:11.5px;line-height:1;background:transparent;color:var(--fg);white-space:nowrap;transition:background 0.1s,color 0.1s}
+.menu-action.ma-inline .ma-label{flex:none;overflow:visible;text-overflow:clip}
+.menu-action.ma-inline:hover:not(.disabled),.menu-action.ma-inline:focus:not(.disabled){background:var(--hover-strong);color:var(--fg);outline:none}
+.menu-action.ma-inline[aria-checked="true"]{background:var(--surface);color:var(--accent-text);box-shadow:var(--shadow-sm)}
+.menu-action.ma-inline.disabled{color:var(--faint);background:none}
+.menu-action.ma-inline.disabled:hover{background:none}
+.menu-sep{height:0;border-bottom:1px solid var(--border-strong);opacity:.5;margin:4px 10px}
+/* 子菜单（Submenu）：父项带 ▸，悬停向右展开；复用下拉底样式 */
+.menu-action.has-sub{position:relative}
+.menu-action.has-sub .ma-arrow{margin-left:24px;flex-shrink:0;color:var(--faint);font-size:10px}
+.menu-dropdown.sub{
+  display:none;top:-5px;left:calc(100% - 6px);margin-top:0;min-width:212px;
+}
+.menu-action.has-sub[aria-expanded="true"] > .menu-dropdown.sub{display:block}
+
+/* ── Toolbar ──
+   窄窗（960px）与高缩放（150%）保护常驻：按钮与分组都不收缩，放不下时整条横向滚动且不显示滚动条，
+   右端的命令面板与主题按钮始终可达，不被挤出视口（此前只在 760px 以下才生效）。 */
+.toolbar{
+  display:flex;align-items:center;height:32px;
+  padding:0 6px;gap:1px;
+  background:var(--chrome);
+  flex-shrink:0;
+  min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+}
+.toolbar::-webkit-scrollbar{display:none}
+.toolbar>*,.toolbar-left>*,.toolbar-context>*,.toolbar-right{flex-shrink:0}
+.tb{
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  height:26px;min-width:26px;padding:0 5px;border-radius:6px;
+  border:none;background:transparent;color:var(--muted);
+  cursor:pointer;transition:background 0.12s,color 0.12s;position:relative;
+  font-size:11px;
+}
+.tb:hover{background:var(--hover);color:var(--fg)}
+.tb:active{background:var(--hover-strong)}
+.tb:disabled,.tb.disabled{opacity:0.45;cursor:default}
+/* 图标默认单色：主笔画取次级文字色、次笔画再浅一档；悬停才显示分组色（t-* 组提供），点亮的开关用强调色 */
+.tb.tinted{--g1:var(--muted);--g2:var(--faint);--gw:none;color:var(--g1)}
+.tb.tinted:where(:not(:disabled):not(.disabled)):hover{--g1:var(--tint-1);--g2:var(--tint-2);--gw:var(--tint-wash);background:var(--gw);color:var(--g1)}
+/* 颜色只表达状态：保存按钮仅在当前文档有未保存修改时取强调色（根节点 data-dirty 由壳层维护），平时与其余图标一样单色 */
+html[data-dirty] .toolbar .tb[data-action="file.save"].tinted{--g1:var(--accent);--g2:var(--accent)}
+.tb.toggle-on,.tb.tinted.toggle-on{--g1:var(--accent-text);--g2:var(--accent-text);--gw:var(--accent-soft);background:var(--gw);color:var(--g1)}
+.tb-sep{width:1px;height:14px;background:var(--border);margin:0 5px;flex-shrink:0}
+.tb-spacer{flex:1}
+.toolbar-right{display:flex;align-items:center;gap:1px}
+/* 左段与中段各自成组；组内沿用工具栏的间距，左段槽位不随标签类型跳动 */
+.toolbar-left,.toolbar-context{display:flex;align-items:center;gap:1px}
+.seg{
+  display:flex;align-items:center;gap:1px;
+  padding:2px;border-radius:5px;
+  background:var(--hover);
+}
+.seg .tb{border-radius:3px;height:22px;border:none;color:var(--muted)}
+.tb:disabled:hover,.tb.disabled:hover{background:transparent;color:var(--muted)}
+.seg .tb:hover{background:var(--hover-strong);color:var(--fg)}
+.seg .tb.active{
+  background:var(--surface);color:var(--accent-text);
+  box-shadow:var(--shadow-sm);
+}
+/* 「只读」点亮=琥珀：与「编辑」蓝形成一眼可分的色彩语义；
+   状态栏模式格的只读空心点同色（.mode-cell.preview）。 */
+.seg .tb[data-action="view.tabLock"].active{
+  color:var(--c-amber);
+}
+
+/* ── Main layout ── */
+.main{flex:1;display:flex;overflow:hidden;min-height:0}
+
+/* ── Sidebar（双页签 + ⮂ 切最近） ── */
+.sidebar{
+  width:232px;flex-shrink:0;background:var(--chrome);
+  display:flex;flex-direction:column;
+  border-right:1px solid var(--border);
+}
+.panel-head{
+  display:flex;align-items:center;height:27px;flex-shrink:0;
+  padding:0 4px 0 10px;
+}
+.panel-title{flex:1;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:0.02em}
+.pa-btn{
+  width:20px;height:20px;display:grid;place-items:center;
+  border:none;background:transparent;border-radius:4px;
+  color:var(--muted);cursor:pointer;transition:background 0.1s,color 0.1s;
+}
+.pa-btn:hover{background:var(--hover);color:var(--fg)}
+.pa-btn svg{width:9px;height:9px}
+.panel-seg{
+  display:flex;gap:2px;height:19px;align-items:center;padding:0 8px;flex-shrink:0;
+  border-bottom:1px solid var(--border);
+}
+.sidebar-tab{
+  flex:1 1 0;min-width:0;height:15px;display:flex;align-items:center;justify-content:center;
+  font-size:10.5px;line-height:1;color:var(--muted);cursor:pointer;
+  background:transparent;border:none;border-radius:3px;
+  transition:color 0.12s,background 0.12s;
+}
+.sidebar-tab:hover{color:var(--fg);background:var(--hover)}
+.sidebar-tab.active{
+  color:var(--fg);font-weight:550;background:var(--surface);
+  box-shadow:var(--shadow-sm);
+}
+.sidebar-tab.disabled{color:var(--faint);cursor:default}
+.sidebar-tab.disabled:hover{color:var(--faint);background:transparent}
+.sidebar-tab.compact{flex:0 0 auto;padding:0 8px}
+.sidebar-swap{
+  width:20px;height:17px;display:grid;place-items:center;margin-left:auto;
+  color:var(--muted);cursor:pointer;border:none;background:transparent;
+  border-radius:4px;
+}
+.sidebar-swap:hover{color:var(--fg);background:var(--hover)}
+.statusbar .st-cell.ext-mod,.statusbar .st-cell.ext-del{order:-1;font-weight:700}
+/* 不支持 color-mix() 的旧渲染内核的回退约定：同一属性先写一条标准声明，后面的 color-mix() 不被识别时整条丢弃、前者生效。全文同此写法。 */
+.statusbar .st-cell.ext-del{background:transparent;border-color:var(--c-red)}
+@supports (color: color-mix(in srgb, red, blue)){.statusbar .st-cell.ext-del{background:color-mix(in srgb,var(--c-red) 12%,var(--chrome))}}
+.statusbar .st-cell.ext-mod{background:transparent;border-color:var(--c-amber)}
+@supports (color: color-mix(in srgb, red, blue)){.statusbar .st-cell.ext-mod{background:color-mix(in srgb,var(--c-amber) 12%,var(--chrome))}}
+@media(max-width:760px){.toolbar{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent}.toolbar::-webkit-scrollbar{height:6px}.toolbar::-webkit-scrollbar-thumb{background:var(--border-strong);border-radius:3px}.toolbar>*,.toolbar-left>*,.toolbar-context>*{flex-shrink:0}.toolbar .tb-spacer{flex:0 0 8px}.toolbar-right{margin-left:auto}.sidebar{width:200px}.statusbar{gap:2px}.st-cell{padding:0 4px}.st-hint{max-width:20%}}
+.sidebar-body{flex:1;overflow-y:auto;padding:6px 6px 10px}
+
+/* 文件树行（.tr） */
+.tr{
+  display:flex;align-items:center;gap:3px;
+  height:24px;padding-right:8px;border-radius:5px;cursor:pointer;
+  font-size:12px;color:var(--fg);
+  white-space:nowrap;transition:background 0.08s;
+  margin-left:6px;
+}
+.tr:focus-visible,.sidebar-tab:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.tr:hover{background:var(--hover)}
+.tr.active{background:var(--hover-strong)}
+.tr.msel{background:var(--selection)}
+.tr-arrow{
+  width:16px;height:16px;display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;color:var(--faint);
+  transition:transform 0.14s ease;
+}
+.tr-arrow svg{width:9px;height:9px}
+.tr-arrow.collapsed{transform:rotate(-90deg)}
+.tr-icon{width:16px;height:16px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
+.tr-icon svg{width:14px;height:14px}
+.tr-icon.dir{color:var(--c-folder);--g2:var(--c-folder-2)}
+.tr .fold{fill:currentColor;stroke:none;opacity:0.5}
+.tr-name{flex:1;overflow:hidden;text-overflow:ellipsis}
+.tr.active .tr-name{color:var(--fg);font-weight:600}
+.tr-hover-new{display:none;gap:2px;margin-left:auto}
+.tr.is-dir:hover .tr-hover-new,.tr.is-dir:focus-within .tr-hover-new{display:inline-flex}
+.tr-mini{width:16px;height:16px;padding:0;border:0;background:transparent;color:var(--muted);cursor:pointer}
+.tr-mini:hover,.tr-mini:focus-visible{color:var(--accent-text);outline:none}
+.tr-children{position:relative}
+.tr-children::before{
+  content:'';position:absolute;left:var(--gl);top:0;bottom:2px;width:1px;
+  background:var(--border);
+}
+.tr-group.collapsed>.tr-children{display:none}
+.tree-error{color:var(--c-red);padding:2px 8px;font-size:12px}
+.tr-empty{
+  margin:6px 8px;padding:9px 10px;border:1px solid var(--border);border-radius:6px;
+  background:var(--surface);color:var(--muted);font-size:12px;line-height:1.55;
+}
+.tr-empty-title{color:var(--fg)}
+.tr-empty-btn{
+  margin-top:7px;height:22px;padding:0 10px;border:1px solid var(--border);
+  border-radius:5px;background:var(--chrome-2);color:var(--fg);
+  font-size:11.5px;cursor:pointer;
+}
+.tr-empty-btn:hover{background:var(--hover)}
+.tr-empty-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tree-filter{padding:4px 8px}
+.tree-filter input{
+  width:100%;background:var(--bg);color:var(--fg);
+  border:1px solid var(--border);border-radius:6px;
+  padding:3px 8px;outline:none;font-size:12px;
+  transition:border-color 0.12s,box-shadow 0.12s;
+}
+.tree-filter input:focus{border-color:var(--accent);box-shadow:0 0 0 2.5px var(--accent-soft)}
+
+/* 最近面板（收藏置顶 + 最近列表） */
+.rc-section{
+  display:flex;align-items:center;gap:5px;
+  padding:6px 10px 2px;font-size:10.5px;font-weight:600;
+  color:var(--faint);letter-spacing:0.04em;
+}
+.rc-section svg{width:12px;height:12px;flex-shrink:0}
+.rc-row{
+  display:flex;align-items:center;gap:6px;
+  height:26px;margin-left:4px;margin-right:4px;padding:0 6px;
+  border-radius:5px;cursor:pointer;white-space:nowrap;font-size:12px;
+}
+.rc-row:hover{background:var(--hover)}
+.rc-icon{width:14px;height:14px;flex-shrink:0;color:var(--muted)}
+.rc-icon.dir{color:var(--c-folder)}
+.rc-name{flex:1;overflow:hidden;text-overflow:ellipsis}
+.rc-meta{font-size:10.5px;color:var(--faint);flex-shrink:0}
+.rc-fav{width:16px;height:16px;display:grid;place-items:center;border:none;background:none;color:var(--c-amber);cursor:pointer;opacity:0.65}
+.rc-fav:hover{opacity:1}
+.rc-fav.on{opacity:1}
+.rc-fav:not(.on){color:var(--faint)}
+.rc-empty{padding:10px 12px;color:var(--faint);font-size:12px}
+/* 侧栏折叠（面板头 ˅） */
+.sidebar.collapsed .sidebar-body,.sidebar.collapsed .panel-seg{display:none}
+.pa-collapse svg{transition:transform 0.14s ease}
+/* 最近/收藏面板工具条与行内操作 */
+.rc-toolbar{
+  display:flex;gap:4px;align-items:center;flex-wrap:wrap;
+  padding:4px 8px 2px;flex-shrink:0;
+}
+.rc-tool{
+  height:20px;padding:0 8px;font-size:11px;color:var(--muted);
+  background:var(--surface);border:1px solid var(--border);border-radius:5px;
+  cursor:pointer;transition:color 0.1s,background 0.1s;
+}
+.rc-tool:hover{color:var(--fg);background:var(--hover)}
+.rc-tool.on{color:var(--accent-text);border-color:var(--accent)}
+.rc-tool.danger{color:var(--c-red)}
+.rc-del{
+  width:16px;height:16px;display:none;place-items:center;flex-shrink:0;
+  border:none;background:none;color:var(--faint);cursor:pointer;border-radius:4px;
+}
+.rc-del svg{width:9px;height:9px}
+.rc-del:hover{color:var(--c-red);background:var(--hover)}
+.rc-row:hover .rc-del,.rc-group:hover .rc-del{display:grid}
+.rc-group{cursor:pointer;border-radius:5px;margin:0 4px;padding-right:4px}
+.rc-group:hover{background:var(--hover)}
+.rc-row input[type=checkbox]{flex-shrink:0;margin:0;accent-color:var(--accent)}
+
+/* 符号/大纲列表：其他语言带行号列；Markdown 标题按层级缩进（不显示 H1/H2 前缀） */
+.sym-list{padding:4px 0;overflow:auto}
+.sym-item{display:flex;gap:8px;align-items:baseline;padding:3px 8px;cursor:pointer;white-space:nowrap;border-radius:4px;font-size:12px}
+.sym-item:hover{background:var(--hover)}
+.sym-item.cur{background:var(--outline-cur)}
+/* WYSIWYG 初始化失败占位 */
+.md-initfail{display:grid;place-content:center;gap:12px;height:100%;padding:24px;text-align:center;color:var(--muted)}
+.md-initfail button{
+  justify-self:center;padding:4px 16px;border:1px solid var(--border-strong);border-radius:4px;
+  background:var(--surface-2);color:var(--fg);cursor:pointer;font-size:12px;
+}
+.md-initfail button:hover{background:var(--hover)}
+.sym-item .sym-ln{color:var(--faint);min-width:48px;text-align:right;font-variant-numeric:tabular-nums;flex-shrink:0}
+.sym-item .sym-name{flex:1;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
+
+.resize-handle{
+  width:3px;cursor:col-resize;background:var(--chrome);
+  flex-shrink:0;transition:background 0.15s;
+}
+.resize-handle:hover{background:var(--accent);opacity:0.35}
+
+/* ── Content ── */
+.content{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--bg)}
+
+/* ── Tabs（平铺圆角标签） ── */
+/* 隐藏原生横向滚动条（28px 容器内的标签上下各留 2px，原生条占位会裁掉标签），
+   溢出导航改走滚轮横滚 + 右缘溢出下拉钮（sticky，仅溢出时显示） */
+.tabs{
+  display:flex;height:28px;flex-shrink:0;align-items:flex-end;
+  overflow-x:auto;overflow-y:hidden;background:var(--chrome-2);
+  box-shadow:inset 0 -1px 0 var(--border-strong);
+  padding:0 6px 0 0;
+  scrollbar-width:none;
+}
+.tabs::-webkit-scrollbar{display:none}
+/* 标签是自轨道底边立起的梯形页签（带描边）；当前页与正文同底、下边线断开，顶部一条强调色细线 */
+.tab{
+  display:flex;align-items:center;gap:5px;
+  padding:0 9px;height:27px;font-size:11.5px;color:var(--muted);
+  cursor:pointer;white-space:nowrap;position:relative;z-index:1;
+  background:var(--chrome);
+  border:1px solid var(--border);border-bottom-color:var(--border-strong);
+  border-radius:4px 4px 0 0;
+  transition:color 0.1s,background 0.1s;
+}
+.tab + .tab{margin-left:-1px}
+.tab:first-child{border-left:none}
+.tab:hover{color:var(--fg);background:var(--surface-2);z-index:2}
+.tab.active{
+  color:var(--fg);background:var(--bg);font-weight:500;
+  border-color:var(--border-strong);border-bottom-color:var(--bg);
+  box-shadow:inset 0 2px 0 var(--accent),0 1px 0 var(--bg);
+  z-index:3;
+}
+.tab-ic{
+  width:12px;height:12px;flex-shrink:0;color:var(--faint);
+  fill:none;stroke:currentColor;stroke-width:1.4;
+  stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:8;
+  shape-rendering:geometricPrecision;
+}
+.tab-ic .fold{fill:currentColor;stroke:none;opacity:0.5}
+.tab.active .tab-ic{color:var(--muted)}
+.tab:hover .tab-ic{color:var(--muted)}
+.tab-dot{width:6px;height:6px;flex-shrink:0;background:var(--accent);border-radius:1px}
+.tab-close{
+  width:14px;height:14px;display:grid;place-items:center;
+  border-radius:3px;color:var(--muted);
+  opacity:0;transition:opacity 0.1s,background 0.1s;
+}
+.tab-close svg{width:8px;height:8px}
+.sidebar.collapsed .pa-collapse svg{transform:rotate(-90deg)}
+.tab-close:hover{background:var(--hover-strong);color:var(--fg)}
+.tab:hover .tab-close,.tab.active .tab-close{opacity:1}
+.tab.dragging{opacity:0.45}
+.tab.drop-before::before{content:'';position:absolute;left:-2px;top:1px;bottom:0;width:2px;background:var(--accent);border-radius:1px}
+.tab.drop-after::after{content:'';position:absolute;right:-2px;top:1px;bottom:0;width:2px;background:var(--accent);border-radius:1px}
+/* 溢出下拉钮：sticky 钉在滚动区右缘，与标签同形 */
+.tab-overflow{
+  position:sticky;right:0;flex-shrink:0;align-self:flex-end;
+  display:none;place-items:center;width:24px;height:27px;margin-left:-1px;
+  background:var(--chrome);border:1px solid var(--border);border-bottom-color:var(--border-strong);
+  border-radius:4px 4px 0 0;color:var(--muted);cursor:pointer;z-index:4;user-select:none;
+}
+.tab-overflow.show{display:grid}
+.tab-overflow:hover{color:var(--fg);background:var(--surface-2)}
+
+/* ── Ruler（列标尺：「视图 → 列标尺」开启且当前活动视图是等宽文本时，占正文与右轨上方的整行） ──
+   由 src/shell/ruler.ts 按活动描述显隐：整行共享主题底色 --ruler-bg 与单一下边线；
+   关闭或无目标时 display:none、该行高度为零，下方的视口行（正文 + 右轨）与轨道的边界随之同样对齐。 */
+.ruler{
+  height:19px;flex-shrink:0;background:var(--ruler-bg);
+  border-bottom:1px solid var(--border);
+  overflow:hidden;position:relative;
+}
+.ruler::before{
+  content:'';position:absolute;left:0;top:0;bottom:0;width:var(--gutter-w);
+  background:var(--gutter-bg);box-shadow:inset -1px 0 0 var(--border);
+}
+/* ── Editor 列（冲突条 + 标尺整行 + 视口行的纵向布局） ── */
+/* 编辑器列：纵向流。曾改成两行网格 grid-template-rows:var(--ruler-h,0px) 1fr，
+   但 --ruler-h 从未被赋值且子项没有显式网格定位：顶部的行隐藏时 .ruler/.conflict-slot 都是 display:none、
+   不参与网格布局，.editor-body 被自动放进第 1 行（0px），整个视图区高度塌成 0（真机实测）。
+   纵向流下标尺整行在上、视口行（正文 + 右轨）在下，右轨从标尺的下一行起算（见下方 .editor-rail）。 */
+.editor-col{flex:1;display:flex;flex-direction:column;min-height:0;min-width:0;position:relative}
+/* ── 外部修改冲突条（编辑器顶部的非模态横幅）：占文档流、不遮正文、不夺焦点 ──
+   槽为空时不占高；有冲突条时视口整体下移，用户仍可继续编辑。 */
+.conflict-slot{flex:none;position:relative;z-index:3}
+.conflict-slot:empty{display:none}
+.conflict-bar{
+  display:flex;align-items:center;gap:12px;box-sizing:border-box;padding:5px 12px;
+  background:var(--chrome);
+  border-bottom:1px solid var(--c-amber);
+  color:var(--fg);font-size:12px;
+}
+@supports (color: color-mix(in srgb, red, blue)){.conflict-bar{background:color-mix(in srgb,var(--c-amber) 14%,var(--chrome));border-bottom:1px solid color-mix(in srgb,var(--c-amber) 55%,var(--border))}}
+.conflict-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--c-amber);font-weight:600}
+.conflict-actions{display:flex;gap:6px;flex-shrink:0}
+.conflict-btn{
+  height:22px;padding:0 10px;border-radius:5px;border:1px solid var(--border);
+  background:var(--surface-2);color:var(--fg);cursor:pointer;font-size:11px;flex-shrink:0;
+}
+.conflict-btn:hover{border-color:var(--accent)}
+.conflict-btn.conflict-compare{border-color:var(--c-amber);color:var(--c-amber)}
+@supports (color: color-mix(in srgb, red, blue)){.conflict-btn.conflict-compare{border-color:color-mix(in srgb,var(--c-amber) 70%,var(--border))}}
+.conflict-btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+/* 刻度条：每 10 字符一格大刻度、每 1 字符一格小刻度；正文起点 = 行号槽宽度 + 内边距 */
+.ruler-marks{
+  position:absolute;inset:0;
+  margin-left:calc(var(--gutter-w) + 16px);
+  display:flex;
+  font-family:var(--mono);
+  font-size:12px;
+  background-image:
+    repeating-linear-gradient(90deg,var(--ruler-tick-strong) 0 1px,transparent 1px 10ch),
+    repeating-linear-gradient(90deg,var(--ruler-tick) 0 1px,transparent 1px 1ch);
+  background-repeat:repeat-x;
+  background-size:10ch 7px,1ch 4px;
+  background-position:left bottom,left bottom;
+}
+.ruler-cell{width:10ch;height:100%;position:relative;flex-shrink:0}
+.ruler-label{
+  position:absolute;left:3px;bottom:8px;
+  font-size:9px;line-height:1;color:var(--muted);
+  font-family:var(--mono);
+  user-select:none;
+}
+/* 列标线在尺子上的刻痕：与列位一一对应 */
+.ruler-marker{
+  position:absolute;top:0;bottom:0;width:1px;background:var(--c-red);opacity:0.55;
+}

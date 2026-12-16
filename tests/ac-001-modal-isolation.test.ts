@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dlgPrompt, dlgPromptWithFormat, overlayDialog, type OverlayMask } from '../src/shell/chrome';
+import { required } from './required';
+import { dlgPromptWithFormat, newFileDialog } from '../src/shell/dialogs-forms';
+import { dlgPrompt, overlayDialog, type OverlayMask } from '../src/shell/chrome';
 
 const masks: OverlayMask[] = [];
 afterEach(() => { for (const mask of masks.splice(0).reverse()) mask.close(); document.body.replaceChildren(); });
@@ -9,9 +11,9 @@ async function open() {
   body.innerHTML = '<input aria-label="first"><button>last</button>';
   const close = vi.fn(); const mask = overlayDialog('设置', body, close); masks.push(mask); document.body.append(mask);
   await new Promise(r => setTimeout(r, 1));
-  return { mask, body, close, box: mask.querySelector<HTMLElement>('.ov-box')! };
+  return { mask, body, close, box: required(mask.querySelector<HTMLElement>('.ov-box')) };
 }
-const key = (value: string, shiftKey = false) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: value, shiftKey, bubbles: true, cancelable: true }));
+const key = (value: string, shiftKey = false) => required(document.activeElement).dispatchEvent(new KeyboardEvent('keydown', { key: value, shiftKey, bubbles: true, cancelable: true }));
 
 describe('001 公共弹窗隔离', () => {
   it('背景不可聚焦，Tab双向循环，关闭恢复原焦点及已有inert状态', async () => {
@@ -29,7 +31,7 @@ describe('001 公共弹窗隔离', () => {
   });
   it('嵌套Esc只关最上层，父弹窗继续隔离背景', async () => {
     const input = document.createElement('input'); document.body.append(input); input.focus();
-    const parent = await open(); parent.body.querySelector('input')!.focus();
+    const parent = await open(); required(parent.body.querySelector('input')).focus();
     const child = await open(); expect(parent.mask.hasAttribute('inert')).toBe(true);
     key('Escape'); expect(child.close).toHaveBeenCalledTimes(1); expect(parent.close).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(parent.body.querySelector('input'));
@@ -54,7 +56,7 @@ describe('001 公共弹窗隔离', () => {
 describe('001 提示框按键隔离（E1 回归）', () => {
   it('dlgPrompt 的 Enter 先 preventDefault 再 resolve', async () => {
     const p = dlgPrompt('跳转到行');
-    const input = document.querySelector<HTMLInputElement>('input.dlg-input')!;
+    const input = required(document.querySelector<HTMLInputElement>('input.dlg-input'));
     input.value = '5';
     const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     input.dispatchEvent(ev);
@@ -63,11 +65,22 @@ describe('001 提示框按键隔离（E1 回归）', () => {
   });
   it('dlgPromptWithFormat 的 Enter 同样 preventDefault，resolve 带格式', async () => {
     const p = dlgPromptWithFormat('新建文件', [{ id: 'txt', label: '纯文本' }]);
-    const input = document.querySelector<HTMLInputElement>('input.dlg-input')!;
+    const input = required(document.querySelector<HTMLInputElement>('input.dlg-input'));
     input.value = 'a.txt';
     const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     input.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(true);
     await expect(p).resolves.toEqual({ name: 'a.txt', format: 'txt' });
   });
+});
+
+it('新建文件表单保留全部格式，选中的扩展名与输入一起提交', async () => {
+  const result = newFileDialog();
+  const select = required(document.querySelector<HTMLSelectElement>('select.dlg-input'));
+  expect(Array.from(select.options, option => option.value)).toEqual(['txt', 'md', 'csv', 'json', 'xml', 'log']);
+  expect(select.value).toBe('txt');
+  select.value = 'md';
+  required(document.querySelector<HTMLInputElement>('input.dlg-input')).value = 'notes';
+  required(document.querySelector<HTMLButtonElement>('.dlg-btn.primary')).click();
+  await expect(result).resolves.toEqual({ name: 'notes', format: 'md' });
 });

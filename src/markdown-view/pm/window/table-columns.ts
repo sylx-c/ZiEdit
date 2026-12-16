@@ -8,6 +8,7 @@
 // 单元格的标签与属性照节点原样（schema 的 toDOM），内容换成纯文字，放进阅读栏的排版环境里量。
 // 量出的宽度写进窗口里各真实单元格的 width：自动布局下指定宽不小于内容宽时就按指定宽，列宽从此与
 // 哪些行在页面里无关，和整篇呈现逐像素一致。
+import { evictOldest } from '../../../common/cache';
 import type { Node as ProseMirrorNode, DOMOutputSpec } from 'prosemirror-model';
 import { DOMSerializer } from 'prosemirror-model';
 
@@ -78,7 +79,7 @@ export function knownColumnWidths(key: string): number[] | undefined {
 
 export function rememberColumnWidths(key: string, widths: number[]): void {
   cache.set(key, widths);
-  while (cache.size > CACHE_ENTRIES) cache.delete(cache.keys().next().value!);
+  while (cache.size > CACHE_ENTRIES) evictOldest(cache);
 }
 
 /** 测试钩子：清空列宽记忆。 */
@@ -92,7 +93,7 @@ export function __forgetColumnWidthsForTest(): void {
  */
 export function lockRowWidths(row: Element, widths: readonly number[]): boolean {
   const cells = row instanceof HTMLTableRowElement ? row.cells : undefined;
-  if (!cells || !cells.length) return false;
+  if (!cells?.length) return false;
   let column = 0, changed = false;
   for (const cell of Array.from(cells)) {
     const span = cell.colSpan || 1;

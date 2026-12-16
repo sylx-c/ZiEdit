@@ -38,10 +38,9 @@ export async function prepareStartupDictionaries(): Promise<boolean> {
   }
 }
 
-/** 完整启动：词典准备（含降级决策，结果传入 boot）→ 挂载工作台。 */
+/** 词典与工作台启动数据并行读取。词典就绪或确定降级后才挂载界面。 */
 export async function main(): Promise<void> {
-  const dictionaryReady = await prepareStartupDictionaries();
-  await boot({ dictionaryReady });
+  await boot({ dictionaryReady: prepareStartupDictionaries() });
 }
 
 // 构建产物自动启动；测试环境由用例显式调用 main() 演练真实入口。

@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
+import { required } from './required';
 import { afterEach, beforeEach, expect, it, vi, type Mock } from 'vitest';
+
+import type { ShellEditOptions } from './shell-behavior-harness';
 
 const bridge = vi.hoisted(() => ({
   MarkdownSurface: vi.fn(),
@@ -9,17 +12,17 @@ const bridge = vi.hoisted(() => ({
   anchorLine: undefined as number | undefined,
   currentHeading: -1,
   /** 本用例创建过的内核替身（按创建顺序；脏稿切换用例据此取内核） */
-  kernels: [] as Array<Record<string, any>>,
+  kernels: [] as Array<{ dirty: boolean }>,
 }));
 
 /** 流式查看面替身（US1 T007 的 >10 MiB 用例会挂到它；真实窗口化由 ac-002 / ac-005 覆盖） */
-const stream = vi.hoisted(() => ({ views: [] as Array<Record<string, any>> }));
+const stream = vi.hoisted(() => ({ views: [] as Array<{ path: string }> }));
 vi.mock('../src/text-view/view', () => ({
   TextView: class {
-    opts: any;
+    opts: unknown;
     path: string;
     destroyed = false;
-    constructor(_host: HTMLElement, path: string, opts: any) { this.path = path; this.opts = opts; stream.views.push(this as any); }
+    constructor(_host: HTMLElement, path: string, opts: unknown) { this.path = path; this.opts = opts; stream.views.push(this); }
     async mount() {} destroy() { this.destroyed = true; }
     setInvisibleVisible() {} setHighlightLanguage() {} setFontSize() {} setLineNumbersVisible() {}
     goToLine() {} openFindBar() {} openGotoBar() {} findStep() {} toggleFollow() {} hasRectSelection() { return false; }
@@ -112,7 +115,7 @@ it('Markdown 文件默认进入渲染预览（严格只读），状态栏模式�
   await settleDeep();
   expect(shell.getMode()).toBe('md');
   expect(surface()?.isReadOnly).toBe(true);
-  const mode = [...document.querySelectorAll<HTMLElement>('.st-cell')].find(el => el.getAttribute('aria-label') === t('st.tip.mode'))!;
+  const mode = required([...document.querySelectorAll<HTMLElement>('.st-cell')].find(el => el.getAttribute('aria-label') === t('st.tip.mode')));
   expect(mode).toBeTruthy();
   mode.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   const labels = ctxLabels(document);
@@ -140,7 +143,7 @@ it('三种形态共用同一文档与内核：渲染预览下壳层不接管 Ctr
   expect(shell.actions.isEnabled('edit.paste')).toBe(false);
   expect(shell.flash.mock.calls.map(call => String(call[0]))).toEqual([]);
   expect(bridge.surface).not.toBeNull();
-  const first = bridge.surface!;
+  const first = required(bridge.surface);
   shell.actions.run('view.mdWysiwyg');
   await settleDeep();
   expect(bridge.surface).toBe(first);
@@ -171,7 +174,7 @@ it('状态栏模式格：渲染预览=琥珀只读锁；源码/即时渲染=编�
   await startMarkdownShell();
   shell.cli(['C:\\doc.md']);
   await settleDeep();
-  const modeCell = () => document.querySelector<HTMLElement>('.st-cell.mode-cell')!;
+  const modeCell = () => required(document.querySelector<HTMLElement>('.st-cell.mode-cell'));
   const state = () => ({ text: modeCell().textContent, editing: modeCell().classList.contains('editing'), preview: modeCell().classList.contains('preview') });
   // 打开即渲染预览：严格只读——模式名「渲染预览」，以琥珀锁标（preview 态）表明只读
   expect(state()).toEqual({ text: t('act.mdPreview'), editing: false, preview: true });
@@ -231,7 +234,7 @@ function contextButton(action: string, seg = false): HTMLElement | null {
 }
 function need(el: HTMLElement | null, what: string): HTMLElement {
   expect(el, `工具栏中段缺少 ${what}`).toBeTruthy();
-  return el!;
+  return required(el);
 }
 const SEG = ['tbmd.source', 'tbmd.preview', 'tbmd.ir'] as const;
 const segActions = () => [...document.querySelectorAll<HTMLButtonElement>('#toolbar .toolbar-context .seg > button[data-action]')].map(b => b.dataset.action);
@@ -247,38 +250,38 @@ const ctxRows = (root: HTMLElement) => [...root.children].filter((el): el is HTM
 function openModeCellMenu(): HTMLElement {
   const cell = [...document.querySelectorAll<HTMLElement>('.st-cell')].find(el => el.getAttribute('aria-label') === t('st.tip.mode'));
   expect(cell, '状态栏缺少模式格').toBeTruthy();
-  cell!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  required(cell).dispatchEvent(new MouseEvent('click', { bubbles: true }));
   const menu = document.querySelector<HTMLElement>('.ctx-menu');
   expect(menu, '点击模式格没有弹出菜单').toBeTruthy();
-  return menu!;
+  return required(menu);
 }
 function pickCtx(root: ParentNode, label: string) {
   const row = [...root.querySelectorAll<HTMLElement>('.ctx-action')].find(el => el.querySelector('.ctx-label')?.textContent === label);
   expect(row, `菜单缺少可点的「${label}」`).toBeTruthy();
-  expect(row!.getAttribute('aria-disabled'), `菜单项「${label}」被置灰`).toBe('false');
-  row!.click();
+  expect(required(row).getAttribute('aria-disabled'), `菜单项「${label}」被置灰`).toBe('false');
+  required(row).click();
 }
 
 /** 真实菜单栏：打开顶栏菜单 → 悬停子菜单父项 → 取子菜单 */
 function openMenubarMenu(label: string): HTMLElement {
   const item = [...document.querySelectorAll<HTMLElement>('#menubar .menu-item')].find(el => el.getAttribute('aria-label') === label);
   expect(item, `菜单栏缺少「${label}」`).toBeTruthy();
-  item!.click();
-  return item!;
+  required(item).click();
+  return required(item);
 }
 function menubarSub(item: HTMLElement, label: string): HTMLElement {
   const parent = [...item.querySelectorAll<HTMLElement>('.menu-action.has-sub')].find(el => el.querySelector('.ma-label')?.textContent === label);
   expect(parent, `菜单缺少子菜单「${label}」`).toBeTruthy();
-  parent!.dispatchEvent(new MouseEvent('mouseenter'));
-  const sub = parent!.querySelector<HTMLElement>('.sub');
+  required(parent).dispatchEvent(new MouseEvent('mouseenter'));
+  const sub = required(parent).querySelector<HTMLElement>('.sub');
   expect(sub, `子菜单「${label}」没有展开`).toBeTruthy();
-  return sub!;
+  return required(sub);
 }
 function pickMenubar(sub: HTMLElement, label: string) {
   const row = [...sub.querySelectorAll<HTMLElement>('.menu-action')].find(el => el.querySelector('.ma-label')?.textContent === label);
   expect(row, `子菜单缺少「${label}」`).toBeTruthy();
-  expect(row!.classList.contains('disabled'), `子菜单项「${label}」被置灰`).toBe(false);
-  row!.click();
+  expect(required(row).classList.contains('disabled'), `子菜单项「${label}」被置灰`).toBe(false);
+  required(row).click();
 }
 
 /** 源码编辑面右键：源码面把右键交给壳层 editViewMenu（view-router 以 opts.onContextMenu 接线）——与真实右键同一回调。
@@ -288,14 +291,14 @@ function openEditorContextMenu(): HTMLElement {
   const edit = shell.edit;
   expect(edit?.opts?.onContextMenu, '源码面替身没有接线 onContextMenu').toBeTypeOf('function');
   // 夹具的 ShellEditOptions 以索引签名承载扩展回调，运行时存在（上方已断言），这里收窄到壳层接线的三参以内调用口径
-  const onContextMenu = edit!.opts.onContextMenu as (x: number, y: number) => void;
+  const onContextMenu = edit.opts.onContextMenu as (x: number, y: number) => void;
   for (const [name, fn] of [['hasMultiSelection', () => false], ['isColumnModeOn', () => false], ['hasColumnRect', () => false]] as const) {
     if (typeof edit[name] !== 'function') edit[name] = fn;
   }
   onContextMenu(10, 10);
   const menu = document.querySelector<HTMLElement>('.ctx-menu');
   expect(menu, '编辑器右键没有弹出菜单').toBeTruthy();
-  return menu!;
+  return required(menu);
 }
 
 /** 以指定字节数打开 Markdown。三个桩同一 len：openFile 喂工具栏/菜单判决，textOpen 是 PM 挂载前的复核，
@@ -370,9 +373,9 @@ it('形态切换的两个菜单入口——状态栏模式格与「视图 ▸ Ma
   const { buildMenus } = await import('../src/shell/app');
   const viewMenu = buildMenus(() => []).find(m => m.label === 'menu.viewF');
   expect(viewMenu, 'buildMenus 缺少视图菜单').toBeTruthy();
-  const mdEntry = viewMenu!.entries().find(e => e.label === 'menu.markdown');
+  const mdEntry = required(viewMenu).entries().find(e => e.label === 'menu.markdown');
   expect(mdEntry, '视图菜单缺少「Markdown」子菜单').toBeTruthy();
-  const childActions = mdEntry!.children!().map(e => e.action).filter(Boolean);
+  const childActions = required(required(mdEntry).children)().map(e => e.action).filter(Boolean);
   expect(childActions.slice(0, 3)).toEqual(['view.mdSource', 'view.mdPreview', 'view.mdWysiwyg']);
   // 形态之后是两个沉浸写作开关（不占工具栏）
   expect(childActions.slice(3)).toEqual(['view.mdFocusMode', 'view.mdTypewriterMode']);
@@ -410,7 +413,7 @@ it('体量边界：恰好 4 MiB 仍可进渲染预览与即时渲染（打开即
   expect(shell.getMode()).toBe('md');
   expect(shell.actions.isEnabled('view.mdPreview')).toBe(true);
   expect(shell.actions.isEnabled('view.mdWysiwyg')).toBe(true);
-  expect([...contextButton('tbmd.preview', true)!.parentElement!.querySelectorAll('button[aria-disabled="true"]')]).toEqual([]);
+  expect([...required(required(contextButton('tbmd.preview', true)).parentElement).querySelectorAll('button[aria-disabled="true"]')]).toEqual([]);
   clickSeg('tbmd.ir'); await settleDeep();
   expect(shell.getMode()).toBe('wysiwyg');
   expect(shell.tabLock?.has(MD)).toBe(false);
@@ -427,7 +430,7 @@ it.each([[4 * MiB + 1], [9 * MiB]])('体量边界：%i 字节——超过渲染�
   // 状态栏模式格：三项照常列出（置灰项可在名称后附原因），源码可选，另两项置灰
   const menu = openModeCellMenu();
   const labels = ctxLabels(menu);
-  expect(labels.map((label, i) => label.startsWith(triplet()[i]!)), labels.join(' / ')).toEqual([true, true, true]);
+  expect(labels.map((label, i) => label.startsWith(triplet()[i])), labels.join(' / ')).toEqual([true, true, true]);
   expect(ctxRows(menu).map(row => row.getAttribute('aria-disabled'))).toEqual(['false', 'true', 'true']);
   (menu as HTMLElement & { close(): void }).close();
 
@@ -467,7 +470,7 @@ it('脏稿切换：即时渲染里的新内容与脏标 → 点「源码」切�
   await settleDeep();
   shell.actions.run('view.mdWysiwyg'); await settleDeep();
   const edited = '# 改过\n\n新 **粗体**';
-  surface()!.kernel.replace(edited);
+  required(surface()).kernel.replace(edited);
   await settle();
   clickSeg('tbmd.source'); await settleDeep();
   expect(shell.getMode()).toBe('edit');
@@ -479,9 +482,9 @@ it('脏稿切换：即时渲染里的新内容与脏标 → 点「源码」切�
  *  存进会话（snapshotEditorBufferState 要的是真 Text / state.field，伪对象会在 EditorState.create 处抛错），
  *  回 PM 形态时新内核以缓冲为源文本。dirty 随 opts.startDirty，并按真实 EditView 口径经 onStatus 上报。 */
 class BufferedEditView {
-  filePath: string | null; opts: any; destroyed = false; dirty = false; readOnly = false;
+  filePath: string | null; opts: ShellEditOptions; destroyed = false; dirty = false; readOnly = false;
   view = { state: EditorState.create({ doc: '' }), scrollDOM: { scrollTop: 0 }, requestMeasure() {} };
-  constructor(_host: unknown, opts: any) {
+  constructor(_host: unknown, opts: ShellEditOptions) {
     this.filePath = opts.path; this.opts = opts;
     this.dirty = opts.startDirty === true;
     this.view.state = EditorState.create({ doc: opts.initialDoc ?? '' });
@@ -511,7 +514,7 @@ it('脏稿切换：即时渲染内改稿 →「预览」原地切预览（同一
   shell.cli([MD]);
   await settleDeep();
   shell.actions.run('view.mdWysiwyg'); await settleDeep();
-  const first = surface()!;
+  const first = required(surface());
   const edited = '# 改过\n\n新 **粗体**';
   first.kernel.replace(edited);
   await settle();
@@ -549,7 +552,7 @@ it('切换失败可恢复：getMarkdown 抛错 → 留在即时渲染、flash �
   shell.cli([MD]);
   await settleDeep();
   shell.actions.run('view.mdWysiwyg'); await settleDeep();
-  const kernel = surface()!.kernel;
+  const kernel = required(surface()).kernel;
   const edited = '# 改过\n\n新 **粗体**';
   kernel.replace(edited);
   await settle();
@@ -609,16 +612,16 @@ it('全局只读：「即时」入口禁用并说明 action.globalReadOnly，格
   expect(shell.actions.isEnabled('tbmd.ir')).toBe(true);
 
   // 带标签锁的渲染预览：这里直接注入会话级标签锁并让 PM 内核按 applyTabLock 口径转只读，等同会话内既有的锁。
-  shell.tabLock!.add(MD);
-  surface()!.setReadOnly(true);
-  expect(surface()!.isReadOnly).toBe(true);
-  const locked = surface()!;
+  shell.tabLock.add(MD);
+  required(surface()).setReadOnly(true);
+  expect(required(surface()).isReadOnly).toBe(true);
+  const locked = surface();
   pickCtx(openModeCellMenu(), t('act.mdWysiwyg')); await settleDeep();
   expect(shell.getMode()).toBe('wysiwyg');
   expect(shell.tabLock?.has(MD)).toBe(false);
   expect(surface()).toBe(locked);
-  expect(surface()!.isReadOnly).toBe(false);
-  expect(surface()!.kernel.editable).toBe(true);
+  expect(required(surface()).isReadOnly).toBe(false);
+  expect(required(surface()).kernel.editable).toBe(true);
   expect(segState()).toEqual(['false', 'false', 'true']);
   expect(shell.actions.isEnabled('tbmd.bold')).toBe(true);
 });

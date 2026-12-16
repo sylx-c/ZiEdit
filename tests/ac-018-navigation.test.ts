@@ -2,23 +2,30 @@
 // US1 T019：PM 阅读面的位置锚与大纲接线（contracts/markdown-editor.md §3「视口按语义锚合理延续」）。
 // 纯换算（标题桥几何、标题行号对齐）由 common/prose-anchor.test.ts 与 pm/navigation.test.ts 锁；
 // 本文件锁壳层接线：何时捕获、何时还原、大纲取自同一份 PM 文档。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+type KernelDouble = { mode: string; dirty: boolean; editable: boolean; getMarkdown(): string; destroy(): void; setMode(mode: string): void; setReadOnly(value: boolean): void };
+type NavigationOptions = { mode: string; onDocumentChange(kernel: KernelDouble | null): void };
+type NavigationSurface = {
+  path: string; onScroll?: () => void; scrollToSourceLine(): void; scrollToHeading(): boolean; destroy(): void;
+};
+
 const pm = vi.hoisted(() => ({
-  kernelOptions: null as null | Record<string, any>,
-  kernel: null as null | Record<string, any>,
+  kernelOptions: null as null | NavigationOptions,
+  kernel: null as null | KernelDouble,
   heads: [] as Array<{ level: number; text: string; id: string; position: number }>,
   anchorLine: undefined as number | undefined,
   currentHeading: -1,
-  surfaces: [] as Array<Record<string, any>>,
+  surfaces: [] as Array<NavigationSurface>,
 }));
 
 vi.mock('../src/markdown-view/pm/view', () => ({
-  createMarkdownKernel: vi.fn((options: { onUpdate?(kernel: unknown): void; mode?: string }) => {
+  createMarkdownKernel: vi.fn((options: NavigationOptions) => {
     const kernel = { dirty: false, mode: options.mode, revision: 0, editable: options.mode === 'wysiwyg',
       getMarkdown: () => '# 标题\n\n正文', destroy: vi.fn(), setMode: vi.fn(), setReadOnly: vi.fn() };
     pm.kernel = kernel;
-    pm.kernelOptions = options as Record<string, any>;
+    pm.kernelOptions = options;
     return kernel;
   }),
   MarkdownSurface: class {
@@ -49,7 +56,7 @@ const SOURCE_MODE_SETTINGS = { mdDefaultMode: 'source', mdDefaultModeMigrated: t
 
 const doc = 'C:\\doc.md';
 const other = 'C:\\other.txt';
-const surface = (): Record<string, any> => pm.surfaces.at(-1)!;
+const surface = (): NavigationSurface => required(pm.surfaces.at(-1));
 const outlineNames = (): string[] => [...document.querySelectorAll('.sym-item .sym-name')].map(el => el.textContent ?? '');
 
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
@@ -92,7 +99,7 @@ describe('PM 阅读面大纲', () => {
     expect([...document.querySelectorAll<HTMLElement>('.sym-item')].map(el => el.style.paddingLeft)).toEqual(['8px', '20px', '8px']);
     expect(document.querySelector('.sym-item .sym-ln')).toBeNull(); // Markdown 大纲不显示行号
     const rows = [...document.querySelectorAll<HTMLElement>('.sym-item')];
-    rows[1]!.click();
+    rows[1].click();
     expect(first.scrollToHeading).toHaveBeenCalledExactlyOnceWith(1);
     // 即时渲染：同一实例原地切换，大纲仍来自同一份文档
     shell.actions.run('view.mdWysiwyg');
@@ -108,7 +115,7 @@ describe('PM 阅读面大纲', () => {
     await settle();
     expect(outlineNames()).toEqual([]);
     pm.heads = [{ level: 1, text: '新标题', id: 'n', position: 1 }];
-    pm.kernelOptions!.onDocumentChange(pm.kernel);
+    required(pm.kernelOptions).onDocumentChange(pm.kernel);
     await settle();
     expect(outlineNames()).toEqual([]); // 节流窗口内未重绘
     await vi.advanceTimersByTimeAsync(350);
@@ -127,7 +134,7 @@ describe('PM 阅读面大纲', () => {
     await settle();
     expect(document.querySelector('.sym-item.cur')).toBeNull(); // 首个标题之前
     pm.currentHeading = 1;
-    view.onScroll!();
+    required(view.onScroll)();
     // 帧分发者一帧内写状态栏 / 大纲 / 右轨（010 US5）：同一帧的落定入口
     await vi.advanceTimersByTimeAsync(20);
     await settle();

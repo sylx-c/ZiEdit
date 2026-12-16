@@ -2,6 +2,7 @@
 // 标题栏与原生窗口的同步：系统窗口标题（任务栏 / Alt+Tab / 读屏）与最大化 / 还原双态。
 // 这里直接装载真实的 chrome（正常 import，嵌套的动态 import 才会落到窗口替身上）；壳层行为夹具把
 // initTitlebar 换成了空实现，所以本文件不走夹具，骨架取自 index.html 的真实正文。
+import { required } from './required';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,7 +52,7 @@ vi.mock('@tauri-apps/api/window', () => ({
 import { ICONS, initTitlebar, refreshTitlebar, type TitlebarState } from '../src/shell/chrome';
 import { setLang, t } from '../src/common/i18n';
 
-const INDEX_BODY = /<body\b[^>]*>([\s\S]*?)<script\b/.exec(readFileSync(path.resolve('index.html'), 'utf8'))![1]!;
+const INDEX_BODY = required(required(/<body\b[^>]*>([\s\S]*?)<script\b/.exec(readFileSync(path.resolve('index.html'), 'utf8')))[1]);
 const state = (displayName: string | null, dirty = false): TitlebarState => ({ displayName, dirty, fullPath: null });
 /** 原生窗口调用经动态 import 与若干层 promise 落地：让出微任务与宏任务 */
 const settleNative = async (): Promise<void> => {
@@ -96,7 +97,7 @@ describe('系统窗口标题同步', () => {
     // 标题数据没变时的例行刷新（如切换语言后）不重复下发；顶栏标题区始终不显示文字
     refreshTitlebar();
     await settleNative();
-    expect(document.getElementById('titleText')!.textContent).toBe('');
+    expect(required(document.getElementById('titleText')).textContent).toBe('');
     expect(native.titles).toHaveLength(2);
     current = state(null);
     refreshTitlebar();
@@ -115,7 +116,7 @@ describe('系统窗口标题同步', () => {
     refreshTitlebar();
     await settleNative();
     expect(native.titles).toEqual([]);
-    native.releaseTitle!();
+    required(native.releaseTitle)();
     await settleNative();
     expect(native.titles).toEqual(['ZiEdit Gates — b.md']); // 读回后按最新状态补发一次
   });
@@ -147,7 +148,7 @@ describe('系统窗口标题同步', () => {
   });
 });
 
-describe('系统窗口标题同步', () => {
+describe('系统窗口标题同步与事件绑定', () => {
   it('页面重载后应用名不累积：原生标题已是上次写入的「应用名 — 文档名」时，重载后仍是「应用名 — 文档名」', async () => {
     native.nativeTitle = 'ZiEdit Gates';
     (window as unknown as { __TAURI_INTERNALS__: object }).__TAURI_INTERNALS__ = {};
@@ -188,9 +189,9 @@ describe('系统窗口标题同步', () => {
 describe('最大化 / 还原双态', () => {
   it('图标、提示与无障碍名称随窗口状态切换（窗口尺寸事件与点击按钮都会同步）', async () => {
     initTitlebar(() => state(null));
-    const max = document.getElementById('winMax')!;
+    const max = required(document.getElementById('winMax'));
     /** jsdom 对「解析得到的」与「innerHTML 写入的」空元素序列化写法不同（<path></path> 对 <path/>），比对前统一 */
-    const glyph = (): string => max.querySelector('svg')!.innerHTML.replace(/>\s*<\/path>/g, '/>');
+    const glyph = (): string => required(max.querySelector('svg')).innerHTML.replace(/>\s*<\/path>/g, '/>');
     const label = (): string => `${max.title}|${max.getAttribute('aria-label')}`;
     await settleNative();
     expect(glyph()).toBe(ICONS.winMaximize);
@@ -198,7 +199,7 @@ describe('最大化 / 还原双态', () => {
     expect(glyph()).not.toBe(ICONS.winRestore);
 
     native.maximized = true; // 双击标题栏 / 系统菜单 / 拖到屏幕边缘
-    native.resized!();
+    required(native.resized)();
     await settleNative();
     expect(glyph()).toBe(ICONS.winRestore);
     expect(label()).toBe(`${t('win.restore')}|${t('win.restore')}`);
@@ -218,12 +219,12 @@ describe('最大化 / 还原双态', () => {
     native.maximizedError = new Error('window.is_maximized not allowed');
     initTitlebar(() => state(null));
     await settleNative();
-    const max = document.getElementById('winMax')!;
-    expect(max.querySelector('svg')!.innerHTML.replace(/>\s*<\/path>/g, '/>')).toBe(ICONS.winMaximize);
+    const max = required(document.getElementById('winMax'));
+    expect(required(max.querySelector('svg')).innerHTML.replace(/>\s*<\/path>/g, '/>')).toBe(ICONS.winMaximize);
     expect(`${max.title}|${max.getAttribute('aria-label')}`).toBe(`${t('win.max')}|${t('win.max')}`);
     native.maximizedError = null;
     native.maximized = true;
-    native.resized!(); // 之后恢复可读：状态照常跟上
+    required(native.resized)(); // 之后恢复可读：状态照常跟上
     await settleNative();
     expect(max.title).toBe(t('win.restore'));
     expect(warn).not.toHaveBeenCalledWith('window_api_unavailable', expect.anything());
@@ -232,11 +233,11 @@ describe('最大化 / 还原双态', () => {
   it('拖动调整窗口大小时尺寸事件连发：最大化状态的查询被节流合并（一段连发只查一两次），状态照常跟上', async () => {
     initTitlebar(() => state(null));
     await settleNative();
-    const max = document.getElementById('winMax')!;
-    const glyph = (): string => max.querySelector('svg')!.innerHTML.replace(/>\s*<\/path>/g, '/>');
+    const max = required(document.getElementById('winMax'));
+    const glyph = (): string => required(max.querySelector('svg')).innerHTML.replace(/>\s*<\/path>/g, '/>');
     const before = native.maximizedCalls;
     native.maximized = true;
-    for (let i = 0; i < 40; i++) native.resized!(); // 一次拖动调整里的连发（每秒数十个尺寸事件）
+    for (let i = 0; i < 40; i++) required(native.resized)(); // 一次拖动调整里的连发（每秒数十个尺寸事件）
     await settleNative();
     expect(native.maximizedCalls - before, '修前：每个尺寸事件各查一次原生窗口').toBeLessThanOrEqual(2);
     expect(glyph()).toBe(ICONS.winRestore);

@@ -13,7 +13,7 @@ import { closeActionFor } from '../src/shell/autosave';
 import { shellSource, withOptionalCtx } from './shell-sources';
 
 // 壳层拆分（006 T068–T070）后：动作统一权限包装归 action-registry，关闭守卫判决归 file-ops；路由裁决/关闭释放仍在 app.ts。
-const app = shellSource('app');
+const app = shellSource('workbench-state');
 const actions = shellSource('action-registry');
 const fileOps = shellSource('file-ops');
 const settingsDialog = readFileSync('src/shell/settings.ts', 'utf8');
@@ -38,9 +38,9 @@ describe('打磨接线', () => {
     expect(text).toContain('docxLines(path, from, to)');
   });
   it('只读动作与关闭释放共用装配点', async () => {
-    expect(actions).toMatch(withOptionalCtx("!['Docx', 'Pptx', 'Xlsx', 'Pdf'].includes(activeTab()?.language ?? '')"));
+    expect(actions).toMatch(withOptionalCtx("!['Docx', 'Pptx', 'Xlsx', 'Pdf'].includes(ctx.state.activeTab()?.language ?? '')"));
     expect(actions).toContain("def.id === 'file.saveAs' || def.id === 'tbcsv.delim'");
-    expect(app).toContain('void ooxmlClose(t.path)');
+    expect(shellSource('chrome-service')).toContain('void ooxmlClose(t.path)');
     await ooxmlClose('a.docx');
     expect(invoke).toHaveBeenCalledWith('ooxml_close', { path: 'a.docx' });
   });
@@ -50,9 +50,9 @@ describe('打磨接线', () => {
     expect(closeActionFor(true, true)).toBe('save');
     expect(closeActionFor(true, true, false)).toBe('abort');
     expect(closeActionFor(true, true, true)).toBe('close');
-    expect(fileOps).toMatch(withOptionalCtx('closeActionFor(dirty, settings.closeAutoSave)'));
+    expect(fileOps).toMatch(withOptionalCtx('closeActionFor(dirty, ctx.state.settings.closeAutoSave)'));
     // 退出流的「自动保存则先保存再退出」随 006 T068 归 lifecycle-guard
-    expect(shellSource('lifecycle-guard')).toMatch(withOptionalCtx('closeActionFor(true, true, await saveDirtyTab(tab.path))'));
+    expect(shellSource('lifecycle-guard')).toMatch(withOptionalCtx('closeActionFor(true, true, await ctx.docs.saveDirtyTab(tab.path))'));
   });
   it('备份卡片含设置开关并保存', () => {
     expect(settingsDialog).toContain("row('settings.closeAutoSave', closeAutoSave)");

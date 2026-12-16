@@ -391,6 +391,42 @@ try {
     record.responseBudgetMs = out.responseBudgetMs;
     if (record.responseP95 > out.responseBudgetMs) record.responseNotes.push(`wheel response p95 ${Math.round(record.responseP95)}ms > budget ${Math.round(out.responseBudgetMs)}ms（记录项：32Hz 验收环境）`);
   }
+  // 在滚动、帧时和长任务采样结束后再做往返，保留刚才的阅读位置。
+  // 以同一可见块相对视口的坐标计量，打字机模式的留白补偿不算跳动。
+  if (admitted) {
+    out.modeSwitch = await cdp.evaluate(`(async () => {
+      window.__mdTeardown?.();
+      const bridge = window.__zieditTest;
+      const surface = bridge.getMarkdownSurface();
+      const view = surface.kernel.view;
+      const scroller = view.dom.closest('.md-pm-scroll');
+      const top = scroller.getBoundingClientRect().top;
+      const anchor = Array.from(view.dom.children).find(node => {
+        const r = node.getBoundingClientRect();
+        return r.height > 0 && r.bottom > top + 1 && r.top < top + scroller.clientHeight;
+      });
+      if (!anchor) throw new Error('No visible block for mode switch');
+      const offset = () => anchor.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      const initial = offset();
+      const yaml = () => view.dom.querySelector('.md-front-matter-toggle')?.getAttribute('aria-expanded') ?? null;
+      const expanded = yaml();
+      const samples = [];
+      for (const [action, mode] of [['view.mdPreview', 'md'], ['view.mdWysiwyg', 'wysiwyg']]) {
+        bridge.runAction(action);
+        for (let frame = 1; frame <= 3; frame++) {
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          samples.push({ mode, frame, actual: surface.kernel.mode, focused: view.hasFocus(),
+            sameSurface: bridge.getMarkdownSurface() === surface && view.dom.contains(anchor),
+            drift: Math.abs(offset() - initial), yamlPreserved: yaml() === expanded });
+        }
+      }
+      return samples;
+    })()`);
+    out.errors = await cdp.evaluate('window.__gate.errors');
+    const failed = out.modeSwitch.some(sample => sample.actual !== sample.mode || !sample.sameSurface
+      || sample.focused || !sample.yamlPreserved || !Number.isFinite(sample.drift) || sample.drift > 2);
+    if (failed) out.errors.push('Markdown mode switch moved the viewport, stole focus or lost document state');
+  }
   out.openLongtaskMaxMs = out.openLongtasks.length ? Math.max(...out.openLongtasks.map(task => task.dur)) : 0;
   out.verdict = out.modes.length === modes.length && out.modes.every(mode => !mode.failures.length) && !out.errors.length;
   // 超限纯文本走源码模式（CodeMirror 虚拟化）：首屏可读沿用原有 500ms 口径。

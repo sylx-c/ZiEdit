@@ -140,7 +140,7 @@ export function installPointerTips(): void {
   };
   document.addEventListener('pointerover', e => {
     const el = (e.target as HTMLElement | null)?.closest?.('[title]') as HTMLElement | null;
-    if (!el || !el.title) return;
+    if (!el?.title) return;
     if (tipOwner !== el) hide();
     tipOwner = el;
     if (el.dataset.tipTitle === undefined) el.dataset.tipTitle = el.title;
@@ -154,7 +154,7 @@ export function installPointerTips(): void {
   });
   document.addEventListener('pointerdown', hide, true);
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); }, true);
-  document.addEventListener('scroll', hide, true);
+  document.addEventListener('scroll', hide, { capture: true, passive: true });
   window.addEventListener('blur', hide);
 }
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from './required';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { EditorState } from '@codemirror/state';
@@ -10,9 +11,8 @@ import { applyFormat, MD_INLINE_COMMANDS, MD_BLOCK_COMMANDS } from '../src/markd
 import { shellSource, shellSources, withOptionalCtx } from './shell-sources';
 
 const source = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
-// 壳层拆分（006 T068–T070）后：工具栏规格与菜单装配在 app.ts，动作定义归 action-registry，右键菜单归 shell-menus。
-const app = shellSource('app');
-const actions = shellSource('action-registry');
+const app = shellSource('chrome-service');
+const actions = shellSource('actions/toolbar-actions');
 const menus = shellSource('shell-menus');
 const paletteTheme = source('src/shell/palette-theme.ts');
 
@@ -35,7 +35,7 @@ describe('产品打磨 P2 Markdown 入口', () => {
     expect(menus).toContain('MD_INLINE_COMMANDS.map');
     expect(menus).toContain('of ctx.MD_BLOCK_COMMANDS');
     // 排版子菜单只属于即时渲染：源码面的右键不再挂「段落 ▸ / 格式 ▸」
-    const editMenu = /editViewMenu: function editViewMenu[\s\S]*?\n    \},\n/.exec(menus)![0];
+    const editMenu = required(/editViewMenu: function editViewMenu[\s\S]*?\n {4}\},\n/.exec(menus))[0];
     expect(editMenu).not.toContain("'ctx.paragraph'");
     expect(editMenu).not.toContain("$t('ctx.format')");
     expect(editMenu).not.toContain('MD_BLOCK_COMMANDS');
@@ -55,7 +55,7 @@ describe('产品打磨 P2 Markdown 入口', () => {
     const table = applyFormat(EditorState.create().doc, [{ from: 0, to: 0 }], 'table');
     expect(EditorState.create().update({ changes: table.changes }).state.doc.toString()).toContain('| --- | --- | --- |');
     expect(menus).toMatch(withOptionalCtx('runMdFormat(v.view, cmd)'));
-    expect(actions).toMatch(withOptionalCtx('runSourceMdFormat(source, cmd)'));
+    expect(actions).toMatch(withOptionalCtx('ctx.chrome.runSourceMdFormat(source, cmd)'));
     // 源码态插表模板只在 mdformat 一处：壳层任意模块都不得各写一份
     for (const src of shellSources()) expect(src).not.toContain('| --- | --- | --- |');
     // PM 表格由输入规则 / 工具条建表（ac-018-table-nodeview 锁），不复用源码模板字符串
@@ -68,7 +68,7 @@ describe('产品打磨 P2 Markdown 入口', () => {
     reg.add({ id: 'heading', label: 'md.headingBtn', group: 'edit', icon: 'heading', popup, enabled: () => false, run: () => {} });
     const root = document.createElement('div');
     buildToolbar(root, () => ({ left: [], context: [{ action: 'heading' }], right: [] }), reg).refresh();
-    const button = root.querySelector('button')!;
+    const button = required(root.querySelector('button'));
     expect(button.classList.contains('has-popup')).toBe(true);
     expect(button.querySelector('.popup-indicator')?.textContent).toBe('▾');
     expect(button.getAttribute('aria-haspopup')).toBe('menu');
@@ -102,25 +102,25 @@ describe('产品打磨 P2 Markdown 入口', () => {
 
   it('源码与预览格式段齐备，预览或只读不可格式化', () => {
     // 010：工具栏中段统一取活动描述；app.ts 只留一条挂载完成前的单一默认（不再按路由枚举）
-    expect(app).toContain("viewActivity.current?.providers.context?.() ?? (tab ? textContext() : undefined)");
+    expect(app).toContain("workbench.state.activity.current?.providers.context?.() ?? (tab ? textContext() : undefined)");
     for (const src of shellSources()) expect(src).not.toContain("mode === 'split'");
     // 可改文档动作（含 tbmd.*）的统一权限包装：渲染预览（'md'）下一律禁用
-    expect(actions).toMatch(withOptionalCtx("modeOf(activeTab()!) !== 'md'"));
+    expect(shellSource('action-registry')).toMatch(withOptionalCtx("ctx.state.modeOf(tab) !== 'md'"));
     expect(actions).toContain('enabled: canFormatMarkdown');
     expect(menus).toContain('v.isReadOnly');
   });
 
   it('树改键、重做别名、跳转恒在工具栏左段，列操作按矩形置灰', () => {
-    expect(actions).toContain("id: 'view.toggleTree', label: 'act.toggleTree', shortcut: 'Ctrl+Shift+B'");
-    expect(actions).toContain("shortcut: 'Ctrl+Shift+Z'");
+    expect(shellSource('actions/view-appearance-actions')).toContain("id: 'view.toggleTree', label: 'act.toggleTree', shortcut: 'Ctrl+Shift+B'");
+    expect(shellSource('actions/file-edit-actions')).toContain("shortcut: 'Ctrl+Shift+Z'");
     expect(app).toContain("{ action: 'find.find' }, { action: 'find.replace' }, { action: 'find.goto' }");
     // 需要矩形选区的项在没有矩形时置灰，只读时一律置灰（change 的第二个参数 = 必须有矩形）
     for (const key of ['deleteCol', 'cutCol', 'sumCol', 'sumColInsert', 'alignLeft', 'alignCenter', 'alignRight'])
       expect(menus, key).toMatch(new RegExp(`\\[\\$t\\('ed\\.${key}'\\), change\\(.*true\\)\\]`));
     expect(menus).toContain("[$t('ed.pasteCol'), change(() => void v.cmdPaste({ force: true }))]");
     expect(menus).toContain("$t('ed.columnFillToEnd')");
-    expect(actions).toContain('undoDepth(state)');
-    expect(actions).toContain('redoDepth(state)');
+    expect(shellSource('actions/file-edit-actions')).toContain('undoDepth(state)');
+    expect(shellSource('actions/file-edit-actions')).toContain('redoDepth(state)');
   });
 
   it('图片 checked 接线互斥（displayMode getter 由主会话补齐）', () => {

@@ -1,4 +1,5 @@
 // 前后端共享类型与 Tauri IPC 封装（命名与术语表对齐）
+import { withWebviewBusy } from './webview-idle';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { MdDefaultMode } from './mode';
@@ -218,11 +219,11 @@ export const textSave = (
   backupKeep = saveDefaults.backupKeep,
   expected?: { len: number; modifiedMs: number } | null,
 ) =>
-  invoke<SaveStat>('text_save', {
+  withWebviewBusy(() => invoke<SaveStat>('text_save', {
     path, content, encodingName, backupKeep,
     expectedLen: expected?.len ?? null,
     expectedModifiedMs: expected?.modifiedMs ?? null,
-  });
+  }));
 export const backupDir = () => invoke<string>('backup_dir');
 /** 用系统默认程序打开任意用户路径（Rust 侧直调 opener，不走前端 open-path 权限面） */
 export const openWithDefault = (path: string) => invoke<null>('open_with_default', { path });
@@ -330,7 +331,7 @@ export interface CsvSavePatchOptions {
 }
 /** 成功返回落盘后的新基线；调用方据此刷新 loaded baseline 并失效 text/CSV 索引。 */
 export const csvSavePatch = (path: string, patches: CsvRecordPatch[], opts: CsvSavePatchOptions) =>
-  invoke<SaveStat>('csv_save_patch', { path, patches, opts });
+  withWebviewBusy(() => invoke<SaveStat>('csv_save_patch', { path, patches, opts }));
 
 // ---- 冻结内存版 vs 磁盘版对比 ----
 export interface SnapshotDetailLine { no: number; text: string }
@@ -505,8 +506,13 @@ export const encodeConvertSave = (src: string, dst: string, toEnc: string) =>
  *  UTF-8 恒不带 BOM——BOM 属元信息另由规范化另存处理。 */
 export const ENC_TARGETS = ['UTF-8', 'GBK', 'GB18030', 'Big5', 'Shift_JIS', 'windows-1252', 'UTF-16LE', 'UTF-16BE', 'UTF-32LE', 'UTF-32BE'] as const;
 
-/** 冷启动 CLI 文件拉取：监听就绪后取走 Rust 暂存的 pending（一次性） */
-export const cliTakePending = () => invoke<string[]>('cli_take_pending');
+/** 首个小型 Markdown 可在取走启动参数时一并交给渲染面，仅用于这次打开。 */
+export interface CliMarkdownPreview {
+  info: OpenedInfo;
+  meta: TextOpenResult;
+  text: string;
+}
+export const cliTakePending = (preview = false) => invoke<string[] | CliMarkdownPreview>('cli_take_pending', { preview });
 
 export const onCliOpen = (handler: (files: string[]) => void): Promise<UnlistenFn> =>
   listen<string[]>('cli-open', ev => handler(ev.payload));

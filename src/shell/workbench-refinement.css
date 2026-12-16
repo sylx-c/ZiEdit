@@ -2,14 +2,6 @@
  * grouping, overflow and visual states are owned by the original styles.css.
  * 标题栏恒为单行合并布局：styles.css 与 index.html 的既有结构就是唯一排布，本文件不再有布局分支。 */
 
-.tabs .tab:focus-visible,
-.tabs .tab-close:focus-visible,
-.tabs .tab-overflow:focus-visible,
-.statusbar .st-cell.clickable:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
 /* Match the original span close control after changing its semantic tag to button. */
 :where(.tabs) .tab-close {
   border: 0;
@@ -17,4 +9,12 @@
   background: transparent;
   font: inherit;
   cursor: pointer;
+}
+
+.tabs .tab:focus-visible,
+.tabs .tab-close:focus-visible,
+.tabs .tab-overflow:focus-visible,
+.statusbar .st-cell.clickable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }

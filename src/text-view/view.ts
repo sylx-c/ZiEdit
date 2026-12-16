@@ -3,6 +3,7 @@
 // Lezer 窗口级语法高亮、书签（Ctrl+F2/F2）、位置历史（Alt+←/→）、
 //      Ctrl+滚轮缩放、日志跟随（轮询 text_refresh）、正则查找。
 
+import { evictOldest } from '../common/cache';
 import {
   docxOpen,
   docxLines,
@@ -104,8 +105,11 @@ function lineSignature(parts: string[]): string {
 }
 
 /** 不可见字符（零宽/控制/RTL；与共享判定口径） */
-const INVISIBLE_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u2060\u202A-\u202E\u2066-\u2069\uFEFF]/;
-export { INVISIBLE_RE };
+export function isInvisible(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return (code < 32 && code !== 9 && code !== 10 && code !== 13)
+    || code === 127 || /[\u200B-\u200F\u2060\u202A-\u202E\u2066-\u2069\uFEFF]/.test(ch);
+}
 
 /** 后端命中列（1 起、按码点计）→ 本行文本上的 UTF-16 偏移（renderLineHtml 的字符区间按码元算）；越界钳到行尾。 */
 export function hitColToUtf16Offset(text: string, col: number): number {
@@ -160,19 +164,19 @@ export function renderLineHtml(
   let out = '';
   let i = 0;
   while (i < n) {
-    if (markInvisible && INVISIBLE_RE.test(text[i])) {
+    if (markInvisible && isInvisible(text[i])) {
       let j = i + 1;
-      while (j < n && INVISIBLE_RE.test(text[j])) j++;
+      while (j < n && isInvisible(text[j])) j++;
       const run = text.slice(i, j);
       const shown = [...run].map(c => (ZERO_WIDTH_RE.test(c) ? '·' : c === '\t' ? c : '·')).join('');
-      const cp = run.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0');
+      const cp = (run.codePointAt(0) ?? run.charCodeAt(0)).toString(16).toUpperCase().padStart(4, '0');
       out += `<span class="tv-invisible" title="${tf('tv.invisibleChar', cp)}">${escapeHtml(shown)}</span>`;
       i = j;
       continue;
     }
     const c = cls[i];
     let j = i + 1;
-    while (j < n && cls[j] === c && !(markInvisible && INVISIBLE_RE.test(text[j]))) j++;
+    while (j < n && cls[j] === c && !(markInvisible && isInvisible(text[j]))) j++;
     const seg = escapeHtml(text.slice(i, j));
     out += c ? `<span class="${c}">${seg}</span>` : seg;
     i = j;
@@ -344,7 +348,7 @@ export class SparseSampleBatch {
     this.cached.delete(line);
     this.cached.set(line, sample);
     while (this.cached.size > this.capacity) {
-      this.cached.delete(this.cached.keys().next().value!);
+      evictOldest(this.cached);
       this.version++; // 摘要淘汰后递增
     }
   }
@@ -438,7 +442,7 @@ export class TextView {
           const m = l.text.match(/^(#{1,6})\s+\S/);
           if (m) this.headings.set(l.no, m[1].length);
         }
-        from = got[got.length - 1]!.no + 1;
+        from = got[got.length - 1].no + 1;
       } catch {
         return; // 索引变化等情况放弃本轮
       }
@@ -643,7 +647,8 @@ export class TextView {
     const r = this.scroller.getBoundingClientRect();
     const disp = Math.max(0, Math.floor((ev.clientY - r.top + this.scroller.scrollTop) / LINE_HEIGHT));
     const line = this.realOfDisp(disp);
-    const gutterW = this.showLn ? (this.gutterW || (this.gutterW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter-w')) || 46)) : 0;
+    if (this.showLn && !this.gutterW) this.gutterW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter-w')) || 46;
+    const gutterW = this.showLn ? this.gutterW : 0;
     const x = ev.clientX - r.left + this.scroller.scrollLeft - gutterW - 16; // 16 = .tv-tx padding-left
     const col = Math.max(0, Math.floor(x / this.measureCharW()));
     return { line, col };
@@ -757,7 +762,6 @@ export class TextView {
       }
       this.totalLines = e.totalLines ?? this.totalLines;
       this.indexing = false;
-      {
         // 索引（重）建成：行缓存一律作废。行数没变不代表内容没变——日志轮换成同样行数、
         // 或先追加后截回原行数时，旧行文本已经不属于当前文件；折叠地图与采样随之失效
         this.lines.clear();
@@ -770,7 +774,6 @@ export class TextView {
         this.folded.clear();
         this.dispLines = null;
         this.mmSamples.invalidate(); // 按旧内容取的采样作废：在途拒收、摘要清空
-      }
       this.updateSizer();
       this.syncFollow();
       this.scheduleFill();
@@ -828,7 +831,7 @@ export class TextView {
     // 缩略图：组件由壳层的右轨宿主在挂载完成后经 railAdapter() 创建
     await this.fill();
     this.reportStatus();
-    this.scroller.addEventListener('scroll', () => this.onScroll());
+    this.scroller.addEventListener('scroll', () => this.onScroll(), { passive: true });
     this.scroller.addEventListener('keydown', e => this.onKey(e));
     this.scroller.addEventListener('wheel', e => this.onWheel(e), { passive: false });
     this.scroller.addEventListener('mousedown', e => this.onMouseDown(e));
@@ -1273,7 +1276,7 @@ export class TextView {
           if (this.destroyed || revision !== this.encodingRevision) return;
           if (!got.length) break;
           for (const l of got) this.lines.set(l.no, l.text);
-          x = got[got.length - 1]!.no + 1;
+          x = got[got.length - 1].no + 1;
           if (this.lines.trimToBudget(this.currentLine())) this.cacheVersion++;
           this.cacheVersion++;
         } catch (err) {
@@ -1324,7 +1327,7 @@ export class TextView {
       this.longLines.delete(line);
       this.longLines.set(line, state);
       // 保留少量最近片段，防止反复跳转时单独的长行缓存绕过总预算。
-      while (this.longLines.size > 8) this.longLines.delete(this.longLines.keys().next().value!);
+      while (this.longLines.size > 8) evictOldest(this.longLines);
       this.lines.set(line, state.text);
       if (this.lines.trimToBudget(this.currentLine())) this.cacheVersion++;
       this.longLineVersion++;
@@ -1412,7 +1415,9 @@ export class TextView {
     const work = this.mmSamples.take(SAMPLE_BATCH_REQUESTS);
     let bytes = 0;
     while (work.length) {
-      const { from, to } = work.shift()!;
+      const span = work.shift();
+      if (!span) break;
+      const { from, to } = span;
       if (this.destroyed || lease !== this.mmSamples.lease) return; // 过期批：不再派发
       if (bytes >= SAMPLE_BATCH_BYTES) { // 本批字节预算用尽：余下区间退回待取，下一批续取
         this.mmSamples.requeue(lease, lineSpan(from, to));
@@ -1486,7 +1491,7 @@ export class TextView {
     if (c && c.text === text) return c.spans;
     const spans = highlightLines([text], this.hlLang as string)[0] ?? [];
     this.mmSpanCache.set(n, { text, spans });
-    if (this.mmSpanCache.size > 2048) this.mmSpanCache.delete(this.mmSpanCache.keys().next().value!);
+    if (this.mmSpanCache.size > 2048) evictOldest(this.mmSpanCache);
     return spans;
   }
 
@@ -1521,7 +1526,7 @@ export class TextView {
       const content = this.rowContent(n, text, long);
       const sig = lineSignature([String(n), content.rowClass, content.lnClass, content.lnText, content.lnTitle,
         String(this.showLn), content.txHtml, content.controlsTitle, String(content.longPrev), String(content.longNext)]);
-      while (cursor < rows.length && Number(rows[cursor]!.dataset.line) < n) rows[cursor++]!.remove();
+      while (cursor < rows.length && Number(rows[cursor].dataset.line) < n) rows[cursor++].remove();
       const current = rows[cursor];
       if (current && Number(current.dataset.line) === n) {
         if (current.dataset.sig !== sig) {
@@ -1542,7 +1547,7 @@ export class TextView {
       }
       cursor++;
     }
-    while (cursor < rows.length) rows[cursor++]!.remove();
+    while (cursor < rows.length) rows[cursor++].remove();
   }
 
   /** 行内容物（纯字符串，无 DOM）：内容签名的输入，也是行节点重建的原料。 */
@@ -1605,7 +1610,8 @@ export class TextView {
         });
         controls.appendChild(prev);
       }
-      if (content.longNext) {
+      const nextOffset = long.nextOffset;
+      if (content.longNext && nextOffset != null) {
         const next = document.createElement('button');
         next.type = 'button';
         next.className = 'tv-long-btn';
@@ -1614,7 +1620,7 @@ export class TextView {
         next.setAttribute('aria-label', t('tv.longNext'));
         next.addEventListener('click', e => {
           e.stopPropagation();
-          void this.fetchLongLine(n, long.nextOffset!);
+          void this.fetchLongLine(n, nextOffset);
         });
         controls.appendChild(next);
       }

@@ -10,7 +10,7 @@ import { markdownSchema as schema } from './schema';
 
 const surfaces: { kernel: { destroy(): void } }[] = [];
 afterEach(() => {
-  surfaces.splice(0).forEach(surface => surface.kernel.destroy());
+  surfaces.splice(0).forEach(surface => { surface.kernel.destroy(); });
   document.body.replaceChildren();
 });
 

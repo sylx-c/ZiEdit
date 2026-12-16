@@ -18,6 +18,11 @@ const CHILD_CONTAINER_TYPES: ReadonlySet<string> = new Set([
 const WINDOW_MIN_BLOCKS = 256;
 const WINDOW_MIN_CHARS = 128 * 1024;
 
+/** 窗口的总体开关：关闭后回到整篇呈现，用于对比与排障。 */
+let windowingEnabled = true;
+export function isWindowingEnabled(): boolean { return windowingEnabled; }
+export function setWindowingEnabled(enabled: boolean): void { windowingEnabled = !!enabled; }
+
 /**
  * 即时渲染的按需视图开关：达到窗口化门槛的文档在渲染预览与即时渲染两种形态下都按视口窗口呈现，
  * 形态切换只改可编辑态、不整篇重建（受控实验五项指标通过后正式启用）。

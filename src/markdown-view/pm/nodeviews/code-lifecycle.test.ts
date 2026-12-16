@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 代码块的完整编辑生命周期：语言自动补全、文末 / 文首逃逸、三途径删除与单步撤销。
 // 真实 PM 视图 + 代码块 NodeView 插件；CM 子实例以替身句柄替代（子实例自身的键位在 code-cm.test.ts 另测）。
+import { required } from '../../../../tests/required';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { history, undo, undoDepth } from 'prosemirror-history';
 import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
@@ -39,7 +40,7 @@ function fakeHandle(text: string): FakeHandle {
 
 const mounted: EditorView[] = [];
 afterEach(() => {
-  mounted.splice(0).forEach(view => view.destroy());
+  mounted.splice(0).forEach(view => { view.destroy(); });
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -74,11 +75,11 @@ function mount(blocks: ProseMirrorNode | ProseMirrorNode[], options: { editable?
   const menu = (index = 0): HTMLElement => nodeDom(index).querySelector('.md-code-lang-menu') as HTMLElement;
   /** 候选行：展示名:规范名。 */
   const candidates = (index = 0): string[] => [...menu(index).querySelectorAll('[role="option"]')]
-    .map(option => `${option.querySelector('.md-code-lang-option-label')!.textContent}:${option.querySelector('.md-code-lang-option-id')!.textContent}`);
+    .map(option => `${required(option.querySelector('.md-code-lang-option-label')).textContent}:${required(option.querySelector('.md-code-lang-option-id')).textContent}`);
   const activeOption = (index = 0): string | null => menu(index).querySelector('[role="option"].is-active')?.querySelector('.md-code-lang-option-id')?.textContent ?? null;
   /** 用户点击代码卡片：按需挂上子实例（真实路径是动态 import，这里落到替身）。 */
   const loadEditor = async (index = 0): Promise<void> => {
-    nodeDom(index).querySelector('.md-code-editor-host')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 3, clientY: 4 }));
+    required(nodeDom(index).querySelector('.md-code-editor-host')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 3, clientY: 4 }));
     await flush();
   };
   const keyOn = (input: HTMLElement, key: string, flags: KeyboardEventInit = {}): KeyboardEvent => {
@@ -98,7 +99,7 @@ const caretBlock = (view: EditorView): { type: string; offset: number } => ({ ty
 /** PM 把 NodeView 实例挂在 desc.spec 上（CustomNodeViewDesc）：取第 index 个代码块的实例。 */
 function nodeViewOf(view: EditorView, index = 0): CodeBlockNodeView {
   return (view as unknown as { docView: { children: Array<{ spec?: unknown }> } }).docView.children
-    .map(child => child.spec).filter((item): item is CodeBlockNodeView => item instanceof CodeBlockNodeView)[index]!;
+    .map(child => child.spec).filter((item): item is CodeBlockNodeView => item instanceof CodeBlockNodeView)[index];
 }
 
 describe('语言自动补全下拉', () => {
@@ -126,11 +127,11 @@ describe('语言自动补全下拉', () => {
     const ranked = candidates();
     expect(ranked[0]).toBe('C / C++:cpp');
     keyOn(languageInput(), 'ArrowDown');
-    expect(activeOption()).toBe(ranked[1]!.split(':')[1]);
+    expect(activeOption()).toBe(ranked[1].split(':')[1]);
     keyOn(languageInput(), 'ArrowUp');
     keyOn(languageInput(), 'ArrowUp');
-    expect(activeOption()).toBe(ranked[ranked.length - 1]!.split(':')[1]); // 从首项向上翻到末项
-    expect(languageInput().getAttribute('aria-activedescendant')).toBe(menu().querySelector('[role="option"].is-active')!.id);
+    expect(activeOption()).toBe(ranked[ranked.length - 1].split(':')[1]); // 从首项向上翻到末项
+    expect(languageInput().getAttribute('aria-activedescendant')).toBe(required(menu().querySelector('[role="option"].is-active')).id);
   });
 
   it('Enter / Tab 确认高亮项：写入规范语言名、下拉收起、焦点交回代码编辑区', async () => {
@@ -138,20 +139,20 @@ describe('语言自动补全下拉', () => {
     languageInput().dispatchEvent(new FocusEvent('focus'));
     type(languageInput(), 'py');
     expect(keyOn(languageInput(), 'Enter').defaultPrevented).toBe(true);
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe('python');
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe('python');
     expect(menu().hidden).toBe(true);
     expect(languageInput().value).toBe('python');
     expect(languageInput().getAttribute('aria-expanded')).toBe('false');
-    expect(view.state.doc.nodeAt(codePos())!.textContent).toBe('print(1)');
+    expect(required(view.state.doc.nodeAt(codePos())).textContent).toBe('print(1)');
     // 子实例按需挂上并拿到焦点
     await flush();
     expect(handles.length).toBe(1);
-    expect(handles[0]!.focus).toHaveBeenCalled();
+    expect(handles[0].focus).toHaveBeenCalled();
     // 再改一次：Tab 确认，别名归一
     languageInput().dispatchEvent(new FocusEvent('focus'));
     type(languageInput(), 'yml');
     keyOn(languageInput(), 'Tab');
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe('yaml');
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe('yaml');
     expect(menu().hidden).toBe(true);
   });
 
@@ -163,16 +164,16 @@ describe('语言自动补全下拉', () => {
     expect(menu().querySelector('.md-code-lang-hint')?.textContent).toBeTruthy();
     expect(menu().querySelectorAll('[role="option"]').length).toBe(0);
     keyOn(languageInput(), 'Enter');
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe('mydsl');
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe('mydsl');
     expect(menu().hidden).toBe(true);
     languageInput().dispatchEvent(new FocusEvent('focus'));
     type(languageInput(), '');
     keyOn(languageInput(), 'Enter');
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe('');
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe('');
     languageInput().dispatchEvent(new FocusEvent('focus'));
     type(languageInput(), 'rust');
     expect(keyOn(languageInput(), 'Escape').defaultPrevented).toBe(true);
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe('');
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe('');
     expect(languageInput().value).toBe('');
     expect(menu().hidden).toBe(true);
   });
@@ -191,18 +192,18 @@ describe('语言自动补全下拉', () => {
     }
     expect(menu().hidden).toBe(false);
     expect(activeOption()).toBe(before);
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe('');
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe('');
   });
 
   it('鼠标：候选行上按下不夺走焦点，点击即提交', () => {
     const { view, languageInput, menu, codePos } = mount(code('x', ''));
     languageInput().dispatchEvent(new FocusEvent('focus'));
-    const target = menu().querySelectorAll<HTMLElement>('[role="option"]')[2]!;
+    const target = menu().querySelectorAll<HTMLElement>('[role="option"]')[2];
     const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
     target.dispatchEvent(down);
     expect(down.defaultPrevented).toBe(true);
     target.click();
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe(target.querySelector('.md-code-lang-option-id')!.textContent);
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe(required(target.querySelector('.md-code-lang-option-id')).textContent);
     expect(menu().hidden).toBe(true);
   });
 
@@ -211,7 +212,7 @@ describe('语言自动补全下拉', () => {
     languageInput().dispatchEvent(new FocusEvent('focus'));
     type(languageInput(), 'py');
     expect(menu().hidden).toBe(true);
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe('js');
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe('js');
     // 只读面语言框回车 / 退出键不会按需挂上子编辑器（只读是静态面）
     keyOn(languageInput(), 'Enter');
     keyOn(languageInput(), 'Escape');
@@ -228,10 +229,10 @@ describe('文末 / 文首与块间逃逸', () => {
   it('文末代码块：末行 ↓ / 末位 →（onEscape(+1)）在后方补空段落并落进去（此前会被弹回代码块内部）；单步撤销', async () => {
     const { view, hooks, loadEditor, codePos } = mount(schema.node('doc', null, [p('intro'), code('a\nb', 'js')]));
     await loadEditor();
-    expect(hooks[0]!.onEscape(1)).toBe(true);
+    expect(hooks[0].onEscape(1)).toBe(true);
     expect(blockTypes(view)).toEqual(['paragraph', 'code_block', 'paragraph']);
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 0 });
-    expect(view.state.doc.lastChild!.textContent).toBe('');
+    expect(required(view.state.doc.lastChild).textContent).toBe('');
     expect(hooks.length).toBe(1); // 没有为新段落再挂子实例
     expect(undoDepth(view.state)).toBe(1);
     undo(view.state, view.dispatch);
@@ -242,22 +243,22 @@ describe('文末 / 文首与块间逃逸', () => {
   it('文首代码块：首行 ↑（onEscape(-1)）在前方补空段落并落进去', async () => {
     const { view, hooks, loadEditor } = mount(schema.node('doc', null, [code('x', 'js'), p('after')]));
     await loadEditor();
-    expect(hooks[0]!.onEscape(-1)).toBe(true);
+    expect(hooks[0].onEscape(-1)).toBe(true);
     expect(blockTypes(view)).toEqual(['paragraph', 'code_block', 'paragraph']);
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 0 });
-    expect(view.state.doc.firstChild!.textContent).toBe('');
+    expect(required(view.state.doc.firstChild).textContent).toBe('');
   });
 
   it('相邻块：块首 ↑ 落入前方块末尾、块尾 ↓ 落入后方块（不另起段落）；Mod+Enter 在两个代码块之间插入段落并落进去', async () => {
     const { view, hooks, loadEditor, codePos } = mount(schema.node('doc', null, [p('before'), code('x', 'js'), code('y', 'py')]));
     await loadEditor();
-    expect(hooks[0]!.onEscape(-1)).toBe(true);
+    expect(hooks[0].onEscape(-1)).toBe(true);
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 6 });
-    expect(hooks[0]!.onEscape(1)).toBe(true);
+    expect(hooks[0].onEscape(1)).toBe(true);
     expect(view.state.selection.$head.parent.type.name).toBe('code_block');
     expect(view.state.selection.$head.start() - 1).toBe(codePos(1));
     expect(blockTypes(view)).toEqual(['paragraph', 'code_block', 'code_block']);
-    expect(hooks[0]!.onExit()).toBe(true);
+    expect(hooks[0].onExit()).toBe(true);
     expect(blockTypes(view)).toEqual(['paragraph', 'code_block', 'paragraph', 'code_block']);
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 0 });
   });
@@ -265,7 +266,7 @@ describe('文末 / 文首与块间逃逸', () => {
   it('Mod+Enter：后方紧跟空段落时直接落进去，不再多出一个空段；子实例没挂上时走外层键位也是同一条路', async () => {
     const { view, hooks, loadEditor } = mount(schema.node('doc', null, [code('x', 'js'), p('')]));
     await loadEditor();
-    expect(hooks[0]!.onExit()).toBe(true);
+    expect(hooks[0].onExit()).toBe(true);
     expect(blockTypes(view)).toEqual(['code_block', 'paragraph']);
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 0 });
     const bare = mount(schema.node('doc', null, [code('x', 'js'), p('after')]));
@@ -279,9 +280,9 @@ describe('文末 / 文首与块间逃逸', () => {
     const { view, hooks, loadEditor } = mount(code('x', 'js'));
     await loadEditor();
     view.setProps({ editable: () => false });
-    expect(hooks[0]!.onEscape(1)).toBe(false);
-    expect(hooks[0]!.onEscape(-1)).toBe(false);
-    expect(hooks[0]!.onExit()).toBe(false);
+    expect(hooks[0].onEscape(1)).toBe(false);
+    expect(hooks[0].onEscape(-1)).toBe(false);
+    expect(hooks[0].onExit()).toBe(false);
     expect(blockTypes(view)).toEqual(['code_block']);
   });
 });
@@ -290,32 +291,32 @@ describe('三途径删除与单步撤销', () => {
   it('空代码块内 Backspace：整块换成空段落、光标落进去；撤销一步复原', async () => {
     const { view, hooks, loadEditor, codePos } = mount(schema.node('doc', null, [p('before'), code('', 'js'), p('after')]));
     await loadEditor();
-    expect(hooks[0]!.onEmptyBackspace()).toBe(true);
+    expect(hooks[0].onEmptyBackspace()).toBe(true);
     expect(blockTypes(view)).toEqual(['paragraph', 'paragraph', 'paragraph']);
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 0 });
     undo(view.state, view.dispatch);
     expect(blockTypes(view)).toEqual(['paragraph', 'code_block', 'paragraph']);
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe('js');
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe('js');
   });
 
   it('有内容的代码块：空块退格请求被拒绝（由子编辑器自己删字符）', async () => {
     const { hooks, loadEditor } = mount(code('abc', 'js'));
     await loadEditor();
-    expect(hooks[0]!.onEmptyBackspace()).toBe(false);
+    expect(hooks[0].onEmptyBackspace()).toBe(false);
   });
 
   it('整块选中时子编辑器转来的删除请求（onSelectedDelete）：删掉整块换成空段落、光标落进去；非整块选中时拒绝', async () => {
     const { view, hooks, loadEditor, codePos } = mount(schema.node('doc', null, [p('before'), code('abc', 'js'), p('after')]));
     await loadEditor();
-    expect(hooks[0]!.onSelectedDelete()).toBe(false);
+    expect(hooks[0].onSelectedDelete()).toBe(false);
     expect(blockTypes(view)).toEqual(['paragraph', 'code_block', 'paragraph']);
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, codePos())));
-    expect(hooks[0]!.onSelectedDelete()).toBe(true);
+    expect(hooks[0].onSelectedDelete()).toBe(true);
     expect(blockTypes(view)).toEqual(['paragraph', 'paragraph', 'paragraph']);
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 0 });
     undo(view.state, view.dispatch);
     expect(blockTypes(view)).toEqual(['paragraph', 'code_block', 'paragraph']);
-    expect(view.state.doc.nodeAt(codePos())!.textContent).toBe('abc');
+    expect(required(view.state.doc.nodeAt(codePos())).textContent).toBe('abc');
   });
 
   it('整块选中（NodeSelection）后 Backspace / Delete：删掉整块（换成空段落）；文档只剩它时保留可编辑的空段落', () => {
@@ -329,17 +330,17 @@ describe('三途径删除与单步撤销', () => {
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 0 });
     undo(view.state, view.dispatch);
     expect(blockTypes(view)).toEqual(['paragraph', 'code_block', 'paragraph']);
-    expect(view.state.doc.nodeAt(codePos())!.textContent).toBe('abc');
+    expect(required(view.state.doc.nodeAt(codePos())).textContent).toBe('abc');
     // 只剩一个代码块：删掉后留一个空段落，光标在里面可以接着打字
     view.dispatch(view.state.tr.delete(0, codePos()));
-    view.dispatch(view.state.tr.delete(view.state.doc.firstChild!.nodeSize, view.state.doc.content.size));
+    view.dispatch(view.state.tr.delete(required(view.state.doc.firstChild).nodeSize, view.state.doc.content.size));
     expect(blockTypes(view)).toEqual(['code_block']);
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0)));
     view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true }));
     expect(blockTypes(view)).toEqual(['paragraph']);
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 0 });
     view.dispatch(view.state.tr.insertText('可继续输入', 1));
-    expect(view.state.doc.firstChild!.textContent).toBe('可继续输入');
+    expect(required(view.state.doc.firstChild).textContent).toBe('可继续输入');
   });
 
   it('整块选中时按下事件交给外层（stopEvent 放行 Backspace / Delete），普通按键仍由子编辑器处理；子实例挂上后 Mod+Enter 由它单独处理', async () => {
@@ -347,13 +348,13 @@ describe('三途径删除与单步撤销', () => {
     await loadEditor();
     const instance = nodeViewOf(view);
     view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, codePos())));
-    const target = nodeDom().querySelector('.md-code-static')!;
+    const target = required(nodeDom().querySelector('.md-code-static'));
     // stopEvent 以事件 target 判定归属：必须在真实 DOM 上派发（脱离 DOM 的合成事件 target 为 null）
     const verdict = (event: Event): boolean => {
       let result: boolean | undefined;
       target.addEventListener(event.type, e => { result = instance.stopEvent(e); }, { once: true });
       target.dispatchEvent(event);
-      return result!;
+      return required(result);
     };
     // 事件不冒泡：只问 stopEvent 的判定，不让 PM 的键位真的处理这次按键
     expect(verdict(new KeyboardEvent('keydown', { key: 'Backspace' }))).toBe(false);
@@ -365,7 +366,7 @@ describe('三途径删除与单步撤销', () => {
   it('子实例没挂上时 Mod+Enter 交给外层（外层键位走同一条跳出路径）', () => {
     const { view, nodeDom } = mount(code('abc', 'js'));
     const instance = nodeViewOf(view);
-    const target = nodeDom().querySelector('.md-code-static')!;
+    const target = required(nodeDom().querySelector('.md-code-static'));
     let result: boolean | undefined;
     target.addEventListener('keydown', event => { result = instance.stopEvent(event); }, { once: true });
     target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true }));
@@ -379,8 +380,8 @@ describe('三途径删除与单步撤销', () => {
     expect(caretBlock(view)).toEqual({ type: 'paragraph', offset: 0 });
     undo(view.state, view.dispatch);
     expect(blockTypes(view)).toEqual(['paragraph', 'code_block', 'paragraph']);
-    expect(view.state.doc.nodeAt(codePos())!.textContent).toBe('const a = 1;');
-    expect(view.state.doc.nodeAt(codePos())!.attrs.lang).toBe('js');
+    expect(required(view.state.doc.nodeAt(codePos())).textContent).toBe('const a = 1;');
+    expect(required(view.state.doc.nodeAt(codePos())).attrs.lang).toBe('js');
   });
 
   it('删除：紧跟空段落时直接删块、光标落进那个空段落（不留两个空段）；文档只剩它时换成空段落；只读面不删', () => {
@@ -402,11 +403,11 @@ describe('右下底栏与双态切换几何', () => {
   it('语言框与候选列表在右下底栏，右上工具条只留复制与错误标', () => {
     const { nodeDom } = mount(code('x', 'js'), { editable: false, highlight: async () => [] });
     const card = nodeDom();
-    const toolbar = card.querySelector<HTMLElement>('.md-code-toolbar')!;
-    const footer = card.querySelector<HTMLElement>('.md-code-footer')!;
+    const toolbar = required(card.querySelector<HTMLElement>('.md-code-toolbar'));
+    const footer = required(card.querySelector<HTMLElement>('.md-code-footer'));
     // 文档流顺序：卡片（边框盒内是右上悬浮条 → 代码宿主）→ 卡片下方的右下底栏（在边框盒与横向滚动条之外）
     expect([...card.children].map(child => child.className)).toEqual(['md-code-box', 'md-code-footer']);
-    expect([...card.firstElementChild!.children].map(child => child.className)).toEqual(['md-code-toolbar', 'md-code-editor-host']);
+    expect([...required(card.firstElementChild).children].map(child => child.className)).toEqual(['md-code-toolbar', 'md-code-editor-host']);
     expect(toolbar.querySelector('.md-code-copy')).not.toBeNull();
     expect(toolbar.querySelector('.md-code-editor-error')).not.toBeNull();
     expect(toolbar.querySelector('.md-code-language')).toBeNull();
@@ -467,17 +468,17 @@ describe('右下底栏与双态切换几何', () => {
       return handle;
     };
     const { view, nodeDom } = mount(code('const longLine = 1;', 'js'), { mountEditor, highlight: async () => [] });
-    const pre = nodeDom().querySelector<HTMLElement>('.md-code-static')!;
+    const pre = required(nodeDom().querySelector<HTMLElement>('.md-code-static'));
     pre.scrollLeft = 120;
-    nodeDom().querySelector('.md-code-editor-host')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 3, clientY: 4 }));
+    required(nodeDom().querySelector('.md-code-editor-host')).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 3, clientY: 4 }));
     await flush();
-    expect(scroller!.scrollLeft).toBe(120);
+    expect(required(scroller).scrollLeft).toBe(120);
     // 反向：编辑态滚得更远，节点销毁后同一块重建仍停在原处（分块窗口换出再换入不跳回行首）
-    scroller!.scrollLeft = 240;
+    required(scroller).scrollLeft = 240;
     const block = view.state.doc.child(0);
     view.destroy();
     const rebuilt = mount(block, { highlight: async () => [] });
-    const rebuiltPre = rebuilt.nodeDom().querySelector<HTMLElement>('.md-code-static')!;
+    const rebuiltPre = required(rebuilt.nodeDom().querySelector<HTMLElement>('.md-code-static'));
     expect(rebuiltPre.scrollLeft).toBe(240);
   });
 });
@@ -487,7 +488,7 @@ describe('子实例变更上行', () => {
     const { view, hooks, loadEditor, codePos } = mount(code('a\nb\nc', 'js'));
     await loadEditor();
     // CM 的 indentMore 对三行选区逐行产生一条变更；fromB/toB 是新文档坐标，依次比 fromA/toA 右移 2、4 格
-    hooks[0]!.onUserUpdate({
+    hooks[0].onUserUpdate({
       docChanged: true,
       changes: [
         { fromA: 0, toA: 0, fromB: 0, toB: 2, inserted: '  ' },
@@ -496,6 +497,6 @@ describe('子实例变更上行', () => {
       ],
       selection: { from: 0, to: 9 },
     });
-    expect(view.state.doc.nodeAt(codePos())!.textContent).toBe('  a\n  b\n  c');
+    expect(required(view.state.doc.nodeAt(codePos())).textContent).toBe('  a\n  b\n  c');
   });
 });

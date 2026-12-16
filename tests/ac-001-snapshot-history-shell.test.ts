@@ -2,7 +2,7 @@
 // 本地历史快照的壳层接线：动作登记与可用性、面板打开后按当前文件列举快照、恢复写回源码编辑面并保存。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // 先装载壳层夹具：它登记的 IPC 替身对随后加载的壳层模块生效
-import { shell, startShell, settle } from './shell-behavior-harness';
+import { MODULE_LOAD_WAIT_MS, shell, startShell, settle } from './shell-behavior-harness';
 import { backupListForFile, backupReadSnapshot, settingsLoad } from '../src/common/ipc';
 
 const DOC = 'C:\\docs\\notes.txt';
@@ -18,7 +18,10 @@ const restoreButton = (): HTMLButtonElement => {
   if (!button) throw new Error('missing restore button');
   return button;
 };
-const flush = async (): Promise<void> => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
+const flush = async (): Promise<void> => {
+  await settle();
+  for (let i = 0; i < 12; i++) await Promise.resolve();
+};
 
 interface DoubleOpts {
   path?: string;
@@ -91,9 +94,8 @@ describe('本地历史快照：壳层接线', () => {
     expect(shell.actions.isEnabled('tools.snapshotHistory')).toBe(true);
     vi.mocked(backupListForFile).mockResolvedValue(rows);
     shell.runAction('tools.snapshotHistory');
-    await flush();
+    await vi.waitFor(() => expect(rowEls()).toHaveLength(2), { timeout: MODULE_LOAD_WAIT_MS });
     expect(backupListForFile).toHaveBeenCalledWith(DOC);
-    expect(rowEls()).toHaveLength(2);
   });
 
   it('草稿没有磁盘历史：动作不可用，也不打开面板', async () => {
@@ -109,7 +111,7 @@ describe('本地历史快照：壳层接线', () => {
   it('恢复：二次确认后把快照文本整篇写回源码编辑面并保存，文档转净', async () => {
     vi.mocked(backupListForFile).mockResolvedValue(rows);
     shell.runAction('tools.snapshotHistory');
-    await flush();
+    await vi.waitFor(() => expect(rowEls()).toHaveLength(2), { timeout: MODULE_LOAD_WAIT_MS });
     // 夹具把确认框换成 shell.confirm；没有答复时停在确认这一步，不读快照
     restoreButton().click();
     await settle();
@@ -131,7 +133,7 @@ describe('本地历史快照：壳层接线', () => {
   it('恢复：文档有未保存修改时先保存当前内容，再把快照写回并保存——未保存的修改因此留在历史里', async () => {
     vi.mocked(backupListForFile).mockResolvedValue(rows);
     shell.runAction('tools.snapshotHistory');
-    await flush();
+    await vi.waitFor(() => expect(rowEls()).toHaveLength(2), { timeout: MODULE_LOAD_WAIT_MS });
     editOf().text = 'unsaved edits';
     editOf().opts.onStatus?.({ dirty: true, line: 1, col: 1 }); // 标脏（真实编辑面经状态上报置脏）
     vi.mocked(shell.confirm).mockResolvedValue(true);
@@ -147,7 +149,7 @@ describe('本地历史快照：壳层接线', () => {
   it('恢复：先保存当前内容失败时停手，不写回快照（否则未保存的修改会丢）', async () => {
     vi.mocked(backupListForFile).mockResolvedValue(rows);
     shell.runAction('tools.snapshotHistory');
-    await flush();
+    await vi.waitFor(() => expect(rowEls()).toHaveLength(2), { timeout: MODULE_LOAD_WAIT_MS });
     editOf().text = 'unsaved edits';
     editOf().opts.onStatus?.({ dirty: true, line: 1, col: 1 });
     editOf().failSave = true; // 保存后仍脏
@@ -164,7 +166,7 @@ describe('本地历史快照：壳层接线', () => {
   it('恢复取消：不读快照、编辑面与保存都不被触碰', async () => {
     vi.mocked(backupListForFile).mockResolvedValue(rows);
     shell.runAction('tools.snapshotHistory');
-    await flush();
+    await vi.waitFor(() => expect(rowEls()).toHaveLength(2), { timeout: MODULE_LOAD_WAIT_MS });
     vi.mocked(shell.confirm).mockResolvedValue(false);
     restoreButton().click();
     await flush();

@@ -2,6 +2,7 @@
 // 图床配置弹窗、自有图床判定与离线缓存回显的回归测试：
 // 零明文凭据（保存后输入框清空、设置对象与落盘参数不含密钥）、严格串行保存时序、保险库状态展示、
 // 测试连接先保存后探测、预设模板与最小权限策略复制、未启用时除启用开关 / 保存 / 清除凭据外整表置灰、自有图床豁免外链图拦截并按单参取图。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
@@ -88,14 +89,14 @@ function openDialog(settings: Settings = BASE_SETTINGS) {
     importLocalFont: vi.fn(),
     openImageHost: vi.fn(),
   };
-  const dialogs = createAppDialogs(ctx as unknown as AppDialogsCtx);
+  const dialogs = createAppDialogs({ state: ctx, docs: ctx, importLocalFont: ctx.importLocalFont } as unknown as AppDialogsCtx);
   dialogs.openImageHost();
-  const mask = [...document.querySelectorAll<HTMLElement>('.ov-mask')].pop()!;
+  const mask = required([...document.querySelectorAll<HTMLElement>('.ov-mask')].pop());
   masks.push(mask as unknown as OverlayMask);
   return { ctx, mask };
 }
 
-const field = <T extends HTMLElement>(mask: HTMLElement, cls: string): T => mask.querySelector<T>(cls)!;
+const field = <T extends HTMLElement>(mask: HTMLElement, cls: string): T => required(mask.querySelector<T>(cls));
 
 describe('自有图床 URL 判定', () => {
   const owned = (src: string, over: Partial<Settings> = {}): boolean =>
@@ -129,13 +130,13 @@ describe('图床配置弹窗：零明文与串行保存', () => {
     field<HTMLButtonElement>(mask, '.ih-save').click();
     await vi.waitFor(() => expect(ipcMocks.s3CredentialsSave).toHaveBeenCalledOnce());
 
-    const settingsArg = ipcMocks.settingsSave.mock.calls[0]![0] as Record<string, unknown>;
+    const settingsArg = ipcMocks.settingsSave.mock.calls[0][0] as Record<string, unknown>;
     expect(settingsArg).not.toHaveProperty('s3Credentials');
     expect(settingsArg.s3StripMetadata).toBe(false);
     const serialized = JSON.stringify(settingsArg);
     expect(serialized).not.toContain('AK-EXAMPLE');
     expect(serialized).not.toContain('secret-example');
-    expect(ipcMocks.settingsSave.mock.invocationCallOrder[0]!).toBeLessThan(ipcMocks.s3CredentialsSave.mock.invocationCallOrder[0]!);
+    expect(ipcMocks.settingsSave.mock.invocationCallOrder[0]).toBeLessThan(ipcMocks.s3CredentialsSave.mock.invocationCallOrder[0]);
     expect(ipcMocks.s3CredentialsSave).toHaveBeenCalledWith('AK-EXAMPLE', 'secret-example');
     expect(field<HTMLInputElement>(mask, '.ih-ak').value).toBe('');
     expect(field<HTMLInputElement>(mask, '.ih-sk').value).toBe('');
@@ -180,8 +181,8 @@ describe('图床配置弹窗：零明文与串行保存', () => {
     field<HTMLButtonElement>(mask, '.ih-test').click();
     await vi.waitFor(() => expect(ipcMocks.s3TestConnection).toHaveBeenCalledOnce());
     expect(ipcMocks.settingsSave).toHaveBeenCalledOnce();
-    expect(ipcMocks.settingsSave.mock.invocationCallOrder[0]!).toBeLessThan(ipcMocks.s3TestConnection.mock.invocationCallOrder[0]!);
-    expect((ipcMocks.settingsSave.mock.calls[0]![0] as Record<string, unknown>).s3Endpoint).toBe('https://new.example.com');
+    expect(ipcMocks.settingsSave.mock.invocationCallOrder[0]).toBeLessThan(ipcMocks.s3TestConnection.mock.invocationCallOrder[0]);
+    expect((ipcMocks.settingsSave.mock.calls[0][0] as Record<string, unknown>).s3Endpoint).toBe('https://new.example.com');
     await vi.waitFor(() => expect(field(mask, '.ih-test-result').textContent).toBe(tf('set.ihTestOk', 200, 42)));
 
     ipcMocks.s3TestConnection.mockRejectedValue(new Error('E6009:metadata'));
@@ -238,7 +239,7 @@ describe('图床配置弹窗：零明文与串行保存', () => {
 
     field<HTMLButtonElement>(mask, '.ih-save').click();
     await vi.waitFor(() => expect(ipcMocks.settingsSave).toHaveBeenCalledOnce());
-    expect((ipcMocks.settingsSave.mock.calls[0]![0] as Record<string, unknown>).s3ProviderPreset).toBe('minio');
+    expect((ipcMocks.settingsSave.mock.calls[0][0] as Record<string, unknown>).s3ProviderPreset).toBe('minio');
   });
 
   it('最小权限策略只授权当前桶的 ListBucket 与当前桶 / 前缀的 PutObject + GetObject，并可一键复制', () => {
@@ -251,15 +252,15 @@ describe('图床配置弹窗：零明文与串行保存', () => {
     prefix.dispatchEvent(new Event('input'));
 
     const code = field<HTMLElement>(mask, '.ih-policy-code');
-    const parsed = JSON.parse(code.textContent!) as {
+    const parsed = JSON.parse(code.textContent) as {
       Statement: Array<{ Effect: string; Action: string | string[]; Resource: string }>;
     };
     // 桶级列举（连接测试的 HeadBucket 需要）+ 对象前缀读写，各一条，范围都不出当前桶
     expect(parsed.Statement).toHaveLength(2);
     expect(parsed.Statement[0]).toEqual({ Sid: 'ZiEditListBucket', Effect: 'Allow', Action: 's3:ListBucket', Resource: 'arn:aws:s3:::my-bucket' });
-    expect(parsed.Statement[1]!.Effect).toBe('Allow');
-    expect(parsed.Statement[1]!.Action).toEqual(['s3:PutObject', 's3:GetObject']);
-    expect(parsed.Statement[1]!.Resource).toBe('arn:aws:s3:::my-bucket/img/*');
+    expect(parsed.Statement[1].Effect).toBe('Allow');
+    expect(parsed.Statement[1].Action).toEqual(['s3:PutObject', 's3:GetObject']);
+    expect(parsed.Statement[1].Resource).toBe('arn:aws:s3:::my-bucket/img/*');
     expect(code.textContent).not.toMatch(/DeleteObject|PutBucket|s3:\*/);
 
     field<HTMLButtonElement>(mask, '.ih-policy-copy').click();
@@ -297,27 +298,24 @@ describe('自有图床图片的远程策略与缓存回显', () => {
       resolveImage: src => (isOwnedImageHostUrl(src, BASE_SETTINGS) ? 'data:image/png;base64,AA==' : src),
     };
     const own = mount('https://cdn.example.com/img/a.png', options);
-    const ownNode = own.dom.querySelector<HTMLElement>('[data-image-node]')!;
-    expect(ownNode.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,AA==');
-    expect(ownNode.querySelector('.md-image-status')!.textContent).not.toBe(t('md.image.blocked'));
+    const ownNode = required(own.dom.querySelector<HTMLElement>('[data-image-node]'));
+    expect(required(ownNode.querySelector('img')).getAttribute('src')).toBe('data:image/png;base64,AA==');
+    expect(required(ownNode.querySelector('.md-image-status')).textContent).not.toBe(t('md.image.blocked'));
 
     const other = mount('https://tracker.example.com/pixel.png', options);
-    const otherNode = other.dom.querySelector<HTMLElement>('[data-image-node]')!;
-    expect(otherNode.querySelector('img')!.hasAttribute('src')).toBe(false);
-    expect(otherNode.querySelector('.md-image-status')!.textContent).toBe(t('md.image.blocked'));
+    const otherNode = required(other.dom.querySelector<HTMLElement>('[data-image-node]'));
+    expect(required(otherNode.querySelector('img')).hasAttribute('src')).toBe(false);
+    expect(required(otherNode.querySelector('.md-image-status')).textContent).toBe(t('md.image.blocked'));
   });
 
   it('自有图床 URL 经 s3GetImage(单参) 取回 data URL；非自有地址不发起取图，失败回退占位', async () => {
     ipcMocks.s3GetImage.mockResolvedValue({ mime: 'image/png', dataBase64: 'QUJD', cached: false });
     const ingest = createImageIngest({
-      settings: { ...BASE_SETTINGS },
+      state: { settings: { ...BASE_SETTINGS }, currentMarkdown: undefined, uploadActive: 0 },
       ensureImagehost: async () => imagehost,
-      currentMarkdown: undefined,
-      documents: { get: () => ({ path: 'draft://x' }), isCurrent: () => true },
+      docs: { store: { get: () => ({ path: 'draft://x' }), isCurrent: () => true }, ihEnabled: () => true },
       bytesToBase64: () => '',
-      renderStatus: () => {},
-      uploadActive: 0,
-      ihEnabled: () => true,
+      chrome: { renderStatus: () => {} },
       mimeOfPath: () => 'image/png',
     } as unknown as ImageIngestCtx);
 

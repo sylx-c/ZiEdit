@@ -51,7 +51,7 @@ let movedPrevious = false;
 const manifest = { started: new Date().toISOString(), platform: process.platform, version, channel, tools, sourceBefore, verification, artifacts: [] };
 try {
   if (fs.existsSync(bundle)) { fs.renameSync(bundle, backup); movedPrevious = true; }
-  const build = spawnSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'build'], { cwd: root, stdio: 'inherit', windowsHide: true, env: { ...process.env, ZIEDIT_CHANNEL: channel } });
+  const build = spawnSync(process.execPath, ['node_modules/@tauri-apps/cli/tauri.js', 'build'], { cwd: root, stdio: 'inherit', windowsHide: true, env: { ...process.env, ZIEDIT_CHANNEL: channel, ZIEDIT_PREFLIGHT_VERIFIED: '1' } });
   manifest.exitCode = build.status ?? 1;
   if (manifest.exitCode === 0) {
     const delivered = spawnSync(process.execPath, ['scripts/verify-license-compliance.mjs', '--dist'], { cwd: root, stdio: 'inherit' });

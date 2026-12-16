@@ -12,6 +12,7 @@ export interface ShellEditOptions {
   expectedDisk?: { len: number; modifiedMs: number } | null;
   encoding?: string;
   initialDoc?: string;
+  onDocChange?: (update?: object) => void;
   /** 编辑缓冲替身（cm-editor-buffer 状态；壳层外部改写守卫会读取）。 */
   buffer?: unknown;
   fileMeta?: unknown;
@@ -79,6 +80,8 @@ export interface ShellTreeDouble {
 export interface ShellTestBridge {
   /** app.ts boot 后回填的标签仓库。 */
   store: TabStore;
+  activity?: import('../src/shell/view-lifecycle').ViewActivity;
+  scrollFrames?: import('../src/shell/view-capabilities').ScrollFrames;
   /** app.ts boot 后回填的草稿路径脏标记表。 */
   tabLock: Set<string>;
   settings: Settings | null;
@@ -242,13 +245,12 @@ vi.mock('../src/text-view/edit', () => {
     EditView: EditViewShell,
   };
 });
-vi.mock('../src/file-tree/tree', async importOriginal => {
-  const actual = await importOriginal<typeof import('../src/file-tree/tree')>();
-  return { ...actual, kindOf: () => 'text', FileTree: class {
+vi.mock('../src/file-tree/load', () => ({
+  loadTree: async () => ({ FileTree: class {
     opts: ShellTreeDouble['opts']; constructor(_host: unknown, _roots: unknown, opts: ShellTreeDouble['opts']) { this.opts = opts; shell.tree = this as unknown as ShellTreeDouble; }
     async mount() {} async render() {} setActive() {} async reveal() {} async refresh() {} destroy() {} setFilter() {} setShowAllFiles(_show: boolean) {}
-  } };
-});
+  } }),
+}));
 
 vi.mock('../src/common/ipc', async importOriginal => {
   const original = await importOriginal<typeof import('../src/common/ipc')>();
@@ -296,7 +298,13 @@ export function mountSkeleton(options: { rail?: boolean } = {}): void {
 
 export async function startShell(options: { rail?: boolean } = {}) {
   mountSkeleton(options);
-  const { boot } = await import('../src/shell/app');
+  // 行为用例只排空微任务。预载启动后立即触发的异步模块及各测试已替换的原生对话框，
+  // 避免文件系统加载跨越用例边界。真实首屏依赖另由静态图守卫覆盖。
+  const [{ boot }] = await Promise.all([
+    import('../src/shell/app'), import('../src/shell/lifecycle-guard'),
+    import('../src/shell/adapters/document-media-adapters'),
+    import('../src/compare-view/source'), import('@tauri-apps/plugin-dialog'),
+  ]);
   await boot();
   await settle();
 }

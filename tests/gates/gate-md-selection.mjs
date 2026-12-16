@@ -1,7 +1,6 @@
 // gate-md-selection.mjs — 统一 PM 面的原生 WebView2 选区几何与可见着色门禁。
 // 不写 OS 剪贴板。旧 drawn/native 两套候选已随 CM6 IR 退役：现在只验收浏览器原生 Selection 与 PM selection 的一致性。
-// WebView2 的 CDP mouseMoved 对普通阅读 DOM 不总是延伸选区，因此阅读面用可信 click + Shift+click；
-// 即时渲染另跑真实 drag，覆盖按下/移动/释放、失焦复焦和异步高亮到达后的选区稳定。
+// 阅读面和即时渲染都用真实拖选，同时覆盖 Shift 扩选、首次复制、失焦复焦和异步高亮到达后的选区稳定。
 // 「可见着色」的像素对照只在选区包围盒内进行，基线是焦点落在同一点、未选中的一帧，再补一张清空后的对照——
 // 光标闪烁、状态栏、悬停样式都进不了盒子，与选区无关的变化无法替它通过。
 import fs from 'node:fs';
@@ -27,9 +26,17 @@ A second paragraph with **bold words** and plain tails for selection across inli
 | Column | Value |
 | --- | --- |
 | Table cell selection | Original |
+| Second row entry | Verified |
 
 \`\`\`js
 const selected = "code text";
+const secondLine = selected.toUpperCase();
+\`\`\`
+
+\`\`\`ts
+export function previewSelectCheck(value: string): string {
+  return value.trim();
+}
 \`\`\`
 
 Tail paragraph after code and table.
@@ -37,7 +44,7 @@ Tail paragraph after code and table.
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const report = { schemaVersion:2, started:new Date().toISOString(), verdict:false,
   scope:'Unified PM native selection, visible geometry and paint; no OS clipboard writes',
-  clipboard:{status:'not-run',reason:'WebView profiles do not isolate the Windows clipboard'},
+  clipboard:{status:'pending',channel:'test-bridge',samples:[]},
   fixture:{file,sha256:sha(source)},checks:[],errors:[] };
 const save = () => fs.writeFileSync(output,JSON.stringify(report,null,2)+'\n');
 const check = (name,pass,detail=null) => {report.checks.push({name,pass:!!pass,detail});save();console.log(`${pass?'PASS':'FAIL'} ${name}${pass?'':' '+JSON.stringify(detail)}`)};
@@ -52,21 +59,60 @@ async function capture(cdp,name){const clip=await cdp.evaluate('({x:0,y:0,width:
   return{bytes,file:filename,sha256:sha(bytes)}}
 
 const TARGETS = {
-  paragraph:{selector:'.md-prose p',contains:'Alpha brave',start:6,end:24,expected:'brave charlie delta'},
+  paragraph:{selector:'.md-prose p',contains:'Alpha brave',start:6,expected:'brave charlie delta'},
   // 从加粗前的纯文本跨过 <strong> 选到其后：基线与清空点击落点同在纯文本上，不触发行内语法就地展开
-  inline:{selector:'.md-prose p',contains:'A second paragraph',start:19,end:37,expected:'with bold words and'},
-  table:{selector:'.md-prose td',contains:'Table cell selection',start:0,end:10,expected:'Table cell '},
+  inline:{selector:'.md-prose p',contains:'A second paragraph',start:19,expected:'with bold words and'},
+  table:{selector:'.md-prose td',contains:'Table cell selection',start:0,expected:'Table cell '},
+  code:{selector:'.md-prose .md-code-static',contains:'const selected',start:6,expected:'selected'},
 };
-async function endpoints(cdp,target){return cdp.evaluate(`(()=>{const root=[...document.querySelectorAll(${JSON.stringify(target.selector)})].find(e=>e.textContent.includes(${JSON.stringify(target.contains)}));if(!root)throw new Error('selection target missing');const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let node,offset=0,start,end;const at=(wanted,isEnd=false)=>{while((node=walker.nextNode())){const next=offset+node.length;if(wanted>=offset&&wanted<=next){const range=document.createRange();range.setStart(node,wanted-offset);range.setEnd(node,Math.min(node.length,wanted-offset+1));const r=range.getBoundingClientRect();return isEnd?{x:r.right-1,y:(r.top+r.bottom)/2}:{x:r.left+Math.min(2,r.width/4),y:(r.top+r.bottom)/2}}offset=next}throw new Error('selection offset missing')};start=at(${target.start});walker.currentNode=root;offset=0;end=at(${target.end},true);return{start,end}})()`)}
+// 用文本节点累计 UTF-16 偏移。按半开区间量两个插入点，避免把末尾紧邻的空格算进选区。
+function selectionPoints(scope, { selector, contains, start, expected, next }) {
+  const root = [...scope.querySelectorAll(selector)].find(e => e.textContent.includes(contains));
+  if (!root) throw new Error('selection target missing');
+  const last = next ? root.nextElementSibling : root;
+  const end = next ? next.length : start + expected.length;
+  const text = next ? root.textContent.slice(start) + '\n\n' + last.textContent.slice(0, end) : root.textContent.slice(start, end);
+  if (text !== expected) throw new Error('selection fixture mismatch ' + JSON.stringify({ text, expected }));
+  const at = (element, offset) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (offset > node.length) { offset -= node.length; continue; }
+      const range = document.createRange();
+      range.setStart(node, offset);
+      range.collapse(true);
+      const rect = range.getBoundingClientRect();
+      const point = { x: rect.left + 0.25, y: rect.top + rect.height / 2 };
+      if (!rect.height || !element.contains(document.elementFromPoint(point.x, point.y))) throw new Error('selection point occluded');
+      return point;
+    }
+    throw new Error('selection offset missing');
+  };
+  return { start: at(root, start), end: at(last, end) };
+}
+async function endpoints(cdp, target) {
+  return cdp.evaluate(`(${selectionPoints})(document, ${JSON.stringify(target)})`);
+}
+async function dragSelection(cdp, start, end) {
+  const drag = createMouseDrag(cdp);
+  try {
+    await drag.press(start);
+    for (let i = 1; i <= 8; i++) {
+      await drag.move({ x: start.x + (end.x - start.x) * i / 8, y: start.y + (end.y - start.y) * i / 8 });
+    }
+    await drag.release();
+  } finally { await drag.cancel(); }
+}
 async function shiftClick(cdp,point){await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',x:point.x,y:point.y,button:'left',clickCount:1,modifiers:8});await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',x:point.x,y:point.y,button:'left',clickCount:1,modifiers:8})}
 /** 先把焦点落在 start，再把选区拉到 end（真实拖拽，或 Shift+click）；返回选区起点，供调用方再次塌缩到同一点。 */
 const selectionTrace=[];
 async function selectTarget(cdp,target,drag=false){const {start,end}=await endpoints(cdp,target);
-  // 预览面先点出同焦点基线；即时渲染已有未选基线，拖拽不再额外点击，避免双击/三击进入整词整段选区。
-  if(!drag){await clickXY(cdp,start.x,start.y);await new Promise(r=>setTimeout(r,250))}
-  if(drag){
-    const d=createMouseDrag(cdp);try{await d.press(start);for(let i=1;i<=8;i++){await d.move({x:start.x+(end.x-start.x)*i/8,y:start.y+(end.y-start.y)*i/8});await new Promise(r=>setTimeout(r,16))}await settle(cdp);await d.release()}finally{await d.cancel()}
-  }else await shiftClick(cdp,end);await settle(cdp);
+  if (drag) await dragSelection(cdp, start, end);
+  else {
+    await clickXY(cdp, start.x, start.y);
+    await sleep(250);
+    await shiftClick(cdp, end);
+  }
+  await settle(cdp);
   // 诊断：这次选择之后页面选区与焦点的实际状态（排查拖选不出选区时用）
   selectionTrace.push(await cdp.evaluate(`(()=>{const v=window.__zieditTest?.getMarkdownSurface?.()?.kernel?.view,a=document.activeElement;return{mode:v?.dom?.closest('.md-pm-surface')?window.__zieditTest.getMarkdownSurface().kernel.mode:null,drag:${drag},target:${JSON.stringify(target.contains)},text:document.getSelection()?.toString()??'',viewFocus:v?.hasFocus?.()??null,docFocus:document.hasFocus(),editable:v?.editable??null,active:a?(a.tagName+'.'+String(a.className).slice(0,24)):null}})()`));
   return start}
@@ -80,6 +126,111 @@ async function observe(cdp){return cdp.evaluate(`(()=>{const selection=document.
   const model=surface?.kernel?.view?.state?.selection;return{text:selection?.toString()??'',anchor:selection?.anchorOffset,focus:selection?.focusOffset,rects,clip,model:model?{from:model.from,to:model.to,anchor:model.anchor,head:model.head,text:surface.kernel.state.doc.textBetween(model.from,model.to,' ')}:null,doc:surface?.kernel?.getMarkdown()}})()`)}
 async function paletteRun(cdp,text){await pressKey(cdp,'p','KeyP',80,10);await waitFor(cdp,`!!document.querySelector('.cmd-overlay .cmd-input')`);await waitFor(cdp,`document.activeElement?.matches('.cmd-overlay .cmd-input')`);await cdp.send('Input.insertText',{text});const item=`[...document.querySelectorAll('.cmd-overlay .cmd-item')].find(e=>e.textContent.includes(${JSON.stringify(text)}))`;await waitFor(cdp,`!!(${item})`);const r=await cdp.evaluate(`(()=>{const r=(${item}).getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2}})()`);await clickXY(cdp,r.x,r.y);await waitFor(cdp,`!document.querySelector('.cmd-overlay')`);await new Promise(res=>setTimeout(res,200))}
 
+// 每个动作都打开独立文件，避免沿用上一条的选区、滚动位置或已完成的着色。
+function firstPageSample() {
+  const sections = ['The quick amber river carried the first letter downstream.', 'Another bright line followed into the valley.'];
+  for (let i = 0; i < 22; i++) {
+    if (i % 4 === 0) sections.push('| Name | Detail |\n|---|---|\n| Early table cell | ' + i + ' |');
+    const lines = Array.from({ length: 20 }, (_, j) =>
+      'const localNote' + j + ' = selectedText + " for paragraph ' + i + ', entry ' + j + '.";');
+    sections.push(['~~~ts', 'const selectedText = "offline";', ...lines, '~~~'].join('\n'));
+  }
+  return sections.join('\n\n') + '\n';
+}
+
+const earlyTargets = {
+  code: { selector: '.md-code-static', contains: 'const selectedText', start: 6, expected: 'selectedText' },
+  table: { selector: 'td', contains: 'Early table', start: 0, expected: 'Early table' },
+  paragraph: { selector: 'p', contains: 'The quick', start: 4, expected: 'quick amber river' },
+  cross: { selector: 'p', contains: 'The quick', start: 4, next: 'Another bright line',
+    expected: 'quick amber river carried the first letter downstream.\n\nAnother bright line' },
+};
+
+function onFirstFrame(file, target, points) {
+  return new Promise((resolve, reject) => {
+    const observer = new MutationObserver(() => {
+      const surface = window.__zieditTest.getMarkdownSurface();
+      const root = surface?.kernel.view?.dom;
+      if (surface?.path.toLowerCase() !== file || surface.kernel.mode !== 'md' || !root?.querySelector('.md-code-static')) return;
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        clearTimeout(timer);
+        const shown = performance.now();
+        try {
+          window.__firstPress = null;
+          window.__firstDrag = { held: 0, unpressed: 0, released: false };
+          root.addEventListener('mousedown', () => {
+            window.__firstPress = performance.now() - shown;
+            // 单实例唤起时可能有另一只指针移过窗口。记录真实按键状态，不能把中途丢键当作完整拖选。
+            const drag = window.__firstDrag;
+            const controller = new AbortController();
+            const opts = { capture: true, passive: true, signal: controller.signal };
+            document.addEventListener('mousemove', event => {
+              if (event.buttons & 1) drag.held++;
+              else drag.unpressed++;
+            }, opts);
+            document.addEventListener('mouseup', event => {
+              drag.released = event.button === 0;
+              controller.abort();
+            }, opts);
+          }, { capture: true, once: true });
+          resolve(points(root, target));
+        } catch (error) { reject(error); }
+      });
+    });
+    const timer = setTimeout(() => { observer.disconnect(); reject(new Error('first page timeout')); }, 15000);
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+}
+
+async function copyFromMenu(cdp, start) {
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await cdp.send('Input.dispatchMouseEvent', {
+      type, x: start.x + 6, y: start.y, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1,
+    });
+  }
+  const action = `[...document.querySelectorAll('.ctx-menu .ctx-action')].find(e =>
+    e.getBoundingClientRect().width && e.querySelector('.ctx-label')?.textContent.trim() === '复制选中内容')`;
+  await waitFor(cdp, '!!(' + action + ')', 3000);
+  const point = await cdp.evaluate(`(() => { const r = (${action}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  await clickXY(cdp, point.x, point.y);
+}
+
+async function checkFirstSelections(cdp, env) {
+  const body = firstPageSample();
+  report.firstPage = { bytes: Buffer.byteLength(body), lines: body.split('\n').length, sha256: sha(body) };
+  for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(scratch, 'note-' + i + '.md'), '# Local note ' + i, { flag: 'wx' });
+  for (const [kind, target] of Object.entries(earlyTargets)) {
+    for (const method of ['key', 'menu']) {
+      const name = kind + '-' + method;
+      const filename = path.join(scratch, name + '.md');
+      fs.writeFileSync(filename, body, { flag: 'wx' });
+      await cdp.evaluate('window.__zieditTest.clipboardWrites()');
+      const pending = cdp.evaluate(`(${onFirstFrame})(${JSON.stringify(filename.toLowerCase())}, ${JSON.stringify(target)}, ${selectionPoints})`);
+      const forward = spawn(EXE, [filename], { env, windowsHide: true, stdio: 'ignore' });
+      const { start, end } = await pending;
+      await dragSelection(cdp, start, end);
+      const selected = await cdp.evaluate('document.getSelection().toString()');
+      if (method === 'key') await pressKey(cdp, 'c', 'KeyC', 67, 2);
+      else await copyFromMenu(cdp, start);
+      await settle(cdp);
+      const evidence = await cdp.evaluate(`({ elapsed: window.__firstPress, drag: window.__firstDrag, writes: window.__zieditTest.clipboardWrites(),
+        retained: document.getSelection().toString(), dirty: window.__zieditTest.getMarkdownSurface().kernel.dirty })`);
+      const { elapsed, drag, writes, retained, dirty } = evidence;
+      check('首屏拖选与首次复制 ' + name, typeof elapsed === 'number' && elapsed >= 0 && elapsed <= 100
+        && drag.held > 0 && !drag.unpressed && drag.released
+        && selected === target.expected && retained === selected && writes.length === 1 && writes[0] === selected
+        && dirty === false && fs.readFileSync(filename, 'utf8') === body, { ...evidence, selected, expected: target.expected });
+      await cdp.evaluate('document.getSelection().removeAllRanges()');
+      if (kind === 'code') {
+        await waitFor(cdp, '!!window.__zieditTest.getMarkdownSurface().kernel.view.dom.querySelector(".md-code-static code span")', 10000);
+        check('选区清空后高亮就位 ' + name, await cdp.evaluate('window.__zieditTest.getMarkdownSurface().kernel.view.dom.querySelector(".md-code-static").textContent.startsWith(\'const selectedText = "offline";\')'));
+      }
+      if (forward.exitCode !== 0) throw new Error('CLI forwarding did not finish successfully');
+    }
+  }
+}
+
 let child,cdp;
 if(process.platform!=='win32')throw new Error('This gate requires Windows/WebView2');
 fs.mkdirSync(path.dirname(output),{recursive:true});fs.mkdirSync(scratch,{recursive:true});fs.writeFileSync(file,source,{flag:'wx'});
@@ -91,21 +242,34 @@ try{
   if(!statusOk||exeSha256!==build.exeSha256||!build.sourceAfter?.sha256)throw new Error('Executable is not bound to a successful isolated gate build');
   if(await portOccupied())throw new Error(`CDP port ${PORT} already in use`);
   report.display=await readDisplayEnvironment();
-  child=spawn(EXE,[file],{stdio:'ignore',windowsHide:true,env:{...process.env,WEBVIEW2_USER_DATA_FOLDER:profile,ZIEDIT_GATE_CONFIG_ROOT:path.join(scratch,'config')}});
+  const env = { ...process.env, WEBVIEW2_USER_DATA_FOLDER: profile, ZIEDIT_GATE_CONFIG_ROOT: path.join(scratch, 'config') };
+  child=spawn(EXE,[file],{stdio:'ignore',windowsHide:true,env});
   const target=await waitTargets(60000);cdp=await connectCDP(target.webSocketDebuggerUrl);await cdp.send('Page.enable');await cdp.send('Runtime.enable');
   await cdp.send('Page.addScriptToEvaluateOnNewDocument',{source:INIT_OBSERVERS});await reloadApp(cdp);await sleep(500);
   await waitFor(cdp,`document.querySelector('.tab.active')?.title.split('\\n')[0].toLowerCase()===${JSON.stringify(file.toLowerCase())}`,60000);
   if(!(await dismissOverlay(cdp)))throw new Error('Overlay still intercepting native input');await waitFor(cdp,`!!window.__zieditTest?.getMarkdownSurface`,30000);
-  report.window={pid:child.pid,profile,requested:{width:1296,height:841},previous:await setNativeWindowSize(child.pid,1296,841)};
+  report.window={pid:child.pid,profile,requested:{width:1296,height:841,alignTopLeft:true},previous:await setNativeWindowSize(child.pid,1296,841,{alignTopLeft:true})};
 
+  // 将产品剪贴板写入定向到测试桥。浏览器默认复制也不得触碰操作系统剪贴板。
+  if (!await cdp.evaluate('window.__zieditTest?.clipboardCapture?.(true) === true')) throw new Error('Clipboard capture unavailable');
+  await cdp.evaluate("document.addEventListener('copy', event => event.preventDefault(), true)");
   for(const [mode,label,pmMode] of [['preview','渲染预览','md'],['instant','即时渲染','wysiwyg']]){
     await switchMdMode(cdp,label);await waitFor(cdp,`window.__zieditTest?.getMarkdownSurface?.()?.kernel?.mode==='${pmMode}'`);await sleep(600);
     for(const [name,target] of Object.entries(TARGETS)){
-      if(name==='table'&&mode==='instant')continue; // 表格 drag 由 tableEditing 解释为 CellSelection，在独立表格门禁覆盖
+      if((name==='table'||name==='code')&&mode==='instant')continue; // 即时渲染的表格与代码块由独立编辑门禁覆盖
       // 三帧同焦点：焦点先落在选区起点并留基线，选区帧、清空帧都与这条基线比。
       const start=await collapseToTarget(cdp,target),baseline=await observe(cdp),focused=await capture(cdp,`${mode}-${name}-focused`);
-      await selectTarget(cdp,target,mode==='instant'&&name==='paragraph');
+      await selectTarget(cdp,target,mode==='preview'||name==='paragraph');
       const selectedFrame=await capture(cdp,`${mode}-${name}-selected`),selected=await observe(cdp);
+      if (mode === 'preview') {
+        await cdp.evaluate('window.__zieditTest.clipboardWrites()');
+        await pressKey(cdp, 'c', 'KeyC', 67, 2);
+        await settle(cdp);
+        const writes = await cdp.evaluate('window.__zieditTest.clipboardWrites()');
+        const pass = writes.length === 1 && writes[0] === target.expected;
+        report.clipboard.samples.push({ name, pass, writes });
+        check('preview/' + name + ' 首次 Ctrl+C 写入完整选区一次', pass, { expected: target.expected, writes });
+      }
       await collapseAt(cdp,start);const cleared=await capture(cdp,`${mode}-${name}-cleared`);
       const box=rectBoundingBox(selected.rects);
       const againstBaseline=frame=>diffRgba(decodePng(frame.bytes),decodePng(focused.bytes),{region:box,strongDelta:SELECTION_PAINT.strongDelta});
@@ -114,6 +278,10 @@ try{
       check(`${mode}/${name} 原生选区文本`,selected.text===target.expected,{expected:target.expected,actual:selected.text});
       check(`${mode}/${name} 选区几何在 PM 面内可见`,selectionRectsWithin(selected.rects,selected.clip)&&paint.length===0,{rects:selected.rects,clip:selected.clip,box,paint,pixels});
       check(`${mode}/${name} 选择不改文档`,selected.doc===baseline.doc);
+      if(mode==='preview'&&name==='table'){
+        const hasTableEditing=await cdp.evaluate(`window.__zieditTest?.getMarkdownSurface?.()?.kernel?.view?.state?.plugins?.some(p=>String(p?.key??'').includes('selectingCells'))??false`);
+        check('preview/table 未挂载编辑态表格框选插件',hasTableEditing===false,{hasTableEditing});
+      }
       if(mode==='instant')check(`${mode}/${name} PM selection 与原生选区同向`,selected.model&&selected.model.from<selected.model.to&&selected.model.text.replace(/\s+/g,' ').trim()===target.expected,selected.model);
     }
   }
@@ -165,5 +333,9 @@ try{
     v.state.doc.descendants((node,pos)=>{if(node.type.name==='code_block'&&node.textContent.includes('asyncSelectionProbe'))tr=tr.delete(pos,pos+node.nodeSize);return true});
     v.dispatch(tr.setSelection(before.constructor.create(tr.doc,before.anchor,before.head)));window.__asyncCodeBlock=null;return 1})()`);
   await waitFor(cdp,`window.__zieditTest.getMarkdownSurface().kernel.getMarkdown()===${JSON.stringify(source)}`);
+  report.clipboard.status = report.clipboard.samples.length === Object.keys(TARGETS).length
+    && report.clipboard.samples.every(sample => sample.pass) ? 'passed' : 'failed';
+  check('预览选区复制覆盖全部目标', report.clipboard.status === 'passed');
+  await checkFirstSelections(cdp, env);
   report.errors=await cdp.evaluate('window.__gate.errors');check('无原生脚本错误',report.errors.length===0,report.errors);
 }catch(error){report.fatal=String(error?.stack??error);console.error(report.fatal)}finally{save();try{cdp?.close()}catch{}if(child)await killChild(child); try{fs.rmSync(scratch,{recursive:true,force:true})}catch{}report.verdict=!report.fatal&&report.checks.length>0&&report.checks.every(c=>c.pass);save();console.log(`verdict: ${report.verdict?'PASS':'FAIL'} → ${output}`);process.exit(report.verdict?0:1)}

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from './required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { shell, startShell, settle, clickText } from './shell-behavior-harness';
 import { fileRename, fileStat, pathsRenameRecords } from '../src/common/ipc';
@@ -25,7 +26,7 @@ function menuLabels(): string[] {
 
 async function confirmRename(value: string): Promise<void> {
   await vi.waitFor(() => expect(document.querySelector('.dlg-input')).toBeTruthy());
-  document.querySelector<HTMLInputElement>('.dlg-input')!.value = value;
+  required(document.querySelector<HTMLInputElement>('.dlg-input')).value = value;
   clickText('.dlg-btn', t('common.ok'));
   await settle();
 }
@@ -47,7 +48,7 @@ describe('标签右键重命名', () => {
     vi.useFakeTimers();
     await startShell();
     await openTab('C:\\work\\note.txt');
-    shell.dirtyPaths?.set?.('C:\\work\\note.txt', true);
+    shell.dirtyPaths.set('C:\\work\\note.txt', true);
     for (const value of ['', 'note.txt', 'a/b.txt', 'a\\b.txt']) {
       tabEl('note.txt').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
       clickText('.ctx-menu > div', t('ctx.rename'));
@@ -59,7 +60,7 @@ describe('标签右键重命名', () => {
     clickText('.ctx-menu > div', t('ctx.rename'));
     await confirmRename('same.txt');
     expect(shell.store.active()).toBeTruthy();
-    expect(shell.store.active()!.path).toBe('C:\\work\\note.txt');
+    expect(required(shell.store.active()).path).toBe('C:\\work\\note.txt');
     expect(shell.alert).toHaveBeenCalledWith(t('msg.nameExists'));
   });
 
@@ -72,7 +73,7 @@ describe('标签右键重命名', () => {
     clickText('.ctx-menu > div', t('ctx.rename'));
     await confirmRename('gone.txt');
     expect(shell.store.active()).toBeTruthy();
-    expect(shell.store.active()!.path).toBe('C:\\work\\note.txt');
+    expect(required(shell.store.active()).path).toBe('C:\\work\\note.txt');
     expect(shell.alert).toHaveBeenCalledWith(t('err.renameMissing'));
   });
 
@@ -116,7 +117,7 @@ describe('标签右键重命名', () => {
     expect(pathsRenameRecords).toHaveBeenCalledWith('C:\\work\\note.txt', 'C:\\work\\note.md');
 
     expect(shell.store.active()).toBeTruthy();
-    shell.store.active()!.routeLocked = true;
+    required(shell.store.active()).routeLocked = true;
     tabEl('note.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
     clickText('.ctx-menu > div', t('ctx.rename'));
     await confirmRename('note.png');
@@ -136,7 +137,7 @@ describe('标签右键重命名', () => {
     rejectStat(new Error('NOT_FOUND'));
     await settle();
     expect(shell.store.active()).toBeTruthy();
-    expect(shell.store.active()!.path).toBe('C:\\work\\renamed.txt');
+    expect(required(shell.store.active()).path).toBe('C:\\work\\renamed.txt');
     expect(document.querySelector('.ext-del')).toBeNull();
   });
 

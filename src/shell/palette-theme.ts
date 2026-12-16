@@ -5,6 +5,8 @@ import { t } from '../common/i18n';
 import { L, type ActionDef, type ActionRegistry } from './action-model';
 import { closeTopOverlay, overlayDialog } from './dialogs';
 import { icon } from './icons';
+import { THEMES, type ThemeKey } from './theme-tokens';
+export { THEMES, normalizeTheme, applyTheme, type ThemeKey } from './theme-tokens';
 
 // ── 命令面板（Ctrl+Shift+P） ──
 export interface PaletteFileItem {
@@ -200,35 +202,6 @@ export function openPalette(reg: ActionRegistry, files?: PaletteFileSource): voi
   setTimeout(() => input.focus(), 30);
 }
 
-// ── 主题（六套：三种浅色、三种深色） ──
-// 新增深色皮肤时同步后端 `startup_background`（主窗隐藏期间的 WebView 底色按皮肤键判明暗）。
-export const THEMES = [
-  { key: 'paper', name: 'theme.paper', tone: 'light' },
-  { key: 'warm', name: 'theme.warm', tone: 'light' },
-  { key: 'classic', name: 'theme.classic', tone: 'light' },
-  { key: 'graphite', name: 'theme.graphite', tone: 'dark' },
-  { key: 'black', name: 'theme.black', tone: 'dark' },
-  { key: 'pine', name: 'theme.pine', tone: 'dark' },
-] as const;
-export type ThemeKey = (typeof THEMES)[number]['key'];
-
-/** 已下线的皮肤键 → 承接它的现行皮肤。 */
-const RETIRED_THEMES: Readonly<Record<string, ThemeKey>> = { cool: 'warm', primer: 'paper' };
-
-/** 把设置里的皮肤键归一到现行注册表：已下线的键对应到承接它的皮肤，未知值回退简洁白。 */
-export function normalizeTheme(key: string | undefined): ThemeKey {
-  const mapped = (key != null && RETIRED_THEMES[key]) || key;
-  return THEMES.find(x => x.key === mapped)?.key ?? THEMES[0].key;
-}
-
-export function applyTheme(key: string): void {
-  const th = THEMES.find(x => x.key === normalizeTheme(key))!;
-  const root = document.documentElement;
-  root.classList.remove(...THEMES.map(x => `th-${x.key}`));
-  root.classList.add(`th-${th.key}`);
-  root.setAttribute('data-tone', th.tone);
-}
-
 export function openThemeDialog(current: string, onPick: (key: ThemeKey) => void): void {
   closeTopOverlay();
   const body = document.createElement('div');
@@ -289,6 +262,6 @@ export function openThemeDialog(current: string, onPick: (key: ThemeKey) => void
   });
   body.appendChild(grid);
   const mask = overlayDialog(t('theme.title'), body, () => void 0);
-  mask.querySelector('.ov-box')!.classList.add('theme-dialog');
+  mask.querySelector('.ov-box')?.classList.add('theme-dialog');
   document.body.appendChild(mask);
 }

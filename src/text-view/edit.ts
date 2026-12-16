@@ -1,3 +1,4 @@
+import { evictOldest } from '../common/cache';
 import { parseError } from '../common/errors';
 // edit —— CM6 编辑缓冲（列选择与折叠的载体）。
 // 列选择在 CodeMirror 6 之上实现；查看路径（大文件）仍走 TextView（Alt+拖拽矩形复制）。
@@ -12,7 +13,6 @@ import { background } from '../common/background';
 import { yieldToBrowser } from '../common/yield';
 import { safeSyntaxLanguage } from './language-guard';
 import { compositionGuard, isComposing } from '../common/composition';
-import { attachSmoothWheel } from '../common/smooth-wheel';
 import { Compartment, EditorState, Prec, findClusterBreak, type Extension } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers, drawSelection, rectangularSelection, crosshairCursor, highlightActiveLine, ViewPlugin, Decoration, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, redoSelection, selectAll, toggleComment, undo, undoSelection } from '@codemirror/commands';
@@ -22,7 +22,7 @@ import { highlightSelectionMatches } from '@codemirror/search';
 import { textReadAll, textSave, textOpen } from '../common/ipc';
 import { errorText, t, tf } from '../common/i18n';
 import { clampFontSize } from '../common/fontSize';
-import { INVISIBLE_RE } from './view';
+import { isInvisible } from './view';
 import { runMdFormat, type MdFormatCmd } from '../markdown-view/mdformat';
 import { buildReplaceRegex, expandReplacement, parsePairs, replaceDocLines, type ReplaceOpts } from './replace';
 import {
@@ -55,7 +55,7 @@ export { cmScrollSurface } from '../common/scroll-surface';
 
 export const EDIT_LIMIT = 10 * 1024 * 1024; // CM6 文档实际上限（与编辑缓冲口径一致：10MB）
 
-/** 不可见字符装饰构建：视口内 INVISIBLE_RE 命中字符逐段打标，
+/** 不可见字符装饰构建：视口内 isInvisible 命中字符逐段打标，
  *  悬停 title 显码位（与查看面 renderLineHtml 同一判据与文案）。 */
 function buildInvisibleDeco(view: EditorView): DecorationSet {
   const marks: ReturnType<ReturnType<typeof Decoration.mark>['range']>[] = [];
@@ -64,10 +64,10 @@ function buildInvisibleDeco(view: EditorView): DecorationSet {
       const line = view.state.doc.lineAt(pos);
       const text = line.text;
       for (let i = 0; i < text.length; i++) {
-        if (INVISIBLE_RE.test(text[i]!)) {
+        if (isInvisible(text[i])) {
           let j = i + 1;
-          while (j < text.length && INVISIBLE_RE.test(text[j]!)) j++;
-          const cp = text.codePointAt(i)!.toString(16).toUpperCase().padStart(4, '0');
+          while (j < text.length && isInvisible(text[j])) j++;
+          const cp = (text.codePointAt(i) ?? text.charCodeAt(i)).toString(16).toUpperCase().padStart(4, '0');
           marks.push(
             Decoration.mark({ class: 'cm-invisible', attributes: { title: tf('tv.invisibleChar', cp) } })
               .range(line.from + i, line.from + j)
@@ -174,8 +174,6 @@ export class EditView {
   }
   private destroyed = false;
   private stopParseWarmup: (() => void) | null = null;
-  /** 共享滚轮监听的卸载函数（正文与右轨同一口径；随视图销毁摘除） */
-  private detachSmoothWheel: (() => void) | null = null;
   /** 打开时探测的行尾主类型（保存时回写原行尾） */
   private newline: string | null = null;
   get primaryNewline(): string | null { return this.newline; }
@@ -497,7 +495,7 @@ export class EditView {
           this.readOnlyControl.extension(),
           this.selHlComp.of(this.initSelectionHl ? highlightSelectionMatches() : []),
           // 编辑面不可见字符高亮——与查看面 renderLineHtml 同一
-          // INVISIBLE_RE 判据（「同一检测底座」前端侧口径），悬停显码位。
+          // isInvisible 判据（「同一检测底座」前端侧口径），悬停显码位。
           this.invisibleComp.of(this.initInvisible ? invisibleMarkers() : []),
           // 编辑态命中三色高亮——CM 自带 search 扩展的高亮只在它
           // 自己的面板打开时渲染，本应用 FindBar 是自绘的，故用自建视口高亮器（详见文件头）
@@ -516,10 +514,10 @@ export class EditView {
             { key: 'Alt-Shift-ArrowDown', preventDefault: true, run: () => { this.colSession.growColumnRect(1); return true; } },
             { key: 'Alt-Shift-ArrowLeft', preventDefault: true, run: () => { this.colSession.growColumnHorizontal(-1); return true; } },
             { key: 'Alt-Shift-ArrowRight', preventDefault: true, run: () => { this.colSession.growColumnHorizontal(1); return true; } },
-            { key: 'Shift-ArrowUp', run: () => (this.colSession.columnKeys() ? (this.colSession.growColumnRect(-1), true) : false) },
-            { key: 'Shift-ArrowDown', run: () => (this.colSession.columnKeys() ? (this.colSession.growColumnRect(1), true) : false) },
-            { key: 'Shift-ArrowLeft', run: () => (this.colSession.columnKeys() ? (this.colSession.growColumnHorizontal(-1), true) : false) },
-            { key: 'Shift-ArrowRight', run: () => (this.colSession.columnKeys() ? (this.colSession.growColumnHorizontal(1), true) : false) },
+            { key: 'Shift-ArrowUp', run: () => { if (!this.colSession.columnKeys()) return false; this.colSession.growColumnRect(-1); return true; } },
+            { key: 'Shift-ArrowDown', run: () => { if (!this.colSession.columnKeys()) return false; this.colSession.growColumnRect(1); return true; } },
+            { key: 'Shift-ArrowLeft', run: () => { if (!this.colSession.columnKeys()) return false; this.colSession.growColumnHorizontal(-1); return true; } },
+            { key: 'Shift-ArrowRight', run: () => { if (!this.colSession.columnKeys()) return false; this.colSession.growColumnHorizontal(1); return true; } },
             // Escape 清矩形回单光标（无矩形放行默认）
             { key: 'Escape', run: () => this.colSession.escapeColumnRect() },
           ])),
@@ -651,8 +649,6 @@ export class EditView {
       },
       { passive: false }
     );
-    // 正文滚轮与右轨共用同一口径（单格按总溢出量封顶、短促缓动）：源码编辑面整篇呈现，三种形态步调一致。
-    this.detachSmoothWheel = attachSmoothWheel(this.view.scrollDOM);
     // 滚动 → 请求右轨同步（经壳层传入的同步请求，宿主按帧合并；组件本身在右轨宿主里）
     this.view.scrollDOM.addEventListener('scroll', () => this.onRailSync?.(), { passive: true });
     this.report();
@@ -851,7 +847,7 @@ export class EditView {
     } else {
       idx = -1;
       for (let i = 0; i < all.length; i++) {
-        if (all[i]!.from < sel.from) idx = i;
+        if (all[i].from < sel.from) idx = i;
         else break;
       }
       if (idx < 0) idx = all.length - 1; // 环绕回末个
@@ -859,7 +855,7 @@ export class EditView {
     // 计数恒返回——all 本来就是全文扫出来的，步进（count=false）不返回计数会让
     // FindBar 的「第 N / 共 M 处」被清空（display 收到 total=null 即抹白）
     const counts = { total: all.length, before: idx };
-    const mm = all[idx]!;
+    const mm = all[idx];
     if (jump) {
       this.navigateTo(mm.from, mm.to);
     }
@@ -978,7 +974,7 @@ export class EditView {
     }
     const spans = highlightLines([text], language ?? '')[0] ?? [];
     this.mmSpanCache.set(n, { text, spans });
-    if (this.mmSpanCache.size > 2048) this.mmSpanCache.delete(this.mmSpanCache.keys().next().value!);
+    if (this.mmSpanCache.size > 2048) evictOldest(this.mmSpanCache);
     return spans;
   }
 
@@ -1046,12 +1042,12 @@ export class EditView {
   /** 行批处理统一入口（编辑菜单"行批处理 ▸"：选区行或全文） */
   lineBatch(op: LineBatchOp): void {
     switch (op) {
-      case 'sort': return this.cmdSort();
-      case 'dedupe': return this.cmdDedupe();
-      case 'removeEmpty': return this.cmdRemoveEmpty();
-      case 'trim': return this.cmdTrim();
-      case 'tabsToSpaces': return this.cmdTabsToSpaces();
-      case 'spacesToTabs': return this.cmdSpacesToTabs();
+      case 'sort': this.cmdSort(); return;
+      case 'dedupe': this.cmdDedupe(); return;
+      case 'removeEmpty': this.cmdRemoveEmpty(); return;
+      case 'trim': this.cmdTrim(); return;
+      case 'tabsToSpaces': this.cmdTabsToSpaces(); return;
+      case 'spacesToTabs': this.cmdSpacesToTabs(); return;
     }
   }
 
@@ -1311,11 +1307,11 @@ export class EditView {
   }
 
   historyBack(): void {
-    if (this.locationIndex > 0) this.navigateTo(this.locationHistory[--this.locationIndex]!, undefined, false);
+    if (this.locationIndex > 0) this.navigateTo(this.locationHistory[--this.locationIndex], undefined, false);
   }
 
   historyForward(): void {
-    if (this.locationIndex < this.locationHistory.length - 1) this.navigateTo(this.locationHistory[++this.locationIndex]!, undefined, false);
+    if (this.locationIndex < this.locationHistory.length - 1) this.navigateTo(this.locationHistory[++this.locationIndex], undefined, false);
   }
 
   // ---- shell 菜单/工具栏接线入口（chrome：编辑组动作仅编辑模式可用） ----
@@ -1451,8 +1447,6 @@ export class EditView {
     this.findBar = null;
     this.rail = null; // 右轨组件由壳层的右轨宿主随视图拆除销毁；这里只放下数据适配器
     if (this.view) cancelCmRestore(this.view);
-    this.detachSmoothWheel?.(); // 共享滚轮监听随视图卸载
-    this.detachSmoothWheel = null;
     this.view?.destroy();
   }
 }

@@ -7,6 +7,7 @@ import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } 
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view';
 import { MORE_CLASS, SPACER_CLASS } from './placeholder';
 import { initialRanges, type BlockRange as PolicyBlockRange } from './window-policy';
+import { isReconfiguring } from '../reconfigure-guard';
 
 /** 标记装饰的属性表：空对象，按身份识别（见 window-nodeview.ts 的 isPresented）。 */
 export const LIVE_ATTRS: Readonly<Record<string, string>> = Object.freeze({});
@@ -50,7 +51,7 @@ export function childStarts(node: ProseMirrorNode): Int32Array {
 export function topBlockSpan(doc: ProseMirrorNode, index: number): { from: number; to: number } | null {
   if (!(index >= 0 && index < doc.childCount)) return null;
   const starts = childStarts(doc);
-  return { from: starts[index]!, to: starts[index + 1]! };
+  return { from: starts[index], to: starts[index + 1] };
 }
 
 /** 位置 pos 落在文档第几个直接子块里（块起点含、终点不含）。 */
@@ -59,7 +60,7 @@ export function topBlockIndexAt(doc: ProseMirrorNode, pos: number): number {
   let low = 0, high = doc.childCount;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (starts[middle + 1]! <= pos) low = middle + 1; else high = middle;
+    if (starts[middle + 1] <= pos) low = middle + 1; else high = middle;
   }
   return Math.min(low, Math.max(0, doc.childCount - 1));
 }
@@ -79,10 +80,10 @@ export function buildWindowDecorations(doc: ProseMirrorNode, ranges: readonly Bl
       const starts = childStarts(doc);
       const first = Math.max(0, range.first), last = Math.min(doc.childCount, range.last);
       if (last > first) {
-        list.push(Decoration.inline(starts[first]!, starts[last]!, LIVE_ATTRS));
+        list.push(Decoration.inline(starts[first], starts[last], LIVE_ATTRS));
         for (let i = first; i < last; i++) {
           const node = doc.child(i);
-          if (node.isLeaf || node.content.size === 0) list.push(Decoration.node(starts[i]!, starts[i + 1]!, LIVE_ATTRS));
+          if (node.isLeaf || node.content.size === 0) list.push(Decoration.node(starts[i], starts[i + 1], LIVE_ATTRS));
         }
       }
     } else {
@@ -90,7 +91,7 @@ export function buildWindowDecorations(doc: ProseMirrorNode, ranges: readonly Bl
       if (!container) continue;
       const starts = childStarts(container);
       for (let i = Math.max(0, range.first); i < Math.min(container.childCount, range.last); i++) {
-        list.push(Decoration.node(range.parent + 1 + starts[i]!, range.parent + 1 + starts[i + 1]!, LIVE_ATTRS));
+        list.push(Decoration.node(range.parent + 1 + starts[i], range.parent + 1 + starts[i + 1], LIVE_ATTRS));
       }
     }
   }
@@ -107,7 +108,7 @@ function lowerBound(starts: Int32Array, pos: number): number {
   let low = 0, high = starts.length - 1;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (starts[middle]! < pos) low = middle + 1; else high = middle;
+    if (starts[middle] < pos) low = middle + 1; else high = middle;
   }
   return low;
 }
@@ -145,7 +146,7 @@ function remapRange(range: BlockRange, tr: Transaction, oldDoc: ProseMirrorNode,
  */
 export function isWindowManaged(state: EditorState, pos: number): boolean {
   const window = windowStateKey.getState(state);
-  if (!window || window.mode !== 'window') return false;
+  if (window?.mode !== 'window') return false;
   return windowManagedAt(window, state.doc, pos);
 }
 
@@ -158,7 +159,7 @@ function windowManagedAt(window: WindowState, doc: ProseMirrorNode, pos: number)
   if (!(pos >= 0 && pos < doc.content.size)) return false;
   const starts = childStarts(doc);
   const index = topBlockIndexAt(doc, pos); // 块起点含、终点不含：块边界上的位置归后一块，与 resolve 的 nodeAfter 一致
-  const start = starts[index]!;
+  const start = starts[index];
   if (pos === start) return true; // 位置就在顶层块的起点上（深度 0）
   const block = doc.child(index);
   // 位置落在这一块里面：文字块内部、或容器的直接子块的起点，深度为 1，看这一块是否挂着二级窗口；更深的位置不归窗口管
@@ -188,8 +189,8 @@ export interface WindowHost {
   revealEnd?(): void;
   revealPosition?(position: number): number;
   scrollToBlock?(index: number, offset?: number): boolean;
-  /** 阅读栏的上内边距变了（写作模式开关、窗口尺寸变化）之后由宿主调用：控制器据此同步坐标原点。 */
-  refreshOrigin?(): void;
+  /** 阅读栏的上内边距变了（写作模式开关、窗口尺寸变化）之后由宿主调用：控制器据此同步坐标原点并返回是否已实际补偿。 */
+  refreshOrigin?(): boolean;
 }
 
 const hosts = new WeakMap<EditorView, WindowHost>();
@@ -284,7 +285,7 @@ export function windowStatePlugin(options: WindowStatePluginOptions): Plugin {
     appendTransaction(_transactions, _oldState, newState) {
       const host = owner ? hosts.get(owner) : null;
       const value = windowStateKey.getState(newState);
-      if (!value || value.mode !== 'window' || !host?.selectionRanges) return null;
+      if (value?.mode !== 'window' || !host?.selectionRanges) return null;
       // 递归硬上限：轮次记在插件状态里（本插件每追加一次加一，根事务归零），别的插件插进来追加事务也清不掉它。
       // 物化会改呈现、可能再引出物化请求——没有上限，选区落点一旦异常就是 EditorState.applyTransaction 的死循环。
       if (value.appendPass >= APPEND_PASS_MAX) return null;
@@ -337,6 +338,7 @@ export function windowStatePlugin(options: WindowStatePluginOptions): Plugin {
           host.scheduleSync();
         },
         destroy() {
+          if (isReconfiguring(editorView)) return;
           const host = hosts.get(editorView);
           hosts.delete(editorView);
           if (owner === editorView) owner = null;

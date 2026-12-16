@@ -51,9 +51,9 @@ describe('008/001 AC：标签显示名（标题栏与标签栏同源）', () => 
 
 it('状态栏提示区不铺原始伪路径（与标题栏同源的乱码问题）', () => {
     // 壳层拆分（006 T070）：状态栏渲染归 statusbar，hintOf（显示名来源）仍在 app.ts。
-    expect(shellSource('statusbar')).toMatch(withOptionalCtx("setHintDefault(tab ? hintOf(tab) : $t('status.ready'))"));
+    expect(shellSource('statusbar')).toMatch(withOptionalCtx("setHintDefault(tab ? ctx.chrome.hintOf(tab) : $t('status.ready'))"));
     for (const src of shellSources()) expect(src).not.toMatch(/setHintDefault\(tab \? \(tab\.path\.startsWith\('draft:\/\/'\)/);
-    expect(shellSource('app')).toMatch(/const hintOf = \(tab: TabState\): string =>[\s\S]{0,220}tabDisplayName\(tab\)/);
+    expect(shellSource('chrome-service')).toMatch(/const hintOf = \(tab: TabState\): string =>[\s\S]{0,220}tabDisplayName\(tab\)/);
   });
 
   it('标签悬停提示不打印 compare:// 编码串（改用 A/B 两侧路径）', () => {
@@ -65,7 +65,7 @@ it('状态栏提示区不铺原始伪路径（与标题栏同源的乱码问题�
   });
 
   it('壳层各模块不再自带第二份显示名实现（防两套口径漂移）', () => {
-    const app = shellSource('app');
+    const app = shellSource('workbench-state');
     expect(app).toMatch(/from '\.\.\/common\/tab-title'/);
     for (const src of shellSources()) expect(src).not.toMatch(/function tabDisplayName\s*\(/);
     // activeName 必须复用同源实现，不得再手写 basename

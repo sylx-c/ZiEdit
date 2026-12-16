@@ -7,6 +7,8 @@
 //   规则 5/6 对象键、URL 编码、alt 转义与插入片段；
 //   规则 10 渲染面远程图回填（host 全等过滤、幂等标记、失败静默 + 缓存逐出重试）；
 //   源契约锁（lib.rs 三命令注册 / Cargo.toml reqwest rustls / CSP 零变更 / app 三触发接线）。
+import { required } from './required';
+import { rustCommandSource } from './rust-command-source';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
@@ -26,6 +28,7 @@ const {
   escapeAlt,
   imageMarkdown,
   findImageRefRange,
+  localImageRefAt,
   mimeOfPath,
   sanitizeName,
   bytesToBase64,
@@ -50,6 +53,47 @@ const CFG = (over: Record<string, unknown> = {}): ReturnType<typeof imageHostCon
   }).cfg;
 
 const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
+
+describe('Markdown 图片拖放', () => {
+  it('替代文字和图片路径相同，只识别括号中的路径', async () => {
+    const { EditorState } = await import('@codemirror/state');
+    const doc = '![a.png](a.png)';
+    const at = (anchor: number) => localImageRefAt({
+      state: EditorState.create({ doc, selection: { anchor } }),
+    } as import('@codemirror/view').EditorView);
+    expect(at(10)).toEqual({ ref: 'a.png', from: 9 });
+    expect(at(3)).toBeNull();
+  });
+
+  it('直接启动即时渲染，未加载图床模块也能识别拖入的图片', async () => {
+    const { viewModules } = await import('../src/shell/view-modules');
+    expect(viewModules.imagehostMod).toBeNull();
+    expect(viewModules.mimeOfPath('shot.PNG')).toBe('image/png');
+    expect(viewModules.mimeOfPath('doc.md')).toBeNull();
+  });
+
+  it('加载拖图模块期间切换标签，不把图片交给新文档', async () => {
+    const { ensureImagehost } = await import('../src/shell/view-modules');
+    await ensureImagehost();
+    const { createDocumentSessionService } = await import('../src/shell/document-session-service');
+    const ingest = await import('../src/shell/image-ingest');
+    const create = ingest.createImageIngest;
+    const drop = vi.fn(() => true);
+    const spy = vi.spyOn(ingest, 'createImageIngest').mockImplementation(ctx => ({ ...create(ctx), dropImagesIntoMd: drop }));
+    let tab = { path: 'a.md', route: 'text', language: 'Markdown' };
+    const state = { activeTab: () => tab, currentMarkdown: { path: tab.path, kernel: { editable: true, view: {} } } };
+    try {
+      const docs = createDocumentSessionService({ state } as unknown as import('../src/shell/app').Workbench);
+      expect(docs.dropImagesIntoMd(['shot.png'])).toBe(true);
+      tab = { ...tab, path: 'b.md' };
+      state.currentMarkdown = { path: tab.path, kernel: { editable: true, view: {} } };
+      await vi.waitFor(() => expect(spy).toHaveBeenCalledOnce());
+      expect(docs.dropImagesIntoMd(['second.png'])).toBe(true);
+      await vi.waitFor(() => expect(drop).toHaveBeenCalledWith(['second.png']));
+      expect(drop).toHaveBeenCalledOnce();
+    } finally { spy.mockRestore(); }
+  });
+});
 
 describe('009/007 AC-29 图片请求归属与重试', () => {
   it('同一缓存 DOM 请求失败后，下一次重渲可以重试', async () => {
@@ -322,21 +366,22 @@ describe('009 规则 7/8 上传器（put 替身，零网络）', () => {
   });
 
   it('put 请求体：只传键 / 内容 base64 / 内容类型，端点与凭据由后端自读', async () => {
-    let seen: Record<string, unknown> | null = null;
+    const requests: Record<string, unknown>[] = [];
     const u = createUploader({
-      put: async req => { seen = { ...req }; return { status: 200, etag: 'ET' }; },
+      put: async req => { requests.push({ ...req }); return { status: 200, etag: 'ET' }; },
       hashHex: hashByLen,
       now: () => new Date(2026, 9, 17),
     });
     const out = await u.upload(new Uint8Array([104, 105]), 'image/png', 'shot.png', CFG({ s3AddressStyle: 'virtual-host', s3AllowInsecure: true }));
-    expect(seen!.key).toBe('2026-10-17/000000000002.png');
-    expect(seen!.contentBase64).toBe(bytesToBase64(new Uint8Array([104, 105])));
-    expect(seen!.contentType).toBe('image/png');
-    expect(Object.keys(seen!).sort()).toEqual(['contentBase64', 'contentType', 'key']);
+    const seen = required(requests[0]);
+    expect(seen.key).toBe('2026-10-17/000000000002.png');
+    expect(seen.contentBase64).toBe(bytesToBase64(new Uint8Array([104, 105])));
+    expect(seen.contentType).toBe('image/png');
+    expect(Object.keys(seen).sort()).toEqual(['contentBase64', 'contentType', 'key']);
     for (const leaked of ['endpoint', 'region', 'bucket', 'accessKeyId', 'secretAccessKey', 'addressStyle', 'allowInsecure']) {
-      expect(seen!).not.toHaveProperty(leaked);
+      expect(seen).not.toHaveProperty(leaked);
     }
-    expect(out.key).toBe(seen!.key);
+    expect(out.key).toBe(seen.key);
   });
 });
 
@@ -470,26 +515,26 @@ describe('009 源契约锁', () => {
   it('壳层三触发接线：贴图/拖入拦截、右键（源码光标）、PM 图片上传回调与「上传中…」格', () => {
     // 壳层拆分（006 T068–T070）：拖放入稿的监听在 app.ts；入稿执行体归 image-ingest；PM 面图片选项归 view-router，
     // 右键归 shell-menus，状态格归 statusbar。旧 CM6 即时渲染的 onUploadImage 回调已随该实现退役（T072）。
-    const app = shellSource('app');
-    const router = shellSource('view-router');
+    const app = shellSource('global-events');
+    const router = shellSource('adapters/text-markdown-adapters');
     const ingest = shellSource('image-ingest');
     expect(app).toContain('clipboardImageOf(dt)');
     expect(app).toContain('dropImagesIntoMd(paths)');
     // 统一 PM 面：图片节点的上传由 NodeView 经内核 images.uploadImage 走同一上传核心（字节 / MIME / 名称 → 公开 URL）
-    expect(router).toMatch(withOptionalCtx('uploadImage: async source => uploadForUrl(source.bytes, source.mime, source.name)'));
-    expect(router).toMatch(withOptionalCtx('allowRemoteImages: () => settings.mdAllowRemoteImages !== false'));
-    expect(shellSource('shell-menus')).toMatch(withOptionalCtx('localImageRefAt(v.view)'));
+    expect(router).toMatch(withOptionalCtx('uploadImage: async source => ctx.docs.uploadForUrl(source.bytes, source.mime, source.name)'));
+    expect(router).toMatch(withOptionalCtx('allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages !== false'));
+    expect(shellSource('shell-menus')).toMatch(withOptionalCtx('ctx.docs.localImageRefAt(v.view)'));
     // 分屏已退役（US1 T021）：不再有「分屏渲染图」右键上传入口；统一 PM 面的图片上传入口
     // 由图片 NodeView 承载（US3 T036），严格只读的渲染预览下一切写路径被拒（contracts/markdown-editor.md §2）
     for (const src of shellSources()) expect(src).not.toContain('mdSplitRenderedText');
-    expect(shellSource('statusbar')).toMatch(withOptionalCtx('const uploadCell = uploadActive > 0'));
+    expect(shellSource('statusbar')).toMatch(withOptionalCtx('const uploadCell = ctx.state.uploadActive > 0'));
     expect(ingest).toContain('imageIngestPlan({');
     expect(ingest).toContain('askImageIngest');
   });
 
   it('工具独立面板：预设、零明文凭据输入、保险库状态与测试连接入口', () => {
     // 图床专项面板随 006 T068 归 app-dialogs；菜单入口结构仍在 app.ts。
-    const app = shellSource('app');
+    const app = shellSource('menu-layout');
     const dialogs = shellSource('app-dialogs');
     for (const src of shellSources()) expect(src).not.toContain("card('set.grpImageHost'");
     expect(dialogs).toContain('function openImageHost(');
@@ -503,12 +548,12 @@ describe('009 源契约锁', () => {
   });
 
   it('凭据归后端保险库：设置落盘不含凭据，启动时剔除旧版明文字段', () => {
-    const app = shellSource('app');
-    expect(app).toContain('settingsSave as settingsSaveRaw');
+    const app = shellSource('boot-sequence');
+    expect(shellSource('workbench-state')).toContain('settingsSave as settingsSaveRaw');
     expect(app).toContain("const hadLegacyS3Credentials = 's3Credentials' in legacySettings;");
     expect(app).toContain('delete legacySettings.s3Credentials;');
     // 启动时的这一次落盘同时承担三件事：清除旧版明文凭据、把旧配置的默认打开形态一次性迁移回正、把表格深色表头一次性迁回柔和表头
-    expect(app).toContain('if (legacySettingsMigration.shouldPersist || hadLegacyS3Credentials) settingsSave(settings);');
+    expect(app).toContain('if (legacySettingsMigration.shouldPersist || hadLegacyS3Credentials) workbench.state.saveSettings(workbench.state.settings);');
     for (const src of shellSources()) expect(src).not.toContain('settingsSaveRaw(settings)');
   });
 
@@ -679,7 +724,7 @@ describe('五家服务商预设与协议边界', () => {
     expect(sigv4).toContain('/auto/s3/aws4_request');
     expect(sigv4).toContain('host:192.168.1.10:9000');
     expect(sigv4).toContain('img/2026-12-13/%E6%88%AA%E5%9B%BE%20A.png');
-    const s3 = readText('src-tauri/src/commands/s3.rs');
+    const s3 = rustCommandSource('s3');
     expect(s3).not.toContain('"UNSIGNED-PAYLOAD"');
     expect(s3).toContain('let payload_hash = hex_lower(&sha256(&prepared.bytes));');
     expect(s3).toContain('fn credentials_are_trimmed_before_validation()');

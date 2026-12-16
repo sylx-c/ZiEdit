@@ -253,8 +253,8 @@ export class PdfSearch {
       this.partialHasText = false;
       this.cache.clear();
     }
-    const query = this.query = { needle, options: { ...options }, key };
-    const operation = this.operation = new AbortController();
+    const query = { needle, options: { ...options }, key }; this.query = query;
+    const operation = new AbortController(); this.operation = operation;
     return { query, signal: operation.signal, generation: this.generation };
   }
   private emptyState(cancelled = false): PdfSearchState {
@@ -325,7 +325,7 @@ export class PdfSearch {
         this.current = this.current < 0
           ? (direction === 1 ? 0 : matches.length - 1)
           : (this.current + direction + matches.length) % matches.length;
-        const match = matches[this.current]!;
+        const match = matches[this.current];
         const range = await this.reveal(match, signal);
         if (signal.aborted || generation !== this.generation) return { state: this.emptyState(true), match: null, index: null, range: null };
         return { state: this.emptyState(), match, index: this.current, range };
@@ -364,7 +364,7 @@ export class PdfSearch {
       if (previous && pageNumber === previous.pageNumber && inspected === 0) {
         candidates = found.filter(match => direction === 1 ? match.start > previous.start : match.start < previous.start);
       }
-      if (candidates.length) return direction === 1 ? candidates[0]! : candidates[candidates.length - 1]!;
+      if (candidates.length) return direction === 1 ? candidates[0] : candidates[candidates.length - 1];
       if (inspected === total) break;
       pageNumber = ((pageNumber - 1 + direction + total) % total) + 1;
     }

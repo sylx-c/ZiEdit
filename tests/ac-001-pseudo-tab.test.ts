@@ -4,7 +4,7 @@
 // 判决收口于 src/common/paths.ts 的 isVirtualTab（自 app.ts 顶层迁出，全入口共用）：
 //   withEdit / onModeCellClick / colRelevant（COL 灯显示）/ autosave activeInfo
 //   （v2.6 起 enterEditMode/toggleEditMode/view.editToggle 已随双模式删除）。
-// 本组锁死判决语义与迁移后 app.ts 不再自带第二份实现（防漂移回两套口径）。
+// 本组锁死判决语义与迁移后 壳层路径判断不再自带第二份实现（防漂移回两套口径）。
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -36,8 +36,8 @@ describe('001/002 AC：伪标签不适用编辑入口（P0-2）', () => {
     expect(normLocal('draft://x')).toBe('draft://x');
   });
 
-  it('app.ts 不再自带第二份路径判决（防两套口径漂移）', () => {
-    const src = readFileSync(resolve(__dirname, '../src/shell/app.ts'), 'utf8');
+  it('壳层路径判断不再自带第二份路径判决（防两套口径漂移）', () => {
+    const src = readFileSync(resolve(__dirname, '../src/shell/chrome-service.ts'), 'utf8');
     expect(src).toMatch(/from '\.\.\/common\/paths'/);
     expect(src).not.toMatch(/function isRealFilePath/);
     expect(src).not.toMatch(/function isVirtualTab/);

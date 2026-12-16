@@ -2,14 +2,17 @@
 // 010 US5 T043 / SC-006：同一活动滚动容器的帧分发者。
 // 记录同一帧内多次滚动事件的帧号、标题几何读取次数（同帧 ≤1 次）、大纲离屏回调与
 // park/restore 后的订阅数；用真实壳层夹具 + PM 面替身，不依赖原生窗口。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+type KernelDouble = { mode: string; dirty: boolean; editable: boolean; getMarkdown(): string; destroy(): void; setMode(mode: string): void; setReadOnly(value: boolean): void };
+
 const frames: FrameRequestCallback[] = [];
-const flushFrames = (): void => { while (frames.length) frames.shift()!(0); };
+const flushFrames = (): void => { while (frames.length) required(frames.shift())(0); };
 
 /** PM 面替身：几何读取全部计数，标题数量足以触发大纲窗口化。 */
 const pm = vi.hoisted(() => ({
-  surface: null as any,
+  surface: null as null | { onScroll: (() => void) | null; scrollToHeading(): boolean },
   scroll: { top: 0, height: 40000, viewport: 600 },
   geometryReads: 0,
   headingReads: 0,
@@ -26,7 +29,7 @@ vi.mock('../src/markdown-view/pm/view', () => ({
   })),
   MarkdownSurface: class {
     onScroll: (() => void) | null = null;
-    constructor(readonly host: HTMLElement, readonly path: string, readonly kernel: any) { pm.surface = this; }
+    constructor(readonly host: HTMLElement, readonly path: string, readonly kernel: KernelDouble) { pm.surface = this; }
     get isDirty() { return this.kernel.dirty; }
     get isReadOnly() { return !this.kernel.editable; }
     get needle() { return ''; }
@@ -61,15 +64,12 @@ import { shell, settle, startShell } from './shell-behavior-harness';
 import { openFile } from '../src/common/ipc';
 import { Minimap } from '../src/text-view/minimap';
 
-const bridge = shell as any;
+const bridge = shell;
 const MD = 'C:\\doc.md';
 const TXT = 'C:\\note.txt';
-const surface = (): any => pm.surface;
-const frameStats = () => bridge.scrollFrames as {
-  frameCount: number; subscriberCount: number; hasSource: boolean; pending: boolean;
-  request(): void; flush(): void;
-};
-const sidebarScroller = (): HTMLElement => document.querySelector<HTMLElement>('.sidebar-body')!;
+const surface = () => required(pm.surface);
+const frameStats = () => required(bridge.scrollFrames);
+const sidebarScroller = (): HTMLElement => required(document.querySelector<HTMLElement>('.sidebar-body'));
 /** 打开大纲面板（侧栏切到大纲页并渲染标题树）。 */
 async function showOutline(): Promise<void> {
   if (!document.querySelector('.sym-list')) shell.actions.run('view.outline');
@@ -113,9 +113,9 @@ describe('同一活动容器的单帧分发', () => {
     const sync = vi.spyOn(Minimap.prototype, 'sync');
     const position = (): string => document.querySelector<HTMLElement>('.st-cell.mono[aria-label]')?.textContent ?? '';
 
-    surface().onScroll();
-    surface().onScroll();
-    surface().onScroll();
+    required(surface().onScroll)();
+    required(surface().onScroll)();
+    required(surface().onScroll)();
     // 事件只标脏：一次申请一帧，且帧内还没读几何
     expect(frames).toHaveLength(1);
     expect(stats.frameCount).toBe(before.frames);
@@ -139,7 +139,7 @@ describe('同一活动容器的单帧分发', () => {
     const sync = vi.spyOn(Minimap.prototype, 'sync');
     for (let f = 0; f < 3; f++) {
       pm.scroll.top += 100;
-      surface().onScroll(); surface().onScroll();
+      required(surface().onScroll)(); required(surface().onScroll)();
       const reads = pm.headingReads;
       flushFrames();
       expect(pm.headingReads - reads).toBe(1);
@@ -178,7 +178,7 @@ describe('大纲：挂载窗口、离屏回调与重挂基线', () => {
     expect(Math.min(...mounted().map(el => Number(el.dataset.index)))).toBeGreaterThan(0); // 窗口已推进
 
     // 点击委托只在活动容器上：点挂载窗口内的行回调一次，且参数是该行的标题序号
-    const row = mounted()[2]!;
+    const row = mounted()[2];
     row.click();
     expect(surface().scrollToHeading).toHaveBeenCalledExactlyOnceWith(Number(row.dataset.index));
   });
@@ -190,14 +190,14 @@ describe('大纲：挂载窗口、离屏回调与重挂基线', () => {
     flushFrames();
     const stats = frameStats();
     const baseline = stats.subscriberCount;
-    const rail = document.getElementById('editorRail')!;
+    const rail = required(document.getElementById('editorRail'));
     expect(stats.subscriberCount).toBe(1);
     expect(stats.hasSource).toBe(true);
     expect(rail.querySelectorAll('.vscroll')).toHaveLength(1);
 
     // 旧视图申请一帧后立刻切走：切走后旧面的几何不再被读（旧票据只作用于当时的活动容器）
     const oldSurface = surface();
-    oldSurface.onScroll();
+    required(oldSurface.onScroll)();
     await openTextTab();
     expect(pm.surface).toBe(oldSurface);
     const headingAfterSwitch = pm.headingReads;

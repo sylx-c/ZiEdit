@@ -1,3 +1,5 @@
+import type { ChromeService } from './chrome-service';
+import type { WorkbenchState } from './workbench-state';
 /**
  * 列标尺与列标线覆盖层：刻度随文本横向滚动 / 窗口尺寸按需生成（差量更新），列标线按设置里的
  * columnMarkers 画竖线并随滚动平移。两者都是「视图」菜单里的可选开关：
@@ -13,13 +15,12 @@ import type { Settings } from '../common/ipc';
 
 // ---- ctx 类型（依据 app.ts 的注入字面量生成，成员随拆分自动更新；改名 / 收窄请改 app.ts 的绑定）----
 export interface RulerCtx {
+  readonly chrome: ChromeService;
+  readonly state: WorkbenchState;
   /** 当前活动描述的列标尺目标：等宽文本的滚动容器；非等宽面、空态、挂起中或内核未就绪时为 null。 */
   rulerTarget: () => HTMLElement | null;
   /** 列标线覆盖层画在它上面的等宽滚动容器：当前活动的源码编辑面或流式查看面；其余视图为 null。 */
   markerScroller: () => HTMLElement | null;
-  markerOverlay: HTMLDivElement | null;
-  settings: Settings;
-  viewarea: HTMLElement;
 }
 // ---- ctx 类型结束 ----
 
@@ -59,7 +60,7 @@ export function createRuler(ctx: RulerCtx) {
       const linePad = parseFloat(getComputedStyle(scroller.querySelector('.cm-line') ?? scroller).paddingLeft) || 0;
       return (cmGutters ? cmGutters.getBoundingClientRect().width : 0) + linePad;
     }
-    const gutterW = ctx.settings.showLineNumbers === false
+    const gutterW = ctx.state.settings.showLineNumbers === false
       ? 0
       : (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter-w')) || 46);
     return gutterW + 16; // .tv-tx padding-left
@@ -67,13 +68,13 @@ export function createRuler(ctx: RulerCtx) {
   /** 列标线 / 字号、字体族变更后的重建入口：先对账目标与设置（同一目标也要重绘——字符宽与刻度随之变化），
    *  再按当前等宽滚动容器重画列标线覆盖层（源码编辑面与流式查看面同一入口）。 */
   function updateMarkers(): void {
-    ctx.markerOverlay?.remove();
-    ctx.markerOverlay = null;
+    ctx.chrome.markerOverlay?.remove();
+    ctx.chrome.markerOverlay = null;
     detachMarkerScroll();
     detachMarkerGutterResize();
     applyRulerVisible();
     bound?.draw();
-    const cols = ctx.settings.showColumnMarkers === false ? [] : markerColumns(ctx.settings);
+    const cols = ctx.state.settings.showColumnMarkers === false ? [] : markerColumns(ctx.state.settings);
     const scroller = ctx.markerScroller();
     if (cols.length === 0 || !scroller) return;
     // 用文本视图真实字体测字符宽（等宽；随缩放字号联动）
@@ -81,7 +82,7 @@ export function createRuler(ctx: RulerCtx) {
     const measurer = document.createElement('span');
     measurer.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font:${cs.font}`;
     measurer.textContent = '0'.repeat(100);
-    ctx.viewarea.appendChild(measurer);
+    ctx.chrome.viewarea.appendChild(measurer);
     const charW = measurer.getBoundingClientRect().width / 100;
     measurer.remove();
     const lines = cols.map(c => {
@@ -105,13 +106,13 @@ export function createRuler(ctx: RulerCtx) {
       markerGutterResize = new ResizeObserver(place);
       markerGutterResize.observe(gutter);
     }
-    ctx.markerOverlay = document.createElement('div');
-    ctx.markerOverlay.className = 'cm-markers';
+    ctx.chrome.markerOverlay = document.createElement('div');
+    ctx.chrome.markerOverlay.className = 'cm-markers';
     const inner = document.createElement('div');
     inner.className = 'cm-markers-inner';
     for (const line of lines) inner.appendChild(line);
-    ctx.markerOverlay.appendChild(inner);
-    ctx.viewarea.appendChild(ctx.markerOverlay);
+    ctx.chrome.markerOverlay.appendChild(inner);
+    ctx.chrome.viewarea.appendChild(ctx.chrome.markerOverlay);
     // 横向滚动时随文本平移（竖线对齐列位）
     const sync = (): void => {
       inner.style.transform = `translateX(${-scroller.scrollLeft}px)`;
@@ -155,7 +156,7 @@ export function createRuler(ctx: RulerCtx) {
       if (gutters || scroller.classList.contains('cm-scroller')) {
         const ml = `${textOrigin(scroller)}px`;
         if (marks.style.marginLeft !== ml) marks.style.marginLeft = ml;
-      } else if (ctx.settings.showLineNumbers === false) {
+      } else if (ctx.state.settings.showLineNumbers === false) {
         if (marks.style.marginLeft !== '16px') marks.style.marginLeft = '16px';
       } else if (marks.style.marginLeft) marks.style.marginLeft = '';
       const scrollX = scroller.scrollLeft;
@@ -189,7 +190,7 @@ export function createRuler(ctx: RulerCtx) {
       }
       // 列标线在尺子上的刻痕：按格内标记签名比对，未变不动 DOM
       const markerByCell = new Map<number, number[]>();
-      for (const c of ctx.settings.showColumnMarkers === false ? [] : markerColumns(ctx.settings)) {
+      for (const c of ctx.state.settings.showColumnMarkers === false ? [] : markerColumns(ctx.state.settings)) {
         const idx = Math.floor(c / 10);
         if (idx < startIdx || idx > endIdx) continue;
         const list = markerByCell.get(idx);
@@ -260,7 +261,7 @@ export function createRuler(ctx: RulerCtx) {
   function applyRulerVisible(): void {
     const ruler = document.querySelector('.ruler');
     if (!(ruler instanceof HTMLElement)) return;
-    const target = ctx.settings.showRuler === false ? null : ctx.rulerTarget();
+    const target = ctx.state.settings.showRuler === false ? null : ctx.rulerTarget();
     ruler.style.display = target ? '' : 'none';
     document.getElementById('editorRail')?.classList.toggle('no-ruler', !target);
     if (target !== bound?.el) {

@@ -7,7 +7,7 @@ import { setLang } from '../src/common/i18n';
 
 let menu: ContextMenu | undefined;
 const cleanup: Array<() => void> = [];
-afterEach(() => { menu?.close(); menu = undefined; cleanup.splice(0).forEach(fn => fn()); document.body.replaceChildren(); vi.restoreAllMocks(); });
+afterEach(() => { menu?.close(); menu = undefined; cleanup.splice(0).forEach(fn => { fn(); }); document.body.replaceChildren(); vi.restoreAllMocks(); });
 const key = (value: string) => document.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
 
 describe('菜单视口与操作反馈', () => {
@@ -70,12 +70,12 @@ describe('菜单视口与操作反馈', () => {
     ctl.open(0);
     const groups = [...root.querySelectorAll<HTMLElement>('.menu-group')];
     expect(groups).toHaveLength(2);
-    expect(groups[0]!.querySelector('.ma-group-controls')?.classList.contains('is-actions')).toBe(true);
-    expect(groups[1]!.querySelector('.ma-group-controls')?.classList.contains('is-actions')).toBe(false);
-    const controls = [...groups[0]!.querySelectorAll<HTMLElement>('.menu-action')];
+    expect(groups[0].querySelector('.ma-group-controls')?.classList.contains('is-actions')).toBe(true);
+    expect(groups[1].querySelector('.ma-group-controls')?.classList.contains('is-actions')).toBe(false);
+    const controls = [...groups[0].querySelectorAll<HTMLElement>('.menu-action')];
     expect(controls.map(el => el.dataset.action)).toEqual(['a', 'b', 'c']);
     expect(root.querySelectorAll('.ma-shortcut')).toHaveLength(0);
-    controls[0]!.focus();
+    controls[0].focus();
     key('ArrowDown'); expect(document.activeElement).toBe(controls[1]);
     key('ArrowDown'); expect(document.activeElement).toBe(controls[2]);
     key('Enter'); expect(run).toHaveBeenCalledTimes(1);

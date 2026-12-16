@@ -2,6 +2,7 @@
 // US2 T028：CompareView 的快照源形态——同一套 UI 承载「当前编辑 vs 磁盘快照」，
 // 内存侧禁用路径跳转/应用写入/轮询/字节徽标，头部标注两侧身份（contracts/workbench.md §2、
 // data-model.md §5）。磁盘路径对比的行为在同文件作对照锁，确保抽象没有改变既有口径。
+import { required } from './required';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -38,13 +39,13 @@ const metaB = { path: 'C:\\a.md', label: labels.b, encoding: 'UTF-8', bom: 'UTF-
 
 /** jsdom 无布局：钉住视口高，虚拟滚动才会铺出行（跳转样式挂在行格上） */
 function pinViewport(host: HTMLElement): void {
-  const scroller = host.querySelector<HTMLElement>('.cmp-scroller')!;
+  const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
   let st = 0;
   Object.defineProperty(scroller, 'clientHeight', { value: 600, configurable: true });
   Object.defineProperty(scroller, 'scrollTop', { get: () => st, set: (v: number) => (st = v), configurable: true });
 }
 const buttonByText = (host: HTMLElement, text: string): HTMLButtonElement =>
-  [...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === text)!;
+  required([...host.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === text));
 
 let host: HTMLElement;
 beforeEach(() => {
@@ -126,22 +127,22 @@ describe('冻结快照会话（当前编辑 vs 磁盘快照）', () => {
     const a = run('a');
     const b = run('b');
     expect(pending.map(p => p.needle)).toEqual(['a', 'b']);
-    pending[1]!.resolve({ matches: [{ side: 'b', line: 5 }], truncated: false });
+    pending[1].resolve({ matches: [{ side: 'b', line: 5 }], truncated: false });
     expect(await b).toBe(true);
     const bHits = hits();
-    pending[0]!.resolve({ matches: [{ side: 'a', line: 1 }], truncated: false });
+    pending[0].resolve({ matches: [{ side: 'a', line: 1 }], truncated: false });
     expect(await a).toBe(false);
     expect(hits()).toBe(bHits);
     // 拒绝：提示一次，不成为未处理拒绝（否则 vitest 会把它记为未处理错误）
     const c = run('c');
-    pending[2]!.reject(new Error('search exploded'));
+    pending[2].reject(new Error('search exploded'));
     expect(await c).toBe(false);
     expect(flash).toHaveBeenCalledOnce();
     expect(hits()).toEqual([]);
     // 销毁后晚到的结果不落
     const d = run('d');
     view.destroy();
-    pending[3]!.resolve({ matches: [{ side: 'a', line: 3 }], truncated: false });
+    pending[3].resolve({ matches: [{ side: 'a', line: 3 }], truncated: false });
     expect(await d).toBe(false);
     expect(hits()).toEqual([]);
   });
@@ -171,11 +172,11 @@ describe('磁盘路径对比（对照）', () => {
   });
 
   it('冻结快照对比沿用并写回折行偏好', () => {
-    const src = readFileSync('src/shell/view-router.ts', 'utf8');
-    const snapshot = src.slice(src.indexOf('isConflictCompare(tab.path)'), src.indexOf("startsWith('compare://')"));
+    const src = readFileSync('src/shell/adapters/compare-table-adapters.ts', 'utf8');
+    const snapshot = src.slice(src.indexOf('function mountConflict('), src.indexOf('function mountCompare('));
     expect(snapshot).toContain('onPrefs');
-    expect(snapshot).toContain('cv.setWrap(ctx.settings.cmpWrap !== false)');
-    const disk = src.slice(src.indexOf("startsWith('compare://')"), src.indexOf("tab.path === 'tail://'"));
-    expect(disk).toContain("ctx.store.setRoute(path, 'text', { lock: true })");
+    expect(snapshot).toContain('cv.setWrap(ctx.state.settings.cmpWrap !== false)');
+    const disk = src.slice(src.indexOf('function mountCompare('), src.indexOf('function mountTable('));
+    expect(disk).toContain("ctx.state.store.setRoute(path, 'text', { lock: true })");
   });
 });

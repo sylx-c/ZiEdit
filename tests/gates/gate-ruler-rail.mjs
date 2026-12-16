@@ -22,7 +22,7 @@ fs.mkdirSync(shotsDir, { recursive: true }); fs.mkdirSync(path.dirname(outFile),
 // ── 判据常量（全部为设备像素 / 确定性断言）──
 const JUNCTION_TOLERANCE_CSS = 1; // 交界偏差：轨道顶边 / 正文顶边 与 标尺底边 的 CSS 像素差 ≤ 1
 const LINE_TOLERANCE_DEVICE = 1; // 底边线落在标尺最后一 CSS 像素内（设备像素 ±1）
-const LINE_COLOR_TOLERANCE = 12; // 线状行：与边线色 --border 的通道差 ≤ 12（抗锯齿的浅半调行不计入厚度）
+ // 线状行：与边线色 --border 的通道差 ≤ 12（抗锯齿的浅半调行不计入厚度）
 const COLOR_TOLERANCE = 6; // 纯色填充与主题令牌的通道差 ≤ 6/255（无抗锯齿的平涂应逐像素一致）
 const THEMES = ['paper', 'warm', 'classic', 'graphite', 'black', 'pine'];
 const SCALES = [1, 1.25, 1.5];
@@ -150,7 +150,7 @@ function analyzeRulerRow({ img, clip, scale, s, colors }) {
   if (Math.abs(ruler.left - col.left) > JUNCTION_TOLERANCE_CSS || Math.abs(ruler.right - col.right) > JUNCTION_TOLERANCE_CSS) problems.push('标尺未覆盖整列');
   if (Math.abs(ruler.height - 19) > 0.5) problems.push(`标尺行高 ${ruler.height} ≠ 19`);
   if (s.noRuler !== false) problems.push('右轨未按「有标尺」计几何（缺 no-ruler=false）');
-  if (!s.target || !s.target.connected) problems.push('标尺未绑定到活动视图的滚动容器');
+  if (!s.target?.connected) problems.push('标尺未绑定到活动视图的滚动容器');
   // 2) 底色：标尺行顶部净空带（刻度与字号都在下半部）自槽位之后到列尾逐像素等于主题标尺底色——覆盖轨道上方，无色差块、无孤立空白格
   const startX = X(col.left + s.gutterW + 2), endX = X(col.right) - 1;
   // 净空带：标尺行顶部不足 2 CSS 像素的整设备行（格号自 2px 起、刻度贴底，都不进带）。
@@ -159,7 +159,7 @@ function analyzeRulerRow({ img, clip, scale, s, colors }) {
   // 标尺第一行若整行颜色一致，就是标签栏底边线横贯整个宽度（边界行），当边界跳过；
   // 行内出现局部色块（孤立色块）时不一致，照常检查。
   const topRow = Y(ruler.top); const bandRows = [];
-  let firstMin = [255, 255, 255], firstMax = [0, 0, 0];
+  const firstMin = [255, 255, 255], firstMax = [0, 0, 0];
   for (let x = startX; x <= endX; x++) { const c = px(img, x, topRow); for (let k = 0; k < 3; k++) { firstMin[k] = Math.min(firstMin[k], c[k]); firstMax[k] = Math.max(firstMax[k], c[k]); } }
   const boundaryUniform = Math.max(firstMax[0] - firstMin[0], firstMax[1] - firstMin[1], firstMax[2] - firstMin[2]) <= 6;
   for (let y = boundaryUniform ? topRow + 1 : topRow; (y + 1 - topRow) / d <= 2.0001; y++) bandRows.push(y);
@@ -302,13 +302,13 @@ function selfCheck() {
   const run = (scale, mutate) => { const png = syntheticRow(scale, mutate); const img = decodePng(png.bytes); return analyzeRulerRow({ img, clip: { x: 0, y: 0, width: 200, height: 24 }, scale: img.width / 200, s: SYNTHETIC_STATE, colors: SYNTHETIC_COLORS }).problems; };
   for (const scale of SCALES) { const p = run(scale); if (p.length) problems.push(`${scale}x 合成图判误报：${p.join('；')}`); }
   for (const scale of SCALES) {
-    let p = run(scale, (x, y) => (y >= 20 && y < 21 ? SYNTHETIC_COLORS.border : null)); // 线下一行仍是线色，再下一行又一道线
+    let p = run(scale, (_x, y) => (y >= 20 && y < 21 ? SYNTHETIC_COLORS.border : null)); // 线下一行仍是线色，再下一行又一道线
     if (!p.some(v => v.includes('区底边线'))) problems.push(`${scale}x 未判出双线`);
     p = run(scale, (x, y) => (y < 19 && x >= 170 ? SYNTHETIC_COLORS.chrome : null)); // 轨面盖住标尺行并吞掉底线
     if (!(p.some(v => v.includes('区底边线')) || p.some(v => v.includes('偏离主题底色')))) problems.push(`${scale}x 未判出轨道上穿`);
     p = run(scale, (x, y) => (y < 1 && x >= 100 && x < 120 ? [250, 200, 200] : null));
     if (!p.some(v => v.includes('偏离主题底色'))) problems.push(`${scale}x 未判出孤立色块`);
-    p = run(scale, (x, y) => (y >= 19 && y < 20 ? [250, 200, 200] : null)); // 线下一行不是页面底色（取远离底线混色的颜色，免得被当成加粗的底线）
+    p = run(scale, (_x, y) => (y >= 19 && y < 20 ? [250, 200, 200] : null)); // 线下一行不是页面底色（取远离底线混色的颜色，免得被当成加粗的底线）
     if (!p.some(v => v.includes('轨顶异色'))) problems.push(`${scale}x 未判出轨道顶边偏离页面底色`);
   }
   return problems;
@@ -450,7 +450,7 @@ try {
       const clip = { x: Math.floor(s.col.left), y: Math.floor(s.ruler.top) - 3, width: Math.ceil(s.col.width), height: Math.ceil(s.ruler.height) + 16 };
       const file = path.join(shotsDir, 'view-流式-ruler.png');
       const { img, scale } = await shot(cdp, clip, file);
-      const { problems, metrics } = analyzeRulerRow({ img, clip, scale, s, colors: c });
+      const { problems } = analyzeRulerRow({ img, clip, scale, s, colors: c });
       if (!s.target.inStreaming) problems.push('标尺目标不是流式查看面的滚动容器');
       check('流式大文本：标尺绑定到流式滚动容器', problems.length === 0, { wired: true, problems, target: s.target, marginLeft: s.marginLeft, cells: s.cells, firstLabels: s.labels.slice(0, 4), shot: file, full: full.file });
     }

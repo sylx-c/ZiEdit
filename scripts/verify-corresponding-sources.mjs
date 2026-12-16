@@ -10,7 +10,7 @@ import { invokedDirectly } from './invoked-directly.mjs';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ELKJS_COMMIT = 'a8304cf79fde75bc2ab1a89d28320f53f8637436';

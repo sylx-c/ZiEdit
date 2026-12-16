@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { verifyGenerator } from './asset-generator-history.mjs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { assertPublicSafe, exposesLocalPath, programRecord, publicRecord, sanitizeText, unmapDrive } from './capture-website-assets.mjs';
@@ -121,4 +122,22 @@ test('采集收尾：转发用的启动器由 finally 统一收掉，Ctrl+C / �
 test('本模块被 import 时不执行采集（只有直接运行才走命令行）', () => {
   // 上面三个用例能跑通即证明：import 没有触发 --native / --og 采集。
   assert.ok(root.length > 0);
+});
+
+test('原始回执与重新采集均核对完整生成器，拒绝脚本、路径、大小或摘要漂移', () => {
+  for (const receipt of ['emoji/manifest.json', 'website/native-capture.json', 'website/og-capture.json']) {
+    const data = JSON.parse(fs.readFileSync(path.join(root, 'compliance/asset-provenance', receipt), 'utf8'));
+    const { path: file, bytes, sha256 } = data.generator ?? data.script;
+    const recorded = { path: file, bytes, sha256 };
+    const source = fs.readFileSync(path.join(root, file));
+    assert.deepEqual(verifyGenerator(file, source, recorded), recorded);
+    assert.throws(() => verifyGenerator(file, Buffer.concat([source, Buffer.from(' ')]), recorded), /Unreviewed/);
+    assert.throws(() => verifyGenerator(file, source, { ...recorded, path: 'other' }), /differs/);
+    assert.throws(() => verifyGenerator(file, source, { ...recorded, bytes: bytes + 1 }), /differs/);
+    assert.throws(() => verifyGenerator(file, source, { ...recorded, sha256: '0'.repeat(64) }), /differs/);
+    const current = publicRecord(path.join(root, file));
+    const fresh = { path: file, bytes: current.bytes, sha256: current.sha256 };
+    assert.deepEqual(verifyGenerator(file, source, fresh), fresh);
+    assert.throws(() => verifyGenerator(file, source, { ...fresh, bytes: 0 }), /differs/);
+  }
 });

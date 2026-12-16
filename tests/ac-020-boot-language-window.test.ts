@@ -6,7 +6,7 @@
 // - 手动切换语言在词典分片加载成功后才提交；连续两次切换以「最后请求的语言」为准，
 //   第一次的分片晚到不得覆盖最后一次选择；目标分片加载失败时不切语言、保留旧设置并提示。
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mountSkeleton, settle, shell, startShell } from './shell-behavior-harness';
+import { MODULE_LOAD_WAIT_MS, mountSkeleton, settle, shell, startShell } from './shell-behavior-harness';
 
 // 键名直出的形状（命名空间.键名）；正文里不应出现这类串
 const KEY_PATTERN = /\b(?:msg|act|set|menu|sb|st|tip|ctx|err|common|status)\.[A-Za-z]\w*/g;
@@ -88,8 +88,14 @@ describe('设置面板的语言切换：成功才提交，最后请求优先（�
     vi.mocked(ipc.settingsLoad).mockResolvedValue({});
     await startShell();
     shell.actions.run('tools.settings');
+    await vi.waitFor(() => expect(document.querySelector('select[name="language"]')).toBeTruthy(), { timeout: MODULE_LOAD_WAIT_MS });
     expect(languageSelect().value).toBe('zh-CN');
-    return { i18n, releaseEn };
+    // 等到动态导入确实填好词典再验证过期请求，避免未完成的导入越过用例边界。
+    const releaseAndWait = async () => {
+      releaseEn();
+      await vi.waitFor(() => expect(Object.keys(i18n.dict('en-US')).length).toBeGreaterThan(0), { timeout: MODULE_LOAD_WAIT_MS });
+    };
+    return { i18n, releaseEn: releaseAndWait };
   }
 
   it('连续两次切换、第一次分片晚到：只有最后请求提交；真实下拉的「选回当前语言」不被忽略', async () => {
@@ -110,7 +116,7 @@ describe('设置面板的语言切换：成功才提交，最后请求优先（�
       for (const write of writes) expect(write?.language).not.toBe('en-US');
       // 放行第一次的 en 分片：晚到但代次已过期，不得提交语言、不得再写盘
       const writesBeforeRelease = (await saveCalls()).length;
-      releaseEn();
+      await releaseEn();
       await settle();
       expect(i18n.getLang()).toBe('zh-CN');
       expect(languageSelect().value).toBe('zh-CN');
@@ -132,8 +138,9 @@ describe('设置面板的语言切换：成功才提交，最后请求优先（�
       vi.mocked(ipc.settingsLoad).mockResolvedValue({});
       await startShell();
       shell.actions.run('tools.settings');
+      await vi.waitFor(() => expect(document.querySelector('select[name="language"]')).toBeTruthy(), { timeout: MODULE_LOAD_WAIT_MS });
       pickLanguage('en-US');
-      await vi.waitFor(() => expect(shell.flash).toHaveBeenCalled()); // 失败提示
+      await vi.waitFor(() => expect(shell.flash).toHaveBeenCalled(), { timeout: MODULE_LOAD_WAIT_MS }); // 失败提示
       expect(i18n.getLang()).toBe('zh-CN');
       expect(languageSelect().value).toBe('zh-CN'); // 下拉已恢复
       expect((await saveCalls()).length).toBe(0); // 原设置原样保留（失败路径不落盘）
@@ -159,7 +166,7 @@ describe('设置面板的语言切换：成功才提交，最后请求优先（�
       expect(i18n.getLang()).toBe('zh-CN');
       for (const write of await saveCalls()) expect(write?.language).not.toBe('en-US');
       // 放行分片：成功提交点落盘 en 语言并提交切换
-      releaseEn();
+      await releaseEn();
       await vi.waitFor(() => expect(i18n.getLang()).toBe('en-US'));
       const writes = await saveCalls();
       expect(writes.at(-1)?.language).toBe('en-US');
@@ -180,7 +187,7 @@ describe('设置面板的语言切换：成功才提交，最后请求优先（�
       cancel.click();
       await settle();
       expect(document.querySelector('.settings-mask')).toBeNull();
-      releaseEn(); // 晚到的分片：请求绑定发起面板，面板已关闭 → 作废
+      await releaseEn(); // 晚到的分片：请求绑定发起面板，面板已关闭 → 作废
       await settle();
       expect(i18n.getLang()).toBe('zh-CN');
       expect(document.querySelector('.settings-mask')).toBeNull(); // 没有用旧草稿重开面板
@@ -197,7 +204,7 @@ describe('设置面板的语言切换：成功才提交，最后请求优先（�
       pickLanguage('en-US'); // 分片挂起
       await settle();
       fontSizeInput().value = '15'; // 挂起期间继续编辑
-      releaseEn();
+      await releaseEn();
       await vi.waitFor(() => expect(i18n.getLang()).toBe('en-US'));
       // 成功重建重开的面板带「此刻」的草稿：挂起期间的编辑值保留（旧实现用发起切换那一刻的快照）
       await vi.waitFor(() => expect(fontSizeInput().value).toBe('15'));
@@ -253,9 +260,9 @@ describe('真实入口的双词典持续失败：降级启动仍挂出可交互�
       // 语种 / 阶段 / 次数由上面的字段断言承担
       expect(String(payload.keyValues.error)).toBeTruthy();
     }
-    expect(degradedLogs[0]!.keyValues.lang).toBe('en-US'); // 降级前的备用语种
-    expect(degradedLogs[0]!.level).toBe(5);
-    expect(String(degradedLogs[0]!.keyValues.error)).toBeTruthy();
+    expect(degradedLogs[0].keyValues.lang).toBe('en-US'); // 降级前的备用语种
+    expect(degradedLogs[0].level).toBe(5);
+    expect(String(degradedLogs[0].keyValues.error)).toBeTruthy();
     shell.invoke.mockReset().mockImplementation(async () => null); // 清掉「日志命令必失败」的替身实现
   });
 });

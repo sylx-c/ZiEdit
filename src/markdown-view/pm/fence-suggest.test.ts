@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // 围栏代码块行内语言预选补全测试：触发、过滤、方向键、Enter/Tab/点击确认、Esc 收起、IME 与只读安全。
+import { required } from '../../../tests/required';
 import { afterEach, describe, expect, it } from 'vitest';
 import { history, undo } from 'prosemirror-history';
 import { EditorState, TextSelection } from 'prosemirror-state';
@@ -12,7 +13,7 @@ Range.prototype.getBoundingClientRect = () => new DOMRect(40, 80, 10, 20) as DOM
 
 const views: EditorView[] = [];
 afterEach(() => {
-  views.splice(0).forEach(view => view.destroy());
+  views.splice(0).forEach(view => { view.destroy(); });
   document.body.replaceChildren();
 });
 
@@ -49,14 +50,14 @@ function pressKey(view: EditorView, key: string, flags?: KeyboardEventInit): boo
 const menu = (): HTMLElement | null => document.body.querySelector<HTMLElement>('.md-fence-suggest');
 const options = (): HTMLElement[] => [...document.body.querySelectorAll<HTMLElement>('.md-fence-suggest [role="option"]')];
 const activeOption = (): HTMLElement | null => document.body.querySelector<HTMLElement>('.md-fence-suggest [role="option"].is-active');
-const topBlock = (view: EditorView) => view.state.doc.firstChild!;
+const topBlock = (view: EditorView) => required(view.state.doc.firstChild);
 
 describe('围栏代码块行内语言预选', () => {
   it('输入 ```shell 弹出候选并默认预选 bash，按 Enter 直接生成 bash 代码块且可一步撤销', () => {
     const view = createEditor();
     type(view, '```shell');
     expect(menu()).not.toBeNull();
-    expect(menu()!.hidden).toBe(false);
+    expect(required(menu()).hidden).toBe(false);
     expect(activeOption()?.querySelector('.md-code-lang-option-id')?.textContent).toBe('bash');
 
     expect(pressKey(view, 'Enter')).toBe(true);
@@ -90,12 +91,12 @@ describe('围栏代码块行内语言预选', () => {
     const picked = createEditor();
     type(picked, '```');
     expect(pressKey(picked, 'ArrowDown')).toBe(true);
-    const firstId = activeOption()!.querySelector('.md-code-lang-option-id')!.textContent!;
+    const firstId = required(required(required(activeOption()).querySelector('.md-code-lang-option-id')).textContent);
     expect(pressKey(picked, 'ArrowDown')).toBe(true);
-    const secondId = activeOption()!.querySelector('.md-code-lang-option-id')!.textContent!;
+    const secondId = required(required(required(activeOption()).querySelector('.md-code-lang-option-id')).textContent);
     expect(secondId).not.toBe(firstId);
     expect(pressKey(picked, 'ArrowUp')).toBe(true);
-    expect(activeOption()!.querySelector('.md-code-lang-option-id')!.textContent).toBe(firstId);
+    expect(required(required(activeOption()).querySelector('.md-code-lang-option-id')).textContent).toBe(firstId);
     expect(pressKey(picked, 'Enter')).toBe(true);
     expect(topBlock(picked).type).toBe(schema.nodes.code_block);
     expect(topBlock(picked).attrs.lang).toBe(firstId);
@@ -106,8 +107,8 @@ describe('围栏代码块行内语言预选', () => {
     type(view, '```py');
     const pythonOption = options().find(el => el.querySelector('.md-code-lang-option-id')?.textContent === 'python');
     expect(pythonOption).toBeDefined();
-    pythonOption!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-    pythonOption!.click();
+    required(pythonOption).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    required(pythonOption).click();
     expect(topBlock(view).type).toBe(schema.nodes.code_block);
     expect(topBlock(view).attrs.lang).toBe('python');
     expect(menu()).toBeNull();
@@ -131,7 +132,7 @@ describe('围栏代码块行内语言预选', () => {
     type(view, '```mydsl');
     expect(menu()).not.toBeNull();
     expect(options()).toHaveLength(0);
-    expect(menu()!.querySelector('.md-code-lang-hint')).not.toBeNull();
+    expect(required(menu()).querySelector('.md-code-lang-hint')).not.toBeNull();
     expect(pressKey(view, 'Enter')).toBe(true);
     expect(topBlock(view).type).toBe(schema.nodes.code_block);
     expect(topBlock(view).attrs.lang).toBe('mydsl');

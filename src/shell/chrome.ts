@@ -6,5 +6,6 @@ export * from './icons';
 export * from './action-model';
 export * from './titlebar';
 export * from './menubar-toolbar';
-export * from './palette-theme';
+export * from './theme-tokens';
+export type { PaletteFileItem, PaletteFileSource } from './palette-theme';
 export * from './dialogs';

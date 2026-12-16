@@ -123,7 +123,7 @@ describe('F001-04 草稿另存后关联文件', () => {
     shell.saveDialog.mockResolvedValueOnce(outcome === 'cancel' ? null : 'C:\\saved.txt');
     if (outcome === 'failure') vi.mocked(textSave).mockRejectedValueOnce(new Error('disk full'));
     await shell.edit.save(); await settle();
-    expect(tabNames()).toEqual(outcome === 'success' ? ['saved.txt'] : previous);
+    await vi.waitFor(() => expect(tabNames()).toEqual(outcome === 'success' ? ['saved.txt'] : previous));
     if (outcome === 'success') {
       expect(recoveryDiscard).toHaveBeenCalledWith([expect.stringMatching(/^draft:\/\//)]);
       await shell.edit.save(); await settle();
@@ -263,7 +263,7 @@ describe('标签键盘导航', () => {
     await settle();
     expect(shell.store.tabs).toHaveLength(3);
     expect(shell.store.activeIndex).toBe(2);
-    const tabAt = (index: number) => document.querySelectorAll<HTMLElement>('.tab')[index]!;
+    const tabAt = (index: number) => document.querySelectorAll<HTMLElement>('.tab')[index];
     const press = async (index: number, key: string) => {
       tabAt(index).focus();
       tabAt(index).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));

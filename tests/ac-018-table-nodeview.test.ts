@@ -4,6 +4,7 @@
 //   格内单段落（Enter/Tab 走下一格，末格加行并入同一事务；块规则与块快捷键在格内禁用）；
 //   零位移悬浮工具条（对齐/行列增删/删表，按下不夺焦）；TSV/表格粘贴单事务；
 //   与正文共享同一 history；每次操作后 writer 都能写盘（Markdown 表格 = 矩形、单段落、无跨格）。
+import { required } from './required';
 import { afterEach, describe, expect, it } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
@@ -19,7 +20,7 @@ import { t } from '../src/common/i18n';
 const MARKDOWN = '段落\n\n| 名称 | 数量 |\n| --- | ---: |\n| 甲 | 1 |\n| 乙 | 2 |\n\n尾段';
 const views: EditorView[] = [];
 afterEach(() => {
-  views.splice(0).forEach(view => view.destroy());
+  views.splice(0).forEach(view => { view.destroy(); });
   document.body.replaceChildren();
 });
 
@@ -76,7 +77,7 @@ const cellOf = (view: EditorView) => {
 function tableOf(doc: EditorView['state']['doc']) { return [...doc.children].find(node => node.type.name === 'table') ?? null; }
 const write = (view: EditorView): string => writeMarkdown(view.state.doc);
 const toolbar = (): HTMLElement | null => document.querySelector('.md-table-toolbar');
-const button = (label: string): HTMLButtonElement => [...document.querySelectorAll<HTMLButtonElement>('.md-table-btn')].find(b => b.textContent === label)!;
+const button = (label: string): HTMLButtonElement => required([...document.querySelectorAll<HTMLButtonElement>('.md-table-btn')].find(b => b.textContent === label));
 
 describe('单元格导航与单段落约束', () => {
   it('Tab 逐格前进（行尾转到下一行首格），Shift-Tab 后退；Enter 在格内 = 下一格，不产生第二个段落', () => {
@@ -92,7 +93,7 @@ describe('单元格导航与单段落约束', () => {
     key(view, 'Enter');
     expect(cellOf(view)).toMatchObject({ rowIndex: 1, colIndex: 0 });
     // Enter 没有拆出第二段落
-    const table = tableOf(view.state.doc)!;
+    const table = required(tableOf(view.state.doc));
     table.descendants(node => {
       if (node.type.name === 'table_cell' || node.type.name === 'table_header') expect(node.childCount, 'cell paragraphs').toBe(1);
     });
@@ -104,14 +105,14 @@ describe('单元格导航与单段落约束', () => {
     const view = mount();
     intoCell(view, 2, 1); // 最后一行最后一列
     key(view, 'Tab');
-    const where = cellOf(view)!;
+    const where = required(cellOf(view));
     expect(where.rowIndex).toBe(3);
     expect(where.colIndex).toBe(1);
-    expect(tableOf(view.state.doc)!.childCount).toBe(4);
+    expect(required(tableOf(view.state.doc)).childCount).toBe(4);
     expect(where.cell.type.name).toBe('table_cell');
     expect(undoDepth(view.state)).toBe(1);
     undo(view.state, view.dispatch);
-    expect(tableOf(view.state.doc)!.childCount).toBe(3);
+    expect(required(tableOf(view.state.doc)).childCount).toBe(3);
     expect(write(view)).toBe(MARKDOWN);
     // Enter 同口径
     intoCell(view, 2, 1);
@@ -126,7 +127,7 @@ describe('单元格导航与单段落约束', () => {
     view.dispatch(view.state.tr.insertText('粗', from).addMark(from, from + 1, schema.marks.strong.create()));
     key(view, 'Shift-Enter'); // Shift+Enter：硬换行（格内不拆段落）
     view.dispatch(view.state.tr.insertText('第二行', view.state.selection.from));
-    const cell = cellOf(view)!.cell;
+    const cell = required(cellOf(view)).cell;
     expect(cell.childCount).toBe(1);
     expect(cell.firstChild?.type.name).toBe('paragraph');
     expect(cell.firstChild?.childCount).toBe(3); // 文本 / 硬换行 / 文本
@@ -136,7 +137,7 @@ describe('单元格导航与单段落约束', () => {
     intoCell(view, 1, 1);
     type('#');
     type(' ');
-    expect(cellOf(view)!.cell.firstChild?.type.name).toBe('paragraph');
+    expect(required(cellOf(view)).cell.firstChild?.type.name).toBe('paragraph');
     expect(write(view)).toContain('| 1 |'); // 输入规则被格内守卫拒绝，原有单元格保持可写盘
     // 块快捷键：Mod-1 被吞掉
     const before = view.state.doc;
@@ -171,7 +172,7 @@ describe('悬浮工具条（零位移）', () => {
     expect(toolbar()?.hidden).toBe(false);
     expect(toolbar()?.parentElement?.classList.contains('md-pm-scroll')).toBe(true);
     expect(view.dom.contains(toolbar())).toBe(false); // 不在编辑器内容里
-    expect(toolbar()?.style.position || getComputedStyle(toolbar()!).position).toBeTruthy();
+    expect(toolbar()?.style.position || getComputedStyle(required(toolbar())).position).toBeTruthy();
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)));
     expect(toolbar()?.hidden).toBe(true);
     const readonly = mount(MARKDOWN, false);
@@ -193,17 +194,17 @@ describe('悬浮工具条（零位移）', () => {
     expect(pressed.defaultPrevented).toBe(true); // 不夺焦：选区保持在当前格
     expect(cellOf(view)).toMatchObject({ rowIndex: 0, colIndex: 0 });
     button('↓ 行').click();
-    expect(tableOf(view.state.doc)!.childCount).toBe(4);
+    expect(required(tableOf(view.state.doc)).childCount).toBe(4);
     expect(undoDepth(view.state)).toBe(4); // 两次对齐 + 右对齐 + 加行，各自独立事务
     button('删行').click();
-    expect(tableOf(view.state.doc)!.childCount).toBe(3);
+    expect(required(tableOf(view.state.doc)).childCount).toBe(3);
     button('列 →').click();
-    expect(tableOf(view.state.doc)!.child(1).childCount).toBe(3);
+    expect(required(tableOf(view.state.doc)).child(1).childCount).toBe(3);
     button('← 列').click();
-    expect(tableOf(view.state.doc)!.child(1).childCount).toBe(4);
+    expect(required(tableOf(view.state.doc)).child(1).childCount).toBe(4);
     button('删列').click();
     button('删列').click();
-    expect(tableOf(view.state.doc)!.child(1).childCount).toBe(2);
+    expect(required(tableOf(view.state.doc)).child(1).childCount).toBe(2);
     expect(() => write(view)).not.toThrow();
     button('删表').click();
     expect(tableOf(view.state.doc)).toBeNull();
@@ -217,7 +218,7 @@ describe('悬浮工具条（零位移）', () => {
     const view = mount();
     intoCell(view, 1, 0);
     // 构造覆盖 (1,0)-(1,1) 的单元格选区
-    const table = tableOf(view.state.doc)!;
+    const table = required(tableOf(view.state.doc));
     let start = 0;
     for (const child of view.state.doc.children) { if (child === table) break; start += child.nodeSize; }
     const rowStart = start + 1 + table.child(0).nodeSize;
@@ -226,7 +227,7 @@ describe('悬浮工具条（零位移）', () => {
     view.dispatch(view.state.tr.setSelection(CellSelection.create(view.state.doc, firstCell, lastCell)));
     expect(view.state.selection).toBeInstanceOf(CellSelection);
     button('删行').click();
-    expect(tableOf(view.state.doc)!.childCount).toBe(2);
+    expect(required(tableOf(view.state.doc)).childCount).toBe(2);
     expect(() => write(view)).not.toThrow();
   });
 });
@@ -236,7 +237,7 @@ describe('TSV / 表格粘贴（单事务）', () => {
     const view = mount();
     intoCell(view, 2, 0); // 末行首格：从光标格起填充，行不够自动追加（通用表格粘贴语义）
     expect(pasteTsvIntoTable(view, '丙\t3\n丁\t4')).toBe(true);
-    const table = tableOf(view.state.doc)!;
+    const table = required(tableOf(view.state.doc));
     expect(table.childCount).toBe(4);
     expect(table.child(2).textContent).toBe('丙3');
     expect(table.child(3).textContent).toBe('丁4');
@@ -256,7 +257,7 @@ describe('TSV / 表格粘贴（单事务）', () => {
     const event = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(event, 'clipboardData', { value: { types: ['text/html', 'text/plain'], files: [], getData: (type: string) => type === 'text/html' ? '<table><tr><td>戊</td><td>5</td></tr><tr><td>己</td><td>6</td></tr></table>' : '戊\t5\n己\t6' } });
     view.dom.dispatchEvent(event);
-    const table = tableOf(view.state.doc)!;
+    const table = required(tableOf(view.state.doc));
     expect(table.childCount).toBe(4); // 与 TSV 同语义：从光标格起填充，行不够自动追加
     let nested = 0;
     table.descendants(node => { if (node.type.name === 'table') nested++; });
@@ -268,7 +269,7 @@ describe('TSV / 表格粘贴（单事务）', () => {
     const blockish = new Event('paste', { bubbles: true, cancelable: true });
     Object.defineProperty(blockish, 'clipboardData', { value: { types: ['text/html', 'text/plain'], files: [], getData: (type: string) => type === 'text/html' ? '<p>一</p><p><b>二</b></p>' : '一\n二' } });
     view.dom.dispatchEvent(blockish);
-    const cell = cellOf(view)!.cell;
+    const cell = required(cellOf(view)).cell;
     expect(cell.childCount).toBe(1); // 仍是单段落（writer 可写盘）
     expect(cell.firstChild?.childCount).toBeGreaterThanOrEqual(1); // 粘贴时以安全单段落落地（必要时由 schema 合并）
     expect(cell.textContent).toBe('一二1'); // PM 从光标所在位置粘贴；该格光标位于原文本前
@@ -278,7 +279,7 @@ describe('TSV / 表格粘贴（单事务）', () => {
 
   it('tableSliceToTsv：表格切片 → TSV（格内文本去制表/换行）；非表格切片返回 null', () => {
     const doc = parseMarkdown('| a | b |\n| --- | --- |\n| c\td | e |');
-    const table = tableOf(doc)!;
+    const table = required(tableOf(doc));
     const slice = table.slice(0);
     expect(tableSliceToTsv(slice as unknown as Parameters<typeof tableSliceToTsv>[0])).toBe('a\tb\nc d\te');
     const paragraph = doc.firstChild ? null : null;
@@ -306,9 +307,9 @@ describe('往返：编辑后的表格仍可写盘且再解析语义等价', () =
     button('列 →').click();
     const text = write(view);
     expect(() => parseMarkdown(text)).not.toThrow();
-    const reparsed = tableOf(parseMarkdown(text))!;
-    expect(reparsed.childCount).toBe(tableOf(view.state.doc)!.childCount);
-    expect(reparsed.child(1).childCount).toBe(tableOf(view.state.doc)!.child(1).childCount);
+    const reparsed = required(tableOf(parseMarkdown(text)));
+    expect(reparsed.childCount).toBe(required(tableOf(view.state.doc)).childCount);
+    expect(reparsed.child(1).childCount).toBe(required(tableOf(view.state.doc)).child(1).childCount);
     expect(t('md.table.deleteTable')).toBe('删表');
   });
 });
@@ -323,13 +324,13 @@ describe('表格边界与粘贴预算（承接旧 ac-007-table-boundary / ac-007
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, $end.start())));
     view.dispatch(view.state.tr.insertText('表外文字').setMeta('userEvent', 'input.type'));
     expect(JSON.stringify(write(view))).toBe(JSON.stringify('| 甲 | 乙 |\n| --- | --- |\n| 1 | 2 |\n\n表外文字'));
-    expect(tableOf(view.state.doc)!.childCount).toBe(2);
+    expect(required(tableOf(view.state.doc)).childCount).toBe(2);
     view.dispatch(view.state.tr.insertText('第一行\n第二行').setMeta('userEvent', 'input.paste'));
     expect(write(view)).toContain('表外文字第一行\n第二行'); // 软换行仍在表外段落，不产生新表格行
-    expect(tableOf(view.state.doc)!.childCount).toBe(2);
+    expect(required(tableOf(view.state.doc)).childCount).toBe(2);
     // 连续输入按 PM 历史成组（ac-018-writing-matrix 锁分步语义）：这里只核对逐步撤销到底后表格不变
     for (let depth = undoDepth(view.state); depth > 0; depth--) undo(view as unknown as EditorState);
-    expect(tableOf(view.state.doc)!.childCount).toBe(2);
+    expect(required(tableOf(view.state.doc)).childCount).toBe(2);
     expect(view.state.doc.lastChild?.type.name).toBe('paragraph');
   });
 
@@ -344,7 +345,7 @@ describe('表格边界与粘贴预算（承接旧 ac-007-table-boundary / ac-007
     expect(bytes).toBeLessThanOrEqual(TABLE_PASTE_LIMIT);
     const kept = text.replace(/\n$/, '').split('\n'); // 截断点落在整行边界：最后一行以换行收尾，没有半行
     expect(kept.length).toBeLessThan(rows.length);
-    kept.forEach((row, index) => expect(row).toBe(`${'中'.repeat(1000)}😀\t${index}`)); // 行完整
+    kept.forEach((row, index) => { expect(row).toBe(`${'中'.repeat(1000)}😀\t${index}`); }); // 行完整
     expect(text.isWellFormed()).toBe(true);
   });
 
@@ -354,7 +355,7 @@ describe('表格边界与粘贴预算（承接旧 ac-007-table-boundary / ac-007
     const rows: string[] = [];
     for (let i = 0; i < 400; i++) rows.push(`${'中'.repeat(1000)}\t${i}`);
     expect(pasteTsvIntoTable(view, rows.join('\n'))).toBe(true);
-    const table = tableOf(view.state.doc)!;
+    const table = required(tableOf(view.state.doc));
     expect(table.childCount).toBeLessThan(rows.length + 1); // 被截断
     expect(table.childCount).toBeGreaterThan(2);
     expect(undoDepth(view.state)).toBe(1);

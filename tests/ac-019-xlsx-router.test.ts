@@ -4,8 +4,8 @@ import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 // jsdom 环境里 import.meta.url 不是 file: 协议，按仓库根目录解析。
-const router = readFileSync(path.resolve('src/shell/view-router.ts'), 'utf8');
-const actions = readFileSync(path.resolve('src/shell/action-registry.ts'), 'utf8');
+const router = readFileSync(path.resolve('src/shell/adapters/compare-table-adapters.ts'), 'utf8');
+const actions = readFileSync(path.resolve('src/shell/actions/toolbar-actions.ts'), 'utf8');
 
 // Word 富预览替身：是否就绪由用例控制，缩放调用记录在替身上。
 const rich = vi.hoisted(() => ({ fitToWindow: vi.fn(), ready: false }));
@@ -21,7 +21,7 @@ vi.mock('../src/docx-rich/view', () => ({
     destroy(): void { this.host.remove(); }
   },
 }));
-import { shell, settle, startShell } from './shell-behavior-harness';
+import { shell, startShell } from './shell-behavior-harness';
 import { openFile } from '../src/common/ipc';
 import { t } from '../src/common/i18n';
 
@@ -51,8 +51,7 @@ describe('007 工作簿路由', () => {
     await startShell();
     vi.mocked(openFile).mockImplementation(async path => ({ path, len: 10, modifiedMs: 100, route: 'rich' as const, language: 'Docx', readonly: false, binary: false }));
     shell.cli(['C:\\doc.docx']);
-    await settle();
-    expect(shell.actions.isEnabled('tbdocx.fit')).toBe(true);
+    await vi.waitFor(() => expect(shell.actions.isEnabled('tbdocx.fit')).toBe(true));
     expect(shell.actions.run('tbdocx.fit')).toBe(true);
     expect(rich.fitToWindow).not.toHaveBeenCalled();
     expect(shell.flash).toHaveBeenLastCalledWith(t('action.notReady'));

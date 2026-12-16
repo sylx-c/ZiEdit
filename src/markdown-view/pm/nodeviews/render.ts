@@ -4,22 +4,47 @@
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { NodeSelection, Plugin } from 'prosemirror-state';
 import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
-import {
-  applyRenderHtml,
-  cachedRender,
-  createRenderContext,
-  rememberedRenderHeight,
-  rememberRenderHeight,
-  requestRender,
-  type RenderContext,
-  type RenderResult,
-} from '../../render-service';
+import type { RenderContext, RenderResult } from '../../render-service';
 import type { RenderBlock } from '../../render-model';
 import { batchDomWrite } from '../dom-batch';
 import { blockPresented } from '../window/delivery-guard';
 import { isWholeDocumentPresentation } from '../window/window-plugin';
 import { userScrolledRecently } from '../../../common/user-scroll';
 import { renderErrorText, t } from '../../../common/i18n';
+
+type RenderServiceModule = typeof import('../../render-service');
+let renderServiceMod: RenderServiceModule | null = null;
+let renderServiceLoading: Promise<RenderServiceModule> | null = null;
+let deferredMathWorkerEnabled: boolean | undefined;
+
+/** 返回已加载的渲染服务模块；常规不含公式/图表的文档永不触发加载，返回 null。 */
+export function loadedRenderService(): RenderServiceModule | null {
+  return renderServiceMod;
+}
+
+/** 首次挂载公式或图表 NodeView 时按需加载 render-service，失败后清空缓存以允许重试。 */
+export function ensureRenderService(): Promise<RenderServiceModule> {
+  if (renderServiceMod) return Promise.resolve(renderServiceMod);
+  if (!renderServiceLoading) {
+    renderServiceLoading = import('../../render-service')
+      .then(mod => {
+        renderServiceMod = mod;
+        if (deferredMathWorkerEnabled !== undefined) mod.setMathWorkerEnabled(deferredMathWorkerEnabled);
+        return mod;
+      })
+      .catch(error => {
+        renderServiceLoading = null;
+        throw error;
+      });
+  }
+  return renderServiceLoading;
+}
+
+/** 记录或立即同步公式 Worker 开关，避免在未加载 render-service 时提前拉包。 */
+export function setDeferredMathWorkerEnabled(enabled: boolean): void {
+  deferredMathWorkerEnabled = enabled;
+  renderServiceMod?.setMathWorkerEnabled(enabled);
+}
 
 export type RenderNodeKind = 'math_block' | 'math_inline' | 'mermaid_block';
 
@@ -52,7 +77,7 @@ const defaultDark = (): boolean => document.documentElement.dataset.tone === 'da
  * 整篇 `\newcommand` / `\label` / `\ref` 与跨块编号失效；文档一变即换新 doc 对象，WeakMap 自然失效。
  */
 const documentContexts = new WeakMap<ProseMirrorNode, RenderContext>();
-function documentRenderContext(view: EditorView): RenderContext {
+function documentRenderContext(view: EditorView, service: RenderServiceModule): RenderContext {
   const doc = view.state.doc;
   const cached = documentContexts.get(doc);
   if (cached) return cached;
@@ -62,7 +87,7 @@ function documentRenderContext(view: EditorView): RenderContext {
     if (name === 'math_block' || name === 'math_inline' || name === 'mermaid_block') blocks.push(blockFor(node, position));
     return true;
   });
-  const context = createRenderContext(blocks);
+  const context = service.createRenderContext(blocks);
   documentContexts.set(doc, context);
   return context;
 }
@@ -151,7 +176,7 @@ export class RenderNodeView implements NodeView {
   /** 行内公式的浮动编辑卡；块级节点没有。 */
   private readonly card: HTMLElement | null;
   private readonly listeners = new AbortController();
-  private readonly renderFn: NonNullable<RenderNodeViewOptions['render']>;
+  private readonly renderFn: RenderNodeViewOptions['render'];
   private readonly kind: RenderNodeKind;
   private readonly isDark: NonNullable<RenderNodeViewOptions['isDark']>;
   private readonly themeObserver?: MutationObserver;
@@ -185,7 +210,7 @@ export class RenderNodeView implements NodeView {
     if (!kind) throw new Error(`Unsupported render node: ${node.type.name}`);
     this.kind = kind;
     liveRenderViews.add(this);
-    this.renderFn = options.render ?? requestRender;
+    this.renderFn = options.render;
     this.isDark = options.isDark ?? defaultDark;
     const document = view.dom.ownerDocument;
     const inline = kind === 'math_inline';
@@ -280,7 +305,7 @@ export class RenderNodeView implements NodeView {
 
   /** 加载态的源码占位与预留高度（滚动锚，承接旧阅读面「停稳不弹」）：同一内容上次成图的高度优先——切标签 /
    *  切形态重挂时公式与图表不再先塌后弹，下方阅读位置不跳；首次渲染按源码行数估计（1 行 ≈ 一条行式）。 */
-  private hold(block: RenderBlock, context: RenderContext, state: 'pending' | 'loading'): HTMLElement | null {
+  private hold(block: RenderBlock, context: RenderContext | null, state: 'pending' | 'loading'): HTMLElement | null {
     this.preview.dataset.renderState = state;
     // 编辑态而预览区里已是成图：下一次结果到达之前留着它（不退回源码占位），出错也只在提示条里报告
     if (state === 'loading' && this.editing && this.shown) return null;
@@ -288,7 +313,7 @@ export class RenderNodeView implements NodeView {
     const source = this.view.dom.ownerDocument.createElement('code');
     source.textContent = block.source;
     this.preview.replaceChildren(source);
-    const remembered = rememberedRenderHeight(block, context);
+    const remembered = context && renderServiceMod ? renderServiceMod.rememberedRenderHeight(block, context) : 0;
     this.preview.style.minHeight = remembered ? `${remembered}px` : block.display ? `${Math.max(1, block.source.split('\n').length) * 1.6}em` : '';
     return source;
   }
@@ -320,18 +345,39 @@ export class RenderNodeView implements NodeView {
   private scheduleRender(): void {
     if (this.destroyed) return;
     const block = blockFor(this.node, this.currentPosition() ?? 0);
-    const context = documentRenderContext(this.view);
-    if (cachedRender(block, context, this.dark()) && !isWholeDocumentPresentation(this.view)) { this.render(); return; }
-    ++this.renderGeneration; // 此前在途的结果作废
-    this.hold(block, context, 'pending');
+    const service = renderServiceMod;
+    if (service) {
+      const context = documentRenderContext(this.view, service);
+      if (service.cachedRender(block, context, this.dark()) && !isWholeDocumentPresentation(this.view)) { this.render(); return; }
+      ++this.renderGeneration; // 此前在途的结果作废
+      this.hold(block, context, 'pending');
+    } else {
+      ++this.renderGeneration;
+      this.hold(block, null, 'pending');
+    }
     if (!observeForRender(this.dom, () => this.render())) this.render();
   }
 
   private render(): void {
     if (this.destroyed) return;
+    const service = renderServiceMod;
+    if (!service) {
+      const generation = ++this.renderGeneration;
+      const block = blockFor(this.node, this.currentPosition() ?? 0);
+      this.hold(block, null, 'loading');
+      void ensureRenderService().then(() => {
+        if (!this.destroyed && generation === this.renderGeneration) this.render();
+      }, (error: unknown) => {
+        if (!this.destroyed && generation === this.renderGeneration) {
+          const kind = block.kind === 'math' ? 'math' : 'diagram';
+          this.presentError(renderErrorText(kind, error instanceof Error ? error.message : String(error)));
+        }
+      });
+      return;
+    }
     const position = this.currentPosition() ?? 0;
     const block = blockFor(this.node, position);
-    const context = documentRenderContext(this.view);
+    const context = documentRenderContext(this.view, service);
     const diagram = this.node.type.name === 'mermaid_block';
     // 图表在主线程排版、一张要上百毫秒：输入法组合期间不开始（正文里组字看 view.composing，源码编辑器里组字看节点自己记的），等组合结束（内核空闲）再排
     if (diagram && (this.view.composing || this.sourceComposing)) {
@@ -339,13 +385,7 @@ export class RenderNodeView implements NodeView {
       this.composingTimer = setTimeout(() => this.render(), 120);
       return;
     }
-    // 读者正在滚动（滚轮、触摸、导航键、拖滚动条）时也让路：两笔滚轮之间输入队列是空的，「没有待处理输入」挡不住它趁隙开排，
-    // 紧随其后的那一笔滚动提交被拖慢一百多毫秒（mermaid-100k 实测：两张图趁隙开排，其后两笔 143 / 118ms，其余都在帧节律基线）。
-    // 没出图的保持源码占位并预留高度，停手 200ms 后再排，停手后在观察窗内出齐。正在编辑源码时照旧实时预览。
-    // 只让需要排版的：已有缓存的成图是同步直出，没有主线程开销，照旧立即呈现——缓存路径不经过 pending 占位、没有预留高度，
-    // 让路的话滚动中回到一张出过图的图表时它会先塌成空节点，视口顶之上的内容瞬间矮掉约 1px，滚动位置被补偿带到底部
-    //（真机 mermaid-100k：上滚途中 scrollTop 2240 → 16.8）。
-    if (diagram && !this.editing && this.scrolledRecently() && !cachedRender(block, context, this.dark())) {
+    if (diagram && !this.editing && this.scrolledRecently() && !service.cachedRender(block, context, this.dark())) {
       clearTimeout(this.quietTimer);
       this.quietTimer = setTimeout(() => this.render(), QUIET_POLL_MS);
       return;
@@ -369,19 +409,20 @@ export class RenderNodeView implements NodeView {
       // 若源码框在渲染途中已关掉，此刻不是编辑态：错误落到预览区，不能留一张过期的成图
       this.presentError(message);
     };
-    void this.renderFn(block, context, this.dark()).then(result => settle(() => {
+    const renderCall = this.renderFn ?? service.requestRender;
+    void renderCall(block, context, this.dark()).then(result => settle(() => {
       if (result.error !== undefined) fail(renderErrorText(kind, result.error));
       else {
         this.failed = false;
         this.failure = null;
         this.shown = true;
         this.hideIssue();
-        applyRenderHtml(this.preview, block, result.html);
+        service.applyRenderHtml(this.preview, block, result.html);
       }
       this.preview.dataset.renderDone = '1';
       this.preview.style.minHeight = '';
       const height = this.preview.getBoundingClientRect().height;
-      if (result.error === undefined && height > 0) rememberRenderHeight(block, context, height);
+      if (result.error === undefined && height > 0) service.rememberRenderHeight(block, context, height);
     }), (error: unknown) => settle(() => {
       fail(renderErrorText(kind, error instanceof Error ? error.message : String(error)));
       this.preview.dataset.renderDone = '1';
@@ -400,7 +441,7 @@ export class RenderNodeView implements NodeView {
   refreshForDocChange(): void {
     if (this.destroyed || this.editing) return;
     const block = blockFor(this.node, this.currentPosition() ?? 0);
-    if (this.makeSignature(block, documentRenderContext(this.view)) === this.signature) return;
+    if (renderServiceMod && this.makeSignature(block, documentRenderContext(this.view, renderServiceMod)) === this.signature) return;
     // 仍在等视口的保持 pending 占位（重新走惰性门），已出图 / 加载中的按新摘要立即重排
     if (this.preview.dataset.renderState === 'pending') this.scheduleRender(); else this.render();
   }

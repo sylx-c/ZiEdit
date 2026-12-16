@@ -4,7 +4,7 @@
 // 位置由环境变量 ZIEDIT_WORK_DIR 指定；没有设置时是仓库根下的 .ziedit-work/（已在 .gitignore 里，
 // 推送防线也会拦它）。各脚本接受显式的路径参数时一律以参数为准。默认位置之所以留在仓库之内：
 // 清单里记录的路径都相对于仓库根，放在仓库之外会把本机的用户名等路径信息带进公开发布的清单。
-import os from 'node:os';
+
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 

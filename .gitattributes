@@ -3,9 +3,19 @@
 # 任何 CRLF/LF 规范化都会使 CI 与本地的门禁结果漂移。提交前保持文件原样。
 * -text
 
-# 第三方随包渲染器、许可文本与开源合规对应源码不计入项目自研语言统计（GitHub Linguist）；
-# 官网按文档类归类。
-public/renderers/** linguist-vendored
-public/third-party-licenses/** linguist-vendored
+# 第三方随包资产与开源合规对应源码归类为 vendored（不计入语言条）
+public/** linguist-vendored
 compliance/** linguist-vendored
+
+# 官网与公开文档归类为文档（不计入语言条，PR diff 正常展开）
 website/** linguist-documentation
+docs/** linguist-documentation
+
+# 工程脚本、测试、构建配置、HTML 入口与样式表不计入 GitHub 语言条，同时保留 PR diff 展开
+scripts/** linguist-detectable=false
+tests/** linguist-detectable=false
+tools/** linguist-detectable=false
+**/*.test.ts linguist-detectable=false
+index.html linguist-detectable=false
+vite.config.ts linguist-detectable=false
+src/**/*.css linguist-detectable=false

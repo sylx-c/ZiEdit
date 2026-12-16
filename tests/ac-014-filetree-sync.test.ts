@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 文件树可靠性与目录变更实时同步：幽灵过滤词、共享加载、五类可见空态、
 // 定向增量刷新、自动跟随单层定位、监听集合声明与两页签换向。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../src/common/i18n';
 import { FileTree } from '../src/file-tree/tree';
@@ -57,8 +58,10 @@ const settle = async (): Promise<void> => {
 
 let disposers: Array<() => void> = [];
 
-function makeHost(overrides: Partial<SidebarHostCtx> = {}): {
-  host: ReturnType<typeof createSidebarHost>; ctx: SidebarHostCtx & Record<string, any>; sidebarEl: HTMLElement;
+type HostOverrides = Partial<Pick<SidebarHostCtx['state'], 'activeTab' | 'localRoot'>
+  & Pick<SidebarHostCtx['chrome'], 'upRootMode' | 'upTreeRoot'>>;
+function makeHost(overrides: HostOverrides = {}): {
+  host: ReturnType<typeof createSidebarHost>; ctx: SidebarHostCtx; sidebarEl: HTMLElement;
 } {
   const sidebarEl = document.createElement('div');
   sidebarEl.className = 'sidebar';
@@ -68,35 +71,36 @@ function makeHost(overrides: Partial<SidebarHostCtx> = {}): {
   document.body.appendChild(resize);
   const ctx = {
     OUTLINE_LANGS: new Set<string>(),
-    EditView: class {},
-    TextView: class {},
-    activeTab: () => null,
-    currentEncoding: async () => 'UTF-8',
-    currentMarkdown: undefined,
-    currentView: null,
     ensurePanels: async () => ({}),
-    explicitRoot: false,
-    localRoot: null,
-    menu: () => document.createElement('div'),
-    modeOf: () => 'view',
-    openPath: vi.fn(async () => undefined),
-    recentMenuCache: [],
     reg: { run: vi.fn() },
-    registerRecentActions: () => {},
-    settings: { fileTreeShowAll: false },
-    sidebarCtl: undefined,
-    sidebarEl,
-    sidebarVisible: true,
-    store: { tabs: [] },
-    tree: null,
-    treeBlankMenu: () => {},
-    treeDirMenu: () => {},
-    treeMenu: () => {},
-    promptCreate: () => {},
-    upRootMode: () => 'none',
-    upTreeRoot: () => {},
-    ...overrides,
-  } as unknown as SidebarHostCtx & Record<string, any>;
+    docs: { currentEncoding: async () => 'UTF-8', openPath: vi.fn(async () => undefined) },
+    state: {
+      activeTab: overrides.activeTab ?? (() => null),
+      currentMarkdown: undefined,
+      currentView: null,
+      explicitRoot: false,
+      localRoot: overrides.localRoot ?? null,
+      modeOf: () => 'view',
+      settings: { fileTreeShowAll: false },
+      saveSettings: vi.fn(),
+      store: { tabs: [] },
+    },
+    chrome: {
+      menu: () => document.createElement('div'),
+      recentMenuCache: [],
+      registerRecentActions: () => {},
+      sidebarCtl: undefined,
+      sidebarEl,
+      sidebarVisible: true,
+      tree: null,
+      treeBlankMenu: () => {},
+      treeDirMenu: () => {},
+      treeMenu: () => {},
+      promptCreate: () => {},
+      upRootMode: overrides.upRootMode ?? (() => 'none'),
+      upTreeRoot: overrides.upTreeRoot ?? (() => {}),
+    },
+  } as unknown as SidebarHostCtx;
   const host = createSidebarHost(ctx);
   host.mountSidebar();
   disposers.push(() => host.dispose());
@@ -133,7 +137,7 @@ describe('文件树：幽灵过滤词与路径直达', () => {
     document.body.appendChild(host);
     const tree = new FileTree(host, [{ label: 'desk', path: 'E:\\desk' }], { onOpenFile: () => {} }, { expandRoots: true });
     await tree.render();
-    const input = host.querySelector('input')!;
+    const input = required(host.querySelector('input'));
     input.value = 'zzz';
     input.dispatchEvent(new Event('input'));
     expect(host.querySelector('.tr-empty')?.textContent).toContain(t('tree.filterNone'));
@@ -150,7 +154,7 @@ describe('文件树：幽灵过滤词与路径直达', () => {
     document.body.appendChild(host);
     const tree = new FileTree(host, [{ label: 'ws', path: 'E:\\ws' }], { onOpenFile: () => {} }, { expandRoots: true });
     await tree.render();
-    const input = host.querySelector('input')!;
+    const input = required(host.querySelector('input'));
     input.value = 'alpha';
     input.dispatchEvent(new Event('input'));
     await tree.refresh([{ label: 'ws', path: 'E:\\ws' }], { expandRoots: true });
@@ -167,7 +171,7 @@ describe('文件树：幽灵过滤词与路径直达', () => {
     const onNotify = vi.fn();
     const tree = new FileTree(host, [{ label: 'desk', path: 'E:\\desk' }], { onOpenFile: () => {}, onOpenPath, onNotify });
     await tree.render();
-    const input = host.querySelector('input')!;
+    const input = required(host.querySelector('input'));
     input.value = 'E:\\desk\\a.txt';
     input.dispatchEvent(new Event('input'));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -201,7 +205,7 @@ describe('文件树：可见空态', () => {
     document.body.appendChild(host);
     const tree = new FileTree(host, [{ label: 'empty', path: 'E:\\empty' }], { onOpenFile: () => {} });
     await tree.render();
-    const card = host.querySelector('.tr-empty')!;
+    const card = required(host.querySelector('.tr-empty'));
     expect(card.getAttribute('data-reason')).toBe('empty-dir');
     expect(card.textContent).toContain(t('tree.emptyDir'));
     expect(card.querySelector('.tr-empty-btn')).toBeNull();
@@ -214,7 +218,7 @@ describe('文件树：可见空态', () => {
     const onShowAllChange = vi.fn();
     const tree = new FileTree(host, [{ label: 'bin', path: 'E:\\binonly' }], { onOpenFile: () => {}, onShowAllChange });
     await tree.render();
-    const card = host.querySelector('.tr-empty')!;
+    const card = required(host.querySelector('.tr-empty'));
     expect(card.getAttribute('data-reason')).toBe('all-binary');
     expect(card.textContent).toContain(t('tree.allBinary'));
     (card.querySelector('.tr-empty-btn') as HTMLButtonElement).click();
@@ -230,10 +234,10 @@ describe('文件树：可见空态', () => {
     document.body.appendChild(host);
     const tree = new FileTree(host, [{ label: 'ws', path: 'E:\\ws' }], { onOpenFile: () => {} });
     await tree.render();
-    const input = host.querySelector('input')!;
+    const input = required(host.querySelector('input'));
     input.value = 'zzz';
     input.dispatchEvent(new Event('input'));
-    const card = host.querySelector('.tr-empty')!;
+    const card = required(host.querySelector('.tr-empty'));
     expect(card.getAttribute('data-reason')).toBe('filter-no-match');
     expect(card.textContent).toContain(t('tree.filterNone'));
     (card.querySelector('.tr-empty-btn') as HTMLButtonElement).click();
@@ -248,7 +252,7 @@ describe('文件树：可见空态', () => {
     document.body.appendChild(host);
     const tree = new FileTree(host, [{ label: 'locked', path: 'E:\\locked' }], { onOpenFile: () => {} });
     await tree.render();
-    const card = host.querySelector('.tr-empty')!;
+    const card = required(host.querySelector('.tr-empty'));
     expect(card.getAttribute('data-reason')).toBe('access-denied');
     expect(card.textContent).toContain(t('tree.accessDenied'));
     (card.querySelector('.tr-empty-btn') as HTMLButtonElement).click();
@@ -271,9 +275,9 @@ describe('文件树：并发重建与定向增量刷新', () => {
     gate.resolve([entry('a.txt'), entry('sub', true)]);
     await Promise.all([first, second]);
     await settle();
-    const group = host.querySelector('.tr-group')!;
+    const group = required(host.querySelector('.tr-group'));
     expect(group.classList.contains('collapsed')).toBe(false);
-    const children = group.querySelector('.tr-children')!;
+    const children = required(group.querySelector('.tr-children'));
     expect(children.childElementCount).toBeGreaterThan(0);
     expect(rowNamed(host, 'a.txt')).not.toBeNull();
   });
@@ -348,18 +352,18 @@ describe('文件树：并发重建与定向增量刷新', () => {
     await tree.render();
     (rowNamed(host, 'sub') as HTMLElement).click();
     await settle();
-    subLists[0]!([entry('a.txt')]);
+    subLists[0]([entry('a.txt')]);
     await settle();
     expect(rowNamed(host, 'a.txt')).not.toBeNull();
 
     const first = tree.refreshDirs(['E:\\ws\\sub']);
     const second = tree.refreshDirs(['E:\\ws\\sub']);
     await settle();
-    subLists[1]!([entry('a.txt')]); // 先到的旧快照
+    subLists[1]([entry('a.txt')]); // 先到的旧快照
     await first;
     await settle();
     expect(subLists).toHaveLength(3); // 排队的后一次刷新已开始读取
-    subLists[2]!([entry('a.txt'), entry('b.txt')]);
+    subLists[2]([entry('a.txt'), entry('b.txt')]);
     await second;
     await settle();
     expect(rowNamed(host, 'b.txt')).not.toBeNull();
@@ -408,12 +412,12 @@ describe('侧栏宿主：自动跟随、监听集合与目录事件路由', () =
         ? [entry('note.md'), entry('shortcut.lnk', false, true), entry('pics', true)]
         : []);
     const { host, ctx, sidebarEl } = makeHost({
-      activeTab: (() => ({ path: 'E:\\Users\\me\\Desktop\\note.md' })) as SidebarHostCtx['activeTab'],
+      activeTab: (() => ({ path: 'E:\\Users\\me\\Desktop\\note.md' })) as SidebarHostCtx['state']['activeTab'],
       localRoot: 'E:\\Users\\me\\Desktop',
     });
     await host.rebuildTree();
     await settle();
-    expect(ctx.tree).not.toBeNull();
+    expect(ctx.chrome.tree).not.toBeNull();
     expect(sidebarEl.querySelector('.tr-group')?.classList.contains('collapsed')).toBe(true);
     expect(ipc.listDir).not.toHaveBeenCalled();
 
@@ -429,7 +433,7 @@ describe('侧栏宿主：自动跟随、监听集合与目录事件路由', () =
     (sidebarEl.querySelector('.tr-group > .tr') as HTMLElement).click();
     await settle();
     expect(sidebarEl.querySelector('.tr-group')?.classList.contains('collapsed')).toBe(true);
-    ctx.tree!.setActive('E:\\Users\\me\\Desktop\\note.md');
+    required(ctx.chrome.tree).setActive('E:\\Users\\me\\Desktop\\note.md');
     await settle();
     expect(sidebarEl.querySelector('.tr-group')?.classList.contains('collapsed')).toBe(true);
   });
@@ -438,7 +442,7 @@ describe('侧栏宿主：自动跟随、监听集合与目录事件路由', () =
     ipc.listDir.mockImplementation(async (path: string) =>
       path === 'E:\\ws' ? [entry('a.txt'), entry('sub', true)] : path === 'E:\\ws\\sub' ? [entry('s.txt')] : []);
     const { host, ctx, sidebarEl } = makeHost();
-    ctx.localRoot = 'E:\\ws';
+    ctx.state.localRoot = 'E:\\ws';
     await host.rebuildTree();
     await settle();
     expect(ipc.watchDirs).toHaveBeenLastCalledWith(['E:\\ws']);
@@ -449,7 +453,7 @@ describe('侧栏宿主：自动跟随、监听集合与目录事件路由', () =
     await settle();
     expect(ipc.watchDirs).toHaveBeenLastCalledWith(['E:\\ws', 'E:\\ws\\sub']);
 
-    ctx.sidebarVisible = false;
+    ctx.chrome.sidebarVisible = false;
     sidebarEl.style.display = 'none';
     await settle();
     expect(ipc.watchDirs).toHaveBeenLastCalledWith([]);
@@ -463,12 +467,12 @@ describe('侧栏宿主：自动跟随、监听集合与目录事件路由', () =
       return Promise.resolve([]);
     });
     const { host, ctx } = makeHost();
-    ctx.localRoot = 'E:\\old';
-    ctx.explicitRoot = true;
+    ctx.state.localRoot = 'E:\\old';
+    ctx.state.explicitRoot = true;
     const previous = host.rebuildTree();
     await settle();
     host.mountSidebar();
-    ctx.localRoot = 'E:\\new';
+    ctx.state.localRoot = 'E:\\new';
     await host.rebuildTree();
     await settle();
     expect(ipc.watchDirs).toHaveBeenLastCalledWith(['E:\\new']);
@@ -485,13 +489,13 @@ describe('侧栏宿主：自动跟随、监听集合与目录事件路由', () =
     ipc.listDir.mockImplementation(async (path: string) =>
       path === 'E:\\ws' ? [entry('a.txt'), entry('sub', true)] : []);
     const { host, ctx, sidebarEl } = makeHost();
-    ctx.localRoot = 'E:\\ws';
+    ctx.state.localRoot = 'E:\\ws';
     await host.rebuildTree();
     (sidebarEl.querySelector('.tr-group > .tr') as HTMLElement).click();
     await settle();
     await Promise.all([host.rebuildTree(), host.rebuildTree()]);
     await settle();
-    const group = sidebarEl.querySelector('.tr-group')!;
+    const group = required(sidebarEl.querySelector('.tr-group'));
     expect(group.classList.contains('collapsed')).toBe(false);
     expect(group.querySelector('.tr-children')?.childElementCount).toBeGreaterThan(0);
     expect(rowNamed(sidebarEl, 'a.txt')).not.toBeNull();
@@ -502,7 +506,7 @@ describe('侧栏宿主：自动跟随、监听集合与目录事件路由', () =
     ipc.listDir.mockImplementation(async (path: string) =>
       path === 'E:\\many' ? dirs.map(name => entry(name, true)) : []);
     const { host, ctx, sidebarEl } = makeHost();
-    ctx.localRoot = 'E:\\many';
+    ctx.state.localRoot = 'E:\\many';
     await host.rebuildTree();
     (sidebarEl.querySelector('.tr-group > .tr') as HTMLElement).click();
     await settle();
@@ -519,13 +523,13 @@ describe('侧栏宿主：自动跟随、监听集合与目录事件路由', () =
     ipc.listDir.mockImplementation(async (path: string) =>
       path === 'E:\\ws' ? [entry('a.txt'), entry('sub', true)] : path === 'E:\\ws\\sub' ? [entry('s.txt')] : []);
     const { host, ctx, sidebarEl } = makeHost();
-    ctx.localRoot = 'E:\\ws';
+    ctx.state.localRoot = 'E:\\ws';
     await host.rebuildTree();
     (sidebarEl.querySelector('.tr-group > .tr') as HTMLElement).click();
     await settle();
     (rowNamed(sidebarEl, 'sub') as HTMLElement).click();
     await settle();
-    const refresh = vi.spyOn(ctx.tree!, 'refreshDirs');
+    const refresh = vi.spyOn(required(ctx.chrome.tree), 'refreshDirs');
     host.refreshDirs(['E:\\ws\\sub']);
     expect(refresh).toHaveBeenCalledWith(['E:\\ws\\sub']);
     refresh.mockClear();
@@ -548,20 +552,20 @@ describe('侧栏页签', () => {
     expect(visibleTabs().map(tab => tab.textContent)).toEqual([t('sidebar.files'), t('sidebar.outline')]);
     expect(tabs.every(tab => tab.tagName === 'BUTTON')).toBe(true);
 
-    swap!.click();
+    required(swap).click();
     expect(visibleTabs().map(tab => tab.textContent)).toEqual([t('sidebar.recent'), t('sidebar.favorites')]);
-    expect(tabs[2]!.classList.contains('active')).toBe(true);
+    expect(tabs[2].classList.contains('active')).toBe(true);
 
-    swap!.click();
+    required(swap).click();
     expect(visibleTabs().map(tab => tab.textContent)).toEqual([t('sidebar.files'), t('sidebar.outline')]);
-    expect(tabs[0]!.classList.contains('active')).toBe(true);
+    expect(tabs[0].classList.contains('active')).toBe(true);
   });
 
   it('头部 ↑ 的文案随动作切换，点击交给壳层的 upTreeRoot', async () => {
     const upTreeRoot = vi.fn();
     const { host, sidebarEl } = makeHost({ upRootMode: () => 'close', upTreeRoot });
     await host.rebuildTree();
-    const up = sidebarEl.querySelector<HTMLButtonElement>('.pa-up')!;
+    const up = required(sidebarEl.querySelector<HTMLButtonElement>('.pa-up'));
     expect(up.style.display).toBe('');
     expect(up.title).toBe(t('sidebar.closeRoot'));
     up.click();
@@ -569,6 +573,6 @@ describe('侧栏页签', () => {
 
     const second = makeHost({ upRootMode: () => 'up' });
     await second.host.rebuildTree();
-    expect(second.sidebarEl.querySelector<HTMLButtonElement>('.pa-up')!.title).toBe(t('sidebar.upRoot'));
+    expect(required(second.sidebarEl.querySelector<HTMLButtonElement>('.pa-up')).title).toBe(t('sidebar.upRoot'));
   });
 });

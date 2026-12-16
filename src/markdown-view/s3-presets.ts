@@ -4,7 +4,7 @@
 // 由后端按已保存配置独立校验。策略示例按各家官方文档的最小权限写法给出：只授权单桶（列举 / 读桶信息）
 // 与单前缀对象的写入与读取，避免用户误用主账号密钥。
 // 本模块不引编辑器核心，壳层可在首屏静态引用地址判定而不拖入 CodeMirror / ProseMirror。
-import type { Settings } from '../common/ipc';
+export { isOwnedImageHostUrl, endpointProblem, publicBaseUrlProblem } from './s3-url';
 export type S3ProviderPresetId = 's3' | 'oss' | 'cos' | 'r2' | 'minio' | 'custom';
 
 /** 策略示例的代入参数：桶名、对象前缀与区域（腾讯云 CAM 的资源六段式里带区域与 APPID）。 */
@@ -89,28 +89,6 @@ function camPolicy({ bucket, prefix, region }: S3PolicyContext): string {
   }, null, 2);
 }
 
-/**
- * 自有图床地址判定：图床已启用、已配置公网基址，且 src 与基址同 scheme + host + port 并落在归一化基址路径之下。
- * 用于关闭「加载外部远程图片」时豁免自有图床图片（其余外链照旧拦截），取图统一走 s3_get_image 本地缓存。
- */
-export function isOwnedImageHostUrl(src: string, settings: Settings): boolean {
-  if (settings.imageHostEnabled !== true) return false;
-  const base = typeof settings.publicBaseUrl === 'string' ? settings.publicBaseUrl.trim() : '';
-  if (!base) return false;
-  let target: URL;
-  let root: URL;
-  try {
-    target = new URL(src);
-    root = new URL(base);
-  } catch {
-    return false;
-  }
-  if (target.protocol !== 'https:' && target.protocol !== 'http:') return false;
-  if (target.protocol !== root.protocol || target.host !== root.host) return false;
-  const basePath = `${root.pathname.replace(/\/+$/, '')}/`;
-  return target.pathname.startsWith(basePath);
-}
-
 /** 五家官方 S3 兼容服务 + 自定义；下拉顺序即此数组顺序。 */
 export const S3_PROVIDER_PRESETS: readonly S3ProviderTemplate[] = [
   {
@@ -190,7 +168,9 @@ const BY_ID = new Map(S3_PROVIDER_PRESETS.map(p => [p.id, p]));
 
 /** 按 id 取预设；未知 id 回退自定义模板（旧配置的未知值不阻断弹窗）。 */
 export function findPreset(id: string | undefined): S3ProviderTemplate {
-  return (id && BY_ID.get(id as S3ProviderPresetId)) || BY_ID.get('custom')!;
+  const preset = (id && BY_ID.get(id as S3ProviderPresetId)) || BY_ID.get('custom');
+  if (!preset) throw new Error('Missing custom storage preset');
+  return preset;
 }
 
 /** 预设下拉的取值顺序（弹窗与测试共用同一份顺序）。 */
@@ -200,35 +180,4 @@ export const S3_PRESET_ORDER: readonly S3ProviderPresetId[] = S3_PROVIDER_PRESET
 export function regionAfterPresetSwitch(current: string, previous: S3ProviderTemplate, next: S3ProviderTemplate): string {
   const value = current.trim();
   return !value || value === previous.defaultRegion ? next.defaultRegion : value;
-}
-
-/**
- * 端点与公网基址的填写校验（与后端同一口径，保存前先拦）：
- * - 端点必须是 http(s) 地址，且只能到主机（可带端口），不带路径段、查询串或锚点；
- * - 公网基址必须是非空且合法的 http(s) 地址。
- */
-export function endpointProblem(endpoint: string): 'empty' | 'path' | null {
-  const value = endpoint.trim();
-  if (!value) return 'empty';
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return 'path';
-  }
-  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || !url.hostname || url.username || url.password) return 'path';
-  // 只能到主机（可带端口）：路径段、查询串与锚点都不接受
-  if (url.search || url.hash || url.pathname.replace(/\/+$/, '') !== '') return 'path';
-  return null;
-}
-
-export function publicBaseUrlProblem(base: string): boolean {
-  const value = base.trim();
-  if (!value) return true;
-  try {
-    const url = new URL(value);
-    return !(url.protocol === 'https:' || url.protocol === 'http:') || !url.hostname;
-  } catch {
-    return true;
-  }
 }

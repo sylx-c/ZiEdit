@@ -27,10 +27,22 @@ type RenderRequest = { id: number; items: Item[]; metrics: Metrics; reset: boole
 /** 引擎的编号 / 标签状态：随包引擎 4.1.3 把它挂在 tex 输入器的 parseOptions 上。结构对不上（换了引擎）就不预排，退回只认后向引用。 */
 interface TagState { tags: { allLabels: Record<string, unknown> }; options: { ignoreDuplicateLabels?: boolean } }
 
+interface MathAdaptor {
+  textContent(node: unknown): string | null;
+  getAttribute(node: unknown, name: string): string | null;
+  kind(node: object): string;
+  childNodes(node: object): readonly unknown[];
+  outerHTML(node: unknown): string;
+}
+interface MathOutput {
+  unknownCache?: Map<unknown, unknown>;
+  measureText(text: string, variant?: string): MeasureBox;
+  measureTextNode(node: unknown): MeasureBox;
+}
 interface MathJaxLike {
   texReset(): void;
   tex2svgPromise(source: string, metrics?: object): Promise<unknown>;
-  startup: { promise: Promise<void>; adaptor: any; document: { outputJax: any; inputJax?: Array<{ parseOptions?: { tags?: { allLabels?: unknown }; options?: { ignoreDuplicateLabels?: boolean } } }> } };
+  startup: { promise: Promise<void>; adaptor: MathAdaptor; document: { outputJax: MathOutput; inputJax?: Array<{ parseOptions?: { tags?: { allLabels?: unknown }; options?: { ignoreDuplicateLabels?: boolean } } }> } };
 }
 interface MeasureBox { w: number; h: number; d: number }
 
@@ -85,7 +97,7 @@ const ready: Promise<number> = new Promise<void>((resolve, reject) => {
   };
   jax.measureText = (text: string, variant = 'normal') => measure(text, variant);
   // 直接量文字节点的地方（\text{} 走这里）：内容在表里就查表，否则同样记缺
-  jax.measureTextNode = (node: any) => {
+  jax.measureTextNode = (node: unknown) => {
     const adaptor = api.startup.adaptor;
     const text: string = adaptor ? String(adaptor.textContent(node) ?? '') : '';
     if (text) return measure(text, String(adaptor.getAttribute(node, 'data-variant') ?? 'normal'));
@@ -113,8 +125,8 @@ async function convert(item: Item, metrics: Metrics): Promise<{ svg?: string; er
   if (!node) return { error: 'MATH_PARSE_FAILED' };
   // 适配器没有按属性取元素的方法：自己走一遍树（文字与注释节点没有子节点）
   const kinds: string[] = [];
-  let merror: any = null;
-  const walk = (current: any): void => {
+  let merror: object | null = null;
+  const walk = (current: unknown): void => {
     if (!current || typeof current !== 'object') return;
     const kind = String(adaptor.kind(current) ?? '');
     if (kind === '#text' || kind === '#comment') return;
@@ -192,7 +204,7 @@ async function typeset(request: RenderRequest): Promise<void> {
       if (state && request.seeds?.length) await prime(request.seeds, metrics, state);
     }
     // 重放的前文：只为重建线程里的文档状态（编号 / 引用 / 宏）重排，不交付、不报缺（它们的宽度上一轮已经量到）
-    const skip = Number.isInteger(request.skip) && request.skip! > 0 ? request.skip! : 0;
+    const skip = request.skip !== undefined && Number.isInteger(request.skip) && request.skip > 0 ? request.skip : 0;
     const started = performance.now();
     for (const [index, item] of request.items.entries()) {
       missing = new Set<string>();

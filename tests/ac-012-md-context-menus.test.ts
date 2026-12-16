@@ -6,6 +6,7 @@
 // ③ 渲染预览的右键严格只读；
 // ④ 源码模式的右键是纯文本菜单，不再挂「段落 ▸ / 格式 ▸」。
 // 两层：菜单装配函数的单元契约 → 经壳层真实路由的端到端（各视图右键 → 应用内菜单 DOM）。
+import { required } from './required';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ import { t } from '../src/common/i18n';
 import { MD_BLOCK_COMMANDS, MD_INLINE_COMMANDS } from '../src/markdown-view/md-commands';
 import type { MarkdownContextHit, MarkdownSurface } from '../src/markdown-view/pm/view';
 import type { CtxMenuChildren, CtxMenuItem, CtxMenuParent } from '../src/shell/chrome';
+import { ViewActivity } from '../src/shell/view-lifecycle';
 import { createShellMenus, type ShellMenusCtx } from '../src/shell/shell-menus';
 
 /** 任何右键菜单里都不许再出现的文案（两种语言）。 */
@@ -31,7 +33,7 @@ const labelsOf = (entries: Entry[]): string[] => entries.map(entry => entry.labe
 const entry = (entries: Entry[], label: string): Entry => {
   const found = entries.find(item => item.label === label);
   expect(found, `菜单里应有「${label}」，实际：${labelsOf(entries).join(' | ')}`).toBeDefined();
-  return found!;
+  return required(found);
 };
 function deepLabels(entries: Entry[]): string[] {
   return entries.flatMap(entry => [entry.label, ...(entry.children ? deepLabels(entry.children) : [])]);
@@ -68,7 +70,6 @@ function build(overrides: Record<string, unknown> = {}): { menus: ReturnType<typ
   captured = [];
   const ctx: ShellMenusTestCtx = {
     EDIT_LIMIT: 10 * 1024 * 1024,
-    EditView: FakeEditView, TextView: FakeTextView,
     MD_BLOCK_COMMANDS, MD_INLINE_COMMANDS,
     activeTab: () => null, currentView: null, deletedPaths: new Map(), dirtyPaths: new Map(),
     ensureMdCommands: async () => undefined,
@@ -83,17 +84,31 @@ function build(overrides: Record<string, unknown> = {}): { menus: ReturnType<typ
     withEdit: vi.fn(),
     ...overrides,
   };
+  const view = ctx.currentView;
+  if (view instanceof FakeEditView || view instanceof FakeTextView) {
+    const activity = new ViewActivity(() => 1);
+    const source = view instanceof FakeEditView;
+    activity.activate(activity.open({
+      instance: view, kind: source ? 'edit' : 'text', tabKey: 'doc', epoch: 1,
+      providers: source ? { source: view as never } : { streamText: view as never },
+      hooks: { release: vi.fn() },
+    }));
+  }
+  Object.assign(ctx, {
+    state: ctx, chrome: ctx,
+    docs: { ...ctx, store: { deleted: ctx.deletedPaths, dirty: ctx.dirtyPaths } },
+  });
   return { menus: createShellMenus(ctx as unknown as ShellMenusCtx), ctx };
 }
 /** 最近一次弹出的菜单（提纲形式），并核对弹出位置原样转交。 */
 const open = (): Entry[] => {
-  const { items, x, y } = captured.at(-1)!;
+  const { items, x, y } = required(captured.at(-1));
   expect([x, y]).toEqual([120, 80]);
   return outline(items);
 };
 /** 最近一次菜单里的叶子项（略去分隔线），可按出现次序直接执行。 */
 const lastLeaves = (): Array<[string, (() => void) | null, CtxMenuChildren?]> =>
-  captured.at(-1)!.items.filter(item => item !== 'sep');
+  required(captured.at(-1)).items.filter(item => item !== 'sep');
 const HIT: MarkdownContextHit = {
   mode: 'wysiwyg', hasSelection: false, inTable: false, tableAlign: null, codeBlock: null, image: null, link: null,
   canUndo: false, canRedo: false, activeBlockType: 'paragraph', activeMarks: new Set<string>(),
@@ -117,7 +132,7 @@ describe('源码模式 / 查看面的右键：纯文本菜单，不含形态切�
     expect(labelsOf(entries)).not.toContain(t('menu.lineBatch'));
     // 逐项执行：落到编辑面的对应命令（撤销、复制、替换）
     const items = lastLeaves();
-    (items[0]![1] as () => void)(); (items[3]![1] as () => void)(); (items[7]![1] as () => void)();
+    (items[0][1] as () => void)(); (items[3][1] as () => void)(); (items[7][1] as () => void)();
     expect(view.calls).toEqual(['undo', 'copy', 'replace']);
   });
 
@@ -141,7 +156,7 @@ describe('源码模式 / 查看面的右键：纯文本菜单，不含形态切�
     menus.editViewMenu(TXT_TAB, 120, 80);
     const entries = open();
     expect(labelsOf(entries).slice(-2)).toEqual([t('ctx.colOps'), t('menu.lineBatch')]);
-    const column = entry(entries, t('ctx.colOps')).children!;
+    const column = required(entry(entries, t('ctx.colOps')).children);
     expect(column.filter(item => item.label === '').length).toBe(0);
     // 分隔线在提纲里被略去：四组的项数依次是 4 / 6 / 6 / 3
     expect(labelsOf(column)).toEqual([
@@ -151,12 +166,12 @@ describe('源码模式 / 查看面的右键：纯文本菜单，不含形态切�
       t('ed.cutCol'), t('ed.pasteCol'), t('ed.deleteCol'),
     ]);
     expect(column.every(item => item.enabled)).toBe(true);
-    expect(entry(entries, t('menu.lineBatch')).children!.map(item => item.enabled)).toEqual([true, true]);
+    expect(required(entry(entries, t('menu.lineBatch')).children).map(item => item.enabled)).toEqual([true, true]);
     // 原始菜单里「列操作」内确有 4 条分隔线（四组之间）
-    const raw = lastLeaves().find(item => plain(item[0]) === t('ctx.colOps'))![2]!;
+    const raw = required(required(lastLeaves().find(item => plain(item[0]) === t('ctx.colOps')))[2]);
     expect(raw.filter(item => item === 'sep')).toHaveLength(3); // 四组之间三条分隔线
     // 执行一项：落到编辑面的列命令
-    const numbering = raw.find(item => item !== 'sep' && plain(item[0]) === t('ed.number'))!;
+    const numbering = required(raw.find(item => item !== 'sep' && plain(item[0]) === t('ed.number')));
     (numbering[1] as () => void)();
     expect(view.calls).toEqual(['numbering']);
 
@@ -164,8 +179,8 @@ describe('源码模式 / 查看面的右键：纯文本菜单，不含形态切�
     const { menus: readOnlyMenus } = build({ currentView: locked });
     readOnlyMenus.editViewMenu(TXT_TAB, 120, 80);
     const lockedEntries = open();
-    expect(entry(lockedEntries, t('ctx.colOps')).children!.every(item => !item.enabled)).toBe(true);
-    expect(entry(lockedEntries, t('menu.lineBatch')).children!.map(item => item.enabled)).toEqual([false, false]);
+    expect(required(entry(lockedEntries, t('ctx.colOps')).children).every(item => !item.enabled)).toBe(true);
+    expect(required(entry(lockedEntries, t('menu.lineBatch')).children).map(item => item.enabled)).toEqual([false, false]);
   });
 
   it('Markdown 源码里光标落在本地图片引用上：图床已启用时追加「上传图片到图床」，未启用时不出现', () => {
@@ -209,7 +224,7 @@ describe('渲染面的右键菜单', () => {
     for (const [, run] of items) run();
     expect(target.execContextAction.mock.calls.map(call => call[0])).toEqual(['copy', 'copyAsMarkdown', 'copyAsPlainText', 'copyAsHtml',
       'copyCode', 'openLink', 'copyLinkAddress', 'selectAll']);
-    expect(ctx.reg!.run).toHaveBeenCalledExactlyOnceWith('find.find');
+    expect(required(ctx.reg).run).toHaveBeenCalledExactlyOnceWith('find.find');
     // 落点没有任何上下文：只剩全选与查找
     menus.markdownSurfaceMenu(target as never, hit({ mode: 'md' }), 120, 80);
     expect(labelsOf(open())).toEqual([t('act.selectAll'), t('act.find')]);
@@ -229,19 +244,19 @@ describe('渲染面的右键菜单', () => {
     const enabled = Object.fromEntries(entries.map(entry => [entry.label, entry.enabled]));
     expect(enabled).toMatchObject({ [t('act.undo')]: true, [t('act.redo')]: false, [t('act.cut')]: false, [t('act.copy')]: false,
       [t('act.paste')]: true, [t('ctx.pastePlain')]: true, [t('act.selectAll')]: true, [t('ctx.paragraph')]: true, [t('ctx.format')]: true });
-    expect(entry(entries, t('ctx.copyAs')).children!.map(item => [item.label, item.enabled])).toEqual([
+    expect(required(entry(entries, t('ctx.copyAs')).children).map(item => [item.label, item.enabled])).toEqual([
       [t('ctx.copyAsMdShort'), false], [t('ctx.copyAsPlainShort'), false], [t('ctx.copyAsHtmlShort'), false],
     ]);
     // 动作一律回到编辑器（撤销、粘贴）
     const base = lastLeaves() as Array<[string, () => void]>;
-    base[0]![1](); base[5]![1]();
+    base[0][1](); base[5][1]();
     expect(target.execContextAction.mock.calls.map(call => call[0])).toEqual(['undo', 'paste']);
     // 有选区、有可重做的历史：相应的项随之可用
     menus.markdownSurfaceMenu(target as never, hit({ hasSelection: true, canRedo: true }), 120, 80);
     const withSelection = open();
     expect(entry(withSelection, t('act.redo')).enabled).toBe(true);
     expect(entry(withSelection, t('act.cut')).enabled).toBe(true);
-    expect(entry(withSelection, t('ctx.copyAs')).children!.every(item => item.enabled)).toBe(true);
+    expect(required(entry(withSelection, t('ctx.copyAs')).children).every(item => item.enabled)).toBe(true);
   });
 
   it('段落 ▸：标题 1–6、普通段落、提升 / 降低级别 | 引用、提示块 ▸（五种）| 无序、有序、任务列表 | 代码块、公式块、插入表格、分隔线、目录', () => {
@@ -249,14 +264,14 @@ describe('渲染面的右键菜单', () => {
     const { menus } = build();
     menus.markdownSurfaceMenu(target as never, hit({}), 120, 80);
     const entries = open();
-    const paragraphItem = lastLeaves().find(item => plain(item[0]) === t('ctx.paragraph'))!;
+    const paragraphItem = required(lastLeaves().find(item => plain(item[0]) === t('ctx.paragraph')));
     // 原始菜单里的分组：四组之间各一条分隔线
-    expect(paragraphItem[2]!.filter(item => item === 'sep')).toHaveLength(3);
-    const paragraph = entry(entries, t('ctx.paragraph')).children!;
+    expect(required(paragraphItem[2]).filter(item => item === 'sep')).toHaveLength(3);
+    const paragraph = required(entry(entries, t('ctx.paragraph')).children);
     expect(labelsOf(paragraph)).toEqual([t('md.h1'), t('md.h2'), t('md.h3'), t('md.h4'), t('md.h5'), t('md.h6'), t('md.paragraph'),
       t('md.promoteHeading'), t('md.demoteHeading'), t('md.quote'), t('md.calloutMenu'), t('md.list'), t('md.orderedList'), t('md.taskList'),
       t('md.codeBlock'), t('md.mathBlock'), t('md.table.insertTitle'), t('md.hr'), t('md.toc')]);
-    expect(labelsOf(entry(paragraph, t('md.calloutMenu')).children!)).toEqual([
+    expect(labelsOf(required(entry(paragraph, t('md.calloutMenu')).children))).toEqual([
       t('md.calloutNOTE'), t('md.calloutTIP'), t('md.calloutIMPORTANT'), t('md.calloutWARNING'), t('md.calloutCAUTION'),
     ]);
     // 清单里的每一条命令都在菜单里出现且只出现一次（五种提示块收进子菜单）
@@ -266,15 +281,15 @@ describe('渲染面的右键菜单', () => {
     }
     expect(every).toHaveLength(MD_BLOCK_COMMANDS.length + 1); // 另有「提示块 ▸」这一个父项
     // 执行：标题 2、插入表格、提示块·技巧
-    const rawParagraph = paragraphItem[2]!;
+    const rawParagraph = required(paragraphItem[2]);
     const run = (label: string, within: CtxMenuChildren): void => {
       const found = within.find(item => item !== 'sep' && plain(item[0]) === label);
       expect(found, `子菜单里应有「${label}」`).toBeDefined();
-      (found![1] as () => void)();
+      (required(found)[1] as () => void)();
     };
     run(t('md.h2'), rawParagraph);
     run(t('md.table.insertTitle'), rawParagraph);
-    const callouts = rawParagraph.find((item): item is CtxMenuParent => item !== 'sep' && plain(item[0]) === t('md.calloutMenu'))![2]!;
+    const callouts = required(required(rawParagraph.find((item): item is CtxMenuParent => item !== 'sep' && plain(item[0]) === t('md.calloutMenu')))[2]);
     run(t('md.calloutTIP'), callouts);
     expect(target.execContextAction.mock.calls.map(call => call[0])).toEqual([{ format: 'h2' }, { format: 'table' }, { format: 'callout:TIP' }]);
   });
@@ -283,10 +298,10 @@ describe('渲染面的右键菜单', () => {
     const target = surface();
     const { menus } = build();
     menus.markdownSurfaceMenu(target as never, hit({}), 120, 80);
-    const format = entry(open(), t('ctx.format')).children!;
+    const format = required(entry(open(), t('ctx.format')).children);
     expect(labelsOf(format)).toEqual(MD_INLINE_COMMANDS.map(([, key]) => t(key)));
     expect(format.every(item => item.enabled)).toBe(true);
-    const rawFormat = lastLeaves().find(item => plain(item[0]) === t('ctx.format'))![2]!;
+    const rawFormat = required(required(lastLeaves().find(item => plain(item[0]) === t('ctx.format')))[2]);
     for (const [, run] of rawFormat as Array<[string, () => void]>) run();
     expect(target.execContextAction.mock.calls.map(call => call[0])).toEqual(MD_INLINE_COMMANDS.map(([cmd]) => ({ format: cmd })));
   });
@@ -301,14 +316,14 @@ describe('渲染面的右键菜单', () => {
       t('md.table.insertColRight'), t('md.table.moveRowUp'), t('md.table.moveRowDown'), t('md.table.moveColLeft'), t('md.table.moveColRight'),
       t('md.table.copyMarkdown'), t('md.table.removeRow'), t('md.table.removeCol'), t('md.table.removeTable')]);
     expect(labelsOf(entries).slice(13, 15)).toEqual([t('act.undo'), t('act.redo')]);
-    expect(labelsOf(entry(entries, t('md.table.alignMenu')).children!)).toEqual([t('md.table.alignLeft'), t('md.table.alignCenter'), t('md.table.alignRight')]);
+    expect(labelsOf(required(entry(entries, t('md.table.alignMenu')).children))).toEqual([t('md.table.alignLeft'), t('md.table.alignCenter'), t('md.table.alignRight')]);
     const raw = lastLeaves();
-    expect(raw[0]![0].startsWith('✓')).toBe(false); // 父项不带勾；勾在子菜单的当前项上
-    const align = raw[0]![2]!;
+    expect(raw[0][0].startsWith('✓')).toBe(false); // 父项不带勾；勾在子菜单的当前项上
+    const align = required(raw[0][2]);
     expect(align.map(item => item === 'sep' ? '' : item[0])).toEqual([`　${t('md.table.alignLeft')}`, `✓ ${t('md.table.alignCenter')}`, `　${t('md.table.alignRight')}`]);
     expect(align.every(item => item !== 'sep' && item[1] !== null)).toBe(true);
     for (const item of raw.slice(0, 13) as Array<[string, (() => void) | null, CtxMenuChildren?]>) {
-      if (item[2]?.length) { for (const child of item[2]) if (child !== 'sep') child[1]!(); }
+      if (item[2]?.length) { for (const child of item[2]) if (child !== 'sep') required(child[1])(); }
       else item[1]?.();
     }
     expect(target.execContextAction.mock.calls.map(call => call[0])).toEqual([
@@ -327,7 +342,7 @@ describe('渲染面的右键菜单', () => {
     menus.markdownSurfaceMenu(target as never, hit({ image: { pos: 1, src: 'images/a.png', alt: 'a', width: null, isLocal: true } }), 120, 80);
     const image = open();
     expect(labelsOf(image).slice(0, 5)).toEqual([t('md.image.edit'), t('md.image.resizeMenu'), t('md.image.uploadMenu'), t('md.image.delete'), t('act.undo')]);
-    expect(labelsOf(entry(image, t('md.image.resizeMenu')).children!)).toEqual(['25%', '50%', '75%', '100%']);
+    expect(labelsOf(required(entry(image, t('md.image.resizeMenu')).children))).toEqual(['25%', '50%', '75%', '100%']);
     // 远程图片：没有「上传至图床」
     menus.markdownSurfaceMenu(target as never, hit({ image: { pos: 1, src: 'https://example.com/a.png', alt: 'a', width: null, isLocal: false } }), 120, 80);
     expect(labelsOf(open()).slice(0, 4)).toEqual([t('md.image.edit'), t('md.image.resizeMenu'), t('md.image.delete'), t('act.undo')]);
@@ -361,8 +376,8 @@ describe('渲染面的右键菜单', () => {
     });
     expect(labelsOf(entries)).not.toContain(t('ctx.paragraph'));
     expect(labelsOf(entries)).not.toContain(t('ctx.format'));
-    expect(entry(entries, t('md.table.alignMenu')).children!.every(item => !item.enabled)).toBe(true);
-    expect(entry(entries, t('md.image.resizeMenu')).children!.every(item => !item.enabled)).toBe(true);
+    expect(required(entry(entries, t('md.table.alignMenu')).children).every(item => !item.enabled)).toBe(true);
+    expect(required(entry(entries, t('md.image.resizeMenu')).children).every(item => !item.enabled)).toBe(true);
     // 把所有可点的项逐个执行一遍：落到编辑器的全是只读动作（复制、打开与复制链接、全选），没有任何改写
     target.execContextAction.mockClear();
     const clickAll = (list: CtxMenuChildren): void => {
@@ -372,7 +387,7 @@ describe('渲染面的右键菜单', () => {
         item[1]?.();
       }
     };
-    clickAll(captured.at(-1)!.items);
+    clickAll(required(captured.at(-1)).items);
     const READ_ONLY_ACTIONS = ['copy', 'copyAsMarkdown', 'copyAsPlainText', 'copyAsHtml', 'copyCode', 'copyTable', 'openLink', 'copyLinkAddress', 'selectAll'];
     for (const call of target.execContextAction.mock.calls) {
       expect(READ_ONLY_ACTIONS, `只读下的即时渲染不该执行：${JSON.stringify(call[0])}`).toContain(call[0]);
@@ -392,8 +407,8 @@ describe('渲染面的右键菜单', () => {
     resolve();
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
     const entries = open();
-    expect(labelsOf(entry(entries, t('ctx.paragraph')).children!)).toContain(t('md.h2'));
-    expect(labelsOf(entry(entries, t('ctx.format')).children!)).toEqual(MD_INLINE_COMMANDS.map(([, key]) => t(key)));
+    expect(labelsOf(required(entry(entries, t('ctx.paragraph')).children))).toContain(t('md.h2'));
+    expect(labelsOf(required(entry(entries, t('ctx.format')).children))).toEqual(MD_INLINE_COMMANDS.map(([, key]) => t(key)));
     // 清单取不到（加载失败）：其余菜单项照常弹出
     const { menus: failing } = build({ MD_BLOCK_COMMANDS: [], MD_INLINE_COMMANDS: [], ensureMdCommands: async () => { throw new Error('load failed'); } });
     failing.markdownSurfaceMenu(target as never, hit({}), 120, 80);
@@ -452,14 +467,14 @@ describe('形态切换只剩状态栏模式格一处', () => {
     const items = menus.mdModeMenuItems(MD_TAB);
     expect(items.map(([label]) => plain(label))).toEqual([t('act.mdSource'), t('act.mdPreview'), t('act.mdWysiwyg')]);
     expect(items.map(([label]) => /^[✓✔]/.test(label))).toEqual([false, true, false]);
-    items[0]![1]!();
+    required(required(items[0])[1])();
     expect(run).toHaveBeenCalledWith('view.mdSource');
     // 不可用的形态：禁灰并带原因
     const { menus: locked } = build({ modeOf: () => 'md' as never,
       reg: { run, availability: (id: string) => ({ enabled: id !== 'view.mdWysiwyg', reasonKey: 'action.readOnly' }) } });
     const lockedItems = locked.mdModeMenuItems(MD_TAB);
-    expect(lockedItems[2]![1]).toBeNull();
-    expect(plain(lockedItems[2]![0])).toBe(`${t('act.mdWysiwyg')}（${t('action.readOnly')}）`);
+    expect(lockedItems[2][1]).toBeNull();
+    expect(plain(lockedItems[2][0])).toBe(`${t('act.mdWysiwyg')}（${t('action.readOnly')}）`);
     mode = 'edit';
   });
 
@@ -473,10 +488,10 @@ describe('形态切换只剩状态栏模式格一处', () => {
     // 形态菜单的调用方只有状态栏的模式格：右键菜单的装配代码一处都不弹它；app.ts 只有一条转交函数
     const read = (path: string): string => readFileSync(resolve(__dirname, path), 'utf8');
     for (const path of ['../src/shell/shell-menus.ts', '../src/shell/context-menu.ts', '../src/shell/view-router.ts', '../src/shell/action-registry.ts']) {
-      expect(read(path).match(/ctx\.mdModeMenuItems\(/g), `${path} 不应弹出形态菜单`).toBeNull();
+      expect(read(path).match(/ctx\.chrome\.mdModeMenuItems\(/g), `${path} 不应弹出形态菜单`).toBeNull();
     }
-    expect(read('../src/shell/statusbar.ts').match(/ctx\.mdModeMenuItems\(/g)).toHaveLength(1); // 模式格点击
-    expect(read('../src/shell/app.ts').match(/\.mdModeMenuItems\(/g)).toHaveLength(1); // 转交函数的定义
+    expect(read('../src/shell/statusbar.ts').match(/ctx\.chrome\.mdModeMenuItems\(/g)).toHaveLength(1); // 模式格点击
+    expect(read('../src/shell/chrome-service.ts').match(/\.mdModeMenuItems\(/g)).toHaveLength(1); // 转交函数的定义
     // i18n 按语种拆包：两个语种表分别检查（i18n.ts 只保留取词逻辑，不含文案）
     const i18n = readFileSync(resolve(__dirname, '../src/common/i18n/zh-CN.ts'), 'utf8')
       + readFileSync(resolve(__dirname, '../src/common/i18n/en-US.ts'), 'utf8');
@@ -487,14 +502,17 @@ describe('形态切换只剩状态栏模式格一处', () => {
 
 // ── 端到端：经壳层真实路由，各视图右键 → 应用内菜单 ──
 
-const pm = vi.hoisted(() => ({ surface: null as null | Record<string, any> }));
+type KernelDouble = { mode: string; dirty: boolean; editable: boolean; getMarkdown(): string; destroy(): void; setMode(mode: string): void; setReadOnly(value: boolean): void };
+type MenuSurface = { onContextMenu: null | ((event: { clientX: number; clientY: number }, hit: object) => void); execContextAction(): boolean };
+
+const pm = vi.hoisted(() => ({ surface: null as null | MenuSurface }));
 vi.mock('../src/markdown-view/pm/view', () => ({
   createMarkdownKernel: vi.fn((options: { mode: string }) => ({
     dirty: false, mode: options.mode, revision: 0, editable: options.mode === 'wysiwyg', getMarkdown: () => '# 标题\n\n正文',
     destroy: vi.fn(), unmount: vi.fn(), setMode: vi.fn(), setReadOnly: vi.fn(),
   })),
-  MarkdownSurface: vi.fn(function (_host: HTMLElement, path: string, kernel: any) {
-    pm.surface = {
+  MarkdownSurface: vi.fn(function MarkdownSurfaceDouble(_host: HTMLElement, path: string, kernel: KernelDouble) {
+    const surface = {
       path, kernel, onScroll: null, onContextMenu: null,
       get isDirty() { return kernel.dirty; }, get isReadOnly() { return !kernel.editable; }, get needle() { return ''; },
       getContent: () => kernel.getMarkdown(), headings: () => [], outline: () => [], sourceAnchorLine: () => undefined,
@@ -502,7 +520,9 @@ vi.mock('../src/markdown-view/pm/view', () => ({
       setMode: vi.fn((m: string) => { kernel.mode = m; kernel.editable = m === 'wysiwyg'; }), setReadOnly: vi.fn(),
       openFindBar: vi.fn(), findStep: vi.fn(), execContextAction: vi.fn(() => true), destroy: vi.fn(),
     };
-    return pm.surface;
+    pm.surface = surface;
+
+    return surface;
   }),
 }));
 import { shell, startShell, settle } from './shell-behavior-harness';
@@ -522,7 +542,7 @@ async function openBy(trigger: () => void): Promise<DomEntry[]> {
   for (let round = 0; round < 400 && !document.querySelector('.ctx-menu'); round++) await settle();
   const menu = document.querySelector('.ctx-menu');
   expect(menu, '应弹出应用内菜单').not.toBeNull();
-  const rows = readRows(menu!);
+  const rows = readRows(required(menu));
   expect(rows.length).toBeGreaterThan(0);
   return rows;
 }
@@ -556,27 +576,27 @@ describe('经壳层路由：各视图右键弹出的都是应用内菜单', () =
     const run = async (action: string): Promise<void> => { shell.actions.run(action); for (let round = 0; round < 200; round++) await settle(); };
     await run('view.mdWysiwyg');
     expect(shell.getMode()).toBe('wysiwyg');
-    const wysiwyg = await openBy(() => pm.surface!.onContextMenu({ clientX: 120, clientY: 80 }, { mode: 'wysiwyg', hasSelection: false, inTable: true, tableAlign: null, codeBlock: null, image: null, link: null, canUndo: false, canRedo: false, activeBlockType: 'paragraph', activeMarks: new Set() }));
+    const wysiwyg = await openBy(() => required(required(pm.surface).onContextMenu)({ clientX: 120, clientY: 80 }, { mode: 'wysiwyg', hasSelection: false, inTable: true, tableAlign: null, codeBlock: null, image: null, link: null, canUndo: false, canRedo: false, activeBlockType: 'paragraph', activeMarks: new Set() }));
     expect(domLabels(wysiwyg).slice(0, 3)).toEqual([t('md.table.alignMenu'), t('md.table.insertRowAbove'), t('md.table.insertRowBelow')]);
     expect(domLabels(wysiwyg).slice(-2)).toEqual([t('ctx.paragraph'), t('ctx.format')]);
     assertNoModeMenu(wysiwyg);
     // 点「段落 ▸」展开子菜单：标题 1–6 与「提示块 ▸」都在，三级子菜单可用
-    const paragraphRow = [...document.querySelector('.ctx-menu')!.children].find(row => row.querySelector('.ctx-label')?.textContent === t('ctx.paragraph')) as HTMLElement;
+    const paragraphRow = [...required(document.querySelector('.ctx-menu')).children].find(row => row.querySelector('.ctx-label')?.textContent === t('ctx.paragraph')) as HTMLElement;
     paragraphRow.click();
-    const calloutRow = [...paragraphRow.querySelector('.ctx-sub')!.children].find(row => row.querySelector('.ctx-label')?.textContent === t('md.calloutMenu')) as HTMLElement;
+    const calloutRow = [...required(paragraphRow.querySelector('.ctx-sub')).children].find(row => row.querySelector('.ctx-label')?.textContent === t('md.calloutMenu')) as HTMLElement;
     expect(calloutRow).toBeTruthy();
     expect(calloutRow.classList.contains('ctx-parent')).toBe(true);
-    expect([...calloutRow.querySelector('.ctx-sub')!.children].map(row => row.querySelector('.ctx-label')?.textContent)).toEqual([
+    expect([...required(calloutRow.querySelector('.ctx-sub')).children].map(row => row.querySelector('.ctx-label')?.textContent)).toEqual([
       t('md.calloutNOTE'), t('md.calloutTIP'), t('md.calloutIMPORTANT'), t('md.calloutWARNING'), t('md.calloutCAUTION'),
     ]);
     // 在子菜单里点一项：动作回到编辑器
-    const tip = [...calloutRow.querySelector('.ctx-sub')!.children][1] as HTMLElement;
+    const tip = [...required(calloutRow.querySelector('.ctx-sub')).children][1] as HTMLElement;
     tip.click();
-    expect(pm.surface!.execContextAction).toHaveBeenCalledWith({ format: 'callout:TIP' });
+    expect(required(pm.surface).execContextAction).toHaveBeenCalledWith({ format: 'callout:TIP' });
 
     await run('view.mdPreview');
     expect(shell.getMode()).toBe('md');
-    const preview = await openBy(() => pm.surface!.onContextMenu({ clientX: 120, clientY: 80 }, { mode: 'md', hasSelection: true, inTable: false, tableAlign: null, codeBlock: null, image: null, link: null, canUndo: false, canRedo: false, activeBlockType: 'paragraph', activeMarks: new Set() }));
+    const preview = await openBy(() => required(required(pm.surface).onContextMenu)({ clientX: 120, clientY: 80 }, { mode: 'md', hasSelection: true, inTable: false, tableAlign: null, codeBlock: null, image: null, link: null, canUndo: false, canRedo: false, activeBlockType: 'paragraph', activeMarks: new Set() }));
     expect(domLabels(preview)).toEqual([t('ctx.copySel'), t('ctx.copyAsMarkdown'), t('ctx.copyAsPlainText'), t('ctx.copyAsHtml'), t('act.selectAll'), t('act.find')]);
     assertNoModeMenu(preview);
   });

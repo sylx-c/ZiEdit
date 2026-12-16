@@ -3,6 +3,7 @@
 // 缺 key 回退到中文。切换语言时派发 'i18n-change' 事件，各视图重渲染。
 
 
+import { hasOwnKey } from './has-own-key';
 import { parseError } from './errors';
 import {
   humanizeBackendError as humanizeBackendErrorImpl,
@@ -49,7 +50,7 @@ export function detectLang(): Lang {
     /* 非浏览器环境 */
   }
   const nav = typeof navigator !== 'undefined' ? navigator.language : '';
-  return nav && nav.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
+  return nav?.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en-US';
 }
 
 export function getLang(): Lang {
@@ -74,9 +75,9 @@ export function setLang(lang: Lang): void {
  *  （constructor / toString / __proto__…），最近文件的文件名恰好是这些词时不得误判为文案键 */
 export function hasKey(key: string): boolean {
   const zh = DICTS['zh-CN'];
-  if (zh !== undefined && Object.prototype.hasOwnProperty.call(zh, key)) return true;
+  if (zh !== undefined && hasOwnKey(zh, key)) return true;
   const cur = DICTS[current];
-  return cur !== undefined && Object.prototype.hasOwnProperty.call(cur, key);
+  return cur !== undefined && hasOwnKey(cur, key);
 }
 
 /** 取当前语言文案；缺 key 回退中文，再缺返回 key 本身 */

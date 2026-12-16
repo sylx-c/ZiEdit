@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from './required';
 import { afterEach, expect, it, vi } from 'vitest';
 import { shell, startShell, settle } from './shell-behavior-harness';
 import { buildMenus } from '../src/shell/app';
@@ -56,7 +57,8 @@ for (const kind of ['normalize', 'encoding']) {
   it(`${kind} 对话框同源目标不写盘`, async () => {
     shell.saveDialog.mockResolvedValue('/./a'); const error = vi.fn(); const body = dialog(false, error);
     (body.querySelector('.primary') as HTMLButtonElement).click(); await flush();
-    expect(error).toHaveBeenCalled();
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    expect(shell.saveDialog).toHaveBeenCalledTimes(1);
   });
 }
 it('二进制输入不渲染文本差异（提示后仅保留关闭）', async () => {
@@ -72,7 +74,7 @@ it('双端 stat 变化出现重比入口，点击重新打开相同路径', asyn
   const host = create(undefined, true); await flush();
   expect([...host.querySelectorAll('button')].find(b => b.textContent === t('act.encSave'))?.disabled).toBe(true);
   await vi.advanceTimersByTimeAsync(2000);
-  const reload = [...host.querySelectorAll('button')].find(b => b.textContent === t('cmp.inputsChanged'))!;
+  const reload = required([...host.querySelectorAll('button')].find(b => b.textContent === t('cmp.inputsChanged')));
   expect(reload).toBeTruthy(); reload.click(); await flush(); expect(compareOpen).toHaveBeenCalledTimes(2);
 });
 it('加载期取消关闭并丢弃迟到结果', async () => {

@@ -8,6 +8,9 @@
 //   4) 类别隐藏对象完整（规则 9 v0.4）：行级类别被隐藏时行底色与中缝徽标一并撤下；
 //   5) 源码/CSS 契约锁：单一来源键位（NAV_SHORTCUTS 禁字面量回漂）、--cmp-top 头高驱动
 //      （修前写死 34px，三层头一上就错位）、色轨/斜纹/双通道下划线/概览视口框等视觉条款。
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
+import { rustCommandSource } from './rust-command-source';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { shellSource, shellSources, withOptionalCtx } from './shell-sources';
@@ -95,7 +98,7 @@ describe('008 AC-12：相等区域折叠口径（规则 15）', () => {
   it('折叠判决：仅差异态下 5/10 行段折叠成一行，2 行上下文段恒铺开', () => {
     const vb = toViewBlocks(BLOCKS);
     const disp = layoutBlocks(vb, true, new Set());
-    const at = (i: number) => disp.find(d => d.idx === i)!;
+    const at = (i: number) => required(disp.find(d => d.idx === i));
     expect(at(0).height).toBe(SKIP_H); // 首段 5 行折叠
     expect(at(2).height).toBe(2 * ROW_H); // 上下文 2 行铺开
     expect(at(4).height).toBe(SKIP_H); // 10 行折叠
@@ -224,16 +227,16 @@ describe('行渲染分段（lineParts：单侧行不空白，harness 实测抓�
 });
 
 describe('布局契约锁（防视觉条款回漂）', () => {
-  const css = read('src/styles.css');
+  const css = readGlobalStyles();
   const viewSrc = read('src/compare-view/view.ts');
   // 壳层拆分（006 T068–T070）后：对比视图挂载归 view-router，动作定义归 action-registry。
-  const routerSrc = shellSource('view-router');
-  const actionsSrc = shellSource('action-registry');
+  const routerSrc = shellSource('adapters/compare-table-adapters');
+  const actionsSrc = shellSource('actions/view-appearance-actions');
 
   it('008 v0.6 三缺口清偿：行点击跳转 / 编码转换另存 / 规范化预览（源码契约）', () => {
     const panelsSrc = read('src/shell/panels.ts');
     const ipcSrc = read('src/common/ipc.ts');
-    const rsSrc = read('src-tauri/src/commands/compare.rs');
+    const rsSrc = rustCommandSource('compare');
     const libRs = read('src-tauri/src/lib.rs');
     // 行点击跳转（规则 11）：rowShell 接 onJump，shell 侧 openPath(anchor)/活动标签直达
     expect(viewSrc).toContain('onJump?: (path: string, line: number) => void');
@@ -249,7 +252,7 @@ describe('布局契约锁（防视觉条款回漂）', () => {
     expect(ipcSrc).toContain("invoke<number>('encode_convert_save'");
     expect(panelsSrc).toContain('export function encodeConvertDialog');
     expect(viewSrc).toContain("mk('button', 'cmp-btn', t('act.encSave'))");
-    expect(actionsSrc).toContain("id: 'edit.encSave'");
+    expect(shellSource('actions/toolbar-actions')).toContain("id: 'edit.encSave'");
     // 规范化预览（规则 12）：预览命令 + 对话框预览区
     expect(rsSrc).toContain('fn preview_summary');
     expect(rsSrc).toContain('pub async fn normalize_preview');
@@ -383,10 +386,10 @@ describe('i18n 两语齐全（中文界面下导航/统计/折叠行不得回退
 describe('008 扩展·批 1：Office 投影对比（docx/xlsx 分流契约）', () => {
   const viewSrc = read('src/compare-view/view.ts');
   const ipcSrc = read('src/common/ipc.ts');
-  const rsSrc = read('src-tauri/src/commands/compare.rs');
+  const rsSrc = rustCommandSource('compare');
   const officeRs = read('src-tauri/src/compare/office.rs');
   const libRs = read('src-tauri/src/lib.rs');
-  const css = read('src/styles.css');
+  const css = readGlobalStyles();
 
   it('后端分流：office 扩展名走投影管线，不对 ZIP 原始字节做行哈希', () => {
     expect(officeRs).toContain('pub fn office_kind');

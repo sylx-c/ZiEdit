@@ -2,7 +2,11 @@
 // Markdown 三模式顺滑切换（US4）：未改动往返复用温内核、不重新解析；字数统计按文档缓存；
 // 切换后的首帧直接落在切换前的阅读位置（不等定时器）；切回标签同样在挂上的同一次任务里落位。
 // 三层：缓存的纯逻辑 → 字数统计的纯逻辑 → 壳层真实路由（替身内核 / 真实内核各一组）。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { ShellEditOptions } from './shell-behavior-harness';
+type KernelDouble = { mode: string; dirty: boolean; editable: boolean; getMarkdown(): string; destroy(): void; setMode(mode: string): void; setReadOnly(value: boolean): void };
 import { EditorState } from '@codemirror/state';
 import { EditorState as PmEditorState } from 'prosemirror-state';
 import { MarkdownKernelCache } from '../src/shell/markdown-kernel-cache';
@@ -169,8 +173,8 @@ describe('字数统计：中英混排口径与按文档缓存', () => {
     expect(first).toBeTruthy();
     expect(second).toBeTruthy();
     expect(second).not.toBe(first);
-    expect(second!.words).toBe(first!.words + 2);
-    expect(second!.blocks).toBe(3);
+    expect(required(second).words).toBe(required(first).words + 2);
+    expect(required(second).blocks).toBe(3);
   });
 
   it('源码面的统计来源：版本号没变直接返回缓存；变了才重算', () => {
@@ -209,7 +213,7 @@ describe('字数统计：中英混排口径与按文档缓存', () => {
     expect(queued).toHaveLength(1);
     expect(source.stats().charsWithSpaces).toBe(100); // 排定期间不重复排
     expect(queued).toHaveLength(1);
-    queued.shift()!();
+    required(queued.shift())();
     expect(source.stats().charsWithSpaces).toBe(5000);
     // 排定期间文本又变回小文本：同步重算并撤销在途的那一次
     text = 'b'.repeat(6000);
@@ -230,7 +234,7 @@ describe('字数统计：中英混排口径与按文档缓存', () => {
     revision = 6;
     expect(source.stats().charsWithSpaces).toBe(10);
     expect(queued).toHaveLength(1); // 在途的那一次不重复排
-    queued.shift()!();
+    required(queued.shift())();
     expect(source.stats().charsWithSpaces).toBe(9000);
     // 卸载时撤掉在途的那一个；卸载后不再排定
     text = 'f'.repeat(9000);
@@ -251,7 +255,7 @@ describe('字数统计：中英混排口径与按文档缓存', () => {
 
 const pm = vi.hoisted(() => ({
   MarkdownSurface: vi.fn(),
-  surface: null as null | Record<string, any>,
+  surface: null as null | { kernel: KernelDouble; scrollToSourceLine(): void; destroy(): void; setMode(mode: string): void },
   anchorLine: undefined as number | undefined,
   /** 旧面销毁的时刻记号（与源码面的构造时刻比对先后）。 */
   log: [] as string[],
@@ -275,9 +279,9 @@ import { openFile, settingsLoad, textReadAll, type OpenedInfo } from '../src/com
 
 /** 带编辑器状态的源码面替身：壳层据此认定「旧视图已就绪」，才会走延后交换。 */
 class SourceEditView {
-  filePath: string | null; opts: any; destroyed = false;
+  filePath: string | null; opts: ShellEditOptions; destroyed = false;
   view = { state: EditorState.create({ doc: '' }), scrollDOM: { scrollTop: 0 }, requestMeasure() {} };
-  constructor(_host: unknown, opts: any) {
+  constructor(_host: unknown, opts: ShellEditOptions) {
     this.filePath = opts.path; this.opts = opts;
     this.view.state = EditorState.create({ doc: opts.initialDoc ?? '' });
     pm.log.push('construct-source');
@@ -308,7 +312,7 @@ async function start() {
   pm.surface = null;
   pm.anchorLine = undefined;
   pm.MarkdownSurface.mockReset();
-  pm.MarkdownSurface.mockImplementation(function (_host: HTMLElement, path: string, kernel: any) {
+  pm.MarkdownSurface.mockImplementation(function MarkdownSurfaceDouble(_host: HTMLElement, path: string, kernel: KernelDouble) {
     const surface = {
       path, kernel, onScroll: null, onContextMenu: null,
       get isDirty() { return kernel.dirty; },
@@ -350,8 +354,8 @@ describe('三模式切换：首帧落位、旧视图留到新视图就绪', () =
     await run('view.mdPreview');
     // 不推进任何定时器：只排空微任务，形态已切换、位置已落定
     expect(shell.getMode()).toBe('md');
-    expect(pm.surface!.scrollToSourceLine).toHaveBeenCalledTimes(1);
-    expect(pm.surface!.scrollToSourceLine).toHaveBeenCalledWith(7);
+    expect(required(pm.surface).scrollToSourceLine).toHaveBeenCalledTimes(1);
+    expect(required(pm.surface).scrollToSourceLine).toHaveBeenCalledWith(7);
     expect(pm.log).toEqual(['construct-surface', 'anchor-surface', 'destroy-source']);
     // 旧视图离场发生在新面建成并落位之后：中间没有被绘制的间隙
     expect(pm.log.indexOf('destroy-source')).toBeGreaterThan(pm.log.indexOf('anchor-surface'));
@@ -376,12 +380,12 @@ describe('三模式切换：首帧落位、旧视图留到新视图就绪', () =
   it('未改动的干净往返：切回渲染面复用寄存的内核，不重新解析', async () => {
     await start();
     await run('view.mdPreview');
-    const first = pm.surface!;
+    const first = required(pm.surface);
     await run('view.mdSource');
     expect(shell.markdownKernels.size).toBe(1);
     await run('view.mdPreview');
     expect(shell.markdownKernels.size).toBe(0); // 取走
-    expect(pm.surface!.kernel).toBe(first.kernel);
+    expect(required(pm.surface).kernel).toBe(first.kernel);
     expect(first.kernel.destroy).not.toHaveBeenCalled();
     expect(shell.getMode()).toBe('md');
   });
@@ -389,13 +393,13 @@ describe('三模式切换：首帧落位、旧视图留到新视图就绪', () =
   it('在源码面改过一个字：寄存的内核作废并销毁，渲染面按新文本重建', async () => {
     await start();
     await run('view.mdPreview');
-    const stale = pm.surface!.kernel;
+    const stale = required(pm.surface).kernel;
     await run('view.mdSource');
     shell.edit.type('x', 0);
     await settle();
     await run('view.mdPreview');
     expect(stale.destroy).toHaveBeenCalledTimes(1);
-    expect(pm.surface!.kernel).not.toBe(stale);
+    expect(required(pm.surface).kernel).not.toBe(stale);
     expect(shell.markdownKernels.size).toBe(0);
   });
 
@@ -404,7 +408,7 @@ describe('三模式切换：首帧落位、旧视图留到新视图就绪', () =
     shell.edit.opts.onStatus({ dirty: false, line: 3, col: 1 });
     await run('view.mdWysiwyg');
     expect(shell.getMode()).toBe('wysiwyg');
-    expect(pm.surface!.scrollToSourceLine).toHaveBeenCalledExactlyOnceWith(3);
+    expect(required(pm.surface).scrollToSourceLine).toHaveBeenCalledExactlyOnceWith(3);
     pm.anchorLine = 12;
     await run('view.mdSource');
     expect(shell.edit.opts.initialLine).toBe(12);
@@ -414,13 +418,13 @@ describe('三模式切换：首帧落位、旧视图留到新视图就绪', () =
   it('关闭标签、重载：寄存的内核随文档生命周期释放', async () => {
     await start();
     await run('view.mdPreview');
-    const warm = pm.surface!.kernel;
+    const warm = required(pm.surface).kernel;
     await run('view.mdSource');
     expect(shell.markdownKernels.has(MD)).toBe(true);
     // 重载走真实的 file.reload 动作：寄存的温内核由重载流程自己作废，而不是测试替它丢弃
     shell.store.activate(shell.store.tabs.findIndex(t => t.path === MD));
     await run('view.mdPreview');
-    const second = pm.surface!.kernel;
+    const second = required(pm.surface).kernel;
     await run('view.mdSource');
     await run('file.reload');
     expect(second.destroy).toHaveBeenCalledTimes(1);
@@ -431,14 +435,14 @@ describe('三模式切换：首帧落位、旧视图留到新视图就绪', () =
   it('切到别的标签再切回：面挂上的同一次任务里落到位（不等定时器）', async () => {
     await start();
     await run('view.mdPreview');
-    const first = pm.surface!;
+    const first = required(pm.surface);
     pm.anchorLine = 30;
     shell.cli([OTHER]);
     await settle(); await settle();
     expect(first.destroy).toHaveBeenCalled();
     shell.store.activate(0);
     await settle(); await settle();
-    const again = pm.surface!;
+    const again = required(pm.surface);
     expect(again).not.toBe(first);
     expect(again.scrollToSourceLine).toHaveBeenCalledTimes(1);
     expect(again.scrollToSourceLine).toHaveBeenCalledWith(30);
@@ -448,7 +452,7 @@ describe('三模式切换：首帧落位、旧视图留到新视图就绪', () =
   it('渲染预览 ↔ 即时渲染：同一个面原地切换，不重建、不滚动', async () => {
     await start();
     await run('view.mdPreview');
-    const first = pm.surface!;
+    const first = required(pm.surface);
     await run('view.mdWysiwyg');
     expect(pm.surface).toBe(first);
     expect(first.setMode).toHaveBeenLastCalledWith('wysiwyg');
@@ -468,5 +472,22 @@ describe('三模式切换：首帧落位、旧视图留到新视图就绪', () =
     await run('view.mdPreview');
     expect(shell.getMode()).toBe('md');
     expect(vi.mocked(textOpen)).not.toHaveBeenCalled();
+  });
+
+  it('同文档 md ↔ wysiwyg 原地切模走轻量同步路径：不销毁面、不触发标签栏全量重画与重复聚焦', async () => {
+    await start();
+    await run('view.mdPreview');
+    const first = required(pm.surface);
+    const tabbar = document.getElementById('tabbar');
+    const firstTabEl = tabbar?.firstElementChild;
+    await run('view.mdWysiwyg');
+    expect(pm.surface).toBe(first);
+    expect(first.setMode).toHaveBeenCalledWith('wysiwyg');
+    expect(first.destroy).not.toHaveBeenCalled();
+    // 原地切模不整壳重建标签节点
+    expect(tabbar?.firstElementChild).toBe(firstTabEl);
+    await run('view.mdPreview');
+    expect(first.setMode).toHaveBeenLastCalledWith('md');
+    expect(tabbar?.firstElementChild).toBe(firstTabEl);
   });
 });

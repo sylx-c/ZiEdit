@@ -167,7 +167,7 @@ pub struct FindHit {
 /// 打开核心（无 registry/app 依赖，供 ensure_open 与单测组合）：
 /// stat 一次供 mtime 基线与探测缓存键；探测走 (path,len,mtime) 缓存，
 /// 未命中时一次头 64KB 读喂编码探测并预热块 0（随后 detect_newline 命中零额外 I/O）。
-fn open_text_file(
+pub(crate) fn open_text_file(
     p: &Path,
     preferred: Option<&str>,
 ) -> Result<(ChunkCache, EncodingInfo, u64), ZiEditError> {
@@ -242,7 +242,14 @@ pub(crate) fn ensure_open(
     // 重活移锁外：open_text_file（stat+探测+头块读）与 build_index_cached（全量扫描建行索引）
     // 只操作本地 cache，不触碰 registry；持锁做这些 IO 会把不同标签的打开/刷新串行化。
     let p = PathBuf::from(path);
-    let (mut cache, encoding, mtime) = open_text_file(&p, preferred)?;
+    // text_open 与直接 text_read_all 都经过这里，首次登记后复用同一份块缓存。
+    let preloaded = app
+        .try_state::<crate::cli_preload::CliPreloadCache>()
+        .and_then(|slot| slot.take(&p, preferred));
+    let (mut cache, encoding, mtime) = match preloaded {
+        Some(opened) => opened,
+        None => open_text_file(&p, preferred)?,
+    };
     let len = cache.len();
     let index_encoding = encoding.name.clone();
     let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
@@ -417,10 +424,16 @@ fn detect_newline(tf: &mut TextFile) -> (String, bool) {
     if total == 0 {
         return ("none".into(), false);
     }
-    let (major, major_n) = [("crlf", crlf), ("lf", lf), ("cr", cr)]
-        .into_iter()
-        .max_by_key(|(_, n)| *n)
-        .unwrap();
+    // 与 max_by_key 一致，计数相同时取靠后的种类。
+    let (major, major_n) =
+        [("lf", lf), ("cr", cr)]
+            .into_iter()
+            .fold(
+                ("crlf", crlf),
+                |best, next| {
+                    if next.1 >= best.1 { next } else { best }
+                },
+            );
     let second = total - major_n;
     let mixed = second > 0 && second * 50 >= total;
     (major.into(), mixed)
@@ -746,8 +759,9 @@ fn cached_regex(pat: &str) -> Result<Arc<regex::Regex>, String> {
         && let Some(pos) = c.iter().position(|(p, _)| p == pat)
     {
         let entry = c.remove(pos);
+        let re = Arc::clone(&entry.1);
         c.push(entry); // 移到尾部 = 最近使用
-        return Ok(c.last().expect("just pushed").1.clone());
+        return Ok(re);
     }
     let re = Arc::new(
         regex::RegexBuilder::new(pat)
@@ -1084,7 +1098,9 @@ mod tests {
             cached_regex(&format!("pat{i}_unique")).unwrap();
         }
         // 容量 8：最早条目被淘汰后重新编译（不再 ptr_eq），但不报错
-        assert!(cached_regex("err+").is_ok());
+        let fresh = cached_regex("err+").unwrap();
+        assert!(!Arc::ptr_eq(&r1, &fresh));
+        assert!(Arc::ptr_eq(&fresh, &cached_regex("err+").unwrap()));
         assert!(cached_regex("(unclosed").is_err());
     }
 
@@ -1290,6 +1306,10 @@ mod tests {
         assert_eq!(detect_newline(&mut tf_of(&p)), ("cr".into(), false));
         let p = temp_text_file("none.txt", b"single line");
         assert_eq!(detect_newline(&mut tf_of(&p)), ("none".into(), false));
+        let p = temp_text_file("tie-lf.txt", b"a\r\nb\n");
+        assert_eq!(detect_newline(&mut tf_of(&p)), ("lf".into(), true));
+        let p = temp_text_file("tie-cr.txt", b"a\r\nb\nc\r");
+        assert_eq!(detect_newline(&mut tf_of(&p)), ("cr".into(), true));
         // 混合：CRLF 主 + LF 次（次类 ≥2%）
         let p = temp_text_file("mixed.txt", b"a\r\nb\r\nc\nd\r\n");
         assert_eq!(detect_newline(&mut tf_of(&p)), ("crlf".into(), true));

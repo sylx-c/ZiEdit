@@ -18,7 +18,7 @@ import { invokedDirectly } from './invoked-directly.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync, execSync } from 'node:child_process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -333,7 +333,11 @@ function extractStrings(buf) {
   const latin = buf.toString('latin1');
   const out = [];
   for (const m of latin.matchAll(/[\x20-\x7e]{4,}/g)) out.push(m[0]);
-  for (const m of latin.matchAll(/(?:[\x20-\x7e]\x00){4,}/g)) out.push(m[0].replace(/\x00/g, ''));
+  for (let i = 0; i + 7 < buf.length; i++) {
+    const start = i;
+    while (buf[i] >= 32 && buf[i] <= 126 && buf[i + 1] === 0) i += 2;
+    if (i - start >= 8) out.push(buf.toString('utf16le', start, i));
+  }
   return out;
 }
 

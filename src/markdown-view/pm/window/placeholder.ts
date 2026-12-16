@@ -132,7 +132,7 @@ export function setLoadControl(spacer: HTMLElement, side: 'before' | 'after', la
 
 /** 把焦点交给新的载入入口而不触发载入、也不让浏览器为它滚动。 */
 export function refocusLoadControl(button: HTMLElement | null): void {
-  if (!button || !button.isConnected) return;
+  if (!button?.isConnected) return;
   refocusing.add(button);
   try { button.focus({ preventScroll: true }); } finally { refocusing.delete(button); }
 }
@@ -143,8 +143,8 @@ export function refocusLoadControl(button: HTMLElement | null): void {
  * 任一次读不到参照（例如视口整屏落在尚未呈现的区域）就不补偿。亚像素噪声不补。
  */
 export function scrollCompensation(refTopBefore: number | null | undefined, refTopAfter: number | null | undefined): number {
-  if (!(Number.isFinite(refTopBefore) && Number.isFinite(refTopAfter))) return 0;
-  const delta = refTopAfter! - refTopBefore!;
+  if (refTopBefore == null || refTopAfter == null || !Number.isFinite(refTopBefore) || !Number.isFinite(refTopAfter)) return 0;
+  const delta = refTopAfter - refTopBefore;
   return Math.abs(delta) >= 0.5 ? delta : 0;
 }
 

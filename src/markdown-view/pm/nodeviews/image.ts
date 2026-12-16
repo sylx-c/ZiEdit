@@ -4,22 +4,19 @@
 // transient scale choice, and in-flight file/loading state.  In particular, an
 // upload completion is accepted only when the node position, node identity and
 // view generation still match the operation that started it.
+import { evictOldest } from '../../../common/cache';
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { NodeSelection, Plugin } from 'prosemirror-state';
 import type { EditorView, NodeView } from 'prosemirror-view';
-import {
-  allItemsImages,
-  clipboardImageOf,
-  imageIngestPlan,
-  type ImageHostConfig,
-  type UploadOutcome,
-} from '../../imagehost';
+import { allItemsImages, clipboardImageOf, imageIngestPlan } from '../../image-input';
+import type { ImageHostConfig, UploadOutcome } from '../../imagehost';
 import { t } from '../../../common/i18n';
 import { batchDomWrite } from '../dom-batch';
 import { isRemoteImageUrl } from '../../local-image';
 import { blockPresented } from '../window/delivery-guard';
 import { isWholeDocumentPresentation } from '../window/window-plugin';
 import { observeForRender, unobserveRender } from './render';
+import { isReconfiguring } from '../reconfigure-guard';
 
 export type ImageScale = 25 | 50 | 75 | 100;
 
@@ -45,9 +42,9 @@ export interface ImageUploadResult {
 
 export interface ImageNodeViewOptions {
   /** Called for a paste of one or more local image files. */
-  onPasteImages?(files: File[], view: EditorView, pos: number | undefined): boolean | void | Promise<boolean | void>;
+  onPasteImages?(files: File[], view: EditorView, pos: number | undefined): boolean | undefined | Promise<boolean | undefined>;
   /** Called for a drop of one or more local image files. */
-  onDropImages?(files: File[], view: EditorView, pos: number | undefined, event: DragEvent): boolean | void | Promise<boolean | void>;
+  onDropImages?(files: File[], view: EditorView, pos: number | undefined, event: DragEvent): boolean | undefined | Promise<boolean | undefined>;
   /** Optional direct uploader for the toolbar's Upload action. */
   uploadImage?(input: ImageUploadInput): Promise<ImageUploadResult | UploadOutcome | string | null>;
   /** Optional source of a local image for the toolbar's Upload action. */
@@ -101,7 +98,7 @@ function outcomeUrl(value: ImageUploadResult | UploadOutcome | string | null): s
 /** Replace only attributes that are actually present, preserving unknown future attrs. */
 function updateImageAttrs(view: EditorView, pos: number, attrs: Record<string, unknown>): void {
   const node = view.state.doc.nodeAt(pos);
-  if (!node || node.type.name !== 'image') return;
+  if (node?.type.name !== 'image') return;
   view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, ...attrs }));
 }
 
@@ -126,7 +123,7 @@ function rememberImageSize(src: string, img: HTMLImageElement): void {
   const { naturalWidth: width, naturalHeight: height } = img;
   if (!src || src.length > INTRINSIC_KEY_MAX || !(width > 0 && height > 0)) return;
   intrinsicSizes.delete(src); intrinsicSizes.set(src, { width, height });
-  if (intrinsicSizes.size > INTRINSIC_ENTRIES) intrinsicSizes.delete(intrinsicSizes.keys().next().value!);
+  if (intrinsicSizes.size > INTRINSIC_ENTRIES) evictOldest(intrinsicSizes);
 }
 /** 测试钩子：丢掉本征尺寸记忆。 */
 export function __resetImageSizeMemoryForTest(): void { intrinsicSizes.clear(); }
@@ -524,13 +521,22 @@ export class ImageNodeView implements NodeView {
  * without teaching this NodeView about IPC or filesystem paths.
  */
 export function imageNodeViewPlugin(options: ImageNodeViewOptions = {}): Plugin {
-  const mounted = new Set<ImageNodeView>();
+  const mounted = new WeakMap<EditorView, Set<ImageNodeView>>();
+  const instancesOf = (view: EditorView): Set<ImageNodeView> => {
+    let set = mounted.get(view);
+    if (!set) {
+      set = new Set<ImageNodeView>();
+      mounted.set(view, set);
+    }
+    return set;
+  };
   return new Plugin({
     props: {
       nodeViews: {
         image: (node, view, getPos) => {
           const instance = new ImageNodeView(node, view, getPos, options);
-          mounted.add(instance);
+          const set = instancesOf(view);
+          set.add(instance);
           return {
             dom: instance.dom,
             update: (next: ProseMirrorNode) => instance.update(next),
@@ -538,7 +544,12 @@ export function imageNodeViewPlugin(options: ImageNodeViewOptions = {}): Plugin 
             deselectNode: () => instance.deselectNode(),
             stopEvent: (event: Event) => instance.stopEvent(event),
             ignoreMutation: () => true,
-            destroy: () => { mounted.delete(instance); instance.destroy(); },
+            destroy: () => {
+              const current = mounted.get(view);
+              current?.delete(instance);
+              if (current?.size === 0) mounted.delete(view);
+              instance.destroy();
+            },
           };
         },
       },
@@ -571,15 +582,19 @@ export function imageNodeViewPlugin(options: ImageNodeViewOptions = {}): Plugin 
         const next = `${editorView.editable}|${remoteImagesAllowed(options)}`;
         if (next === key) return;
         key = next;
-        for (const instance of mounted) {
-          if (instance.view === editorView) {
-            instance.syncEditable();
-            instance.syncRemotePolicy();
-          }
+        for (const instance of mounted.get(editorView) ?? []) {
+          instance.syncEditable();
+          instance.syncRemotePolicy();
         }
       };
       sync();
-      return { update: sync, destroy: () => mounted.clear() };
+      return {
+        update: sync,
+        destroy() {
+          if (isReconfiguring(editorView)) return;
+          mounted.delete(editorView);
+        },
+      };
     },
   });
 }

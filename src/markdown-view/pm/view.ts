@@ -2,16 +2,17 @@ import { deleteSelection } from 'prosemirror-commands';
 import { MarkdownKernel, type MarkdownKernelOptions, type MarkdownRenderMode } from './kernel';
 import { parseMarkdownSafely, rememberSourceHeadings } from './markdown-parser';
 import { writeMarkdown } from './markdown-writer';
-import { markdownInputPlugins, type MarkdownInputOptions } from './input-rules';
+import { markdownBasePlugins, markdownEditPlugins, type MarkdownInputOptions } from './input-rules';
 import { MarkdownFind, markdownHeadings, sourceHeadings } from './navigation';
 import { runMarkdownFormat } from './format';
 import { captureProseAnchor, proseAnchorTop, type ProseAnchor } from '../../common/prose-anchor';
 import { clamp01 } from '../../common/clamp';
 import { readClipboardText, writeClipboardHtml, writeClipboardTextChecked } from '../../common/clipboard';
-import { trackUserScroll } from '../../common/user-scroll';
-import { attachSmoothWheel } from '../../common/smooth-wheel';
+import { trackUserScroll, userScrollVersion } from '../../common/user-scroll';
 import { codeBlockCopyText, createCodeNodeView, deleteCodeBlockAt, revealOffscreenCodeChunks } from './nodeviews/code';
-import { createRenderNodeView, startLazyRenders } from './nodeviews/render';
+import { createRenderNodeView, loadedRenderService, setDeferredMathWorkerEnabled, startLazyRenders } from './nodeviews/render';
+import { ensureEmojiTable, hasEmojiShortcode } from './markdown-rules';
+export { ensureEmojiTable, hasEmojiShortcode };
 import { __resetImageSizeMemoryForTest as forgetImageSizes } from './nodeviews/image';
 import { createCalloutNodeView } from './nodeviews/callout';
 import { createDetailsNodeView } from './nodeviews/details';
@@ -32,16 +33,36 @@ import { insertTable, runTableContextAction, tableMarkdownAt } from './nodeviews
 import { setFocusMode, setTypewriterMode } from './writing-modes';
 import { t as $t } from '../../common/i18n';
 import type { MdFormatCmd } from '../mdformat';
-import { BlockWindow, isWindowingEnabled, type BlockWindowStats } from './window/block-window';
+import type { BlockWindow, BlockWindowStats } from './window/block-window';
 import { anchorAtBlockPosition, blockPosition, blockPositionForLine } from './window/block-anchor';
-import { attachWindowHost, topBlockIndexAt, windowStateKey, windowStatePlugin } from './window/window-plugin';
-import { isWindowEditingEnabled, setWindowEditingEnabled, windowEligible } from './window/window-policy';
-import { mathWorkerStatistics, mathWorkerTrace, setMathWorkerEnabled, __mathDebugState } from '../render-service';
+import { attachWindowHost, topBlockIndexAt, windowStatePlugin } from './window/window-plugin';
+import { isWindowEditingEnabled, isWindowingEnabled, setWindowEditingEnabled, windowEligible } from './window/window-policy';
 import { normalizeMathSvg } from '../math-worker/normalize';
 import { CHILD_WINDOW_TYPES, TOP_LEVEL_WINDOW_TYPES, windowedNodeViews } from './window/window-nodeview';
 import type { MinimapAdapter } from '../../common/rail-surface';
 import { createPmRailAdapter } from './rail-adapter';
 import './styles.css';
+
+type BlockWindowConstructor = typeof BlockWindow;
+let cachedBlockWindowCtor: BlockWindowConstructor | null = null;
+let blockWindowLoading: Promise<BlockWindowConstructor> | null = null;
+
+/** 仅当文档达到大文档窗口化门槛时按需加载 BlockWindow 控制器，常规轻量文档零加载。 */
+export function preloadBlockWindow(): Promise<BlockWindowConstructor> {
+  if (cachedBlockWindowCtor) return Promise.resolve(cachedBlockWindowCtor);
+  if (!blockWindowLoading) {
+    blockWindowLoading = import('./window/block-window')
+      .then(mod => {
+        cachedBlockWindowCtor = mod.BlockWindow;
+        return mod.BlockWindow;
+      })
+      .catch(error => {
+        blockWindowLoading = null;
+        throw error;
+      });
+  }
+  return blockWindowLoading;
+}
 
 type StartOptions = Omit<MarkdownKernelOptions, 'doc' | 'write' | 'plugins' | 'window'> & {
   input?: MarkdownInputOptions;
@@ -165,7 +186,8 @@ export function createMarkdownKernel(options: StartOptions): MarkdownKernel {
   const mountedAtStart = window && (rest.mode === 'md' ? isWindowingEnabled() : isWindowEditingEnabled());
   const kernel = new MarkdownKernel({
     ...rest, doc: parsed.doc, write: writeMarkdown,
-    plugins: [...markdownInputPlugins(input), ...(window ? [windowStatePlugin({ initial: mountedAtStart ? 'window' : 'full' })] : [])],
+    plugins: [...markdownBasePlugins(input), ...(window ? [windowStatePlugin({ initial: mountedAtStart ? 'window' : 'full' })] : [])],
+    editPlugins: markdownEditPlugins(input),
     window: window ? { nodeViews: windowNodeViews(input), mountedAtStart } : undefined,
   });
   // 行内语法就地展开是瞬态视图态：序列化 / 保存 / 切模式前由内核统一收起，判脏按展开前的文档算
@@ -189,11 +211,10 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   private window: BlockWindow | null = null;
   private destroyed = false;
   private settleFrame = 0;
+  private modeSettleFrame = 0;
   private readonly listeners = new AbortController();
   /** 滚动容器上的用户滚动意图登记（滚轮 / 触摸 / 导航键 / 指针按下）：图表在读者滚动时让路（见 nodeviews/render.ts）。 */
   private readonly untrackUserScroll: () => void;
-  /** 滚轮平滑滚动：只在整篇呈现（渲染预览）下接管；按窗口分段渲染的形态仍即时滚动。 */
-  private readonly detachSmoothWheel: () => void;
   /** 最近一次右键的落点：命中的链接范围（打开 / 编辑 / 取消链接时用）。 */
   private contextLink: LinkRange | null = null;
   /** 最近一次右键命中的图片、代码块与表格的文档位置（右键菜单的复制代码、图片操作、复制表格作用于它们）。 */
@@ -233,27 +254,33 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   constructor(host: HTMLElement, readonly path: string, readonly kernel: MarkdownKernel, onRequestReplace?: () => void) {
     this.scroller = host.ownerDocument.createElement('div');
     this.scroller.className = 'md-pm-scroll';
-    host.append(this.scroller);
+    // 只读面没有初始焦点。在离屏容器中建好正文再接入，避免插件读取旧选区时先按裸样式排版整篇。
+    const detached = kernel.mode === 'md' && !kernel.windowNodeViews;
+    if (!detached) host.append(this.scroller);
     this.untrackUserScroll = trackUserScroll(this.scroller);
-    this.detachSmoothWheel = attachSmoothWheel(this.scroller, () => {
-      // 未装窗口插件的小文档，或整篇呈现的文档：页面里所有块都在，缓动滚动是安全的；按窗口分段渲染时仍即时滚动
-      const state = this.kernel.view?.state;
-      return !!state && windowStateKey.getState(state)?.mode !== 'window';
-    });
     profileMark('md:view-start');
     const view = kernel.mount(this.scroller);
     profileMark('md:view-end');
     view.dom.classList.add('md-prose');
-    this.find = new MarkdownFind(view, host, onRequestReplace, { reveal: position => this.revealPosition(position) });
     host.classList.add('md-pm-surface');
-    // 视口窗口（D02）：外壳已在视图上（挂载即按临时区间呈现）时只需实测与对齐
+    if (detached) host.append(this.scroller);
+    this.find = new MarkdownFind(view, host, onRequestReplace, { reveal: position => this.revealPosition(position) });
+    // 视口窗口按需挂载：仅当文档达到窗口门槛时才实例化 BlockWindow，常规轻量文档零加载窗口控制器
     if (kernel.windowNodeViews) {
-      this.window = new BlockWindow(view, this.scroller, kernel.windowNodeViews);
-      profileMark('md:window-built');
-      attachWindowHost(view, this.window);
-      kernel.attachWindowHost(this.window);
-      if (kernel.windowMountedAtStart) this.window.start({ mounted: true });
-      profileMark('md:window-started');
+      const attachWindow = (WindowCtor: BlockWindowConstructor): void => {
+        if (this.destroyed || this.window || this.kernel.view !== view || !kernel.windowNodeViews) return;
+        this.window = new WindowCtor(view, this.scroller, kernel.windowNodeViews);
+        profileMark('md:window-built');
+        attachWindowHost(view, this.window);
+        kernel.attachWindowHost(this.window);
+        // 先接管内核挂载时已有的外壳，再跟随控制器加载期间可能发生的模式切换。
+        if (kernel.windowMountedAtStart) this.window.start({ mounted: true });
+        const wanted = kernel.mode === 'md' ? isWindowingEnabled() : isWindowEditingEnabled();
+        if (wanted !== kernel.windowMountedAtStart) this.window.setRenderMode(kernel.mode);
+        profileMark('md:window-started');
+      };
+      if (cachedBlockWindowCtor) attachWindow(cachedBlockWindowCtor);
+      else void preloadBlockWindow().then(attachWindow).catch(err => console.warn('BlockWindow load failed', err));
     }
     this.scroller.addEventListener('scroll', () => {
       if (this.destroyed) return;
@@ -332,11 +359,11 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
     // 链接文字可以以行内节点开头（[`代码`](…)、[**粗体** 说明](…)）：取链接内第一个文本节点
     const text = anchor.firstChild?.nodeType === Node.TEXT_NODE ? anchor.firstChild : document.createTreeWalker(anchor, NodeFilter.SHOW_TEXT).nextNode();
     const length = text?.nodeType === Node.TEXT_NODE ? text.textContent?.length ?? 0 : 0;
-    if (!length) return null;
+    if (!text || !length) return null;
     let pos: number;
     // 链接标记取自命中的文本节点本身。节点边界上的 $pos.marks() 只给出两侧共有的标记：
     // 单字符链接（[1](#fn1)）按偏移 1 取会落到节点末尾，与相邻节点无共有标记时取不到链接。
-    try { pos = view.posAtDOM(text!, length > 1 ? 1 : 0); } catch { return null; }
+    try { pos = view.posAtDOM(text, length > 1 ? 1 : 0); } catch { return null; }
     // 锚点已脱离文档（如链接文字就地展开又被收起、DOM 重建）时 posAtDOM 给 -1：按找不到处理
     if (pos < 0 || pos > doc.content.size) return null;
     const $pos = doc.resolve(pos);
@@ -497,7 +524,7 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   /** 把一段文字写成链接（替换原范围，保留 title）；一个事务，光标落到链接文字之后。 */
   private applyLink(from: number, to: number, text: string, href: string, title: string | null): boolean {
     const view = this.kernel.view;
-    if (!view || !view.editable) return false;
+    if (!view?.editable) return false;
     const type = view.state.schema.marks.link;
     const end = from + text.length;
     const tr = view.state.tr.insertText(text, from, to);
@@ -525,7 +552,7 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   /** 「复制代码块」：按 PM 节点取值（不读 DOM 文本），整块写入剪贴板；写失败必须可见。 */
   private copyCodeBlock(pos: number): Promise<boolean> {
     const node = this.kernel.state.doc.nodeAt(pos);
-    if (!node || node.type.name !== 'code_block') return Promise.resolve(false);
+    if (node?.type.name !== 'code_block') return Promise.resolve(false);
     return writeClipboardTextChecked(codeBlockCopyText(node)).then(ok => {
       if (!ok && !this.destroyed) this.onLinkNotice?.($t('md.copyFail'));
       return ok;
@@ -580,8 +607,24 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
     if (!selection?.rangeCount || selection.isCollapsed) return;
     const range = selection.getRangeAt(0);
     try {
-      const from = view.posAtDOM(range.startContainer, range.startOffset, -1);
-      const to = view.posAtDOM(range.endContainer, range.endOffset, 1);
+      // 静态代码块没有 contentDOM，posAtDOM 只能返回整块边界。高亮标签与分片都保留源码文本，
+      // 按它们之前的 UTF-16 长度定位，再从文档模型复制，避免右键复制扩成整块。
+      const endpoint = (node: globalThis.Node, offset: number, bias: number): number => {
+        const element = node instanceof Element ? node : node.parentElement;
+        const pre = element?.closest('.md-code-static');
+        if (pre && view.dom.contains(pre)) {
+          const code = this.codeBlockAt(pre.closest('.md-code-node'));
+          if (code) {
+            const prefix = pre.ownerDocument.createRange();
+            prefix.selectNodeContents(pre);
+            prefix.setEnd(node, offset);
+            return code.pos + 1 + Math.min(prefix.toString().length, code.node.content.size);
+          }
+        }
+        return view.posAtDOM(node, offset, bias);
+      };
+      const from = endpoint(range.startContainer, range.startOffset, -1);
+      const to = endpoint(range.endContainer, range.endOffset, 1);
       if (from < to) view.dispatch(view.state.tr.setSelection(TextSelection.between(view.state.doc.resolve(from), view.state.doc.resolve(to))));
     } catch { /* 端点不在文档坐标里（落在控件上等）：保持原状 */ }
   }
@@ -634,7 +677,7 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   /** 右键菜单的粘贴：菜单只拿得到剪贴板文本，落稿口径与粘贴事件一致（见 pm/clipboard.ts）。 */
   private pasteFromClipboard(plainOnly: boolean): Promise<boolean> {
     const view = this.kernel.view;
-    if (!view || !view.editable) return Promise.resolve(false);
+    if (!view?.editable) return Promise.resolve(false);
     view.focus();
     return readClipboardText().then(text => {
       // 读完剪贴板时面已销毁、视图已重挂或变成只读：不往别处插入
@@ -828,7 +871,7 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   /** 排版命令：右键「段落 ▸ / 格式 ▸」的统一落点。链接与「插入表格…」带对话框，其余直接交给格式命令。 */
   runFormatCommand(command: MarkdownFormatCommand): boolean {
     const view = this.kernel.view;
-    if (!view || !view.editable) return false;
+    if (!view?.editable) return false;
     if (command === 'link') { void this.editLink(); return true; }
     if (command === 'table' && this.onInsertTable) {
       const head = view.state.selection.head;
@@ -854,7 +897,7 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   private selectImage(): number | null {
     const view = this.kernel.view;
     const pos = this.contextImagePos;
-    if (!view || !view.editable || pos === null) return null;
+    if (!view?.editable || pos === null) return null;
     if (view.state.doc.nodeAt(pos)?.type.name !== 'image') return null;
     view.focus();
     if (!(view.state.selection instanceof NodeSelection && view.state.selection.from === pos)) {
@@ -912,7 +955,7 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   private focusCodeLanguage(): boolean {
     const view = this.kernel.view;
     const pos = this.contextCodePos;
-    if (!view || !view.editable || pos === null) return false;
+    if (!view?.editable || pos === null) return false;
     const input = (view.nodeDOM(pos) as HTMLElement | null)?.querySelector<HTMLInputElement>('.md-code-language') ?? null;
     if (!input || input.readOnly) return false;
     input.focus();
@@ -1052,19 +1095,19 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   }
 
   /** 公式线程的运行统计（初始化耗时、请求数、补量次数、回落次数）：门禁与排障用。还没排过公式时为 null。 */
-  mathStats() { return mathWorkerStatistics(); }
+  mathStats() { return loadedRenderService()?.mathWorkerStatistics() ?? null; }
 
   /** 最近的公式线程协议事件（排障用）。 */
-  mathTrace(): string[] { return mathWorkerTrace(); }
+  mathTrace(): string[] { return loadedRenderService()?.mathWorkerTrace() ?? []; }
 
   /** 排障：公式缓存在途项。 */
-  mathDebugState() { return __mathDebugState(); }
+  mathDebugState() { return loadedRenderService()?.__mathDebugState() ?? null; }
 
   /** 公式输出的规范化（门禁比较线程输出与主线程直出的字符串用）。 */
   mathNormalize(html: string): string { return normalizeMathSvg(html); }
 
   /** 公式线程的总开关（对比与排障）：关闭后公式一律在主线程排版。 */
-  setMathWorkerEnabled(enabled: boolean): void { setMathWorkerEnabled(enabled); }
+  setMathWorkerEnabled(enabled: boolean): void { setDeferredMathWorkerEnabled(enabled); }
 
   get isDirty(): boolean { return this.kernel.dirty; }
   get isReadOnly(): boolean { return !this.kernel.editable; }
@@ -1086,7 +1129,73 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
   runFormat(command: MdFormatCmd): boolean {
     return !!this.kernel.view && runMarkdownFormat(this.kernel.view, command);
   }
-  setMode(mode: MarkdownRenderMode): void { this.kernel.setMode(mode); }
+  /** 捕获视口顶部首个可见顶层块及其相对视口顶的像素差，用于同文档切模零跳动校正。 */
+  private captureTopBlockAnchor(): { element: HTMLElement; offsetPx: number } | null {
+    const view = this.kernel.view;
+    if (!view || !(this.scroller.clientHeight > 0)) return null;
+    const scrollerRect = this.scroller.getBoundingClientRect();
+    if (!(scrollerRect.height > 0)) return null;
+    for (const child of view.dom.children) {
+      if (!(child instanceof HTMLElement)) continue;
+      const rect = child.getBoundingClientRect();
+      if (!(rect.height > 0)) continue;
+      if (rect.bottom > scrollerRect.top + 1) {
+        return { element: child, offsetPx: rect.top - scrollerRect.top };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * 渲染预览 ↔ 即时渲染原地切换：
+   * - 切换前捕获滚动位置、上内边距与视口顶部可见块参照；
+   * - 严禁主动抢焦或写入文首光标（切入后保持失焦态直至用户点击正文）；
+   * - 切换后同步及下一帧在非用户滚动条件下校验恢复滚动偏移，将位移收敛在 2px 内。
+   */
+  setMode(mode: MarkdownRenderMode): void {
+    if (this.destroyed || this.kernel.mode === mode) return;
+    const view = this.kernel.view;
+    if (!view) {
+      this.kernel.setMode(mode);
+      if (mode === 'wysiwyg') void ensureEmojiTable().catch(() => undefined);
+      return;
+    }
+    const hadFocus = view.hasFocus();
+    const beforeScrollTop = this.scroller.scrollTop;
+    const readPaddingTop = (): number => parseFloat(getComputedStyle(view.dom).paddingTop) || 0;
+    const beforePaddingTop = readPaddingTop();
+    const topBlock = this.captureTopBlockAnchor();
+    const scrollVersion = userScrollVersion(this.scroller);
+
+    this.kernel.setMode(mode);
+    // 切入即时渲染时非阻塞预热表情表，便于用户后续直接输入 :shortcode:
+    if (mode === 'wysiwyg') void ensureEmojiTable().catch(() => undefined);
+
+    if (!hadFocus && view.hasFocus()) view.dom.blur();
+
+    const afterPaddingTop = readPaddingTop();
+    const expectedScrollTop = Math.max(0, Math.min(this.extent(), beforeScrollTop + (afterPaddingTop - beforePaddingTop)));
+    const restoreViewport = (): void => {
+      if (this.destroyed || userScrollVersion(this.scroller) !== scrollVersion) return;
+      if (topBlock?.element.isConnected) {
+        const scrollerTop = this.scroller.getBoundingClientRect().top;
+        const drift = (topBlock.element.getBoundingClientRect().top - scrollerTop) - topBlock.offsetPx;
+        if (Math.abs(drift) > 1) {
+          this.scroller.scrollTop = Math.max(0, Math.min(this.extent(), this.scroller.scrollTop + drift));
+        }
+        return;
+      }
+      if (Math.abs(this.scroller.scrollTop - expectedScrollTop) > 1) {
+        this.scroller.scrollTop = expectedScrollTop;
+      }
+    };
+    restoreViewport();
+    cancelAnimationFrame(this.modeSettleFrame);
+    this.modeSettleFrame = requestAnimationFrame(() => {
+      this.modeSettleFrame = 0;
+      restoreViewport();
+    });
+  }
   setReadOnly(locked: boolean): void { this.kernel.setReadOnly(locked); }
   openFindBar(seed = ''): void { this.find.show(seed); }
   findStep(direction: 1 | -1): void { this.find.step(direction); }
@@ -1130,12 +1239,12 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
     const base = this.scroller.getBoundingClientRect().top - top;
     const children = view.dom.children;
     // 与 headingStops 相同的偏移校准（PM 可能在 view.dom 里夹少量非节点元素）
-    const probeNode = view.nodeDOM(headings[0]!.position);
-    const offset = probeNode ? Array.prototype.indexOf.call(children, probeNode) - headings[0]!.topLevelIndex : -1;
+    const probeNode = view.nodeDOM(headings[0].position);
+    const offset = probeNode ? Array.prototype.indexOf.call(children, probeNode) - headings[0].topLevelIndex : -1;
     if (offset < 0) return captureProseAnchor(top, this.headingStops(), extent);
     let measurable = true;
     const stopOf = (index: number): number => {
-      const element = children[headings[index]!.topLevelIndex + offset];
+      const element = children[headings[index].topLevelIndex + offset];
       const value = element?.nodeType === Node.ELEMENT_NODE ? (element as Element).getBoundingClientRect().top - base : NaN;
       if (!Number.isFinite(value)) measurable = false;
       return value;
@@ -1211,7 +1320,7 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
     const lines = countLines(text);
     let heading = -1;
     for (let i = 0; i < headings.length; i++) {
-      if (headings[i]!.line <= line) heading = i;
+      if (headings[i].line <= line) heading = i;
       else break;
     }
     // 目标像素按「当前」内容高度折算：NodeView（代码/MathJax/Mermaid）与字体可能晚于首帧改变
@@ -1219,7 +1328,7 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
     const targetTop = (): number => {
       const extent = mapping === 'content' ? this.scroller.scrollHeight : this.extent();
       if (heading < 0) return clamp01((line - 1) / Math.max(1, lines - 1)) * extent;
-      const head = headings[heading]!.line;
+      const head = headings[heading].line;
       const next = headings[heading + 1]?.line ?? lines + 1;
       return proseAnchorTop({ heading, fraction: clamp01((line - head) / Math.max(1, next - head)), ratio: 0 }, this.headingStops(), extent);
     };
@@ -1236,8 +1345,8 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
    * 再由窗口先呈现、按实测几何滚动、量准后校正——未呈现区域的高度估算不进落点。
    */
   private scrollToSourceLineWindowed(line: number): void {
-    const window = this.window!, count = this.kernel.state.doc.childCount;
-    if (!(count > 0)) return;
+    const window = this.window, count = this.kernel.state.doc.childCount;
+    if (!window || !(count > 0)) return;
     const text = this.getContent();
     const position = blockPositionForLine(line, sourceHeadings(text), this.headingBlocks(), count, countLines(text));
     const index = Math.max(0, Math.min(count - 1, Math.floor(position)));
@@ -1296,9 +1405,9 @@ export class MarkdownSurface implements MarkdownSurfaceExtras {
     if (this.destroyed) return;
     this.destroyed = true;
     cancelAnimationFrame(this.settleFrame);
+    cancelAnimationFrame(this.modeSettleFrame);
     this.listeners.abort();
     this.untrackUserScroll();
-    this.detachSmoothWheel();
     this.hideLinkCard();
     this.find.destroy();
     this.window?.destroy();

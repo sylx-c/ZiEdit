@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // T039：US3 写作矩阵 + T038 统一 history/save 闭环。
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { EditorState, TextSelection } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import { type EditorState, TextSelection } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
 import { undoDepth } from 'prosemirror-history';
 import { markdownInputPlugins } from '../src/markdown-view/pm/input-rules';
 import { parseMarkdown } from '../src/markdown-view/pm/markdown-parser';
@@ -12,7 +12,7 @@ import { MarkdownKernel } from '../src/markdown-view/pm/kernel';
 const source = '# 标题\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```js\nconst x = 1;\n```';
 const views: EditorView[] = [];
 const kernels: MarkdownKernel[] = [];
-afterEach(() => { views.splice(0).forEach(v => v.destroy()); kernels.splice(0).forEach(k => k.destroy()); document.body.replaceChildren(); });
+afterEach(() => { views.splice(0).forEach(v => { v.destroy(); }); kernels.splice(0).forEach(k => { k.destroy(); }); document.body.replaceChildren(); });
 function mount() {
   const host = document.createElement('div');
   document.body.append(host);

@@ -222,9 +222,9 @@ export class DiffListPanel {
       for (const d of res.diffs) {
         if (d.kind !== 'cell') continue;
         let rows = this.diffIndex.get(d.sheet);
-        if (!rows) this.diffIndex.set(d.sheet, (rows = new Map()));
+        if (!rows) { rows = new Map(); this.diffIndex.set(d.sheet, rows); }
         let cols = rows.get(d.row);
-        if (!cols) rows.set(d.row, (cols = new Set()));
+        if (!cols) { cols = new Set(); rows.set(d.row, cols); }
         cols.add(d.col);
       }
       panel.textContent = '';
@@ -264,18 +264,19 @@ export class DiffListPanel {
       let group: HTMLDivElement | null = null;
       let entries: HTMLDivElement | null = null;
       for (const d of res.diffs) {
-        if (d.sheet !== curSheet) {
+        if (!entries || d.sheet !== curSheet) {
           curSheet = d.sheet;
           const count = res.groups.find(([n]) => n === d.sheet)?.[1] ?? 0;
           group = mk('div', 'cmp-list-group');
           const gbtn = mk('button', 'cmp-list-sheet', `${d.sheet} (${count})`);
-          gbtn.addEventListener('click', () => entries?.classList.toggle('collapsed'));
+          const sheetEntries = mk('div', 'cmp-list-entries');
+          gbtn.addEventListener('click', () => sheetEntries.classList.toggle('collapsed'));
           group.appendChild(gbtn);
-          entries = mk('div', 'cmp-list-entries');
+          entries = sheetEntries;
           group.appendChild(entries);
           body.appendChild(group);
         }
-        entries!.appendChild(this.renderDiffEntry(d));
+        entries.appendChild(this.renderDiffEntry(d));
       }
       panel.appendChild(body);
     } catch (err) {

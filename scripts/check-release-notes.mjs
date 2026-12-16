@@ -46,7 +46,7 @@ if (!allowDraft) {
     return set;
   };
   const highlight = sectionLines('## 本版亮点');
-  const DRAFT_MARKER = /[（(\[【`「]草稿[）)\]】`」]|^\s*(?:>\s*(?:\*\*|__|~~)?|(?:[-*+]\s*)?(?:\*\*|__|~~))草稿/;
+  const DRAFT_MARKER = /[（([【`「]草稿[）)\]】`」]|^\s*(?:>\s*(?:\*\*|__|~~)?|(?:[-*+]\s*)?(?:\*\*|__|~~))草稿/;
   for (const word of ['待授权', '草稿', '回填', '尚未产生', 'TODO', 'TBD']) {
     const re = /^[A-Za-z]+$/.test(word) ? new RegExp(`\\b${word}\\b`) : new RegExp(word);
     const hits = lines.map((l, i) => ((word === '草稿' && highlight.has(i) ? DRAFT_MARKER.test(l) : re.test(l)) ? i + 1 : 0)).filter(Boolean);

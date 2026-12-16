@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { spawn } from 'node:child_process';
 import { EXE, RUN_DIR, PORT, FAST_DEV_PORT, acquireGateLock, waitTargets, connectCDP, setNativeWindowSize, killChild, sleep, waitFor, dismissOverlay,
-  reloadApp, waitMounted, INIT_OBSERVERS } from '../gate-lib.mjs';
+  reloadApp, waitMounted } from '../gate-lib.mjs';
 
 const SELF = process.argv.includes('--selfcheck');
 const outFile = SELF ? '' : path.resolve(process.argv[2] ?? path.join(RUN_DIR, 'results', 'export-offline.json'));
@@ -270,9 +270,9 @@ try {
     const overlay = await cdp.evaluate(overlayText);
     const ipc = (await cdp.evaluate(`window.__fmt2Ipc ?? []`)).slice(ipcBefore);
     const buf = landed ? fs.readFileSync(target) : null;
-    const record = out.exports[kind] = { landed, landedMs, bytes: buf?.length ?? 0, requests: window_.length, origins: [...new Set(window_.map(item => originOf(item.url)))].sort(),
+    const record = { landed, landedMs, bytes: buf?.length ?? 0, requests: window_.length, origins: [...new Set(window_.map(item => originOf(item.url)))].sort(),
       external: external.map(item => ({ url: item.url.slice(0, 160), type: item.type, target: item.target })), remoteHits: remoteHits.map(item => item.url.slice(0, 120)),
-      ipc: [...new Set(ipc)], dialogs, warnings, overlay: overlay.slice(0, 200), types: [...new Set(window_.map(item => item.target))] };
+      ipc: [...new Set(ipc)], dialogs, warnings, overlay: overlay.slice(0, 200), types: [...new Set(window_.map(item => item.target))] }; out.exports[kind] = record;
     save();
     check(`${kind} 导出：保存对话框被接管，文件真实落盘`, landed && !!buf && dialogs.some(item => item.cmd === 'plugin:dialog|save' && item.target === target),
       { landed, bytes: buf?.length ?? 0, landedMs, dialogs });
@@ -285,7 +285,7 @@ try {
   };
 
   const docx = await exportOne('Word', 'file.exportDocx', path.join(scratchRoot, 'export-offline.docx'));
-  const docxText = docx && docx.length ? zipEntries(docx).find(entry => entry.name === 'word/document.xml')?.text() ?? '' : '';
+  const docxText = docx?.length ? zipEntries(docx).find(entry => entry.name === 'word/document.xml')?.text() ?? '' : '';
   check('Word 导出：文档头正确、正文含样本标记与本地图片', !!docx && docx.subarray(0, 2).toString('latin1') === 'PK' && docxText.includes('offline-export-marker') && /word\/media\//.test(zipEntries(docx).map(entry => entry.name).join(' ')),
     { size: docx?.length ?? 0, marker: docxText.includes('offline-export-marker'), media: zipEntries(docx ?? Buffer.alloc(0)).map(entry => entry.name).filter(name => name.startsWith('word/media/')) });
   await dismissOverlay(cdp).catch(() => {});

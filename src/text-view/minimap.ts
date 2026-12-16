@@ -15,9 +15,17 @@
 // 竖向滚动条在组件存续期间恒显示——关掉地图后长文档仍有滚动条，拇指与视口框照常同步。
 import { t } from '../common/i18n';
 import { RailScrollAnimator } from '../common/smooth-scroll';
-import { wheelDistance } from '../common/smooth-wheel';
 import type { MinimapAbstractSample, MinimapAdapter, MmSpan, OverviewSample, ScrollLayoutSnapshot } from '../common/rail-surface';
 import { BAR_HEIGHT, FULL_COLS, MAX_INDENT, barGeometry, sampleCount, sampleLineNumbers, slotDisplayLine, trackRatio } from '../common/rail-samples';
+
+/** 右轨悬停滚轮单步距离：按页输入保留翻页语义；普通滚轮在不足一屏的滚动范围内渐缓。 */
+function wheelDistance(event: WheelEvent, viewport: number, extent: number): number {
+  const mode = event.deltaMode;
+  if (event.ctrlKey || event.shiftKey || event.defaultPrevented || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return 0;
+  if (mode === 2) return event.deltaY * viewport;
+  const pixels = event.deltaY * (mode === 1 ? 16 : 1);
+  return Math.sign(pixels) * Math.min(Math.abs(pixels), Math.max(1, extent / 6));
+}
 
 // 契约类型已迁到 common/rail-surface（右轨为界面自带能力）；这里再出口，既有引用不变。
 export type { MinimapAdapter, MmSpan };
@@ -83,6 +91,7 @@ export class Minimap {
   private context: CanvasRenderingContext2D | null = null;
   private themeObserver: MutationObserver | null = null;
   private palette: string[] | null = null;
+  private waitingForPaint = false;
   /** 「缩略图」开关：只决定地图与分隔条，不影响滚动条 */
   private enabled = true;
   private autoHideShort = false;
@@ -107,6 +116,26 @@ export class Minimap {
       const context = canvas.getContext('2d');
       if (context) {
         this.canvas = canvas; this.context = context;
+        // 新建窗口的第一次画布写入可能同步等待图形初始化，挡住首屏正文。只延后条纹，
+        // 滑块与视口框照常生效。首绘之后按最新几何采样，已显示的窗口和无此 API 的宿主不等。
+        if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('paint')
+          && !performance.getEntriesByType('paint').length) {
+          this.waitingForPaint = true;
+          const cancel = () => {
+            this.waitingForPaint = false;
+            observer.disconnect();
+            clearTimeout(timer);
+          };
+          const ready = () => {
+            if (!this.waitingForPaint) return;
+            cancel();
+            this.sync();
+          };
+          const observer = new PerformanceObserver(ready);
+          const timer = setTimeout(ready, 1500); // 宿主未上报绘制时也能补齐
+          observer.observe({ type: 'paint', buffered: true });
+          this.detachers.push(() => { if (this.waitingForPaint) cancel(); });
+        }
         canvas.className = 'mm-canvas'; this.barsHost.append(canvas);
         this.themeObserver = new MutationObserver(() => {
           this.palette = null; this.barsVersion = '';
@@ -175,7 +204,7 @@ export class Minimap {
         const dispLine = Math.max(1, Math.round(ratio * dispTotal));
         const real = this.adapter.realLineOf?.(dispLine) ?? dispLine;
         if (this.adapter.scrollToLine) this.adapter.scrollToLine(real);
-        else this.adapter.goToLine!(real);
+        else this.adapter.goToLine?.(real);
       } else {
         this.adapter.scrollTo(ratio * (this.adapter.scrollHeight() - this.adapter.clientHeight()));
       }
@@ -324,14 +353,14 @@ export class Minimap {
 
   /** 「缩略图」开关（纯开关语义，不再有「手动覆盖」）：只决定地图与分隔条，不影响滚动条。
    *  改完立即同步：地图由隐转显时条纹当场画出，滚动条几何当场按新状态更新。 */
-  setVisible(v: boolean): void {
+  setVisible(v: boolean, autoHideShort = this.autoHideShort): void {
     this.enabled = v;
+    this.autoHideShort = autoHideShort;
     this.sync();
   }
 
   setAutoHideShort(v: boolean): void {
-    this.autoHideShort = v;
-    this.sync();
+    this.setVisible(this.enabled, v);
   }
 
   /** 内容未溢出视口；视口高度为 0（尚未排版）时不算 */
@@ -395,7 +424,7 @@ export class Minimap {
     let version = '';
     let width = 0;
     let dpr = 1;
-    if (mapVisible) {
+    if (mapVisible && !this.waitingForPaint) {
       width = this.canvas ? this.barsHost.clientWidth : 0;
       dpr = this.canvas ? window.devicePixelRatio || 1 : 1;
       // 离散路径的版本键只看摘要版本（批完成失效通知）与几何；旧路径沿用行缓存 / 语法分段 / 排版版本
@@ -433,13 +462,14 @@ export class Minimap {
 
   /** 阅读/IR 的结构缩略图共用一张画布，避免几何细化时修改数百个布局节点。 */
   private paintCanvas(samples: OverviewSample[], width: number, height: number, dpr: number): void {
-    const canvas = this.canvas!, ctx = this.context!, palette = this.palette!;
+    const canvas = this.canvas, ctx = this.context, palette = this.palette;
+    if (!canvas || !ctx || !palette) return;
     const pixelWidth = Math.max(1, Math.round(width * dpr)), pixelHeight = Math.max(1, Math.round(height * dpr));
     if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
     if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, width, height);
     for (let i = 0; i < samples.length; i++) {
-      const { text = '', kind = '', indent: indentCols, cols } = samples[i]!;
+      const { text = '', kind = '', indent: indentCols, cols } = samples[i];
       const trimmed = text.replace(/[\r\n]+$/, '');
       // 抽象字段优先：给出缩进 / 内容列数时不再从文本推导
       const abstract = indentCols !== undefined && cols !== undefined;
@@ -515,7 +545,7 @@ export class Minimap {
       const blank = abstract ? sampleCols <= 0 : !trimmed.trim();
       if (blank) {
         if (overview) {
-          this.barState[i]!.paint = 'empty';
+          this.barState[i].paint = 'empty';
           if (previous?.paint === 'empty') continue;
           this.paintStructureBar(b, 4, '', 0, 0);
           continue;
@@ -532,7 +562,7 @@ export class Minimap {
       if (overview) {
         const right = Math.min(100, indent + Math.min(Math.max(.5, (abstract ? sampleCols : text.length) * charW), 100 - indent));
         const paint = (indent + lenPct) + '|' + cls + (cls ? '|' + indent + '|' + right : '');
-        this.barState[i]!.paint = paint;
+        this.barState[i].paint = paint;
         if (previous?.paint === paint) continue;
         // 排版高度不断细化时采样会改变。结构条只更新绘制属性，避免修改宽度、
         // 替换色段后迫使下一次 CM 滚动测量再做整轮布局。
@@ -542,7 +572,7 @@ export class Minimap {
       b.className = 'mm-bar';
       b.style.width = `${indent + lenPct}%`;
       b.style.marginLeft = ''; // 缩进经 width 前缀表达（背景自左起）
-      if (spans && spans.length) {
+      if (spans?.length) {
         // 语法分段着色：段宽按字符数映射，覆盖在基础条上方
         const frag = document.createDocumentFragment();
         for (const s of spans) {
@@ -585,11 +615,12 @@ export class Minimap {
     const realOf = (dispLine: number): number => adapter.realLineOf?.(dispLine) ?? dispLine;
     // lineSamples 只读摘要缓存、不写页面；与 overview 一样先于任何样式写入
     const addresses = sampleLineNumbers(count, total, dispLine => realOf(dispLine));
-    const samples = adapter.lineSamples!(addresses);
+    if (!adapter.lineSamples) return;
+    const samples = adapter.lineSamples(addresses);
     const byLine = new Map<number, MinimapAbstractSample>();
     for (let i = 0; i < addresses.length; i++) {
       const sample = samples[i];
-      if (sample) byLine.set(addresses[i]!, sample);
+      if (sample) byLine.set(addresses[i], sample);
     }
     const bars = this.barsHost.children;
     for (let i = 0; i < count; i++) {

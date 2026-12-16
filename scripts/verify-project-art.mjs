@@ -13,7 +13,7 @@ const record=p=>{const b=fs.readFileSync(path.join(root,p));return{path:p,bytes:
 function snapshot(){
  const chrome=text('src/shell/icons.ts');
  const iconSource=/export const ICONS = \{[\s\S]*?\} as const;/.exec(chrome)?.[0];
- const brandSource=/export function brandSvg\([^]*?\n\}/.exec(chrome)?.[0];
+ const brandSource=/export function brandSvg\([\s\S]*?\n\}/.exec(chrome)?.[0];
  if(!iconSource||!brandSource)throw Error('Project SVG source shape changed; review extractor');
  const sources=['src-tauri/icons/icon-master.svg','website/favicon.svg'];
  const icons=walk(path.join(root,'src-tauri/icons')).map(p=>path.relative(root,p).replaceAll('\\','/')).filter(p=>/\.(png|ico|icns|xml)$/.test(p)).sort();

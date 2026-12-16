@@ -231,7 +231,7 @@ export class PptxView {
     root.dataset.zoom = String(this.zoom);
     const cards = document.createElement('div');
     cards.className = 'pptx-cards';
-    deck.slides.forEach((slide, index) => cards.append(this.card(slide, index)));
+    deck.slides.forEach((slide, index) => { cards.append(this.card(slide, index)); });
     const pager = this.pager(deck.slides.length);
     root.append(cards, pager);
     root.addEventListener('wheel', event => {
@@ -314,7 +314,7 @@ export class PptxView {
       toggle.textContent = $t('pptx.notes');
       toggle.addEventListener('click', () => {
         this.notesCollapsed = !this.notesCollapsed;
-        this.root?.querySelectorAll('.pptx-notes').forEach(el => el.classList.toggle('collapsed', this.notesCollapsed));
+        this.root?.querySelectorAll('.pptx-notes').forEach(el => { el.classList.toggle('collapsed', this.notesCollapsed); });
       });
       const body = document.createElement('p');
       body.textContent = slide.notes;
@@ -365,7 +365,7 @@ export class PptxView {
   /** 分页文档右轨协议：幻灯片未就绪前返回 null（宿主视为未占有，渲染完成后再对账）。 */
   pageRailAdapter(): PageRailAdapter | null {
     if (!this.deck || this.destroyed) return null;
-    return this.pageRail ??= {
+    this.pageRail ??= {
       kind: 'pages',
       pageCount: () => this.deck?.slides.length ?? 0,
       currentPage: () => Math.min(this.deck?.slides.length ?? 1, Math.max(1, this.page)),
@@ -382,7 +382,7 @@ export class PptxView {
         const count = this.deck?.slides.length ?? 0;
         if (count) this.reveal(Math.min(count, Math.max(1, Math.trunc(page))) - 1);
       },
-    };
+    }; return this.pageRail;
   }
 
   stepPage(delta: 1 | -1): void {
@@ -463,7 +463,7 @@ export class PptxView {
         else this.releaseImage(fig, name);
       }
     }, { root: this.cards, rootMargin: `${PRELOAD_PX}px` });
-    this.cards.querySelectorAll('.pptx-img').forEach(fig => this.imageObserver?.observe(fig));
+    this.cards.querySelectorAll('.pptx-img').forEach(fig => { this.imageObserver?.observe(fig); });
   }
 
   private async loadImage(fig: HTMLElement, entry: string): Promise<void> {
@@ -478,12 +478,12 @@ export class PptxView {
       if (this.destroyed || token !== this.loadToken) return;
       const bytes = Math.ceil(data.length * 0.75);
       while (this.imageBytes + bytes > IMAGE_BUDGET && this.imageCache.size) {
-        const oldest = this.imageCache.keys().next().value;
-        if (!oldest) break;
-        const dropped = this.imageCache.get(oldest)!;
+        const entry = this.imageCache.entries().next();
+        if (entry.done) break;
+        const [oldest, dropped] = entry.value;
         this.imageBytes -= dropped.bytes;
         this.imageCache.delete(oldest);
-        this.cards?.querySelectorAll<HTMLImageElement>(`img[data-entry="${CSS.escape(oldest)}"]`).forEach(img => img.remove());
+        this.cards?.querySelectorAll<HTMLImageElement>(`img[data-entry="${CSS.escape(oldest)}"]`).forEach(img => { img.remove(); });
       }
       const mime = sniffMediaMime(data) ?? entryMime(entry);
       if (!mime) {
@@ -524,14 +524,14 @@ export class PptxView {
     this.cards?.querySelectorAll('mark.pptx-find-hit').forEach(mark => {
       const parent = mark.parentElement;
       if (!parent) return;
-      parent.textContent = parent.textContent;
+      parent.replaceChildren(parent.textContent ?? '');
     });
     this.findHits = [];
     this.findIndex = -1;
   }
 
   private markCurrentHit(): void {
-    this.findHits.forEach(hit => hit.classList.remove('is-current'));
+    this.findHits.forEach(hit => { hit.classList.remove('is-current'); });
     const current = this.findHits[this.findIndex];
     if (!current) return;
     current.classList.add('is-current');

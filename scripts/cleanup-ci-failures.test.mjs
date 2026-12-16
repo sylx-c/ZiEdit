@@ -22,7 +22,7 @@ test('matching-refs 端点：分支名里的 / 保留为路径分隔符，#、%�
   for (const ref of ['a#b', '100%', 'a b', '中文']) {
     const endpoint = matchingRefsEndpoint('o/r', 'heads', ref);
     assert.doesNotMatch(endpoint, /[#\s]/u, `${ref}：不得残留裸的 # 或空格`);
-    assert.doesNotMatch(endpoint, /[^\x00-\x7f]/u, `${ref}：不得残留非 ASCII 字符`);
+    assert.ok([...endpoint].every(ch => ch.charCodeAt(0) <= 127), `${ref}：不得残留非 ASCII 字符`);
     assert.doesNotMatch(endpoint, /%(?![0-9A-Fa-f]{2})/u, `${ref}：每个 % 后面必须跟两位十六进制`);
   }
 });

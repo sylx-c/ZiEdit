@@ -1,3 +1,5 @@
+import type { WorkbenchState } from './workbench-state';
+import type { DocumentSessionService } from './document-session-service';
 /**
  * 生命周期守卫：首启欢迎页、崩溃恢复对话框、退出守卫（ADR 015）。
  * - checkCrashRecovery：上次异常退出且存在脏缓冲快照 → 勾选恢复；恢复内容经文档会话的恢复挂起注入，仍走标准打开链。
@@ -6,35 +8,20 @@
  * - showWelcomeOnce：一次性首启欢迎页。
  * 依赖方向：app → lifecycle-guard → common/ipc、shell/chrome；不 import 其它壳层模块。文档与会话状态一律经 ctx 注入的活绑定。
  */
+import { setTrayHidden, syncWebviewBusy } from '../common/webview-idle';
 import { listen } from '@tauri-apps/api/event';
-import { fileStat, saveSession, recoveryList, recoveryRead, recoveryDiscard, recoveryClear, trayAvailable, type RecoveryItem, type TabState, type SessionState, type Settings } from '../common/ipc';
+import { fileStat, saveSession, recoveryList, recoveryRead, recoveryDiscard, recoveryClear, trayAvailable, type RecoveryItem, type TabState } from '../common/ipc';
 import { dlgAlert, brandSvg, flash, overlayDialog, type OverlayMask } from './chrome';
 import { closeActionFor } from './autosave';
 import { errorText, t as $t, tf as $tf } from '../common/i18n';
 import { fmtSize } from '../common/format';
 import { dirOf } from '../common/paths';
 import { effectiveCloseAction } from './close-behavior';
-import type { SessionField, SourceBuffers } from './document-session';
-import type { ViewMode } from '../common/mode';
-import { TabStore } from '../common/state';
 
 // ---- ctx 类型（依据 app.ts 的注入字面量生成，成员随拆分自动更新；改名/收窄请改 app.ts 的绑定）----
 export interface LifecycleGuardCtx {
-  activeTab: () => TabState | null;
-  blockSessionWrite: boolean;
-  captureDrafts: (session: SessionState) => SessionState;
-  currentViewKey: string;
-  dirtyPaths: SessionField<"dirty">;
-  editorBuffers: SourceBuffers;
-  modeMap: Map<string, ViewMode>;
-  newDraft: (content?: string) => void;
-  openPath: (path: string, line?: number, isDir?: boolean, opts?: { syncTree?: boolean }) => Promise<void>;
-  recoveryPending: SessionField<"recovery">;
-  saveDirtyTab: (path: string) => Promise<boolean>;
-  saveTimer: ReturnType<typeof setTimeout> | undefined;
-  settings: Settings;
-  settingsSave: (s?: Settings | Record<string, unknown>) => void;
-  store: TabStore;
+  readonly state: WorkbenchState;
+  readonly docs: DocumentSessionService;
 }
 // ---- ctx 类型结束 ----
 export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
@@ -86,7 +73,7 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
       if ('__TAURI_INTERNALS__' in window) dlgAlert($tf('rec.failed', errorText(error)));
       return; // 非 Tauri 环境（纯浏览器 dev）无恢复通道
     }
-    if (!list || !list.crashed || list.items.length === 0) return;
+    if (!list?.crashed || list.items.length === 0) return;
     const checks = new Map<string, boolean>(list.items.map(it => [it.key, !it.error]));
     const body = document.createElement('div');
     body.className = 'ov-body';
@@ -145,14 +132,14 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
             // writeSnapshot 注释），按 key 兜底让这些记录也能恢复成草稿而不是
             // 拿伪路径去 open_file（E1001 / os error 123）
             if (it.draft || it.key.startsWith('draft://')) {
-              ctx.newDraft(rec.content);
+              ctx.docs.newDraft(rec.content);
               // 恢复出来的草稿按「未保存」起步：带上草稿正文并标脏，否则它看起来已保存，
               // 关标签 / 关窗口都不提示就丢掉刚恢复的文字
               {
-                const restored = ctx.store.active();
+                const restored = ctx.state.store.active();
                 if (restored?.path.startsWith('draft://')) {
                   restored.draftContent = rec.content;
-                  ctx.dirtyPaths.set(restored.path, true);
+                  ctx.docs.store.dirty.set(restored.path, true);
                 }
               }
               void recoveryDiscard([it.key]).catch(() => void 0); // 恢复即弃旧草稿快照，防下次崩溃重复出现
@@ -162,35 +149,34 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
             // 快照基线缺失（0=写入时未取到元信息）不误报「磁盘已变化」
             const known = rec.mtime > 0 && rec.len > 0;
             const diskChanged = !st || (known && (st.modifiedMs !== rec.mtime || st.len !== rec.len));
-            ctx.recoveryPending.set(it.key, { content: rec.content, diskChanged });
+            ctx.docs.store.recovery.set(it.key, { content: rec.content, diskChanged });
             // 恢复出来的内容立即标脏：本标签的挂载可能被循环里下一次打开作废（没走到「消费快照并标脏」那一步），
             // 否则它看起来是干净的——关闭 / 退出不提示，还会顺手删掉刚恢复的快照
-            ctx.dirtyPaths.set(it.key, true);
-            ctx.editorBuffers.delete(it.key); // 快照优先于会话恢复时已挂载/缓存的磁盘文本
-            ctx.modeMap.set(it.key, 'edit'); // 恢复内容必须落进可编辑面——表格/流式形态不消费 pending 会静默丢恢复（超 10MB 仍回查看面，属能力边界）
-            if (ctx.activeTab()?.path === it.key) ctx.currentViewKey = '\u0000recovery';
+            ctx.docs.store.dirty.set(it.key, true);
+            ctx.docs.store.buffers.delete(it.key); // 快照优先于会话恢复时已挂载/缓存的磁盘文本
+            ctx.state.modeMap.set(it.key, 'edit'); // 恢复内容必须落进可编辑面——表格/流式形态不消费 pending 会静默丢恢复（超 10MB 仍回查看面，属能力边界）
+            if (ctx.state.activeTab()?.path === it.key) ctx.state.currentViewKey = '\u0000recovery';
             // 打开（打开即编辑路径会把 modeMap 置 edit；恢复内容经 recoveryPending 注入缓冲并标脏）
             try {
-              await ctx.openPath(it.key, undefined, false, { syncTree: false });
-              if (!ctx.store.tabs.some((tab: TabState) => tab.path === it.key)) throw new Error($t('rec.openFailed'));
+              await ctx.docs.openPath(it.key, undefined, false, { syncTree: false });
+              if (!ctx.state.store.tabs.some((tab: TabState) => tab.path === it.key)) throw new Error($t('rec.openFailed'));
             } catch {
               // 打不开原路径（文件被移走 / 打开链失败）：退出时后端会无条件清快照，
               // 报失败等于丢数据——把快照内容退回草稿标签保住，与上方草稿分支同一收口。
-              ctx.recoveryPending.delete(it.key);
-              ctx.modeMap.delete(it.key);
-              ctx.newDraft(rec.content);
-              const restored = ctx.store.active();
+              ctx.docs.store.recovery.delete(it.key);
+              ctx.state.modeMap.delete(it.key);
+              ctx.docs.newDraft(rec.content);
+              const restored = ctx.state.store.active();
               if (restored?.path.startsWith('draft://')) {
                 restored.draftContent = rec.content;
-                ctx.dirtyPaths.set(restored.path, true);
+                ctx.docs.store.dirty.set(restored.path, true);
               }
               void recoveryDiscard([it.key]).catch(() => void 0); // 内容已落草稿，弃旧快照防下次崩溃重复出现
-              continue;
             }
           } catch (error) {
-            if (it.key.startsWith('draft://') || !ctx.store.tabs.some((tab: TabState) => tab.path === it.key)) {
-              ctx.recoveryPending.delete(it.key);
-              ctx.dirtyPaths.delete(it.key);
+            if (it.key.startsWith('draft://') || !ctx.state.store.tabs.some((tab: TabState) => tab.path === it.key)) {
+              ctx.docs.store.recovery.delete(it.key);
+              ctx.docs.store.dirty.delete(it.key);
             }
             failures.push(`${it.key}: ${errorText(error)}`);
           }
@@ -215,7 +201,7 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
     if (!('__TAURI_INTERNALS__' in window)) return;
     try {
       const { getCurrentWindow } = await import('@tauri-apps/api/window');
-      const dirtyTabList = (): TabState[] => ctx.store.tabs.filter((t: TabState) => ctx.dirtyPaths.get(t.path) === true);
+      const dirtyTabList = (): TabState[] => ctx.state.store.tabs.filter((t: TabState) => ctx.docs.store.dirty.get(t.path) === true);
       /** 会话写失败后的出口选择：如实说明后果，由用户决定——仍要退出（丢的只是「下次恢复标签列表」）
        *  或留下排除原因。 */
       const confirmExitWithoutSession = (reason: string): Promise<boolean> =>
@@ -250,9 +236,9 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
        *  会话只是便利性数据：写不成（配置目录只读、磁盘满、文件被占用）也不能把用户锁在窗口里——
        *  saveSession 一失败也必须 destroy，否则只能强杀进程（下次启动还被当成异常退出），状态栏只闪一条原始错误串。 */
       const exitNow = (): void => {
-        if (ctx.saveTimer) clearTimeout(ctx.saveTimer);
-        const session = ctx.captureDrafts(ctx.store.session());
-        const leave: Promise<boolean> = ctx.blockSessionWrite ? Promise.resolve(true) : saveSession(session)
+        if (ctx.state.saveTimer) clearTimeout(ctx.state.saveTimer);
+        const session = ctx.docs.captureDrafts(ctx.state.store.session());
+        const leave: Promise<boolean> = ctx.state.blockSessionWrite ? Promise.resolve(true) : saveSession(session)
           .then(() => true, async error => {
             console.warn('Session save failed on exit', error);
             return confirmExitWithoutSession(errorText(error));
@@ -261,7 +247,7 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
         // 但会话没写成、用户又选择留下时，不能先把快照和内存 pending 清掉。
         void leave.then(async go => {
           if (!go) return;
-          for (const t of dirtyTabList()) ctx.recoveryPending.delete(t.path);
+          for (const t of dirtyTabList()) ctx.docs.store.recovery.delete(t.path);
           await recoveryClear().catch(() => undefined);
           await getCurrentWindow().destroy();
         }).catch(error => flash(errorText(error)));
@@ -273,7 +259,11 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
       const hideToTray = (): void => {
         // 没有系统托盘就不藏窗口：藏了找不回来。改走退出流
         if (!hasTray) { exitNow(); return; }
-        void getCurrentWindow().hide().catch(() => void 0);
+        setTrayHidden(true);
+        void getCurrentWindow().hide().then(syncWebviewBusy, error => {
+          setTrayHidden(false);
+          console.warn('hide', error);
+        });
       };
       /** 关闭方式选择框（ask 且无记忆时） */
       const showAskCloseDialog = (): void => {
@@ -305,8 +295,8 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
         };
         const apply = (action: 'exit' | 'tray'): void => {
           if (rememberCb.checked) {
-            ctx.settings = { ...ctx.settings, rememberedCloseAction: action };
-            void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+            ctx.state.settings = { ...ctx.state.settings, rememberedCloseAction: action };
+            void ctx.state.saveSettings(ctx.state.settings as Record<string, unknown>);
           }
           if (action === 'exit') exitNow();
           else hideToTray();
@@ -324,10 +314,10 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
         if (exitDialogOpen) return;
         exitDialogOpen = true;
         const dirtyTabs = dirtyTabList();
-        if (closeActionFor(dirtyTabs.length > 0, ctx.settings.closeAutoSave) === 'save') {
+        if (closeActionFor(dirtyTabs.length > 0, ctx.state.settings.closeAutoSave) === 'save') {
           void (async () => {
             for (const tab of dirtyTabs) {
-              if (closeActionFor(true, true, await ctx.saveDirtyTab(tab.path)) !== 'close') { exitDialogOpen = false; return; } // 保存没成：守卫复位，下次点关闭还能再试
+              if (closeActionFor(true, true, await ctx.docs.saveDirtyTab(tab.path)) !== 'close') { exitDialogOpen = false; return; } // 保存没成：守卫复位，下次点关闭还能再试
             }
             exitNow();
           })();
@@ -374,7 +364,7 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
         mk('exit.saveChecked', true, () => {
           void (async () => {
             for (const t of dirtyTabs.filter((x: TabState) => checks.get(x.path))) {
-              const ok = await ctx.saveDirtyTab(t.path);
+              const ok = await ctx.docs.saveDirtyTab(t.path);
               if (!ok) {
                 flash($tf('save.failQuit', t.path.split(/[\\/]/).pop() ?? t.path));
                 return; // 保存失败/取消另存：中止退出，标签保留（已保存的照常生效）
@@ -392,13 +382,13 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
           showDirtyExitDialog();
           return;
         }
-        ctx.recoveryPending.clear(); // 全净：内存 pending 清空（盘上快照由 exitNow 清；tray 分支保留快照继续节拍）
+        ctx.docs.store.recovery.clear(); // 全净：内存 pending 清空（盘上快照由 exitNow 清；tray 分支保留快照继续节拍）
         // 托盘 Quit 是明确的退出命令，不能套用点 × 时的托盘偏好。
         if (fromTrayQuit) {
           exitNow();
           return;
         }
-        const action = effectiveCloseAction(ctx.settings.closeBehavior, ctx.settings.rememberedCloseAction, hasTray);
+        const action = effectiveCloseAction(ctx.state.settings.closeBehavior, ctx.state.settings.rememberedCloseAction, hasTray);
         if (action === 'exit') exitNow();
         else if (action === 'tray') hideToTray();
         else showAskCloseDialog();

@@ -3,6 +3,7 @@
 // 未改动的往返不重新解析文档（解析次数不增加、内核是同一个对象）；源码面改过之后按新文本重建；
 // 往返前后文本一字不差；首次大文档在解析与挂载之间按设计让出一个宏任务，未改动往返只靠微任务；快速连切后停在该停的形态。
 // 「≤200 KB 未编辑往返 < 50 ms」是真机指标，由原生门禁验收：jsdom 没有布局引擎，这里不量耗时。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const created = vi.hoisted(() => ({ kernels: [] as unknown[] }));
@@ -10,6 +11,7 @@ vi.mock('../src/markdown-view/pm/view', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/markdown-view/pm/view')>();
   return {
     ...actual,
+    ensureEmojiTable: vi.fn(actual.ensureEmojiTable),
     createMarkdownKernel: vi.fn((options: unknown) => {
       const kernel = actual.createMarkdownKernel(options as never);
       created.kernels.push(kernel);
@@ -44,7 +46,7 @@ function sampleDocument(bytes: number): string {
     else if (block === 3) parts.push(`| 列 A ${index} | 列 B |`, '| --- | ---: |', `| 值 ${index} | ${index} |`, '| 另一行 | x |', '');
     else if (block === 4) parts.push('```ts', `const value${index} = ${index}; // comment`, '```', '');
     else parts.push(`行内公式 $x_{${index}}$ 与 [链接${index}](https://example.com/${index})。`, '');
-    size += parts[parts.length - 2]!.length + 1;
+    size += parts[parts.length - 2].length + 1;
   }
   return parts.join('\n');
 }
@@ -63,7 +65,8 @@ async function start(bytes: number): Promise<string> {
   vi.mocked(settingsLoad).mockResolvedValue(SOURCE_MODE);
   await startShell();
   // 真实内核模块体量大，首次加载是真实的磁盘 I/O（不是定时器）：预先加载好，下面的切换才只靠微任务完成
-  await import('../src/markdown-view/pm/view');
+  const { preloadBlockWindow } = await import('../src/markdown-view/pm/view');
+  await preloadBlockWindow();
   vi.mocked(openFile).mockImplementation(async (path): Promise<OpenedInfo> => ({
     path, len: 10, modifiedMs: 100, route: 'text', language: path.endsWith('.md') ? 'Markdown' : null, readonly: false, binary: false,
   }));
@@ -103,25 +106,57 @@ afterEach(() => { shell.edit?.destroy?.(); vi.clearAllTimers(); vi.useRealTimers
 // 整组都真实挂载三形态并解析整篇文档：共享 runner 上并行负载会把单个用例拖过默认 15 秒
 //（本机 5–11 秒），这是真实工作量而不是挂起。整组给足时限，判据不变。
 describe('三模式切换：未改动的往返不重新解析', { timeout: 60_000 }, () => {
+  it('预览加载表情表期间的新输入也交给渲染面', async () => {
+    const text = await start(1024);
+    const editor = shell.edit.view as unknown as EditorView;
+    editor.dispatch({ changes: { from: 0, insert: ':smile: ' } });
+    const { ensureEmojiTable } = await import('../src/markdown-view/pm/view');
+    await ensureEmojiTable();
+    vi.mocked(ensureEmojiTable).mockImplementationOnce(async () => {
+      editor.dispatch({ changes: { from: 0, insert: '继续输入 ' } });
+    });
+    await switchTo('md');
+    expect(required(surface()).getContent()).toBe('继续输入 :smile: ' + text);
+    expect(required(surface()).kernel.dirty).toBe(true);
+  });
+
+  it('解析后让出主线程时继续输入，释放过期内核并按最新源码挂载', async () => {
+    await start(1024);
+    const editor = shell.edit.view as unknown as EditorView;
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: 'x'.repeat(256 * 1024) } });
+    shell.actions.run('view.mdPreview');
+    await until(() => created.kernels.length === 1);
+    const discard = vi.spyOn(created.kernels[0] as MarkdownKernel, 'destroy');
+    expect(surface()).toBeFalsy();
+    editor.dispatch({ changes: { from: 0, insert: '最后输入' } });
+    const expected = editor.state.sliceDoc();
+    await vi.advanceTimersByTimeAsync(0);
+    await until(() => created.kernels.length === 2);
+    await vi.advanceTimersByTimeAsync(1);
+    await until(() => !!surface());
+    expect(discard).toHaveBeenCalledOnce();
+    expect(required(surface()).getContent()).toBe(expected);
+  });
+
   it('源码 → 渲染预览 → 源码 → 渲染预览：解析只发生一次，内核是同一个对象，文本一字不差', async () => {
     const text = await start(60 * 1024);
     expect(created.kernels).toHaveLength(0);
     await switchTo('md');
     expect(created.kernels).toHaveLength(1);
-    const kernel = surface()!.kernel;
-    expect(surface()!.getContent()).toBe(text);
+    const kernel = required(surface()).kernel;
+    expect(required(surface()).getContent()).toBe(text);
     // 渲染预览 → 源码：编辑面拿到内核的最新文本；内核未改动，寄存待用（切回渲染面时原样复用）
     await switchTo('edit');
-    const source = shell.edit!;
+    const source = shell.edit;
     expect(source.getContent()).toBe(text);
     expect(shell.markdownKernels.size).toBe(1);
     expect(shell.markdownKernels.has(MD)).toBe(true);
     // 源码 → 渲染预览（未改动）：取回寄存的内核，不重新解析
     await switchTo('md');
     expect(created.kernels).toHaveLength(1);
-    expect(surface()!.kernel).toBe(kernel);
+    expect(required(surface()).kernel).toBe(kernel);
     expect(shell.markdownKernels.size).toBe(0); // 取走
-    expect(surface()!.getContent()).toBe(text);
+    expect(required(surface()).getContent()).toBe(text);
     expect(kernel.dirty).toBe(false);
     // 往返之后撤销历史仍在：内核没有被重置（重新挂载没有新建编辑器状态）
     expect(kernel.state).toBeDefined();
@@ -134,64 +169,64 @@ describe('三模式切换：未改动的往返不重新解析', { timeout: 60_00
   it('源码面改过之后：寄存的内核作废并销毁，渲染面按新文本重建', async () => {
     await start(8 * 1024);
     await switchTo('md');
-    const first = surface()!.kernel;
+    const first = required(surface()).kernel;
     const firstDestroy = vi.spyOn(first, 'destroy');
     await switchTo('edit');
     expect(shell.markdownKernels.size).toBe(1);
-    (shell.edit!.view as unknown as EditorView).dispatch({ changes: { from: 0, insert: '改' } });
+    (shell.edit.view as unknown as EditorView).dispatch({ changes: { from: 0, insert: '改' } });
     await settle();
-    expect(shell.edit!.getContent().startsWith('改# 基准文档')).toBe(true);
+    expect(shell.edit.getContent().startsWith('改# 基准文档')).toBe(true);
     await switchTo('md');
     expect(created.kernels).toHaveLength(2);
     expect(firstDestroy).toHaveBeenCalledTimes(1);
-    expect(surface()!.kernel).not.toBe(first);
-    expect(surface()!.getContent().startsWith('改# 基准文档')).toBe(true);
+    expect(required(surface()).kernel).not.toBe(first);
+    expect(required(surface()).getContent().startsWith('改# 基准文档')).toBe(true);
     expect(shell.markdownKernels.size).toBe(0);
   });
 
   it('在即时渲染里改过的内容切到源码时原样带过去，脏标随行', async () => {
     await start(1024);
     await switchTo('wysiwyg');
-    const kernel = surface()!.kernel;
-    const view = kernel.view!;
+    const kernel = required(surface()).kernel;
+    const view = required(kernel.view);
     view.focus();
     view.dispatch(view.state.tr.insertText('即时渲染里加的一句话', 1));
     await settle();
     expect(kernel.dirty).toBe(true);
     await switchTo('edit');
-    expect(shell.edit!.getContent().startsWith('# 即时渲染里加的一句话基准文档')).toBe(true);
-    expect(shell.edit!.dirty).toBe(true);
+    expect(shell.edit.getContent().startsWith('# 即时渲染里加的一句话基准文档')).toBe(true);
+    expect(shell.edit.dirty).toBe(true);
     // 即时渲染里改过的内核同样寄存（带着脏标与撤销历史）：源码里没有再改动时切回渲染面原样复用
     expect(shell.markdownKernels.has(MD)).toBe(true);
     await switchTo('wysiwyg');
     expect(created.kernels).toHaveLength(1);
-    expect(surface()!.kernel).toBe(kernel);
+    expect(required(surface()).kernel).toBe(kernel);
     expect(kernel.dirty).toBe(true);
     // 源码里再改一个字：寄存的内核作废，渲染面按新文本重建
     await switchTo('edit');
-    (shell.edit!.view as unknown as EditorView).dispatch({ changes: { from: 0, insert: '再' } });
+    (shell.edit.view as unknown as EditorView).dispatch({ changes: { from: 0, insert: '再' } });
     await settle();
     await switchTo('wysiwyg');
     expect(created.kernels).toHaveLength(2);
-    expect(surface()!.getContent().startsWith('再# 即时渲染里加的一句话基准文档')).toBe(true);
+    expect(required(surface()).getContent().startsWith('再# 即时渲染里加的一句话基准文档')).toBe(true);
   });
 
   it('在源码面保存之后切回渲染面：复用的温内核随之变干净，标签不再显示未保存', async () => {
     await start(1024);
     await switchTo('wysiwyg');
-    const kernel = surface()!.kernel;
-    kernel.view!.dispatch(kernel.view!.state.tr.insertText('即时渲染里加的一句话', 1));
+    const kernel = required(surface()).kernel;
+    required(kernel.view).dispatch(required(kernel.view).state.tr.insertText('即时渲染里加的一句话', 1));
     await settle();
     expect(kernel.dirty).toBe(true);
     await switchTo('edit');
-    expect(shell.edit!.dirty).toBe(true);
+    expect(shell.edit.dirty).toBe(true);
     const unsavedDots = () => document.querySelectorAll('#tabbar .tab-dot').length;
     expect(unsavedDots()).toBe(1);
-    await shell.edit!.save();
-    expect(shell.edit!.dirty).toBe(false);
+    await shell.edit.save();
+    expect(shell.edit.dirty).toBe(false);
     expect(unsavedDots()).toBe(0);
     await switchTo('wysiwyg');
-    expect(surface()!.kernel).toBe(kernel); // 没有重新解析
+    expect(required(surface()).kernel).toBe(kernel); // 没有重新解析
     expect(created.kernels).toHaveLength(1);
     expect(kernel.dirty).toBe(false);
     expect(unsavedDots()).toBe(0); // 已保存的文档切回渲染面不该又变成未保存
@@ -200,7 +235,7 @@ describe('三模式切换：未改动的往返不重新解析', { timeout: 60_00
   it('关闭标签：寄存的内核随之销毁', async () => {
     await start(1024);
     await switchTo('md');
-    const kernel = surface()!.kernel;
+    const kernel = required(surface()).kernel;
     const destroy = vi.spyOn(kernel, 'destroy');
     await switchTo('edit');
     expect(shell.markdownKernels.has(MD)).toBe(true);
@@ -217,12 +252,12 @@ describe('三模式切换：未改动的往返不重新解析', { timeout: 60_00
     await switchTo('md', true); // 首次：解析一次；只在解析／挂载之间推进设计好的 0ms 让出
     const parsed = created.kernels.length;
     expect(parsed).toBe(1);
-    const kernel = surface()!.kernel;
+    const kernel = required(surface()).kernel;
     await switchTo('edit');
     await switchTo('md');
     expect(created.kernels).toHaveLength(parsed); // 往返没有再解析
-    expect(surface()!.kernel).toBe(kernel);
-    expect(surface()!.getContent()).toBe(text);
+    expect(required(surface()).kernel).toBe(kernel);
+    expect(required(surface()).getContent()).toBe(text);
     // 整套测试并行时 jsdom 明显变慢：这个用例按体量给足时限（与 600 行大表格用例同一做法）
   });
 
@@ -232,13 +267,13 @@ describe('三模式切换：未改动的往返不重新解析', { timeout: 60_00
     shell.actions.run('view.mdWysiwyg');
     shell.actions.run('view.mdSource');
     await until(() => shell.getMode() === 'edit' && !!shell.edit?.view && !shell.getMarkdownSurface());
-    expect(shell.edit!.getContent()).toBe(text);
+    expect(shell.edit.getContent()).toBe(text);
     expect(shell.markdownKernels.size).toBe(0);
     // 再连切两次停在即时渲染：新面就位，且是同一次挂载建出来的那一个内核
     shell.actions.run('view.mdPreview');
     shell.actions.run('view.mdWysiwyg');
     await until(() => shell.getMode() === 'wysiwyg' && !!surface());
-    expect(surface()!.getContent()).toBe(text);
+    expect(required(surface()).getContent()).toBe(text);
     expect(shell.markdownKernels.size).toBe(0);
   });
 });

@@ -22,7 +22,7 @@ export const textKey = (text: string, variant: string): string => `${variant}\u0
 
 /** 把一段文字塞进 \text{}：TeX 的特殊字符按同字形的转义写法放回去，量出的宽度与原文一致。 */
 function textArgument(text: string): string {
-  return text.replace(/[\\{}#$%&_^~]/g, char => ({ '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', '#': '\\#', '$': '\\$', '%': '\\%', '&': '\\&', _: '\\_', '^': '\\textasciicircum{}', '~': '\\textasciitilde{}' })[char]!);
+  return text.replace(/[\\{}#$%&_^~]/g, char => ({ '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', '#': '\\#', '$': '\\$', '%': '\\%', '&': '\\&', _: '\\_', '^': '\\textasciicircum{}', '~': '\\textasciitilde{}' })[char] ?? char);
 }
 
 /** 排版环境的指纹：字号设置、窗口宽度（行间公式按栏宽断行）、字体族。任一项变了度量就得重量。 */
@@ -88,7 +88,7 @@ export class MeasurementTable {
 
   /** 此刻的快照（没量过就先量）。并发调用共享同一次测量。 */
   snapshot(): Promise<MetricsSnapshot> {
-    return this.measuring ??= this.measure().finally(() => { this.measuring = undefined; });
+    this.measuring ??= this.measure().finally(() => { this.measuring = undefined; }); return this.measuring;
   }
 
   /** 已量过的快照（同步；没量过返回 null）：缓存键用版本号时不必等测量。 */

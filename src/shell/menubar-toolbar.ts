@@ -3,7 +3,7 @@
 
 import { isCompositionKey } from '../common/composition-key';
 import { placePopup, placeSubmenu } from '../common/popup';
-import { L, ActionRegistry, type MenuInlineGroup } from './action-model';
+import { L, type ActionRegistry, type MenuInlineGroup } from './action-model';
 import { icon } from './icons';
 
 // ── 菜单栏（六个菜单） ──
@@ -39,8 +39,8 @@ export function buildMenubar(
   let previousFocus: HTMLElement | null = null;
   root.setAttribute('role', 'menubar');
   const closeAll = (restoreFocus = false) => {
-    root.querySelectorAll('.menu-item.open').forEach(m => m.classList.remove('open'));
-    root.querySelectorAll('[aria-expanded]').forEach(m => m.setAttribute('aria-expanded', 'false'));
+    root.querySelectorAll('.menu-item.open').forEach(m => { m.classList.remove('open'); });
+    root.querySelectorAll('[aria-expanded]').forEach(m => { m.setAttribute('aria-expanded', 'false'); });
     openMenu = null;
     // 还原焦点时禁止浏览器自动滚到离屏光标：否则点菜单切换视图 / 模式前视口会被拽回光标处，破坏阅读位置锚
     if (restoreFocus && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
@@ -143,6 +143,7 @@ export function buildMenubar(
       return;
     }
     if (en.children) {
+      const children = en.children.bind(en);
       const parent = document.createElement('div');
       parent.className = 'menu-action has-sub';
       parent.tabIndex = -1;
@@ -165,7 +166,7 @@ export function buildMenubar(
       const fillSub = () => {
         for (const other of host.children) if (other !== parent) other.setAttribute('aria-expanded', 'false');
         sub.innerHTML = '';
-        renderEntries(en.children!(), sub);
+        renderEntries(children(), sub);
         parent.setAttribute('aria-expanded', 'true');
         placeSubmenu(parent, sub);
       };
@@ -299,18 +300,20 @@ export function buildMenubar(
     if (!item) return;
     if (!openMenu) previousFocus = document.activeElement as HTMLElement | null;
     closeAll();
-    fills[items.indexOf(item)]!();
+    fills[items.indexOf(item)]();
     item.classList.add('open');
     item.setAttribute('aria-expanded', 'true');
     openMenu = item;
-    placePopup(item, item.querySelector<HTMLElement>('.menu-dropdown')!, 3);
-    if (focus) entries(item.querySelector('.menu-dropdown')!)[0]?.focus();
+    const dropdown = item.querySelector<HTMLElement>('.menu-dropdown');
+    if (!dropdown) { closeAll(); return; }
+    placePopup(item, dropdown, 3);
+    if (focus) entries(dropdown)[0]?.focus();
   };
   const onKey = (e: KeyboardEvent): void => {
     if (isCompositionKey(e)) return;
     const target = document.activeElement as HTMLElement | null;
     if (!openMenu) {
-      const at = items.indexOf(target!);
+      const at = target ? items.indexOf(target) : -1;
       if (at < 0 || !['ArrowDown', 'Enter', ' '].includes(e.key)) return;
       e.preventDefault();
       openAt(at, true);
@@ -321,18 +324,21 @@ export function buildMenubar(
     e.stopPropagation();
     if (e.key === 'Escape' || e.key === 'Tab') { closeAll(true); return; }
     const action = target?.closest<HTMLElement>('.menu-action');
-    const host = action?.closest<HTMLElement>('.menu-dropdown') ?? openMenu.querySelector<HTMLElement>('.menu-dropdown')!;
+    const host = action?.closest<HTMLElement>('.menu-dropdown') ?? openMenu.querySelector<HTMLElement>('.menu-dropdown');
+    if (!host) return;
     const opts = entries(host);
-    const at = opts.indexOf(action!);
+    const at = action ? opts.indexOf(action) : -1;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
       const index = e.key === 'Home' ? 0 : e.key === 'End' ? opts.length - 1 : at < 0 ? (e.key === 'ArrowUp' ? opts.length - 1 : 0) : (at + (e.key === 'ArrowUp' ? -1 : 1) + opts.length) % opts.length;
       for (const other of opts) if (other !== opts[index]) other.setAttribute('aria-expanded', 'false');
       opts[index]?.focus();
     } else if (e.key === 'ArrowRight' && action?.classList.contains('has-sub') || (e.key === 'Enter' || e.key === ' ') && action?.classList.contains('has-sub')) {
-      action!.click();
-      entries(action!.querySelector('.sub')!)[0]?.focus();
+      action.click();
+      const sub = action.querySelector('.sub');
+      if (sub) entries(sub)[0]?.focus();
     } else if (e.key === 'ArrowLeft' && host.classList.contains('sub')) {
-      const parent = host.parentElement!;
+      const parent = host.parentElement;
+      if (!parent) return;
       parent.focus();
       parent.setAttribute('aria-expanded', 'false');
     } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
@@ -342,9 +348,9 @@ export function buildMenubar(
   const onResize = (): void => closeAll(true);
   const onScroll = (event: Event): void => {
     const host = event.target as HTMLElement;
-    host.querySelectorAll('.has-sub[aria-expanded="true"]').forEach(parent => parent.setAttribute('aria-expanded', 'false'));
+    host.querySelectorAll('.has-sub[aria-expanded="true"]').forEach(parent => { parent.setAttribute('aria-expanded', 'false'); });
   };
-  root.addEventListener('scroll', onScroll, true);
+  root.addEventListener('scroll', onScroll, { capture: true, passive: true });
   window.addEventListener('resize', onResize);
   document.addEventListener('keydown', onKey, true);
   return {

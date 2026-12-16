@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from '../../../../tests/required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView, type NodeViewConstructor } from 'prosemirror-view';
@@ -16,7 +17,7 @@ import { windowState, windowStateKey, windowStatePlugin, type BlockRange } from 
 const SOURCE = '- [ ] 买牛奶\n- [x] 写周报\n- 普通项目\n';
 const views: EditorView[] = [];
 afterEach(() => {
-  views.splice(0).forEach(view => view.destroy());
+  views.splice(0).forEach(view => { view.destroy(); });
   document.body.replaceChildren();
   vi.useRealTimers();
 });
@@ -55,21 +56,21 @@ describe('任务项的复选框 NodeView', () => {
   it('单击切换勾选：一个事务、自成一个撤销步；连续点两次是两步', () => {
     vi.useFakeTimers();
     const { view, checks, items } = mount();
-    const first = view.state.doc.firstChild!;
-    click(checks()[0]!);
-    expect(view.state.doc.firstChild!.firstChild!.attrs.checked).toBe(true);
-    expect(items()[0]!.dataset.task).toBe('checked');
-    expect(checks()[0]!.checked).toBe(true);
-    click(checks()[1]!);
-    expect(view.state.doc.firstChild!.child(1).attrs.checked).toBe(false);
+    const first = required(view.state.doc.firstChild);
+    click(checks()[0]);
+    expect(required(required(view.state.doc.firstChild).firstChild).attrs.checked).toBe(true);
+    expect(items()[0].dataset.task).toBe('checked');
+    expect(checks()[0].checked).toBe(true);
+    click(checks()[1]);
+    expect(required(view.state.doc.firstChild).child(1).attrs.checked).toBe(false);
     expect(undoDepth(view.state)).toBe(2); // 500ms 内的两次点击没有被并成一组
     expect(writeMarkdown(view.state.doc)).toBe('- [x] 买牛奶\n- [ ] 写周报\n- 普通项目'); // 写入器不输出末尾换行（由保存层按原文件补）
     undo(view.state, view.dispatch);
-    expect(view.state.doc.firstChild!.child(1).attrs.checked).toBe(true);
-    expect(checks()[1]!.checked).toBe(true);
+    expect(required(view.state.doc.firstChild).child(1).attrs.checked).toBe(true);
+    expect(checks()[1].checked).toBe(true);
     undo(view.state, view.dispatch);
-    expect(view.state.doc.firstChild!.eq(first)).toBe(true);
-    expect(checks()[0]!.checked).toBe(false);
+    expect(required(view.state.doc.firstChild).eq(first)).toBe(true);
+    expect(checks()[0].checked).toBe(false);
   });
 
   it('按下不夺焦：正文里的选区与焦点保持原样；复选框上的按键不改动正文选区', () => {
@@ -78,7 +79,7 @@ describe('任务项的复选框 NodeView', () => {
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10, 12)));
     const selection = view.state.selection;
     const pressed = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
-    checks()[0]!.dispatchEvent(pressed);
+    checks()[0].dispatchEvent(pressed);
     expect(pressed.defaultPrevented).toBe(true);
     expect(view.hasFocus()).toBe(true);
     expect(view.state.selection.eq(selection)).toBe(true);
@@ -90,14 +91,14 @@ describe('任务项的复选框 NodeView', () => {
       for (const child of node.children ?? []) { const found = findDesc(child); if (found) return found; }
       return null;
     };
-    const desc = findDesc((view as unknown as { docView: unknown }).docView)!;
+    const desc = required(findDesc((view as unknown as { docView: unknown }).docView));
     const keyOn = (init: KeyboardEventInit): KeyboardEvent => {
       const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
       Object.defineProperty(event, 'target', { value: checks()[0] });
       return event;
     };
-    const nodeView = desc!.spec!;
-    const stopEvent = (event: KeyboardEvent): boolean => nodeView.stopEvent!.call(nodeView, event);
+    const nodeView = required(required(desc).spec);
+    const stopEvent = (event: KeyboardEvent): boolean => required(nodeView.stopEvent).call(nodeView, event);
     expect(stopEvent(keyOn({ key: ' ' }))).toBe(true); // 空格 / 回车 / 方向键由复选框自己处理
     expect(stopEvent(keyOn({ key: 'z', ctrlKey: true }))).toBe(false); // 撤销 / 重做 / 保存交还外层
     expect(stopEvent(new KeyboardEvent('keydown', { key: 'a' }))).toBe(false); // 任务项之外的事件不拦
@@ -107,14 +108,14 @@ describe('任务项的复选框 NodeView', () => {
     const readonly = mount(SOURCE, false);
     expect(readonly.checks().every(check => check.disabled)).toBe(true);
     const doc = readonly.view.state.doc;
-    click(readonly.checks()[0]!);
+    click(readonly.checks()[0]);
     expect(readonly.view.state.doc).toBe(doc);
-    expect(readonly.checks()[0]!.checked).toBe(false);
+    expect(readonly.checks()[0].checked).toBe(false);
     // 原地切成可编辑（只改视图属性，不重建节点）：复选框解禁；再切回只读：重新禁用
     readonly.view.setProps({ editable: () => true });
     expect(readonly.checks().every(check => !check.disabled)).toBe(true);
-    click(readonly.checks()[0]!);
-    expect(readonly.view.state.doc.firstChild!.firstChild!.attrs.checked).toBe(true);
+    click(readonly.checks()[0]);
+    expect(required(required(readonly.view.state.doc.firstChild).firstChild).attrs.checked).toBe(true);
     readonly.view.setProps({ editable: () => false });
     expect(readonly.checks().every(check => check.disabled)).toBe(true);
   });
@@ -122,9 +123,9 @@ describe('任务项的复选框 NodeView', () => {
   it('在正文里编辑任务文字、回车增删任务项时复选框跟随节点；撤销后同步', () => {
     const { view, checks, items } = mount();
     view.dispatch(view.state.tr.insertText('两份', 4)); // 「买」之后
-    expect(checks()[0]!.getAttribute('aria-label')).toBe('买两份牛奶');
+    expect(checks()[0].getAttribute('aria-label')).toBe('买两份牛奶');
     // 第二项末尾回车：按编辑器的回车命令（splitListItem，新项恒为未勾选）拆出一个新任务项
-    const list = view.state.doc.firstChild!;
+    const list = required(view.state.doc.firstChild);
     const at = 1 + list.child(0).nodeSize + 1 + 1 + list.child(1).child(0).content.size; // 「写周报」之后
     expect(view.state.doc.nodeAt(at - 1)?.type.name).toBe('text');
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
@@ -159,11 +160,11 @@ describe('窗口化文档里的任务项', () => {
     setRanges([{ parent: -1, first: 0, last: 1 }]);
     const checks = [...view.dom.querySelectorAll<HTMLInputElement>('.md-task-check')];
     expect(checks).toHaveLength(2); // 两个任务项各一枚复选框，普通列表项没有
-    expect(checks[1]!.checked).toBe(true);
+    expect(checks[1].checked).toBe(true);
     // 列表整块离开窗口：占位，没有复选框
     setRanges([{ parent: -1, first: 1, last: 2 }]);
     expect(view.dom.querySelector('.md-task-check')).toBeNull();
-    expect(view.dom.firstElementChild!.classList.contains(PLACEHOLDER_CLASS)).toBe(true);
+    expect(required(view.dom.firstElementChild).classList.contains(PLACEHOLDER_CLASS)).toBe(true);
     setRanges([{ parent: -1, first: 0, last: 2 }]);
     expect(view.dom.querySelectorAll('.md-task-check')).toHaveLength(2);
   });

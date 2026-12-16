@@ -1,0 +1,479 @@
+/* 规范化另存预览 */
+.norm-preview{margin-top:10px;max-height:220px;overflow:auto;font-family:var(--mono);font-size:11.5px;border:1px solid var(--border);border-radius:4px;padding:6px 8px}
+.norm-preview-head{color:var(--faint);margin-bottom:4px}
+.norm-preview-row{display:flex;gap:8px;align-items:baseline}
+.norm-preview-no{color:var(--faint);min-width:34px;text-align:right}
+.norm-preview-pair{display:flex;flex-direction:column;gap:1px;min-width:0}
+/* 正文保持 --fg，差异由淡底承担，避免色字叠底后在部分主题低于 4.5:1。 */
+.norm-preview-pair del{color:var(--fg);background:var(--diff-del);text-decoration:none;white-space:pre-wrap;word-break:break-all}
+.norm-preview-pair ins{color:var(--fg);background:var(--diff-add);text-decoration:none;white-space:pre-wrap;word-break:break-all}
+/* 行点击跳转：可跳格指针态 */
+.cmp-row .cmp-jump{cursor:pointer}
+.cmp-row .cmp-jump:hover{text-decoration:underline dotted;text-underline-offset:3px}
+.cmp-counts{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 动作按钮不参与截断：摘要文本先让位（窄窗口下差异清单/公式口径/扩围入口必须可达）。 */
+.cmp-acts{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.cmp-counts em{font-style:normal;color:var(--c-amber);font-weight:550}
+/* 差异导航 ◀ n/m ▶ */
+.cmp-nav{
+  display:flex;align-items:center;gap:1px;height:22px;padding:0 2px;
+  border:1px solid var(--border);border-radius:5px;background:var(--surface);flex-shrink:0;
+}
+.cmp-nav button{
+  border:0;background:transparent;color:var(--muted);cursor:pointer;
+  height:18px;padding:0 5px;border-radius:3px;font-size:11px;line-height:1;
+}
+.cmp-nav-pos{
+  font-family:var(--mono);font-size:10.5px;color:var(--fg);min-width:34px;
+  text-align:center;font-variant-numeric:tabular-nums;
+}
+/* 类别过滤行 */
+.cmp-legend-label{color:var(--faint);font-size:10.5px;font-family:var(--mono);flex-shrink:0}
+.cmp-chip{
+  display:inline-flex;align-items:center;gap:5px;height:18px;padding:0 8px 0 7px;
+  border-radius:999px;border:1px solid var(--border);background:var(--surface);
+  color:var(--muted);cursor:pointer;font-size:10.5px;flex-shrink:0;
+}
+.cmp-chip .dot{width:7px;height:7px;border-radius:2px;background:currentColor}
+.cmp-chip:hover{border-color:currentColor}
+.cmp-chip.off{opacity:0.45}
+.cmp-chip.off .dot{background:transparent;box-shadow:inset 0 0 0 1px currentColor}
+.cmp-chip.cat-encoding{color:var(--c-blue)}
+.cmp-chip.cat-homoglyph{color:var(--c-violet)}
+.cmp-chip.cat-normalize{color:var(--c-teal)}
+.cmp-chip.cat-invisible{color:var(--c-amber)}
+.cmp-chip.cat-whitespace{color:var(--c-green)}
+.cmp-chip.cat-bom{color:var(--diff-del)}
+/* --diff-del 是透明洗底；BOM 图例文字在主题内改用实色，避免浅色下对比度塌陷。 */
+[data-tone] .cmp-chip.cat-bom{color:var(--c-red)}
+.cmp-legend-note{color:var(--muted);font-size:10.5px;white-space:nowrap}
+.cmp-btn{
+  height:22px;padding:0 10px;border-radius:5px;border:1px solid var(--border);
+  background:var(--surface-2);color:var(--fg);cursor:pointer;font-size:11px;flex-shrink:0;
+}
+.cmp-btn:hover{border-color:var(--accent)}
+.cmp-btn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)}
+/* ③ A-B 对齐列头：右侧内缩与滚动区相同（总览条 + 间隙 + 停靠让位 + 纵向滚动条占位 --cmp-gutter），
+ * 五列与正文行、底部双横滚条逐列对齐 */
+.cmp-cols{
+  display:grid;grid-template-columns:48px minmax(0,1fr) 30px 48px minmax(0,1fr);
+  box-sizing:border-box;padding-right:calc(var(--cmp-map-w,12px) + 4px + var(--cmp-dock,0px) + var(--cmp-gutter,0px));
+  align-items:center;height:26px;background:var(--chrome);
+  border-bottom:1px solid var(--border);font-size:11px;color:var(--muted);
+}
+.cmp-col{display:flex;align-items:center;gap:6px;padding:0 12px;min-width:0}
+.cmp-col b{
+  font-family:var(--mono);font-size:10px;font-weight:600;
+  padding:0 5px;line-height:15px;border-radius:3px;
+  background:var(--accent-soft);color:var(--accent-text);
+}
+.cmp-col span{font-family:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+.cmp-col-dim{color:var(--muted);font-family:var(--mono);font-size:10.5px;margin-left:auto;flex-shrink:0}
+.cmp-scroller{
+  position:absolute;inset:var(--cmp-top,89px) calc(var(--cmp-map-w,12px) + 4px + var(--cmp-dock,0px)) 0 0;
+  overflow:auto;outline:none;font-family:var(--mono);font-size:12.5px;background:var(--bg);
+}
+.cmp-sizer{position:relative;min-height:100%}
+.cmp-block{position:absolute;left:0;right:0}
+.cmp-block.replace .cmp-tx.cmp-a:not(.cmp-absent),
+.cmp-block.delete .cmp-tx.cmp-a:not(.cmp-absent){background:var(--diff-del-row)}
+.cmp-block.replace .cmp-tx.cmp-b:not(.cmp-absent),
+.cmp-block.insert .cmp-tx.cmp-b:not(.cmp-absent){background:var(--diff-add-row)}
+/* 块首尾极细柔光分割，相邻差异块之间层次清晰 */
+.cmp-block.replace,.cmp-block.delete,.cmp-block.insert{
+  box-shadow:inset 0 1px 0 color-mix(in oklch,var(--border) 65%,transparent),inset 0 -1px 0 color-mix(in oklch,var(--border) 65%,transparent);
+}
+/* 当前差异块（◀▶ 导航落点）：柔和主题外框，定位一目了然 */
+.cmp-block.cur{
+  outline:1.5px solid var(--accent);
+  outline-offset:-1.5px;z-index:1;
+}
+@supports (color: color-mix(in oklch, red, blue)){.cmp-block.cur{outline:1.5px solid color-mix(in oklch,var(--accent) 62%,transparent)}}
+/* 大块按页渲染：页外那一段行的占位 */
+.cmp-gap{pointer-events:none}
+.cmp-row{
+  display:grid;grid-template-columns:48px minmax(0,1fr) 30px 48px minmax(0,1fr);
+  align-items:stretch;white-space:pre;line-height:22px;
+}
+.cmp-ln{
+  display:flex;align-items:flex-start;justify-content:flex-end;
+  color:var(--faint);font-size:11.5px;padding:0 9px 0 6px;user-select:none;
+  font-variant-numeric:tabular-nums;background:var(--gutter-bg);
+  border-right:1px solid color-mix(in oklch,var(--border) 75%,transparent);
+}
+.cmp-tx{
+  overflow:hidden;text-overflow:ellipsis;padding:0 12px;color:var(--fg);
+  min-width:0;
+}
+.cmp-hs-on .cmp-tx{overflow:hidden;text-overflow:clip}
+/* 非折行：统一视图保持原有单栏横滚语义（文本格不裁剪，长行撑出 .cmp-scroller 的横向行程）；
+ * 并排非折行的横向滚动交给底部双横滚条驱动 --cmp-sx-a/b 平移行内文本，文本格按窗宽裁剪 */
+.cmp-nowrap .cmp-tx{overflow:visible;text-overflow:clip}
+/* 行内文本平移层：单层内嵌 span，由根级 --cmp-sx-a/b 驱动横向平移（折行态切回 block 自然撑高） */
+.cmp-tx-in{display:inline-block;white-space:inherit;vertical-align:top}
+.cmp-nowrap .cmp-tx-in{min-width:max-content}
+.cmp-tx.cmp-a .cmp-tx-in{transform:translateX(calc(-1 * var(--cmp-sx-a,0px)))}
+.cmp-tx.cmp-b .cmp-tx-in{transform:translateX(calc(-1 * var(--cmp-sx-b,0px)))}
+/* 底部双横滚条：与 5 列网格同列宽对齐，A/B 各占自己的文本列 */
+.cmp-hscrolls{
+  position:absolute;left:0;right:calc(var(--cmp-map-w,12px) + 4px + var(--cmp-dock,0px) + var(--cmp-gutter,0px));bottom:0;height:12px;
+  display:none;grid-template-columns:48px minmax(0,1fr) 30px 48px minmax(0,1fr);align-items:stretch;
+}
+.cmp-hs-on .cmp-hscrolls{display:grid}
+.cmp-hs-on .cmp-scroller{bottom:12px;overflow-x:hidden;overflow-y:auto}
+.cmp-hscroll{overflow-x:auto;overflow-y:hidden;min-width:0}
+.cmp-hscroll.a{grid-column:2;grid-row:1}
+.cmp-hscroll.b{grid-column:5;grid-row:1}
+.cmp-hscroll-dummy{height:1px}
+.cmp-eq{color:var(--muted)}
+.cmp-tx.cmp-absent{
+  background:color-mix(in oklch,var(--chrome) 65%,transparent);
+  background-image:repeating-linear-gradient(135deg,transparent 0 6px,color-mix(in oklch,var(--border) 65%,transparent) 6px 7px);
+}
+.cmp-tx.cat-encoding{background:var(--c-blue-wash)}
+.cmp-tx.cat-whitespace{background:var(--c-green-wash)}
+.cmp-mid{
+  display:flex;align-items:flex-start;justify-content:center;position:relative;
+  background:var(--chrome);
+  border-left:1px solid var(--border);border-right:1px solid var(--border);
+  font-family:var(--mono);font-size:11px;font-weight:600;user-select:none;
+}
+.cmp-block.replace .cmp-mid::before{content:'~';color:var(--c-amber);opacity:.85}
+.cmp-block.delete .cmp-mid::before{content:'−';color:var(--c-red);opacity:.85}
+.cmp-block.insert .cmp-mid::before{content:'+';color:var(--c-green);opacity:.85}
+.cmp-block .cmp-mid:has(.cmp-badge)::before{display:none}
+.cmp-badge{
+  margin-top:4px;font-size:9px;line-height:1;padding:2px 3px;border-radius:3px;
+  background:var(--c-blue-wash);color:var(--c-blue);box-shadow:inset 0 0 0 1px var(--c-blue);
+}
+.cmp-row.cat-whitespace .cmp-badge{background:var(--c-green-wash);color:var(--c-green);box-shadow:inset 0 0 0 1px var(--c-green)}
+/* 行内类别标记：特殊类别用柔洗底 + 细彩底线；纯内容局部差异采用同侧深一档清透圆角块，零黑线、零粗体抖动 */
+.cmp-cat{border-radius:3px;padding:1px 2px}
+.cmp-cat.cat-homoglyph{background:var(--c-violet-wash);color:var(--c-violet);box-shadow:inset 0 -1.5px 0 currentColor}
+.cmp-cat.cat-normalize{background:var(--c-teal-wash);color:var(--c-teal);box-shadow:inset 0 -1.5px 0 currentColor}
+.cmp-cat.cat-invisible{background:var(--c-amber-wash);color:var(--c-amber);box-shadow:inset 0 -1.5px 0 currentColor}
+.cmp-cat.cat-whitespace{background:var(--c-green-wash);color:var(--c-green);box-shadow:inset 0 -1.5px 0 currentColor}
+.cmp-cat.cat-content{background:var(--hover-strong);color:var(--fg)}
+.cmp-tx.cmp-a .cmp-cat.cat-content,.cmp-unified.side-a .cmp-cat.cat-content{background:var(--diff-del-word);color:var(--fg)}
+.cmp-tx.cmp-b .cmp-cat.cat-content,.cmp-unified.side-b .cmp-cat.cat-content{background:var(--diff-add-word);color:var(--fg)}
+/* 折叠行：柔和胶囊条 + hover 显「展开」 */
+.cmp-skip{
+  height:24px;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;
+  color:var(--muted);font-size:11px;background:var(--chrome);
+  border-top:1px dashed var(--border-strong);border-bottom:1px dashed var(--border-strong);
+}
+.cmp-skip:hover{color:var(--accent-text);background:var(--hover)}
+.cmp-skip .chev{font-size:9px;opacity:.7}
+.cmp-skip .act{color:var(--accent-text);opacity:0;transition:opacity .12s;font-size:10.5px}
+.cmp-skip:hover .act{opacity:1}
+/* 概览 mapbar：色块 + 视口框 + 当前块标记 */
+.cmp-overview{
+  position:absolute;top:var(--cmp-top,89px);bottom:0;right:calc(3px + var(--cmp-dock,0px));width:var(--cmp-map-w,12px);
+  background:var(--hover);border-radius:4px;cursor:pointer;overflow:hidden;
+}
+.cmp-overview:hover{background:var(--hover-strong)}
+.cmp-ov-seg{position:absolute;left:1px;right:1px;border-radius:2px;min-height:2px}
+.cmp-ov-seg.replace{background:var(--c-amber)}
+.cmp-ov-seg.delete{background:var(--c-red)}
+.cmp-ov-seg.insert{background:var(--c-green)}
+.cmp-ov-cur{position:absolute;left:0;right:0;height:2px;background:var(--accent);border-radius:1px}
+.cmp-ov-view{
+  position:absolute;left:0;right:0;min-height:12px;pointer-events:none;border-radius:3px;
+  background:transparent;
+  box-shadow:inset 0 0 0 1px var(--accent);
+}
+@supports (color: color-mix(in oklch, red, blue)){.cmp-ov-view{background:color-mix(in oklch,var(--accent) 16%,transparent);box-shadow:inset 0 0 0 1px color-mix(in oklch,var(--accent) 62%,transparent)}}
+
+/* ── 滚动条（定制，跨主题） ── */
+*{scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}
+::-webkit-scrollbar{width:12px;height:12px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{
+  background:var(--scrollbar);border-radius:6px;
+  border:3px solid transparent;background-clip:padding-box;
+}
+::-webkit-scrollbar-thumb:hover{background:var(--scrollbar-hover);border:3px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:active{background:var(--scrollbar-hover);border:3px solid transparent;background-clip:padding-box}
+::selection{background:var(--selection);color:var(--fg)}
+
+/* ---- 图片视图---- */
+.img-view{position:relative;height:100%;overflow:hidden;display:flex;flex-direction:column;background:var(--bg)}
+.img-scroll{flex:1;min-height:0;overflow:auto;display:flex}
+.img-view .img-frame{position:relative;flex-shrink:0;margin:auto}
+:is(.th-graphite,.th-black,.th-pine) .img-view .img-frame{outline:1px solid var(--border)}
+.img-canvas{cursor:grab}
+.img-view .img-canvas{position:absolute;left:50%;top:50%;transform-origin:center;padding:24px;image-rendering:auto;user-select:none}
+.img-scroll.panning .img-canvas{cursor:grabbing}
+.img-info{flex-shrink:0;align-self:center;margin:8px 8px 12px;display:flex;gap:10px;align-items:center;padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--panel);font-size:11px;color:var(--fg-dim);box-shadow:0 2px 8px oklch(0 0 0 / .12);user-select:none;white-space:nowrap}
+.img-ctrl{border:none;border-radius:4px;background:transparent;color:var(--fg);font-size:14px;padding:1px 6px;cursor:pointer}
+.img-ctrl:hover{background:var(--hover)}
+.img-pct{min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+.img-dim{border-left:1px solid var(--border);padding-left:10px}
+.img-fitbtn{border:0;border-radius:6px;background:var(--hover);color:var(--fg);font-size:11px;padding:2px 9px;cursor:pointer}
+.img-err{margin:auto;display:flex;flex-direction:column;gap:12px;align-items:center;padding:32px;color:var(--fg-dim);font-size:13px}
+.img-err .img-copy-status,.img-guard .img-copy-status{max-width:100%;color:var(--fg);font-size:12px;line-height:1.6;overflow-wrap:anywhere;white-space:normal}
+.img-err .img-copy-status:empty,.img-guard .img-copy-status:empty{display:none}
+.img-guard{margin:auto;display:flex;flex-direction:column;gap:12px;align-items:center;padding:32px;color:var(--fg-dim);font-size:13px;max-width:560px;text-align:center}
+.img-guard-title{color:var(--fg);font-weight:600}
+.img-guard-desc{line-height:1.6;overflow-wrap:anywhere}
+.img-guard-actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.img-guard-actions button{border:0;border-radius:6px;background:var(--hover);color:var(--fg);font-size:12px;padding:7px 13px;cursor:pointer}
+
+/* 拖放悬停遮罩（drag-enter 出现，drop/leave 消失） */
+.drop-overlay{
+  position:fixed;inset:0;z-index:200;pointer-events:none;
+  display:grid;place-items:center;
+  background:var(--accent-soft);
+  border:2px dashed var(--accent);
+  color:var(--accent);font-size:15px;font-weight:550;
+}
+
+/* 设置面板分组标题（分组重排） */
+.set-grp{
+  margin-top:6px;padding:4px 0 2px;
+  font-size:12px;font-weight:600;color:var(--muted);
+  border-bottom:1px solid var(--border);
+}
+.set-grp:first-child{margin-top:0}
+
+/* ── 菜单小窗紧凑档（styles.css 首个媒体查询） ──────────────
+   初始窗口（~1000-1100px）下菜单整体缩小约 14%；≥1280px（含全屏 1920）保持默认档不变。
+   值与默认档成比例：项高 28→24、字号 12→11.5、面板宽 −16、子菜单 −16。 */
+@media (max-width:1279px){
+  .menu-dropdown{min-width:216px;padding:3px}
+  .menu-dropdown.sub{min-width:196px}
+  .menu-action:not(.ma-inline){height:24px;font-size:11.5px}
+  .menu-action .ma-check{font-size:10.5px}
+  .menu-action .ma-shortcut{font-size:10.5px;margin-left:24px}
+  .ctx-menu{min-width:168px;padding:3px}
+  .ctx-menu > div{height:24px;font-size:11.5px}
+  .ctx-sub{min-width:184px;padding:3px}
+  .ctx-sub > div{padding:4px 10px;font-size:11.5px}
+}
+/* 外壳跟随主题，PDF 页面维持白底与文档原色。 */
+.pdf-view { height: 100%; min-height: 0; display: flex; flex-direction: column; background: var(--surface-2); color: var(--fg); }
+.pdf-loading, .pdf-err, .pdf-guard { margin: auto; display: flex; flex-direction: column; gap: 12px; align-items: center; padding: 32px; color: var(--fg-dim); font-size: 13px; max-width: 560px; text-align: center; }
+.pdf-err p, .pdf-guard :is(h3,p) { margin: 0; }
+.pdf-err button, .pdf-guard button { border: 1px solid var(--border); border-radius: 4px; background: var(--panel-2,var(--panel)); color: var(--fg); font-size: 12px; padding: 6px 12px; cursor: pointer; }
+.pdf-info { flex: none; display: flex; gap: 8px; align-items: center; justify-content: center; padding: 6px 12px; border-top: 1px solid var(--border); background: var(--chrome); font-size: 12px; }
+.pdf-info input { width: 64px; height: 26px; text-align: center; font-variant-numeric: tabular-nums; color: var(--fg); background: var(--bg); border: 1px solid var(--border); border-radius: 5px; padding: 0 6px; font-size: 12px; outline: none; }
+.pdf-info button { flex: none; height: 26px; padding: 0 10px; cursor: pointer; color: var(--fg); background: var(--surface); border: 1px solid var(--border); border-radius: 5px; font-size: 12px; transition: background 0.1s, border-color 0.1s; }
+/* 限制说明提高字号与不透明度，改善亮色主题可读性。 */
+.pdf-note { font-size: 12px; opacity: .85; }
+.pdf-page { background: white; box-shadow: 0 2px 8px #0005; flex: none; position: relative; }
+.pdf-scroll { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
+.pdf-flow { display: flex; flex-direction: column; align-items: center; gap: 24px; width: max-content; min-width: 100%; }
+.pdf-page canvas { display: block; width: 100%; height: 100%; }
+.pdf-measuring { padding: 12px; text-align: center; }
+.pdf-scroll:focus-visible, .pdf-info :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Opacity feedback preserves the reserved render geometry. */
+.md-render-target.is-loading { animation: ir-render-loading 1.4s ease-in-out infinite; }
+@keyframes ir-render-loading { 50% { opacity: .65; } }
+@media (prefers-reduced-motion: reduce) {
+  .md-render-target.is-loading { animation: none; }
+}
+
+/* 结构差异清单 / 修订报告面板（xlsx 单元格级差异 + docx 审阅通道） */
+.cmp-list{position:absolute;top:var(--cmp-top,89px);right:var(--cmp-map-w,12px);bottom:0;width:min(420px,60%);z-index:5;
+  display:flex;flex-direction:column;background:var(--bg-raised,var(--bg));border-left:1px solid var(--border);
+  box-shadow:-4px 0 12px rgba(0,0,0,.12);font-size:12px}
+/* 停靠态必须声明在 .cmp-list 之后：宽度收窄并去掉投影，实际宽度经 --cmp-dock 让给主视图 */
+.cmp-list.cmp-dock{right:0;width:min(360px,42vw);z-index:4;box-shadow:none}
+.cmp-list-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);font-weight:600}
+.cmp-list-key{display:flex;align-items:center;gap:4px;font-weight:400}
+.cmp-list-key input{width:64px;height:22px;padding:0 6px;border:1px solid var(--border);border-radius:4px;background:var(--bg);color:var(--fg);font:inherit;outline:none}
+.cmp-list-body{overflow:auto;flex:1;padding:4px 0}
+.cmp-list-loading,.cmp-list-empty{padding:12px 10px;color:var(--muted)}
+.cmp-list-sheet{display:block;width:100%;text-align:left;padding:5px 10px;border:0;background:transparent;color:var(--fg);cursor:pointer;font-weight:600}
+.cmp-list-sheet:hover{background:var(--hover)}
+.cmp-list-entries.collapsed{display:none}
+.cmp-list-row{display:grid;grid-template-columns:minmax(90px,150px) 1fr 14px 1fr;gap:6px;padding:3px 10px;align-items:baseline}
+.cmp-list-row.cmp-jump{cursor:pointer}
+.cmp-list-row.cmp-jump:hover{background:var(--hover)}
+@supports (color: color-mix(in oklch, red, blue)){.cmp-list-row.cmp-jump:hover{background:color-mix(in oklch,var(--diff-chg) 20%,transparent)}}
+.cmp-list-ref{font-family:var(--mono,monospace);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmp-list-val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmp-list-val.before{color:var(--c-red)}
+.cmp-list-val.after{color:var(--c-green)}
+.cmp-list-arrow{color:var(--muted)}
+.cmp-list-row.rev-ins .cmp-list-val.rev-text{color:var(--c-green)}
+.cmp-list-row.rev-del .cmp-list-val.rev-text{color:var(--c-red)}
+
+/* PDF 对比诚实提示（不出噪声 diff） */
+.cmp-pdf-note{padding:24px 20px;max-width:64ch;color:var(--fg);line-height:1.7}
+
+/* docx 富预览（docx-preview 渲染容器） */
+/* 相对定位约束修订抽屉：抽屉绝不越界覆盖顶栏或页码条 */
+.docx-rich{position:relative;overflow:hidden;height:100%;display:flex;flex-direction:column;background:var(--bg)}
+.docx-rich-loading{padding:24px 20px;color:var(--muted)}
+.docx-rich-scroll{flex:1;min-height:0;overflow:auto;padding:16px 0}
+/* 正文区域外壳：不随正文滚动，修订抽屉的定位容器（与 scroller 互为兄弟） */
+.docx-rich-body{position:relative;flex:1;min-height:0;display:flex}
+.docx-rich-zoom{position:relative;display:flex;justify-content:center;align-items:flex-start;min-width:100%;transform-origin:top center}
+.docx-rich-pages{position:relative;display:flex;flex-direction:column;align-items:center;gap:16px;transform-origin:top center;will-change:transform;--docx-paper:var(--bg);--docx-ink:var(--fg)}
+/* 透明列式画布：页间距交给 gap，纸张底色与阴影落在每张 section.docx 上。 */
+.docx-rich-pages .docx-wrapper{background:transparent;color:var(--docx-ink);display:flex;flex-direction:column;align-items:center;gap:20px;padding:0;max-width:none;width:max-content;box-shadow:none}
+/* 独立纸张：尊重文档自身宽高与页边距，不再强覆写 width / min-height。 */
+.docx-rich-pages .docx-wrapper>section.docx{background:var(--docx-paper);box-shadow:0 2px 8px rgba(0,0,0,.22);margin:0;overflow-x:hidden;overflow-y:visible;flex:none}
+/* 页码条：与 .pdf-info / .pptx-pager 同口径。 */
+.docx-info{flex:none;display:flex;gap:8px;align-items:center;justify-content:center;padding:6px 12px;border-top:1px solid var(--border);background:var(--chrome);font-size:12px}
+.docx-info input{width:64px;height:26px;text-align:center;font-variant-numeric:tabular-nums;color:var(--fg);background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:0 6px;font-size:12px;outline:none}
+.cmp-list-key input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.pdf-info input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.docx-info input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.docx-info button{flex:none;height:26px;padding:0 10px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--fg);font-size:12px;cursor:pointer;transition:background 0.1s,border-color 0.1s}
+.docx-info :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+/* 双表对照（A/B 同名 sheet 并排联动 + 差异高亮） */
+/* 层级低于差异清单：右侧让出 --cmp-dock 宽度，实现真并排零遮挡 */
+.cmp-duo{position:absolute;inset:var(--cmp-top,89px) var(--cmp-dock,0px) 0 0;z-index:3;display:flex;flex-direction:column;background:var(--bg)}
+.cmp-duo-head{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);font-weight:600;font-size:12px;overflow-x:auto}
+.cmp-duo-sheet{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto}
+.cmp-duo-badge{min-width:16px;padding:0 4px;border-radius:8px;background:var(--accent);color:var(--bg);font-size:10px;line-height:16px;text-align:center}
+.cmp-duo-body{flex:1;display:grid;grid-template-columns:1fr 1fr;min-height:0}
+.cmp-duo-side{display:flex;flex-direction:column;min-width:0;min-height:0;border-right:1px solid var(--border)}
+.cmp-duo-side:last-child{border-right:0}
+/* 列头 sticky 以 .cmp-duo-scroll 为锚（自身不是滚动容器）：sticky 顶置 + max-content 宽
+ * 随横向滚动与数据列逐列对齐；角格 sticky left 相对同一滚动容器，横滚后与行号、数据列对齐 */
+.cmp-duo-colhead{position:sticky;top:0;z-index:2;width:max-content;min-width:100%;display:flex;border-bottom:1px solid var(--border);font-family:var(--mono,monospace);font-size:11px;color:var(--muted);background:var(--bg)}
+.cmp-duo-corner{position:sticky;left:0;z-index:3;flex:0 0 44px;border-right:1px solid var(--border);background:var(--bg)}
+.cmp-duo-col{flex:0 0 84px;padding:2px 6px;border-right:1px solid var(--border);white-space:nowrap}
+.cmp-duo-scroll{flex:1;overflow:auto;position:relative}
+/* 总高由两侧较大行数撑出：短侧滚到尽头时长侧尾部仍可达 */
+.cmp-duo-sizer{position:relative}
+.cmp-duo-rows{position:relative}
+.cmp-duo-row{display:flex;position:absolute;left:0;width:max-content;min-width:100%;font-size:12px}
+.cmp-duo-no{position:sticky;left:0;z-index:1;flex:0 0 44px;border-right:1px solid var(--border);padding:0 6px;color:var(--muted);font-family:var(--mono,monospace);font-size:11px;white-space:nowrap;overflow:hidden;background:var(--bg)}
+.cmp-duo-cell{flex:0 0 84px;padding:0 6px;border-right:1px solid var(--border);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmp-duo-row.cmp-duo-diff{background:var(--hover)}
+@supports (color: color-mix(in oklch, red, blue)){.cmp-duo-row.cmp-duo-diff{background:color-mix(in oklch,var(--diff-chg) 14%,transparent)}}
+.cmp-duo-cell-diff{background:var(--diff-chg);font-weight:600}
+@supports (color: color-mix(in oklch, red, blue)){.cmp-duo-cell-diff{background:color-mix(in oklch,var(--diff-chg) 30%,transparent)}}
+.cmp-duo-cell-hit{outline:2px solid var(--accent,#4a8);outline-offset:-2px;transition:outline .2s}
+
+/*幻灯片卡片。颜色只引用六套主题共用的令牌。 */
+.pptx-view{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--bg);color:var(--fg)}
+.pptx-cards{flex:1;min-height:0;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:24px;align-items:center}
+.pptx-card{width:min(960px,100%);background:var(--panel,var(--bg));color:var(--fg);border:1px solid var(--border);border-radius:8px;padding:28px 36px;box-shadow:var(--shadow-sm)}
+/* 抬升阴影含 color-mix() 与主题变量，放进 @supports 条件块：同一属性连写两条的回退约定对它不成立——
+ * 后一条带 var()，旧内核要到取值时才发现 color-mix() 不支持，届时整条失效而不会退回前一条 */
+@supports (box-shadow:0 1px 6px color-mix(in oklch,red 12%,transparent)){.pptx-card{box-shadow:0 1px 6px color-mix(in oklch,var(--fg) 12%,transparent)}}
+.pptx-card.hidden-slide{opacity:.72;outline:1px dashed var(--muted)}
+.pptx-card-title{margin:0 0 8px;font-size:calc(var(--pptx-fs,20px) * 1.4);line-height:1.3}
+.pptx-hidden{display:inline-block;margin:0 0 8px;padding:1px 6px;border-radius:4px;background:var(--surface-2);color:var(--muted);font-size:11px}
+.pptx-card-sub{margin:0 0 16px;color:var(--muted);font-size:var(--pptx-fs,16px)}
+.pptx-bullets{margin:0;padding:0;list-style:none}
+.pptx-bullet{margin:4px 0;padding-left:calc(18px + var(--level,0) * 18px)}
+.pptx-bullet[data-level="1"]{--level:1}.pptx-bullet[data-level="2"]{--level:2}.pptx-bullet[data-level="3"]{--level:3}
+.pptx-bullet[data-level="4"]{--level:4}.pptx-bullet[data-level="5"]{--level:5}.pptx-bullet[data-level="6"]{--level:6}
+.pptx-bullet[data-level="7"]{--level:7}.pptx-bullet[data-level="8"]{--level:8}
+.pptx-table{border-collapse:collapse;width:100%;margin:12px 0}
+.pptx-table td{border:1px solid var(--border);padding:4px 8px}
+.pptx-img,.pptx-img-missing{margin:12px 0;min-height:48px}
+.pptx-img img{max-width:100%;height:auto;display:block}
+.pptx-img-missing{color:var(--muted);border:1px dashed var(--border);padding:12px}
+.pptx-notes{margin-top:16px;border-top:1px solid var(--border);padding-top:8px}
+.pptx-notes.collapsed p{display:none}
+.pptx-notes-toggle{background:none;border:0;color:var(--muted);cursor:pointer}
+.pptx-pager{flex:none;display:flex;gap:8px;align-items:center;justify-content:center;padding:6px 12px;border-top:1px solid var(--border);background:var(--chrome);font-size:12px}
+.pptx-pager button{flex:none;height:26px;padding:0 10px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--fg);font-size:12px;cursor:pointer;transition:background 0.1s,border-color 0.1s}
+.docx-info button:disabled{opacity:.45;cursor:default}
+/* 禁用态必须可见：置灰+禁用光标（守护卡「以文本模式打开」等） */
+.pdf-err button:disabled, .pdf-guard button:disabled { opacity: .45; cursor: not-allowed; }
+.pdf-info button:disabled { opacity: .45; cursor: default; }
+.cmp-nav button:disabled{opacity:0.4;cursor:default}
+.pptx-pager button:disabled{opacity:.45;cursor:default}
+.pptx-pager button:hover:not(:disabled){background:var(--hover);border-color:var(--border-strong)}
+.docx-info button:hover:not(:disabled){background:var(--hover);border-color:var(--border-strong)}
+.pdf-info button:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
+.cmp-nav button:hover:not(:disabled){background:var(--hover);color:var(--fg)}
+.pptx-page-input{width:64px;height:26px;text-align:center;font-variant-numeric:tabular-nums;color:var(--fg);background:var(--bg);border:1px solid var(--border);border-radius:5px;padding:0 6px;font-size:12px;outline:none}
+.pptx-page-input:focus{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.pptx-limit,.pptx-loading{color:var(--muted);padding:8px 16px}
+.pptx-find-hit{background:var(--diff-chg,orange)}
+@supports (color: color-mix(in oklch, red, blue)){.pptx-find-hit{background:color-mix(in oklch,var(--diff-chg,orange) 45%,transparent)}}
+
+.docx-rich-pages.paper-theme{--docx-paper:var(--bg);--docx-ink:var(--fg)}
+.docx-rich-pages.paper-white{--docx-paper:oklch(1 0 0);--docx-ink:oklch(0.2 0.01 258)}
+/* 暗色护眼纸面：注入样式与内联声明改写后的专用覆写变量（--docx-ink-override /
+ * --docx-dark-ink / --docx-light-bg）只在这里定义——切回原样白纸或浅色护眼时变量失配，
+ * 各声明回落到改写时保留的原值（纯黑仍是 #000000），原文档样式原样恢复。
+ * 只动中性色——彩色强调文字与图片矢量图形一律原样（严禁 filter / mix-blend-mode）。 */
+[data-tone="dark"] .docx-rich-pages.paper-theme{--docx-ink:#d9d9d9;--docx-ink-override:#d9d9d9;--docx-dark-ink:#d9d9d9;--docx-light-bg:#2b2b2b}
+[data-tone="dark"] .docx-rich-pages.paper-theme section.docx{--docx-ink:#d9d9d9;--docx-ink-override:#d9d9d9;--docx-dark-ink:#d9d9d9;--docx-light-bg:#2b2b2b}
+/* 图形子树内把样式表改写变量还原成原值：注入样式里的类 / 属性选择器从文本上分不清会不会落到图形元素，
+ * 改写后的声明即便命中矢量图形，其中的颜色也与原稿一致（改写只针对纯黑，原值即 #000000） */
+[data-tone="dark"] .docx-rich-pages.paper-theme :is(svg,svg *,img,image,canvas,picture,picture *,video){--docx-ink-override:#000000}
+.docx-rev-bar{flex:none;display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--border);background:var(--chrome);font-size:12px}
+.docx-rev-badge{color:var(--c-amber);font-weight:600}
+.docx-rev-open{background:none;border:0;color:var(--accent);cursor:pointer}
+/* 修订抽屉：定位容器是不随正文滚动的正文区域外壳（.docx-rich-body，与正文 scroller 互为兄弟）——
+ * 跳到后面的页时抽屉仍在原位；页码条与修订栏在外壳之外的普通流里，窄窗口下也不会被抽屉遮住 */
+.docx-rev-drawer{position:absolute;top:0;right:0;bottom:0;width:320px;z-index:4;background:var(--surface);border-left:1px solid var(--border);box-shadow:-4px 0 12px rgba(0,0,0,.16);overflow:auto;font-size:12px}
+.docx-rev-drawer.closed{display:none}
+/* 抽屉内容：标题行与条目沿用差异清单停靠面板的口径（界面字号、细分割线、增删用同一组红绿） */
+.docx-rev-drawer header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-bottom:1px solid var(--border);background:var(--surface);font-weight:600}
+.docx-rev-close{height:22px;padding:0 10px;border:1px solid var(--border);border-radius:5px;background:var(--surface-2);color:var(--fg);cursor:pointer;font-size:11px}
+.docx-rev-close:hover{border-color:var(--accent)}
+.docx-rev-body{padding:2px 0 8px}
+.docx-rev-row{padding:8px 10px;border-bottom:1px solid var(--border);line-height:1.5}
+.docx-rev-row:last-child{border-bottom:0}
+.docx-rev-kind{display:inline-block;padding:0 6px;border-radius:var(--ui-radius-md);background:var(--hover);font-size:11px;font-weight:600;line-height:16px}
+.docx-rev-ins .docx-rev-kind{color:var(--c-green)}
+.docx-rev-del .docx-rev-kind{color:var(--c-red)}
+.docx-rev-author{margin-left:6px}
+.docx-rev-date{margin-left:6px;color:var(--muted);font-size:11px}
+.docx-rev-text{margin:4px 0 0;overflow-wrap:anywhere}
+.docx-rev-row.docx-rev-ins .docx-rev-text{color:var(--c-green)}
+.docx-rev-row.docx-rev-del .docx-rev-text{color:var(--c-red)}
+.docx-rev-loading,.docx-rev-empty,.docx-rev-error{margin:0;padding:12px 10px;color:var(--muted)}
+.docx-rev-error{color:var(--c-red)}
+.prose-view{height:100%;overflow:auto}
+.prose-col{box-sizing:border-box;width:min(800px,100%);margin:0 auto;padding:32px 48px 96px}
+.prose-h{font-weight:650;line-height:1.35}
+.prose-h[data-level="1"]{font-size:1.6em}
+.prose-h[data-level="2"]{font-size:1.35em}
+.prose-p{margin:calc(var(--prose-fs,16px) * 0.8) 0;line-height:calc(var(--prose-fs,16px) * 1.7)}
+.prose-empty,.prose-loading{color:var(--muted)}
+
+/* 对比阅读：折行、统一行、查找命中、收起条。折行态内层改为 block 自然撑高，避免溢出覆盖相邻行。 */
+.cmp-tx.wrap{white-space:pre-wrap;overflow-wrap:anywhere;text-overflow:clip;padding:2px 12px}
+.cmp-tx.wrap .cmp-tx-in{display:block;width:100%;line-height:1.65;transform:none}
+.cmp-row>.cmp-ln:first-child{position:sticky;left:0;z-index:1}
+.cmp-row.cmp-unified{grid-template-columns:48px 26px minmax(0,1fr)}
+.cmp-unified .cmp-sign{color:var(--muted);text-align:center;user-select:none}
+.cmp-unified.side-a{background:var(--diff-del-row)}
+.cmp-row.cmp-unified.side-a > .cmp-ln{background:var(--diff-del-gutter);color:var(--diff-del-text);box-shadow:inset 3px 0 0 var(--c-red)}
+.cmp-unified.side-a .cmp-sign{color:var(--diff-del-text);font-weight:600}
+.cmp-unified.side-b{background:var(--diff-add-row)}
+.cmp-row.cmp-unified.side-b > .cmp-ln{background:var(--diff-add-gutter);color:var(--diff-add-text);box-shadow:inset 3px 0 0 var(--c-green)}
+.cmp-block.replace .cmp-row > .cmp-ln:nth-child(4):not(:empty),
+.cmp-block.insert .cmp-row > .cmp-ln:nth-child(4):not(:empty){
+  background:var(--diff-add-gutter);color:var(--diff-add-text);
+  box-shadow:inset 3px 0 0 var(--c-green);
+}
+/* 差异块左右语义分色：替换块 A=柔红(旧) / B=柔绿(新)；删除块 A=柔红 / B=斜纹；新增块 A=斜纹 / B=柔绿；缺失侧不染行号与底色 */
+.cmp-block.replace .cmp-row > .cmp-ln:first-child:not(:empty),
+.cmp-block.delete .cmp-row > .cmp-ln:first-child:not(:empty){
+  background:var(--diff-del-gutter);color:var(--diff-del-text);
+  box-shadow:inset 3px 0 0 var(--c-red);
+}
+.cmp-unified.side-b .cmp-sign{color:var(--diff-add-text);font-weight:600}
+.cmp-skipbar{height:24px;line-height:24px;color:var(--muted);cursor:pointer;padding:0 12px;font-size:11px;background:var(--chrome);border-bottom:1px solid var(--border)}
+.cmp-skipbar:hover{color:var(--accent-text);background:var(--hover)}
+.cmp-hit{background:var(--diff-chg,orange)}
+@supports (color: color-mix(in oklch, red, blue)){.cmp-hit{background:color-mix(in oklch,var(--diff-chg,orange) 28%,transparent)}}
+.cmp-hit-cur{outline:1px solid var(--diff-chg,orange)}
+.cmp-tools{display:flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-bottom:1px solid var(--border);container-type:inline-size;overflow:hidden}
+/* 窄窗口下收起次要过滤说明文字，给按钮和类别标签留足空间 */
+@container (max-width:980px){.cmp-legend-note{display:none}}
+/* 工具按钮独占一格（布局上仍是本行的直接成员），类别过滤行挂在本行的其余位置 */
+.cmp-tools-buttons{display:contents}
+
+/* ---- 列模式：行尾外虚拟空格 / 制表宽度 ---- */
+/* 矩形窗口或列光标落在短行行尾之外时，那里没有字符、编辑器画不出选区与光标：行尾占位补出等宽的虚拟列高亮与竖直列光标 */
+.cm-col-virtual{display:inline-block;vertical-align:top;background:var(--selection);pointer-events:none;user-select:none}
+.cm-col-caret{display:inline-block;vertical-align:top;width:0;border-left:2px solid var(--accent);opacity:.85;pointer-events:none;user-select:none}
+/* 流式查看面：制表符按 4 格渲染，与矩形选区的视觉列换算（Tab 停驻位）同一口径 */
+.tv-row,.tv-tx{tab-size:4;-moz-tab-size:4}

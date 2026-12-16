@@ -1,3 +1,7 @@
+import type { WorkbenchState } from './workbench-state';
+import type { ChromeService } from './chrome-service';
+import type { DocumentSessionService } from './document-session-service';
+import { isStreamView, isSourceView } from './view-capabilities';
 /**
  * 右键菜单装配（支持子菜单）。
  * - 流式查看面右键：复制、矩形复制、查找、跳行（不可编辑，无替换与列模式入口）。
@@ -12,7 +16,8 @@
  * - 路径三动作 pathMenuItems（标签与文件树共用）、文件树新建 / 重命名 / 移入回收站、删除路径后的标签处置、树右键。
  * 依赖方向：app → shell-menus → shell/path-actions、shell/chrome、markdown-view/mdformat（经 ctx 绑定）；不持有视图内部。
  */
-import { relativeToRoot, FileTree } from '../file-tree/tree';
+
+import { relativeToRoot } from '../file-tree/tree-paths';
 
 import { lineBatchAllowed, type ViewMode } from '../common/mode';
 
@@ -28,73 +33,33 @@ import type { MdFormatCmd } from '../markdown-view/mdformat';
 
 import type { MarkdownContextAction, MarkdownContextHit, MarkdownSurface as MarkdownSurfaceT } from '../markdown-view/pm/view';
 
-import { dlgAlert, dlgConfirm, dlgPrompt, flash, overlayDialog, dlgPromptWithFormat, type ActionRegistry, type CtxMenuChildren, type CtxMenuLeaf, type CtxMenuItem } from './chrome';
+import { dlgAlert, dlgConfirm, dlgPrompt, flash, overlayDialog, type ActionRegistry, type CtxMenuChildren, type CtxMenuLeaf, type CtxMenuItem } from './chrome';
 
 import { errorText, t as $t, tf as $tf } from '../common/i18n';
 
 import { normLocal, dirOf, joinPath } from '../common/paths';
-import type { Settings } from '../common/ipc';
 
 import { createPathActions } from './path-actions';
-import type { CsvContextAction, CsvView as CsvViewT } from '../csv-view/table';
-import type { CompareView as CompareViewT } from '../compare-view/view';
-import type { ImageView as ImageViewT } from '../image-view/view';
-import type { PdfView } from '../pdf-view/view';
-import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
-import type { SessionField, SessionFlag } from './document-session';
-import type { EditorView } from '@codemirror/view';
-import { TabStore } from '../common/state';
+import type { CsvContextAction } from '../csv-view/table';
 
 // ---- ctx 类型（依据 app.ts 的注入字面量生成，成员随拆分自动更新；改名/收窄请改 app.ts 的绑定）----
 export interface ShellMenusCtx {
+  readonly state: WorkbenchState;
+  readonly chrome: ChromeService;
+  readonly docs: DocumentSessionService;
   EDIT_LIMIT: import('./view-modules').ViewModules['EDIT_LIMIT'];
-  EditView: import('./view-modules').ViewModules['EditView'];
+
   MD_BLOCK_COMMANDS: import('./view-modules').ViewModules['MD_BLOCK_COMMANDS'];
   MD_INLINE_COMMANDS: import('./view-modules').ViewModules['MD_INLINE_COMMANDS'];
   /** 按需取排版命令清单（直接打开到渲染面的会话里它可能还没随源码编辑器加载）。 */
   ensureMdCommands: () => Promise<unknown>;
-  TextView: import('./view-modules').ViewModules['TextView'];
-  activeTab: () => TabState | null;
-  closeTabsForDeletedPath: (path: string) => void;
-  createIn: (dir: string, name: string | null, format: string, isDir: boolean) => void;
-  currentView: TextViewT | EditViewT | CsvViewT | CompareViewT | ImageViewT | PdfView | RichDocxViewT | null;
-  deletedPaths: SessionFlag;
-  dirtyPaths: SessionField<"dirty">;
   editMarkdownLink: import('./view-modules').ViewModules['editMarkdownLink'];
   ensurePanels: typeof import('./view-modules').ensurePanels;
-  fileSizes: SessionField<"size">;
-  hlOverride: Map<string, string>;
-  homeDirCached: string;
-  ihEnabled: () => boolean;
-  lineBatchMenuItems: (writable?: boolean) => [string, (() => void) | null][];
-  localImageRefAt: (view: EditorView) => { ref: string; from: number } | null;
-  localRoot: string | null;
-  settings: Settings;
-  mdModeMenuItems: (tab: TabState) => [string, (() => void) | null][];
-  /** 用户显式选择的形态（路径 → 形态）：新建文件时用来在打开前预定形态。 */
-  modeMap: Map<string, ViewMode>;
-  menu: (items: CtxMenuItem[], x: number, y: number) => HTMLElement;
-  modeOf: (tab: TabState) => ViewMode;
   mountEpoch: ReturnType<typeof import('./view-router').createMountView>['mountEpoch'];
   openCompare: (a: string, b: string) => void;
-  openPath: (path: string, line?: number, isDir?: boolean, opts?: { syncTree?: boolean }) => Promise<void>;
-  pathMenuItems: (path: string) => Array<[string, () => void]>;
-  promptCreate: (dir: string, isDir: boolean) => void;
-  promptRename: (path: string, prefix: boolean) => void;
-  rebuildTree: () => Promise<void>;
-  renderStatus: () => void;
-  renderTabs: () => void;
-  rewriteLocalRef: (t: TabState, ref: string, preferFrom?: number) => Promise<void>;
   runMdFormat: import('./view-modules').ViewModules['runMdFormat'];
-  runSourceMdFormat: (v: EditViewT, cmd: MdFormatCmd) => void;
   /** 动作注册表：状态栏的 Markdown 形态菜单与渲染面右键的「查找」经它执行，可用性与原因同源。 */
   reg: ActionRegistry;
-  setMode: (tab: TabState, m: ViewMode) => void;
-  store: TabStore;
-  trashTreePath: (path: string) => void;
-  tree: FileTree | null;
-  withEdit: (fn: (v: EditViewT) => void) => void;
-  wysiwygEligible: (tab: TabState) => boolean;
 }
 // ---- ctx 类型结束 ----
 export function createShellMenus(ctx: ShellMenusCtx) {
@@ -102,7 +67,7 @@ export function createShellMenus(ctx: ShellMenusCtx) {
     textViewMenu: function textViewMenu(_tab: TabState, x: number, y: number): void {
       const sel = document.getSelection()?.toString() ?? '';
       const items: CtxMenuItem[] = [];
-      const tvNow = ctx.currentView instanceof ctx.TextView ? ctx.currentView : null;
+      const tvNow = isStreamView(ctx.state.currentView) ? ctx.state.currentView : null;
       if (sel) items.push([$t('ctx.copySel'), () => void writeClipboardText(sel)]);
       if (tvNow?.hasRectSelection()) {
         items.push([$t('ctx.copyRect'), () => {
@@ -112,16 +77,16 @@ export function createShellMenus(ctx: ShellMenusCtx) {
         }]);
       }
       items.push(
-        [$t('act.find'), () => (ctx.currentView instanceof ctx.TextView ? ctx.currentView.openFindBar() : null)],
-        [$t('act.gotoLine'), () => (ctx.currentView instanceof ctx.TextView ? ctx.currentView.openGotoBar() : null)]
+        [$t('act.find'), () => (isStreamView(ctx.state.currentView) ? ctx.state.currentView.openFindBar() : null)],
+        [$t('act.gotoLine'), () => (isStreamView(ctx.state.currentView) ? ctx.state.currentView.openGotoBar() : null)]
       );
-      ctx.menu(items, x, y);
+      ctx.chrome.menu(items, x, y);
     },
     editViewMenu: function editViewMenu(tab: TabState, x: number, y: number): void {
-      const v = ctx.currentView instanceof ctx.EditView ? ctx.currentView : null;
+      const v = isSourceView(ctx.state.currentView) ? ctx.state.currentView : null;
       // 改写类项在只读态（全局只读或本标签锁）一律禁灰并说明原因；只读项照常可用
       const writable = !!v && !v.isReadOnly;
-      const edit = (run: (view: EditViewT) => void): (() => void) | null => (writable ? () => run(v!) : null);
+      const edit = (run: (view: EditViewT) => void): (() => void) | null => (writable ? () => run(v) : null);
       const items: CtxMenuItem[] = [
         [$t('act.undo'), edit(view => view.cmUndo())],
         [$t('act.redo'), edit(view => view.cmRedo())],
@@ -136,7 +101,7 @@ export function createShellMenus(ctx: ShellMenusCtx) {
         [$t('act.gotoLine'), () => {
           void dlgPrompt($t('prompt.gotoLine')).then(value => {
             const n = parseInt(value ?? '', 10);
-            if (Number.isFinite(n) && n >= 1 && ctx.currentView instanceof ctx.EditView) ctx.currentView.goToLine(n);
+            if (Number.isFinite(n) && n >= 1 && isSourceView(ctx.state.currentView)) ctx.state.currentView.goToLine(n);
           });
         }],
       ];
@@ -171,21 +136,21 @@ export function createShellMenus(ctx: ShellMenusCtx) {
         ]]);
       }
       // 行批处理：适用矩阵经 lineBatchAllowed 单一判决，只读态各项禁灰
-      if (lineBatchAllowed(tab.language)) items.push([$t('menu.lineBatch'), () => void 0, ctx.lineBatchMenuItems(writable)]);
+      if (lineBatchAllowed(tab.language)) items.push([$t('menu.lineBatch'), () => void 0, ctx.chrome.lineBatchMenuItems(writable)]);
       // Markdown 源码里 Ctrl+/ 让给形态切换：注释切换保留一个可点入口
       if (tab.language === 'Markdown') items.push('sep', [$t('act.toggleComment'), edit(view => view.cmToggleComment())]);
       // Markdown 源码里光标处是本地图片引用 →「上传图片到图床」（图床未启用时不出现）
       if (tab.language === 'Markdown' && v) {
-        const imgRef = v.view ? ctx.localImageRefAt(v.view) : null;
-        if (imgRef && ctx.ihEnabled()) {
-          items.push([$t('ctx.uploadImage'), () => { void ctx.rewriteLocalRef(tab, imgRef.ref, imgRef.from); }]);
+        const imgRef = v.view ? ctx.docs.localImageRefAt(v.view) : null;
+        if (imgRef && ctx.docs.ihEnabled()) {
+          items.push([$t('ctx.uploadImage'), () => { void ctx.docs.rewriteLocalRef(tab, imgRef.ref, imgRef.from); }]);
         }
       }
-      ctx.menu(items, x, y);
+      ctx.chrome.menu(items, x, y);
     },
     /** CSV / TSV 表格的右键菜单：复制单元格、复制选区（TSV）、复制整行；单元格编辑框是标准文本控件，走通用的文本编辑菜单。 */
     csvViewMenu: function csvViewMenu(actions: CsvContextAction[], x: number, y: number): void {
-      ctx.menu(actions.map(action => [action.label, action.run]), x, y);
+      ctx.chrome.menu(actions.map(action => [action.label, action.run]), x, y);
     },
     /**
      * 渲染面的右键菜单（渲染预览 / 即时渲染）。菜单结构由落点判别决定，动作一律经表面的 execContextAction 回到编辑器。
@@ -201,7 +166,7 @@ export function createShellMenus(ctx: ShellMenusCtx) {
         const docAtMenu = surface.kernel?.view?.state.doc;
         const open = (): void => {
           // 清单异步就位期间用户可能已经打字、切标签或切形态：落点与文档都过时了就不再弹这张菜单
-          if (ctx.activeTab()?.path !== surface.path || surface.kernel?.view?.state.doc !== docAtMenu) return;
+          if (ctx.state.activeTab()?.path !== surface.path || surface.kernel?.view?.state.doc !== docAtMenu) return;
           markdownSurfaceMenu(surface, hit, x, y, true);
         };
         void ctx.ensureMdCommands().then(open, open);
@@ -226,7 +191,7 @@ export function createShellMenus(ctx: ShellMenusCtx) {
           items.push([$t('md.linkCopyAddress'), run('copyLinkAddress')]);
         }
         items.push([$t('act.selectAll'), run('selectAll')], [$t('act.find'), () => ctx.reg.run('find.find')]);
-        ctx.menu(items, x, y);
+        ctx.chrome.menu(items, x, y);
         return;
       }
       const editable = !surface.isReadOnly;
@@ -265,7 +230,7 @@ export function createShellMenus(ctx: ShellMenusCtx) {
             [`${scale}%`, when({ imageResize: scale as 25 | 50 | 75 | 100 }, editable)] as [string, (() => void) | null])],
         );
         // 「上传至图床」只对本地图片、且图床已启用时出现（远程图片无从上传，图床没开是无关项）
-        if (hit.image.isLocal && ctx.ihEnabled()) items.push([$t('md.image.uploadMenu'), when('uploadImage', editable)]);
+        if (hit.image.isLocal && ctx.docs.ihEnabled()) items.push([$t('md.image.uploadMenu'), when('uploadImage', editable)]);
         items.push([$t('md.image.delete'), when('deleteImage', editable)], 'sep');
       }
       if (hit.link) {
@@ -314,10 +279,10 @@ export function createShellMenus(ctx: ShellMenusCtx) {
         items.push('sep', [$t('ctx.paragraph'), () => void 0, paragraph]);
         items.push([$t('ctx.format'), () => void 0, ctx.MD_INLINE_COMMANDS.map(([cmd, key]): CtxMenuLeaf => [$t(key), format(cmd)])]);
       }
-      ctx.menu(items, x, y);
+      ctx.chrome.menu(items, x, y);
     },
     mdModeMenuItems: function mdModeMenuItems(tab: TabState): [string, (() => void) | null][] {
-      const ck = (m: ViewMode): string => (ctx.modeOf(tab) === m ? '✓ ' : '　');
+      const ck = (m: ViewMode): string => (ctx.state.modeOf(tab) === m ? '✓ ' : '　');
       // 状态栏模式格与视图菜单共用动作注册表的同一判决（体量闸、全局只读、当前标签锁），
       // 可用性与禁用原因读同一份活动描述；显式选「即时渲染」或「源码视图」经动作解除本标签锁。
       const entry = (action: 'view.mdSource' | 'view.mdPreview' | 'view.mdWysiwyg', mark: string): [string, (() => void) | null] => {
@@ -341,40 +306,40 @@ export function createShellMenus(ctx: ShellMenusCtx) {
         ['ed.tabsToSpaces', 'tabsToSpaces'],
         ['ed.spacesToTabs', 'spacesToTabs'],
       ];
-      return ops.map(([key, op]) => [$t(key), writable ? () => ctx.withEdit((v: EditViewT) => v.lineBatch(op)) : null]);
+      return ops.map(([key, op]) => [$t(key), writable ? () => ctx.chrome.withEdit((v: EditViewT) => v.lineBatch(op)) : null]);
     },
     runSourceMdFormat: function runSourceMdFormat(v: EditViewT, cmd: MdFormatCmd): void {
       if (!v.view || v.isReadOnly || v.view.composing) return;
-      if (cmd === 'link') ctx.editMarkdownLink(v.view, () => ctx.currentView === v && !v.isReadOnly);
+      if (cmd === 'link') ctx.editMarkdownLink(v.view, () => ctx.state.currentView === v && !v.isReadOnly);
       else { ctx.runMdFormat(v.view, cmd); v.view.focus(); }
     },
     applyHlOverride: function applyHlOverride(tv: TextViewT, path: string): void {
-      const ov = ctx.hlOverride.get(path);
+      const ov = ctx.state.hlOverride.get(path);
       if (ov != null && ov !== 'auto') tv.setHighlightLanguage(ov);
     },
     replaceViaSource: function replaceViaSource(tab: TabState, seed: string): void {
-      ctx.setMode(tab, 'edit'); // 同步换挂：此后的 mountEpoch.value 即源码面这次挂载
+      ctx.state.setMode(tab, 'edit'); // 同步换挂：此后的 mountEpoch.value 即源码面这次挂载
       const seq = ctx.mountEpoch.value;
       const t0 = Date.now();
       const open = (): void => {
         if (seq !== ctx.mountEpoch.value) return; // 期间又切走了：放弃，不在别的视图上开替换
-        if (ctx.currentView instanceof ctx.EditView && ctx.currentView.view) ctx.currentView.openReplace(seed);
+        if (isSourceView(ctx.state.currentView) && ctx.state.currentView.view) ctx.state.currentView.openReplace(seed);
         else if (Date.now() - t0 < 2500) setTimeout(open, 50); // 挂载异步：等编辑面就位
       };
       setTimeout(open, 0);
     },
     withEdit: function withEdit(fn: (v: EditViewT) => void): void {
-      const t = ctx.activeTab();
+      const t = ctx.state.activeTab();
       if (!t) return;
       // 渲染预览没有编辑面：编辑类动作（含撤销/重做）维持不可用
-      if (ctx.modeOf(t) === 'md') return;
-      if (ctx.currentView instanceof ctx.EditView && ctx.currentView.view) fn(ctx.currentView);
+      if (ctx.state.modeOf(t) === 'md') return;
+      if (isSourceView(ctx.state.currentView) && ctx.state.currentView.view) fn(ctx.state.currentView);
       // 即时渲染的编辑类动作由内核键位与事务过滤承载，不经这里派发
     },
     pathMenuItems: function pathMenuItems(path: string): Array<[string, () => void]> {
-      const roots = ctx.tree?.rootPaths ?? [];
+      const roots = ctx.chrome.tree?.rootPaths ?? [];
       const root = roots.find((candidate) => relativeToRoot(candidate, path) !== null)
-        ?? (roots.length ? null : ctx.localRoot ?? ctx.homeDirCached);
+        ?? (roots.length ? null : ctx.state.localRoot ?? ctx.state.homeDirCached);
       return createPathActions(path, { rootPath: root, onError: message => flash(message) })
         .map(action => [action.label, () => { void action.run(); }] as [string, () => void]);
     },
@@ -382,27 +347,19 @@ export function createShellMenus(ctx: ShellMenusCtx) {
       if (isDir) {
         void dlgPrompt($t('ctx.newFolder')).then(name => {
           if (!name) return;
-          ctx.createIn(dir, name, '', true);
+          ctx.chrome.createIn(dir, name, '', true);
         });
         return;
       }
       // 新建文件选格式——建完 openPath 按扩展名路由；Markdown 直达即时渲染，让用户落笔即可写
-      const FORMATS: Array<{ id: string; label: string }> = [
-        { id: 'txt', label: $t('fmt.txt') },
-        { id: 'md', label: $t('fmt.md') },
-        { id: 'csv', label: $t('fmt.csv') },
-        { id: 'json', label: $t('fmt.json') },
-        { id: 'xml', label: $t('fmt.xml') },
-        { id: 'log', label: $t('fmt.log') },
-      ];
-      void dlgPromptWithFormat($t('ctx.newFile'), FORMATS).then(r => {
-        if (!r) return;
-        ctx.createIn(dir, r.name, r.format, false);
-      });
+      void import('./dialogs-forms')
+        .then(m => m.newFileDialog())
+        .then(r => { if (r) ctx.chrome.createIn(dir, r.name, r.format, false); })
+        .catch(() => flash($t('action.unavailable')));
     },
     createIn: function createIn(dir: string, name: string | null, format: string, isDir: boolean): void {
       const trimmed = name?.trim() ?? '';
-      if (!trimmed || /[<>:"/\\|?*\u0000-\u001f]/.test(trimmed) || trimmed === '.' || trimmed === '..') {
+      if (!trimmed || /[<>:"/\\|?*]/.test(trimmed) || [...trimmed].some(ch => ch.charCodeAt(0) < 32) || trimmed === '.' || trimmed === '..') {
         dlgAlert($t('err.invalidName'));
         return;
       }
@@ -412,14 +369,14 @@ export function createShellMenus(ctx: ShellMenusCtx) {
       const full = joinPath(dir, finalName);
       void (isDir ? dirCreate(full) : fileCreate(full))
         .then(async () => {
-          await ctx.rebuildTree(); // 保留当前折叠状态；随后定位新建项
-          if (isDir) await ctx.tree?.reveal(full);
+          await ctx.chrome.rebuildTree(); // 保留当前折叠状态；随后定位新建项
+          if (isDir) await ctx.chrome.tree?.reveal(full);
           if (!isDir && /\.(?:md|markdown)$/i.test(finalName)) {
             // 新建的空 Markdown 文件是拿来写的：先定形态再打开，落笔即可写，不会先挂渲染预览再换一次。
             // 「已有文件的默认打开形态」不适用于它；全局只读开启时没有可编辑形态，进同样呈现渲染结果的只读预览。
-            ctx.modeMap.set(normLocal(full), ctx.settings.readOnlyMode === true ? 'md' : 'wysiwyg');
+            ctx.state.modeMap.set(normLocal(full), ctx.state.settings.readOnlyMode === true ? 'md' : 'wysiwyg');
           }
-          if (!isDir) await ctx.openPath(full);
+          if (!isDir) await ctx.docs.openPath(full);
         })
         .catch(err =>
           dlgAlert(String(err).includes('EXISTS') ? $t('msg.nameExists') : $tf('err.createFail', errorText(err)))
@@ -429,59 +386,59 @@ export function createShellMenus(ctx: ShellMenusCtx) {
       const under = (p: string): boolean =>
         p === path || p.startsWith(path + '\\') || p.startsWith(path + '/');
       let touched = false;
-      for (const t of [...ctx.store.tabs]) {
+      for (const t of [...ctx.state.store.tabs]) {
         if (!under(t.path)) continue;
-        if (ctx.dirtyPaths.get(t.path) === true) {
-          ctx.deletedPaths.add(t.path); // 脏：标记保留（激活后状态栏删除格可另存恢复）
+        if (ctx.docs.store.dirty.get(t.path) === true) {
+          ctx.docs.store.deleted.add(t.path); // 脏：标记保留（激活后状态栏删除格可另存恢复）
           touched = true;
-        } else if (ctx.store.closeByPath(t.path)) {
+        } else if (ctx.state.store.closeByPath(t.path)) {
           touched = true;
         }
       }
       if (touched) {
-        ctx.renderStatus();
-        ctx.renderTabs();
+        ctx.chrome.renderStatus();
+        ctx.chrome.renderTabs();
       }
     },
     trashTreePath: function trashTreePath(path: string): void {
       void dlgConfirm($tf('msg.confirmTrash', path)).then(ok => {
         if (ok) void deleteToTrash(path).then(() => {
-          void ctx.tree?.refresh();
-          ctx.closeTabsForDeletedPath(path);
+          void ctx.chrome.tree?.refresh();
+          ctx.chrome.closeTabsForDeletedPath(path);
         }).catch(err => dlgAlert($tf('err.trashFail', errorText(err))));
       });
     },
     treeMenu: function treeMenu(path: string, x: number, y: number, sel?: string[]): void {
       const items: Array<[string, () => void] | 'sep'> = [
-          [$t('ctx.newFile'), () => ctx.promptCreate(dirOf(path), false)],
-          [$t('ctx.newFolder'), () => ctx.promptCreate(dirOf(path), true)],
-          [$t('ctx.open'), () => void ctx.openPath(path)],
-          [$t('ctx.rename'), () => ctx.promptRename(path, true)],
+          [$t('ctx.newFile'), () => ctx.chrome.promptCreate(dirOf(path), false)],
+          [$t('ctx.newFolder'), () => ctx.chrome.promptCreate(dirOf(path), true)],
+          [$t('ctx.open'), () => void ctx.docs.openPath(path)],
+          [$t('ctx.rename'), () => ctx.docs.promptRename(path, true)],
           'sep',
-          ...ctx.pathMenuItems(path),
+          ...ctx.chrome.pathMenuItems(path),
           [$t('ctx.openWith'), () => void openWithDefault(path).catch(err => flash($tf('err.openSysFail', errorText(err))))],
           [$t('ctx.checksum'), () => void ctx.ensurePanels().then((m) => document.body.appendChild(overlayDialog($t('checksum.title'), m.checksumPanel(path), () => void 0))).catch(err => flash($tf('err.openFail', errorText(err))))],
-          [$t('ctx.deleteTrash'), () => ctx.trashTreePath(path)],
+          [$t('ctx.deleteTrash'), () => ctx.chrome.trashTreePath(path)],
       ];
       if (sel && sel.length >= 2) {
         // Ctrl+多选两个文件右键直达比较
         items.unshift('sep');
-        items.unshift([$t('ctx.compareSel'), () => ctx.openCompare(sel[0]!, sel[1]!)]);
+        items.unshift([$t('ctx.compareSel'), () => ctx.openCompare(sel[0], sel[1])]);
       }
-      ctx.menu(
+      ctx.chrome.menu(
         items,
         x,
         y
       );
     },
     treeBlankMenu: function treeBlankMenu(x: number, y: number): void {
-      const root = ctx.localRoot;
+      const root = ctx.state.localRoot;
       if (!root) return;
-      ctx.menu(
+      ctx.chrome.menu(
         [
-          [$t('ctx.newFile'), () => ctx.promptCreate(root, false)],
-          [$t('ctx.newFolder'), () => ctx.promptCreate(root, true)],
-          [$t('tree.refresh'), () => void ctx.tree?.refresh()],
+          [$t('ctx.newFile'), () => ctx.chrome.promptCreate(root, false)],
+          [$t('ctx.newFolder'), () => ctx.chrome.promptCreate(root, true)],
+          [$t('tree.refresh'), () => void ctx.chrome.tree?.refresh()],
           [$t('ctx.openWith'), () => void openWithDefault(root).catch(err => flash($tf('err.openSysFail', errorText(err))))],
         ],
         x,
@@ -489,14 +446,14 @@ export function createShellMenus(ctx: ShellMenusCtx) {
       );
     },
     treeDirMenu: function treeDirMenu(path: string, x: number, y: number): void {
-      ctx.menu(
+      ctx.chrome.menu(
         [
-          [$t('ctx.newFile'), () => ctx.promptCreate(path, false)],
-          [$t('ctx.newFolder'), () => ctx.promptCreate(path, true)],
-          [$t('ctx.rename'), () => ctx.promptRename(path, true)],
-          [$t('ctx.deleteTrash'), () => ctx.trashTreePath(path)],
+          [$t('ctx.newFile'), () => ctx.chrome.promptCreate(path, false)],
+          [$t('ctx.newFolder'), () => ctx.chrome.promptCreate(path, true)],
+          [$t('ctx.rename'), () => ctx.docs.promptRename(path, true)],
+          [$t('ctx.deleteTrash'), () => ctx.chrome.trashTreePath(path)],
           'sep',
-          ...ctx.pathMenuItems(path),
+          ...ctx.chrome.pathMenuItems(path),
           [$t('ctx.openWith'), () => void openWithDefault(path).catch(err => flash($tf('err.openSysFail', errorText(err))))],
         ],
         x,

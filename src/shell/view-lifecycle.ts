@@ -1,5 +1,5 @@
 /** 独立视图宿主与跨标签暂存：DOM/LRU 生命周期离开 app.ts 总装配闭包。 */
-import type { WorkbenchViewContract, WorkbenchViewProviders } from './view-capabilities';
+import { trackView, type ViewKind, type WorkbenchViewContract, type WorkbenchViewProviders } from './view-capabilities';
 
 export class ViewHostRegistry {
   private readonly hosts = new WeakMap<object, HTMLElement>();
@@ -29,7 +29,9 @@ export class ViewParking<T extends { key: string; host: HTMLElement }> {
     if (stale) this.destroy(stale);
     this.entries.set(key, entry);
     while (this.entries.size > this.limit) {
-      const [oldKey, old] = this.entries.entries().next().value!;
+      const oldest = this.entries.entries().next();
+      if (oldest.done) break;
+      const [oldKey, old] = oldest.value;
       this.entries.delete(oldKey);
       this.destroy(old);
     }
@@ -58,6 +60,7 @@ export interface ActivityHooks<T extends object> {
 }
 
 export interface OpenActivity<T extends object> {
+  kind?: ViewKind;
   tabKey: string;
   instance: T;
   /** 签发这次挂载的代次（取自 MountEpoch）。 */
@@ -71,6 +74,7 @@ class ActiveView<T extends object> {
   released = false;
   providers: WorkbenchViewProviders;
   constructor(
+    public readonly kind: ViewKind,
     public readonly tabKey: string,
     public readonly instance: T,
     public epoch: number,
@@ -96,8 +100,9 @@ export class ViewActivity<T extends object = object> {
   }
 
   open(input: OpenActivity<T>): WorkbenchViewContract<T> {
-    const entry = new ActiveView(input.tabKey, input.instance, input.epoch, input.providers ?? {}, input.hooks);
+    const entry = new ActiveView(input.kind ?? 'none', input.tabKey, input.instance, input.epoch, input.providers ?? {}, input.hooks);
     this.live.add(entry);
+    trackView(entry);
     return entry;
   }
 
@@ -106,8 +111,9 @@ export class ViewActivity<T extends object = object> {
   }
 
   /** 接管壳层：仅当前代次可成为活动实例。迟到或已释放的实例只释放自身并返回 false；
-   *  被它取代的上一个活动实例同即释放（同一时刻只有一个活动实例）。 */
-  activate(entry: WorkbenchViewContract<T>): boolean {
+   *  被它取代的上一个活动实例同即释放（同一时刻只有一个活动实例）。
+   *  quiet 为真时仅更新活动描述而不触发整壳重排回调（用于同实例原地切换可编辑态）。 */
+  activate(entry: WorkbenchViewContract<T>, options?: { quiet?: boolean }): boolean {
     const target = entry as ActiveView<T>;
     if (target.released) return false;
     if (target.epoch !== this.currentEpoch()) { this.release(target); return false; }
@@ -115,7 +121,7 @@ export class ViewActivity<T extends object = object> {
     this.supersede();
     target.phase = 'active';
     this.active = target;
-    this.onChange();
+    if (!options?.quiet) this.onChange();
     return true;
   }
 

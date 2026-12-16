@@ -283,8 +283,11 @@ export class ImageView {
     const img = this.img;
     const mode =
       this.fitMode === 'fit' ? t('img.modeFit') : this.fitMode === '100' ? t('img.mode100') : `${Math.round(this.scale * 100)}%`;
-    bar.querySelector<HTMLSpanElement>('.img-pct')!.textContent = mode;
-    bar.querySelector<HTMLSpanElement>('.img-dim')!.textContent = img
+    const pct = bar.querySelector<HTMLSpanElement>('.img-pct');
+    const dim = bar.querySelector<HTMLSpanElement>('.img-dim');
+    if (!pct || !dim) throw new Error('Missing image size controls');
+    pct.textContent = mode;
+    dim.textContent = img
       ? `${img.naturalWidth}×${img.naturalHeight}` : '';
   }
 
@@ -333,7 +336,8 @@ export class ImageView {
     box.className = 'img-err';
     box.textContent = msg;
     // 图片没有加载成功时没有信息条；右键「复制图片」仍可用，失败原因显示在这里。
-    box.appendChild(this.copyStatus = this.newCopyStatus());
+    this.copyStatus = this.newCopyStatus();
+    box.appendChild(this.copyStatus);
     this.wrap.appendChild(box);
   }
 
@@ -367,7 +371,8 @@ export class ImageView {
         void this.loadImage();
       }),
     );
-    card.append(title, desc, actions, error, this.copyStatus = this.newCopyStatus());
+    this.copyStatus = this.newCopyStatus();
+    card.append(title, desc, actions, error, this.copyStatus);
     this.wrap.appendChild(card);
   }
 }

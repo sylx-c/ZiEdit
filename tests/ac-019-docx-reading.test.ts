@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const ipc = vi.hoisted(() => ({
@@ -52,7 +51,7 @@ vi.mock('docx-preview', () => ({
 }));
 
 import { RichDocxView, rewriteSheetRules } from '../src/docx-rich/view';
-import appCss from '../src/styles.css?raw';
+const appCss = readGlobalStyles();
 
 const PATH = 'C:\\docs\\paper.docx';
 import type { DocxRevisionReport } from '../src/common/ipc';
@@ -84,7 +83,7 @@ function withAppStyles<T>(read: (sheet: CSSStyleSheet) => T): T {
   style.textContent = appCss;
   document.head.append(style);
   try {
-    return read(style.sheet!);
+    return read(required(style.sheet));
   } finally {
     style.remove();
   }
@@ -94,7 +93,7 @@ function appDecl(selector: string, prop: string): string {
   const rule = withAppStyles(sheet => [...sheet.cssRules]
     .filter((item): item is CSSStyleRule => item.type === CSSRule.STYLE_RULE).filter(item => item.selectorText === selector).at(-1));
   expect(rule, selector).toBeTruthy();
-  return rule!.style.getPropertyValue(prop);
+  return required(rule).style.getPropertyValue(prop);
 }
 
 /** 某元素上三个覆写变量的层叠取值（真实样式表生效期间读取；没有规则命中该元素时为空串）。 */
@@ -110,21 +109,21 @@ function inkVarsOn(el: Element): Record<string, string> {
 function resolvesTo(declaration: string, vars: Record<string, string>): string {
   const match = /^var\((--[a-z-]+),\s*(.+)\)$/.exec(declaration);
   expect(match, `声明应改写为带回退的变量：${declaration}`).toBeTruthy();
-  return vars[match![1]!] || match![2]!;
+  return vars[required(required(match)[1])] || required(required(match)[2]);
 }
 
 /** 渲染结果里的注入样式表（走样式表自身的 CSSOM：产品改写的就是这份规则树） */
 function injectedRules(root: HTMLElement): CSSStyleRule[] {
   const style = root.querySelector<HTMLStyleElement>('.docx-wrapper > style');
   expect(style?.sheet, '注入样式表应挂在正文里').toBeTruthy();
-  return [...style!.sheet!.cssRules].filter((rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE);
+  return [...required(required(style).sheet).cssRules].filter((rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE);
 }
 /** 注入样式表里某选择器的声明：[值, 优先级] */
 function injected(root: HTMLElement, selector: string, prop: string): [string, string] {
   const normalize = (text: string): string => text.replace(/\s+/g, '');
   const rule = injectedRules(root).find(item => normalize(item.selectorText) === normalize(selector));
   expect(rule, selector).toBeTruthy();
-  return [rule!.style.getPropertyValue(prop), rule!.style.getPropertyPriority(prop)];
+  return [required(rule).style.getPropertyValue(prop), required(rule).style.getPropertyPriority(prop)];
 }
 
 afterEach(() => {
@@ -137,7 +136,7 @@ afterEach(() => {
 describe('Word 纸张与修订', () => {
   it('纸张切换只改纸面类，并清掉图片滤镜', async () => {
     const { view, root } = await mounted(false);
-    const pages = root.querySelector('.docx-rich-pages')!;
+    const pages = required(root.querySelector('.docx-rich-pages'));
     expect(pages.classList.contains('paper-theme')).toBe(true);
     view.setPaper('white');
     expect(pages.classList.contains('paper-white')).toBe(true);
@@ -147,7 +146,7 @@ describe('Word 纸张与修订', () => {
     const img = root.querySelector('img') as HTMLImageElement;
     expect(img.style.filter).toBe('');
     expect(img.style.mixBlendMode).toBe('');
-    const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../src/styles.css'), 'utf8');
+    const css = readGlobalStyles();
     for (const rule of css.split('}')) {
       const [selector, body] = rule.split('{');
       if (!selector || !body || !/docx/i.test(selector) || !/img/i.test(selector)) continue;
@@ -212,7 +211,7 @@ describe('Word 纸张与修订', () => {
 });
 
 describe('修订抽屉约束与暗色护眼兜底', () => {
-  const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../src/styles.css'), 'utf8');
+  const css = readGlobalStyles();
 
   it('样式契约：覆写变量只在暗色 + 护眼纸面的规则里定义；图形规则不得用 filter / mix-blend-mode', () => {
     // 三个专用覆写变量只在暗色 + 护眼纸面的规则里定义；白纸 / 浅色护眼规则不得定义它们
@@ -239,12 +238,12 @@ describe('修订抽屉约束与暗色护眼兜底', () => {
 
   it('抽屉挂在不随正文滚动的正文区域外壳里（与正文滚动容器互为兄弟）：不进入修订栏与页码条所在的区段，跳到后面的页仍在原位可关闭', async () => {
     const { view, root } = await mounted(true);
-    const wrap = root.querySelector<HTMLElement>('.docx-rich')!;
-    const shell = wrap.querySelector<HTMLElement>('.docx-rich-body')!;
-    const scroll = wrap.querySelector<HTMLElement>('.docx-rich-scroll')!;
-    const drawer = wrap.querySelector<HTMLElement>('.docx-rev-drawer')!;
-    const revBar = wrap.querySelector<HTMLElement>('.docx-rev-bar')!;
-    const pageBar = wrap.querySelector<HTMLElement>('.docx-info')!;
+    const wrap = required(root.querySelector<HTMLElement>('.docx-rich'));
+    const shell = required(wrap.querySelector<HTMLElement>('.docx-rich-body'));
+    const scroll = required(wrap.querySelector<HTMLElement>('.docx-rich-scroll'));
+    const drawer = required(wrap.querySelector<HTMLElement>('.docx-rev-drawer'));
+    const revBar = required(wrap.querySelector<HTMLElement>('.docx-rev-bar'));
+    const pageBar = required(wrap.querySelector<HTMLElement>('.docx-info'));
     // 结构：外壳是滚动容器与抽屉的共同父级；修订栏、页码条是外壳的兄弟（外壳之外的普通流）
     expect(scroll.parentElement).toBe(shell);
     expect(drawer.parentElement).toBe(shell);
@@ -276,7 +275,7 @@ describe('修订抽屉约束与暗色护眼兜底', () => {
     scroll.dispatchEvent(new Event('scroll'));
     expect(drawer.parentElement).toBe(shell);
     expect(drawer.classList.contains('closed')).toBe(false);
-    drawer.querySelector<HTMLButtonElement>('.docx-rev-close')!.click();
+    required(drawer.querySelector<HTMLButtonElement>('.docx-rev-close')).click();
     expect(drawer.classList.contains('closed')).toBe(true);
   });
 
@@ -305,9 +304,9 @@ describe('修订抽屉约束与暗色护眼兜底', () => {
     // 图形子树内的 <style> 整份跳过：读样式表自身的规则树（只读 textContent 的话，规则被改写它也不会变）
     expect(root.querySelector('svg style')?.textContent).toBe('.shape{color:#000}');
     const canvasInk = root.querySelector('canvas style') as HTMLStyleElement;
-    expect((canvasInk.sheet!.cssRules[0] as CSSStyleRule).style.getPropertyValue('color')).toMatch(/^(#000(?:000)?|rgb\(0, 0, 0\))$/);
+    expect((required(canvasInk.sheet).cssRules[0] as CSSStyleRule).style.getPropertyValue('color')).toMatch(/^(#000(?:000)?|rgb\(0, 0, 0\))$/);
     // 内联近黑带 !important：改写成变量后优先级不丢
-    const importantInk = root.querySelector<HTMLElement>('b[style*="important"]')!;
+    const importantInk = required(root.querySelector<HTMLElement>('b[style*="important"]'));
     expect(importantInk.style.getPropertyValue('color')).toMatch(/^var\(--docx-dark-ink, /);
     expect(importantInk.style.getPropertyPriority('color')).toBe('important');
   });
@@ -366,10 +365,10 @@ describe('修订抽屉约束与暗色护眼兜底', () => {
 
   it('暗色护眼纸面：注入黑字与内联近黑经专用变量提亮（变量取自真实样式表的层叠值）；半透明色、彩色强调与图形原样；切回白纸回落原值', async () => {
     const { view, root } = await mounted(false);
-    const section = root.querySelector<HTMLElement>('section.docx')!;
+    const section = required(root.querySelector<HTMLElement>('section.docx'));
     // 内联声明已被改写成变量（原值只在回退里）：按打标属性取元素
-    const darkInk = root.querySelector<HTMLElement>('[data-docx-dark-ink="1"]')!;
-    const lightBg = root.querySelector<HTMLElement>('[data-docx-light-bg="1"]')!;
+    const darkInk = required(root.querySelector<HTMLElement>('[data-docx-dark-ink="1"]'));
+    const lightBg = required(root.querySelector<HTMLElement>('[data-docx-light-bg="1"]'));
     expect(darkInk.dataset.docxDarkInk).toBe('1');
     expect(lightBg.dataset.docxLightBg).toBe('1');
 
@@ -387,8 +386,8 @@ describe('修订抽屉约束与暗色护眼兜底', () => {
     ] as const) {
       const el = root.querySelector<HTMLElement>(selector);
       expect(el, selector).toBeTruthy();
-      expect(el!.dataset.docxDarkInk ?? el!.dataset.docxLightBg).toBeUndefined();
-      expect(el!.style.getPropertyValue(prop)).not.toContain('var(');
+      expect(required(el).dataset.docxDarkInk ?? required(el).dataset.docxLightBg).toBeUndefined();
+      expect(required(el).style.getPropertyValue(prop)).not.toContain('var(');
     }
     // 彩色强调（亮红、深红、深蓝、浅粉）不打标、内联声明原样保留
     for (const [selector, styleDecl] of [
@@ -399,25 +398,25 @@ describe('修订抽屉约束与暗色护眼兜底', () => {
     ] as const) {
       const el = root.querySelector<HTMLElement>(selector);
       expect(el, selector).toBeTruthy();
-      expect(el!.getAttribute('data-docx-dark-ink')).toBeNull();
-      expect(el!.getAttribute('data-docx-light-bg')).toBeNull();
-      expect(el!.style.getPropertyValue(styleDecl)).toMatch(/^(#[0-9a-f]{6}|rgb\(\d+(?:, \d+){2})\)$/i);
+      expect(required(el).getAttribute('data-docx-dark-ink')).toBeNull();
+      expect(required(el).getAttribute('data-docx-light-bg')).toBeNull();
+      expect(required(el).style.getPropertyValue(styleDecl)).toMatch(/^(#[0-9a-f]{6}|rgb\(\d+(?:, \d+){2})\)$/i);
     }
     // 图片与矢量图形零修改：不打标、滤镜被清掉、内联黑字原样
     const img = root.querySelector('img') as HTMLImageElement;
     expect(img.getAttribute('data-docx-dark-ink')).toBeNull();
     expect(img.getAttribute('data-docx-light-bg')).toBeNull();
     expect(img.style.filter).toBe('');
-    const svg = root.querySelector('section.docx > svg')!;
+    const svg = required(root.querySelector('section.docx > svg'));
     expect(svg.getAttribute('data-docx-dark-ink')).toBeNull();
     expect(svg.getAttribute('style'), '矢量图形的内联黑字原样').toBe('color:#000000');
     // 图形子树内改写变量还原成原值：类 / 属性选择器分不清会不会落到图形元素上，由样式表在图形里兜底
     expect(inkVarsOn(svg)['--docx-ink-override']).toBe('#000000');
-    expect(inkVarsOn(svg.querySelector('path')!)['--docx-ink-override']).toBe('#000000');
+    expect(inkVarsOn(required(svg.querySelector('path')))['--docx-ink-override']).toBe('#000000');
 
     // 切回原样白纸：护眼类摘除、变量失配，各声明回落到改写时保留的原值
     view.setPaper('white');
-    const pages = root.querySelector('.docx-rich-pages')!;
+    const pages = required(root.querySelector('.docx-rich-pages'));
     expect(pages.classList.contains('paper-white')).toBe(true);
     expect(pages.classList.contains('paper-theme')).toBe(false);
     expect(inkVarsOn(section)).toEqual(NO_VARS);

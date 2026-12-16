@@ -112,7 +112,7 @@ export class SidebarCtl {
     this.tabOutline = this.makeTab(L('sidebar.outline'), 'outline');
     this.tabRecent = this.makeTab(L('sidebar.recent'), 'recent');
     this.tabFav = this.makeTab(L('sidebar.favorites'), 'fav');
-    const swapBtn = this.swapBtn = document.createElement('button');
+    const swapBtn = document.createElement('button'); this.swapBtn = swapBtn;
     swapBtn.className = 'sidebar-swap';
     swapBtn.title = L('sidebar.swap');
     swapBtn.innerHTML = '<svg class="ic s10" viewBox="0 0 16 16"><path d="M3 5.4h8.6"/><path class="solid" d="M11.4 3.2l2.4 2.2-2.4 2.2z"/><path class="sec" d="M13 10.6H4.4"/><path class="solid" d="M4.6 8.4l-2.4 2.2 2.4 2.2z"/></svg>';
@@ -437,8 +437,8 @@ export class SidebarCtl {
     this.tabFav.classList.toggle('active', this.pane === 'fav');
     this.tabOutline.classList.toggle('disabled', !avail);
     this.tabOutline.title = avail ? '' : t('sidebar.noOutline');
-    const mainPane = this.filesHost.parentElement!;
-    mainPane.style.display = this.pane === 'files' || this.pane === 'outline' ? '' : 'none';
+    const mainPane = this.filesHost.parentElement;
+    if (mainPane) mainPane.style.display = this.pane === 'files' || this.pane === 'outline' ? '' : 'none';
     // 大纲页签激活时隐藏文件树（文件/大纲共用 mainPane，互斥展示）
     this.filesHost.style.display = this.pane === 'files' ? '' : 'none';
     this.recentHost.style.display = this.pane === 'recent' ? '' : 'none';

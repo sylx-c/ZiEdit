@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 组合格式（承接旧 ac-007-format-combo 的 IR 用例，载体换成统一 PM 内核）：空选区连按 bold+italic 后输入得到粗斜体；
 // 待输入态再按一次同一格式取消该格式；已生效格式内叠加；末尾按格式键退出该格式；全部取消后输入为纯文本。
+import { required } from './required';
 import { afterEach, describe, expect, it } from 'vitest';
 import { TextSelection } from 'prosemirror-state';
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
@@ -12,7 +13,7 @@ import { runMarkdownFormat } from '../src/markdown-view/pm/format';
 import type { MdFormatCmd } from '../src/markdown-view/mdformat';
 
 const kernels: MarkdownKernel[] = [];
-afterEach(() => { kernels.splice(0).forEach(kernel => kernel.destroy()); document.body.replaceChildren(); });
+afterEach(() => { kernels.splice(0).forEach(kernel => { kernel.destroy(); }); document.body.replaceChildren(); });
 
 function mount(source: string) {
   const host = document.createElement('div');
@@ -24,8 +25,8 @@ function mount(source: string) {
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.doc.content.size - 1)));
   return { kernel, view };
 }
-const fmt = (view: MarkdownKernel['view'], cmd: MdFormatCmd): boolean => runMarkdownFormat(view!, cmd);
-const type = (view: MarkdownKernel['view'], text: string): void => view!.dispatch(view!.state.tr.insertText(text).setMeta('userEvent', 'input.type'));
+const fmt = (view: MarkdownKernel['view'], cmd: MdFormatCmd): boolean => runMarkdownFormat(required(view), cmd);
+const type = (view: MarkdownKernel['view'], text: string): void => required(view).dispatch(required(view).state.tr.insertText(text).setMeta('userEvent', 'input.type'));
 /** 文档正文（去掉首尾结构）序列化后的 Markdown。
  *  空源文本 = 全新草稿：序列化按通用文本惯例带末尾换行（末尾换行保持契约），故 mount('') 的用例期望值以 \n 结尾。 */
 const md = (kernel: MarkdownKernel): string => kernel.getMarkdown();

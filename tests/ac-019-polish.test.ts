@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // 界面细节精修（保持工作台格局不变）：弹窗控件对齐、跨文件查找选项提示、窄窗与高缩放保护。
 // jsdom 没有排版：尺寸类保护锁的是样式前提（规则常驻、不依赖媒体查询），对齐类断言看真实 DOM 结构。
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { readdirSync, readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
@@ -11,12 +13,12 @@ import { findInFilesPanel, normalizeSaveDialog } from '../src/shell/panels';
 import type { OverlayMask } from '../src/shell/chrome';
 import { shell, settle, startShell } from './shell-behavior-harness';
 
-const css = readFileSync('src/styles.css', 'utf8');
+const css = readGlobalStyles();
 /** styles.css 里该选择器独占一行的主规则正文（不含 `.ui-comfortable .statusbar{}` 这类带前缀的变体） */
 function rule(selector: string): string {
   const match = new RegExp('^' + '\\' + selector + '\\{([^}]*)\\}', 'm').exec(css);
   expect(match, `styles.css 缺规则 ${selector}`).not.toBeNull();
-  return match![1]!;
+  return required(required(match)[1]);
 }
 const closeOverlays = (): void => {
   for (const mask of document.querySelectorAll<OverlayMask>('.ov-mask, .cmd-overlay')) {
@@ -66,7 +68,7 @@ describe('弹窗控件对齐与说明', () => {
     const body = normalizeSaveDialog({ path: 'C:\\a.txt', title: '规范化', flash: vi.fn() });
     const row = body.querySelector<HTMLElement>(':scope > .ov-row');
     expect(row, '规范化面板的保存按钮应在 .ov-row 底栏里').not.toBeNull();
-    expect([...row!.querySelectorAll('button.dlg-btn')].map(button => button.textContent)).toContain(t('cmp.saveAsNew'));
+    expect([...required(row).querySelectorAll('button.dlg-btn')].map(button => button.textContent)).toContain(t('cmp.saveAsNew'));
     expect(body.querySelector(':scope > button.dlg-btn.primary'), '保存按钮不再直接挂在正文末尾').toBeNull();
     expect(rule('.ov-row')).toMatch(/justify-content:flex-end/);
   });
@@ -82,7 +84,7 @@ describe('弹窗控件对齐与说明', () => {
     await startShell();
     const before = JSON.stringify(shell.getSettings());
     shell.runAction('tools.imageHost');
-    await settle();
+    await vi.waitFor(() => expect(document.querySelector('.ih-foot')).toBeTruthy());
     // 表单较长时正文在框内滚动：测试连接与保存 / 取消钉在滚动区底部，不必滚到底才够得着
     const foot = document.querySelector<HTMLElement>('.ov-mask .ov-body > .ih-foot');
     if (!foot) throw new Error('图床设置的测试连接与保存 / 取消应钉在 .ih-foot 底栏里');
@@ -90,12 +92,12 @@ describe('弹窗控件对齐与说明', () => {
     const rows = [...foot.querySelectorAll<HTMLElement>(':scope > .ov-row')];
     const row = rows.find(r => [...r.querySelectorAll('button.dlg-btn')].some(button => button.textContent === t('ed.save')));
     expect(row, '图床设置的保存 / 取消应在 .ov-row 底栏里').not.toBeNull();
-    const labels = [...row!.querySelectorAll('button.dlg-btn')].map(button => button.textContent);
+    const labels = [...required(row).querySelectorAll('button.dlg-btn')].map(button => button.textContent);
     expect(labels).toContain(t('ed.save'));
     expect(labels).toContain(t('common.cancel'));
     expect(rows.some(r => [...r.querySelectorAll('button.dlg-btn')].some(button => button.textContent === t('set.ihTestConnection')))).toBe(true);
     expect(document.querySelector('.ov-mask .ov-body > button.dlg-btn'), '保存按钮不再直接挂在正文末尾').toBeNull();
-    [...row!.querySelectorAll<HTMLButtonElement>('button.dlg-btn')].find(button => button.textContent === t('common.cancel'))!.click();
+    required([...required(row).querySelectorAll<HTMLButtonElement>('button.dlg-btn')].find(button => button.textContent === t('common.cancel'))).click();
     await settle();
     expect(document.querySelector('.ov-mask')).toBeNull();
     expect(JSON.stringify(shell.getSettings())).toBe(before);

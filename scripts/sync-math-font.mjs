@@ -1,6 +1,26 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
+
+function copyIfChanged(src, dst) {
+  if (existsSync(dst)) {
+    const srcStat = statSync(src);
+    const dstStat = statSync(dst);
+    if (srcStat.size === dstStat.size && readFileSync(src).equals(readFileSync(dst))) return;
+  }
+  mkdirSync(dirname(dst), { recursive: true });
+  copyFileSync(src, dst);
+}
+
+function syncDir(srcDir, dstDir) {
+  mkdirSync(dstDir, { recursive: true });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const src = join(srcDir, entry.name);
+    const dst = join(dstDir, entry.name);
+    if (entry.isDirectory()) syncDir(src, dst);
+    else if (entry.isFile()) copyIfChanged(src, dst);
+  }
+}
 
 /** Copy only the audited STIX2 SVG font, never MathJax's default NewCM bundle. */
 export function syncMathFont() {
@@ -37,6 +57,6 @@ export function syncMathFont() {
     if (!existsSync(join(target, legal))) throw new Error('Missing math font license: ' + legal);
   }
   mkdirSync(target, { recursive: true });
-  cpSync(join(source, 'svg.js'), join(target, 'svg.js'));
-  cpSync(join(source, 'svg'), join(target, 'svg'), { recursive: true });
+  copyIfChanged(join(source, 'svg.js'), join(target, 'svg.js'));
+  syncDir(join(source, 'svg'), join(target, 'svg'));
 }

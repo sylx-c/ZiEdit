@@ -4,6 +4,7 @@
 //   配套 007 v0.15：Markdown 三形态（'md' 独立渲染预览删除，mdDefaultMode 历史值 preview 迁移 source）。
 // 纯函数侧行为锁在 src/common/mode.test.ts；本组锁 mode.ts 类型面与壳层源码契约（入口不得回漂）。
 // 壳层拆分（006 T068–T070）后：右键/模式菜单归 shell-menus；「不得存在」类断言遍历全部壳层模块。
+import { required } from './required';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -17,20 +18,20 @@ describe('002-AC-21 v2.6：删双模式（源码契约锁）', () => {
   it('ViewMode 恰为三模式加流式查看与表格，不含已退役的 split', () => {
     const m = /export type ViewMode = ([^;]+);/.exec(mode);
     expect(m).toBeTruthy();
-    expect(m![1].trim()).toBe("'view' | 'md' | 'edit' | 'wysiwyg' | 'csv'");
+    expect(required(m)[1].trim()).toBe("'view' | 'md' | 'edit' | 'wysiwyg' | 'csv'");
   });
 
   it('editableFile 判决不再看只读位（磁盘只读照常进编辑面，E1003/另存为在保存侧兜底）', () => {
     const m = /export function editableFile[\s\S]{0,220}?\n\}/.exec(mode);
     expect(m).toBeTruthy();
-    expect(m![0]).toMatch(/meta\.size <= EDIT_LIMIT/);
-    expect(m![0]).not.toMatch(/readonly/);
+    expect(required(m)[0]).toMatch(/meta\.size <= EDIT_LIMIT/);
+    expect(required(m)[0]).not.toMatch(/readonly/);
   });
 
   it('ModeSettings 无 defaultOpenMode 字段；已有 Markdown 文件出厂默认进渲染预览，显式偏好才进源码或即时渲染', () => {
     const m = /export interface ModeSettings \{[\s\S]{0,200}?\}/.exec(mode);
     expect(m).toBeTruthy();
-    expect(m![0]).not.toMatch(/defaultOpenMode\??\s*:/); // 注释里提及不算，字段不得复活
+    expect(required(m)[0]).not.toMatch(/defaultOpenMode\??\s*:/); // 注释里提及不算，字段不得复活
     // 不再按文件/草稿分流默认预览：渲染面有体量闸，没有显式偏好时一律渲染预览。
     expect(mode).not.toMatch(/isDraft \? 'ir' : 'preview'/);
     expect(mode).toMatch(/mdDefaultMode === 'source'\) return 'edit'/);
@@ -52,14 +53,14 @@ describe('002-AC-21 v2.6：删双模式（源码契约锁）', () => {
   });
 
   it('mdModeMenuItems 恰为三模式且不含分屏', () => {
-    const m = /function mdModeMenuItems[\s\S]*?\n  \}/.exec(menus);
+    const m = /function mdModeMenuItems[\s\S]*?\n {2}\}/.exec(menus);
     expect(m).toBeTruthy();
-    expect(m![0]).toMatch(/act\.mdSource/);
-    expect(m![0]).toMatch(/ctx\.reg\.run\(action\)/); // 010：菜单经动作注册表执行（与状态栏、工具栏同源）
-    expect(m![0]).toMatch(/act\.mdWysiwyg/);
-    expect(m![0]).toMatch(/act\.mdPreview/);
-    expect(m![0]).not.toMatch(/act\.mdSplit|setMode\(tab, 'split'\)/);
-    expect(m![0]).not.toMatch(/setMode\(tab, 'view'\)/); // 源码项不再回落查看态
+    expect(required(m)[0]).toMatch(/act\.mdSource/);
+    expect(required(m)[0]).toMatch(/ctx\.reg\.run\(action\)/); // 010：菜单经动作注册表执行（与状态栏、工具栏同源）
+    expect(required(m)[0]).toMatch(/act\.mdWysiwyg/);
+    expect(required(m)[0]).toMatch(/act\.mdPreview/);
+    expect(required(m)[0]).not.toMatch(/act\.mdSplit|setMode\(tab, 'split'\)/);
+    expect(required(m)[0]).not.toMatch(/setMode\(tab, 'view'\)/); // 源码项不再回落查看态
   });
 
   it('分屏入口全软件清零：动作、菜单与挂载分支均不存在', () => {
@@ -73,7 +74,7 @@ describe('002-AC-21 v2.6：删双模式（源码契约锁）', () => {
   it('流式查看面右键无编辑类/行批入口（textViewMenu 两口径）', () => {
     const m = /function textViewMenu[\s\S]*?\n {2,4}\}/.exec(menus);
     expect(m).toBeTruthy();
-    expect(m![0]).not.toMatch(/enterEdit|lineBatch/);
+    expect(required(m)[0]).not.toMatch(/enterEdit|lineBatch/);
   });
 
   it('i18n：恢复预览键，废止的双模式入口仍不复活', () => {

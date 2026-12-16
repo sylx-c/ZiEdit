@@ -3,7 +3,7 @@
 // 这里只给可见视口内、确实短于目标的行在行尾挂一个等宽占位：有宽窗口补出高亮块，零宽列光标补出竖线。
 // 纯呈现：装饰不在文档里、不进事务、不参与撤销；矩形由 EditView 持有，变化时经 columnDecorRefresh 通知。
 import { StateEffect, type Extension, type Text } from '@codemirror/state';
-import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
+import { Decoration, type EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { rectVirtualCells, rectLines, visualWidth, type RectSpan } from './rect';
 
 /** 矩形在不经选区事务的情况下变了（单击作废、关闭列模式）：让装饰按新矩形重建。 */
@@ -23,7 +23,7 @@ export interface VirtualColumnSpan {
 export function virtualColumnSpan(lineText: string, rect: RectSpan, index: number): VirtualColumnSpan | null {
   const width = visualWidth(lineText);
   const perRow = !!rect.cursorCols;
-  const col = perRow ? (rect.cursorCols![index] ?? rect.colStart) : rect.colStart;
+  const col = rect.cursorCols?.[index] ?? rect.colStart;
   if (perRow || rect.colEnd === rect.colStart) {
     return width >= col ? null : { offset: col - width, cells: 0, caret: true };
   }
@@ -65,7 +65,7 @@ export function visibleRectRows(doc: Text, rows: number[], ranges: readonly { fr
     const first = doc.lineAt(Math.max(0, Math.min(from, doc.length))).number;
     const last = doc.lineAt(Math.max(0, Math.min(to, doc.length))).number;
     for (let index = 0; index < rows.length; index++) {
-      const n = rows[index]!;
+      const n = rows[index];
       if (n < first || n > last || out.some(row => row.n === n)) continue;
       const line = doc.line(n);
       if (line.to < from || line.from > to) continue;

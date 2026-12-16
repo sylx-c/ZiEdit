@@ -3,16 +3,19 @@
 // 块级虚拟滚动（行文本按需取：相等块走 text_lines，变更块走 compare_detail 六类分类）；
 // 超过一页的大块再按页取行、按页渲染：DOM 与取数只随视口走，不随块的大小增长。
 // 性能红线：内容只在可视窗口按块拉取，永不整文件进前端。布局判决在 layout.ts（纯函数，可单测）。
-import {
-  type CmpDetailLine,
-  type CmpOpenResult,
-  type CmpSearchOpts,
-  type CmpSearchResult,
-  type CmpSpanCat,
+import { evictOldest } from '../common/cache';
+import { pollingPaused, TRAY_RESTORED } from '../common/webview-idle';
+import type {
+  CmpDetailLine,
+  CmpOpenResult,
+  CmpSearchOpts,
+  CmpSearchResult,
+  CmpSpanCat,
 } from '../common/ipc';
 import { DiffListPanel } from './diff-list-panel';
 import { DuoPanel } from './duo-panel';
-import { pathCompareSource, type CompareSource, type SourceBlock } from './source';
+import { pathCompareSource, snapshotCompareSource, type CompareSource, type SourceBlock } from './source';
+export { snapshotCompareSource };
 import { normalizeSaveDialog, encodeConvertDialog } from '../shell/panels';
 import { openContextMenu } from '../shell/context-menu';
 import { writeClipboardTextChecked } from '../common/clipboard';
@@ -109,6 +112,11 @@ export interface CompareStatus {
 
 export class CompareView {
   private head!: HTMLDivElement;
+  private get headline(): Element {
+    const headline = this.head.firstElementChild;
+    if (!headline) throw new Error('Missing comparison header');
+    return headline;
+  }
   private cols!: HTMLDivElement;
   private scroller!: HTMLDivElement;
   private sizer!: HTMLDivElement;
@@ -269,7 +277,7 @@ export class CompareView {
     const generation = ++this.generation;
     const cancel = mk('button', 'cmp-btn', t('common.cancel'));
     cancel.addEventListener('click', () => { this.destroy(); this.opts.onClose(); });
-    this.head.firstElementChild!.appendChild(cancel);
+    this.headline.appendChild(cancel);
     let res: CmpOpenResult;
     try {
       res = await this.source.open();
@@ -287,7 +295,7 @@ export class CompareView {
       this.opts.flash(t(legacy ? 'cmp.legacyOfficeHint' : 'cmp.binaryRouted'));
       const close = mk('button', 'cmp-btn', t('common.close'));
       close.addEventListener('click', () => this.opts.onClose());
-      this.head.firstElementChild!.appendChild(close);
+      this.headline.appendChild(close);
       this.startPolling();
       return;
     }
@@ -297,7 +305,7 @@ export class CompareView {
       this.sizer.appendChild(note);
       const close = mk('button', 'cmp-btn', t('common.close'));
       close.addEventListener('click', () => this.opts.onClose());
-      this.head.firstElementChild!.appendChild(close);
+      this.headline.appendChild(close);
       this.startPolling();
       return;
     }
@@ -322,7 +330,7 @@ export class CompareView {
       this.cols.style.transform = `translateX(${-this.scroller.scrollLeft}px)`;
       this.scheduleRender();
       this.updateOvView();
-    });
+    }, { passive: true });
     // buildSkeleton 已登记过一个（只管 applyDock）：先摘掉再换成完整处理器，否则旧闭包永远留在 window 上
     if (this.onWinResize) window.removeEventListener('resize', this.onWinResize);
     this.onWinResize = () => {
@@ -362,19 +370,27 @@ export class CompareView {
     this.startPolling();
   }
 
+  private onVisibilityChange?: () => void;
+
   private startPolling(): void {
     if (!this.inputState || !this.source.pollsInputs) return;
     let pending = false;
-    this.poll = setInterval(() => {
-      if (pending || this.destroyed) return;
+    const tick = (): void => {
+      if (pending || this.destroyed || pollingPaused()) return;
       pending = true;
       void this.source.inputState().then(current => {
         if (this.destroyed || !current) return;
-        const s = this.inputState!;
+        const s = this.inputState;
+        if (!s) return;
         const a = { modifiedMs: current.aMtimeMs, len: current.aSize };
         const b = { modifiedMs: current.bMtimeMs, len: current.bSize };
         if (a.modifiedMs === s.aMtimeMs && a.len === s.aSize && b.modifiedMs === s.bMtimeMs && b.len === s.bSize) return;
         clearInterval(this.poll);
+        if (this.onVisibilityChange) {
+          document.removeEventListener('visibilitychange', this.onVisibilityChange);
+          document.removeEventListener(TRAY_RESTORED, this.onVisibilityChange);
+          this.onVisibilityChange = undefined;
+        }
         const reload = mk('button', 'cmp-btn', t('cmp.inputsChanged'));
         reload.addEventListener('click', () => {
           if (this.opts.onReload) { this.opts.onReload(); return; }
@@ -382,10 +398,14 @@ export class CompareView {
           this.reloaded = new CompareView(this.host, this.pathA, this.pathB, this.opts, this.formulaMode, this.extendedMode);
           this.reloaded.setFontSize(this.fontSize);
         });
-        this.head.firstElementChild!.appendChild(reload);
+        this.headline.appendChild(reload);
         this.measureTop();
       }).catch(() => { /* 文件暂不可访问时保留结果，下一轮重试。 */ }).finally(() => { pending = false; });
-    }, 2000);
+    };
+    this.poll = setInterval(tick, 2000);
+    this.onVisibilityChange = tick;
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
+    document.addEventListener(TRAY_RESTORED, this.onVisibilityChange);
   }
 
   /** 骨架：三层头 + 滚动区 + 概览条（内容由 renderHead 填） */
@@ -460,7 +480,7 @@ export class CompareView {
           if (side === 'a') this.scrollXB = vo; else this.scrollXA = vo;
           this.host.style.setProperty(side === 'a' ? '--cmp-sx-b' : '--cmp-sx-a', `${vo}px`);
         }
-      });
+      }, { passive: true });
       return bar;
     };
     this.hscrollA = mkBar('a');
@@ -1205,7 +1225,7 @@ export class CompareView {
       row = this.rowShell(aNo, bNo, false);
     }
     this.applyRowHeight(row, d, i);
-    if (this.wrap) row.querySelectorAll('.cmp-tx').forEach(cell => cell.classList.add('wrap'));
+    if (this.wrap) row.querySelectorAll('.cmp-tx').forEach(cell => { cell.classList.add('wrap'); });
     if (aNo !== null) this.markFindHit(row, aNo, 'a');
     if (bNo !== null) this.markFindHit(row, bNo, 'b');
     return row;
@@ -1257,7 +1277,7 @@ export class CompareView {
       rows.push(row);
     }
     box.appendChild(this.gap(lead));
-    rows.forEach(row => box.appendChild(row));
+    rows.forEach(row => { box.appendChild(row); });
     box.appendChild(this.gap(Math.max(0, d.height - lead - used)));
     return box;
   }
@@ -1312,13 +1332,13 @@ export class CompareView {
     if (!this.opts.onJump || !this.source.canJump || no == null) return;
     if ((side === 'a' ? this.officeA : this.officeB) === 'xlsx') return;
     cell.classList.add('cmp-jump');
-    cell.addEventListener('click', () => this.opts.onJump!(side === 'a' ? this.pathA : this.pathB, no));
+    cell.addEventListener('click', () => this.opts.onJump?.(side === 'a' ? this.pathA : this.pathB, no));
   }
 
   /** 文本单击不跳转，避免打断拖选；双击和右键仍可跳到对应行。 */
   private bindTextJump(cell: HTMLElement, side: 'a' | 'b', no: number | null): void {
     if (!this.opts.onJump || !this.source.canJump || no == null || !JUMP_ON_DOUBLE_CLICK) return;
-    cell.addEventListener('dblclick', () => this.opts.onJump!(side === 'a' ? this.pathA : this.pathB, no));
+    cell.addEventListener('dblclick', () => this.opts.onJump?.(side === 'a' ? this.pathA : this.pathB, no));
     cell.addEventListener('contextmenu', e => this.rowMenu(e, cell, side, no));
   }
 
@@ -1331,7 +1351,7 @@ export class CompareView {
     const path = side === 'a' ? this.pathA : this.pathB;
     const line = cell.textContent ?? '';
     openContextMenu([
-      [t('cmp.jumpLine'), () => this.opts.onJump!(path, no)],
+      [t('cmp.jumpLine'), () => this.opts.onJump?.(path, no)],
       [t('cmp.copyLine'), () => { void writeClipboardTextChecked(line); }],
     ], e.clientX, e.clientY);
   }
@@ -1384,7 +1404,7 @@ export class CompareView {
   private pagePut<T>(cache: Map<string, T>, key: string, value: T): void {
     cache.delete(key);
     cache.set(key, value);
-    while (cache.size > PAGE_CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+    while (cache.size > PAGE_CACHE_LIMIT) evictOldest(cache);
   }
 
   /** 大块里 [first, first + count) 这一段显示行对应的取数区间。统一视图的显示行不按对齐行排（A、B 各占一行），
@@ -1651,6 +1671,11 @@ export class CompareView {
     this.boxObserver?.disconnect();
     this.boxObserver = undefined;
     clearInterval(this.poll);
+    if (this.onVisibilityChange) {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      document.removeEventListener(TRAY_RESTORED, this.onVisibilityChange);
+      this.onVisibilityChange = undefined;
+    }
     this.destroyed = true;
     // 释放服务端冻结会话；幂等，重复 destroy 不会二次关闭。
     this.source.dispose();

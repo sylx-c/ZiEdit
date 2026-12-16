@@ -2,6 +2,7 @@
 // i18n 一致性单测（001 规则 26 界面多语言 / 工程红线：不自造术语、文案全覆盖）
 // 双向守护：① 中英字典 key 对齐且占位符一致 ② 代码引用的 key 必在字典、字典 key 必被引用（无缺失、无冗余）
 /// <reference types="vite/client" />
+import { hasOwnKey } from './has-own-key';
 import { afterEach, describe, expect, it } from 'vitest';
 import { dict, humanizeBackendError, pptxLimitLabel, setLang, t, tf, type Lang } from './i18n';
 
@@ -77,7 +78,7 @@ describe('i18n 与代码的双向一致', () => {
   const used = keysReferencedBy(CODE);
 
   it('代码引用的 key 都在字典里（无缺失 key）', () => {
-    expect([...used].filter(k => !Object.prototype.hasOwnProperty.call(ZH, k))).toEqual([]);
+    expect([...used].filter(k => !hasOwnKey(ZH, k))).toEqual([]);
   });
 
   it('字典 key 都被代码引用（无冗余 key）', () => {

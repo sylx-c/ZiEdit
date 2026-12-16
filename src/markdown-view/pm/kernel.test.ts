@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from '../../../tests/required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Schema } from 'prosemirror-model';
 import { Plugin, TextSelection, type EditorState } from 'prosemirror-state';
@@ -11,7 +12,7 @@ const schema = new Schema({
 const makeDoc = (text: string) => schema.node('doc', null, [schema.node('paragraph', null, text ? [schema.text(text)] : [])]);
 const kernels: MarkdownKernel[] = [];
 afterEach(() => {
-  kernels.splice(0).forEach(kernel => kernel.destroy());
+  kernels.splice(0).forEach(kernel => { kernel.destroy(); });
   document.body.replaceChildren();
 });
 function makeKernel(options: Partial<MarkdownKernelOptions> = {}) {
@@ -155,22 +156,23 @@ describe('右轨适配器：顶层块的文档地址', () => {
   it('中后段块的地址按前面各块 nodeSize 累加：每块多加 1 会让第 10 块之后的样本地址落进下一块', async () => {
     const source = Array.from({ length: 30 }, (_, index) => `P${index}\n\n`).join('');
     const { surface, view, kernel } = await open(source);
-    const rail = surface.railAdapter()!.surface!;
+    const rail = required(required(surface.railAdapter()).surface);
     const samples = rail.overview(60, rail.snapshot());
     const doc = kernel.state.doc;
     const starts: number[] = [];
     let at = 0;
     for (let index = 0; index < doc.childCount; index++) { starts.push(at); at += doc.child(index).nodeSize; }
-    const addressed = samples.filter(sample => sample.address).map(sample => sample.address!);
+    const addressed = samples.map(sample => sample.address).filter(address => address !== undefined);
     expect(addressed.length).toBeGreaterThan(20);
     expect(new Set(addressed.map(address => address.block)).size).toBeGreaterThan(20);
     for (const { block, pos } of addressed) {
+      if (block === undefined) throw new Error("Missing block for minimap address");
       // 段落行地址 = 块内容起点（块之前的位置 + 1）
-      expect(pos).toBe(starts[block!]! + 1);
-      expect(childrenOf(view)[block!]!.textContent).toBe(`P${block}`);
+      expect(pos).toBe(starts[block] + 1);
+      expect(required(childrenOf(view)[block]).textContent).toBe(`P${block}`);
     }
     // 末块：地址恰在最后一段的文字之前（文档总长减去末块自己的开、闭位置，再加 1），而不是越过文档末尾
-    const last = addressed[addressed.length - 1]!;
+    const last = addressed[addressed.length - 1];
     expect(last.block).toBe(29);
     expect(last.pos).toBe(doc.content.size - doc.child(29).nodeSize + 1);
   });

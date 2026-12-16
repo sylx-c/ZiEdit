@@ -5,6 +5,7 @@
 // 代码块或把光标移入其中时，才动态加载 ./code-cm 建轻量 CM 子实例。
 // 着色：静态 <pre> 与无 CM 语言包的语言（bash / go / kotlin…）都复用随包 highlight.js 的离线 Worker
 //（../code-worker-client，与源码编辑面同一 Worker 协议）；token 只给 span 的 class 与 UTF-16 范围，源码只以文本节点进 DOM。
+import { hasOwnKey } from '../../../common/has-own-key';
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { closeHistory } from 'prosemirror-history';
 import { Plugin, NodeSelection, Selection, TextSelection } from 'prosemirror-state';
@@ -14,7 +15,8 @@ import { isCompositionKey } from '../../../common/composition-key';
 import { batchDomWrite } from '../dom-batch';
 import { t } from '../../../common/i18n';
 import { codeLanguage, type CodeToken } from '../../code-tokens';
-import { workerCodeTokens } from '../../code-worker-client';
+import { workerCodeTokens, type CodeHighlightPriority, type CodeHighlightRequestOptions } from '../../code-worker-client';
+import { isReconfiguring } from '../reconfigure-guard';
 import { blockPresented } from '../window/delivery-guard';
 import type { CodeEditorHandle, CodeEditorHooks, CodeEditorUpdate } from './code-cm';
 import { canonicalCodeLanguage, filterCodeLanguages, type CodeLanguageEntry } from './code-language-catalog';
@@ -70,7 +72,7 @@ export function normalizeCodeLanguage(language: unknown): string {
   if (!value) return '';
   // 自有属性才算别名：语言名撞上 Object 原型属性（constructor / toString…）时不能把继承来的函数当成语言名
   const key = value.toLowerCase();
-  if (Object.prototype.hasOwnProperty.call(LANGUAGE_ALIASES, key)) return LANGUAGE_ALIASES[key]!;
+  if (hasOwnKey(LANGUAGE_ALIASES, key)) return LANGUAGE_ALIASES[key];
   return CODE_LANGUAGES.includes(value) ? value : '';
 }
 
@@ -139,9 +141,9 @@ export interface CodeNodeViewOptions {
   /** 测试/替代宿主钩子：无 CM 语言包的语言（如 bash）按原始语言名提供扩展（缺省走离线 Worker 着色）。 */
   loadFallbackLanguage?(language: string): Promise<readonly unknown[]>;
   /** 测试钩子：替换离线着色取值（缺省走共享 Worker；无 Worker 的环境解析为空）。 */
-  highlight?(language: string, source: string): Promise<readonly CodeToken[]>;
+  highlight?(language: string, source: string, options?: CodeHighlightRequestOptions): Promise<readonly CodeToken[]>;
   /** 剪贴板通道；缺省走应用的原生/浏览器统一通道。 */
-  copyText?(text: string): void | boolean | Promise<void | boolean>;
+  copyText?(text: string): boolean | undefined | Promise<boolean | undefined>;
   /** 测试钩子：替换懒加载的 CM 子实例（缺省动态 import ./code-cm）。 */
   mountEditor?(host: HTMLElement, code: string, hooks: CodeEditorHooks): CodeEditorHandle | Promise<CodeEditorHandle>;
   /** CM 子实例加载失败（该代码块因此进不去、改不了；代码仍可选可复制）：块上会标出错误状态，宿主可据此走统一提示通道。 */
@@ -174,6 +176,8 @@ const CODE_CHUNK_WRITES_PER_FRAME = 2;
 const CODE_LAYOUT_CHUNK_MARGIN = 1;
 /** 排版引擎的最小长度单位（1/64 px）：锁定的占位高度对齐到它，与逐块排出来的高度逐块相等。 */
 const LAYOUT_UNIT = 1 / 64;
+/** 大代码块跨分片选区保护的安全跨度上界：避免全选时放开全量分片驻留导致 DOM 与无障碍树膨胀。 */
+const PINNED_CHUNK_SPAN_LIMIT = 16;
 
 /** 分块状态（chunkState）：0 窗口内纯文本；1 已着色；2 超长行不着色；3 离屏（不排版，占位高度锁定）。 */
 const CHUNK_PLAIN = 0, CHUNK_HIGHLIGHTED = 1, CHUNK_OVERSIZED = 2, CHUNK_OFFSCREEN = 3;
@@ -220,12 +224,12 @@ export function highlightedFragment(document: Document, text: string, tokens: re
   let low = 0, high = tokens.length;
   while (low < high) {
     const middle = (low + high) >> 1;
-    if (tokens[middle]!.to <= from) low = middle + 1;
+    if (tokens[middle].to <= from) low = middle + 1;
     else high = middle;
   }
   let position = from;
   for (let index = low; index < tokens.length; index++) {
-    const token = tokens[index]!;
+    const token = tokens[index];
     if (token.from >= to) break;
     const start = Math.max(token.from, position), end = Math.min(token.to, to);
     if (end <= start) continue;
@@ -260,7 +264,7 @@ const codeOwners = new WeakMap<Element, CodeBlockNodeView>();
 export function revealOffscreenCodeChunks(root: ParentNode, range: Range): boolean {
   let revealed = false;
   root.querySelectorAll<HTMLElement>(`.md-code-chunk.${CODE_CHUNK_OFFSCREEN_CLASS}`).forEach(chunk => {
-    if (range.intersectsNode(chunk) && codeOwners.get(chunk.parentElement!)?.revealChunk(chunk)) revealed = true;
+    if (chunk.parentElement && range.intersectsNode(chunk) && codeOwners.get(chunk.parentElement)?.revealChunk(chunk)) revealed = true;
   });
   return revealed;
 }
@@ -283,8 +287,9 @@ export class CodeBlockNodeView implements NodeView {
   private readonly listeners = new AbortController();
   private readonly loadLanguage: (language: string) => Promise<readonly unknown[]>;
   private readonly loadFallbackLanguage: (language: string) => Promise<readonly unknown[]>;
-  private readonly highlight: (language: string, source: string) => Promise<readonly CodeToken[]>;
-  private readonly copyText: (text: string) => void | boolean | Promise<void | boolean>;
+  private readonly highlight: (language: string, source: string, options?: CodeHighlightRequestOptions) => Promise<readonly CodeToken[]>;
+  private readonly customHighlight: boolean;
+  private readonly copyText: (text: string) => boolean | undefined | Promise<boolean | undefined>;
   private readonly mountEditor: NonNullable<CodeNodeViewOptions['mountEditor']>;
   private readonly onEditorError: CodeNodeViewOptions['onEditorError'];
   /** 子编辑器加载失败的标记（工具条上的警示标）；块上另有 data-editor-error 状态。 */
@@ -302,6 +307,15 @@ export class CodeBlockNodeView implements NodeView {
   private chunkState: Uint8Array | null = null;
   private codeTokens: readonly CodeToken[] = [];
   private codeText = '';
+  /** Worker 已返回但因用户正在拖选该代码块而暂缓落盘的高亮结果。 */
+  private pendingTokens: readonly CodeToken[] | null = null;
+  /** 当前高亮代次对应的取消信号：文本/语言变化或节点销毁时自动取消过期请求。 */
+  private highlightAbort: AbortController | null = null;
+  /** 选区延后着色期间挂在 document 上的一次性 selectionchange 监听控制器。 */
+  private deferredSelection: { controller: AbortController; retry: () => void } | null = null;
+  private staticPress: AbortController | null = null;
+  /** 整篇呈现下视口外小代码块的按需着色观察器。 */
+  private visibilityObserver: IntersectionObserver | null = null;
   private windowFrame = 0;
   /** 静态区的裁剪祖先（滚动容器等）；窗口 = 这些矩形的交集，尺寸变化时重算。 */
   private clipChain: HTMLElement[] | null = null;
@@ -342,6 +356,7 @@ export class CodeBlockNodeView implements NodeView {
     this.rawLanguage = codeLanguage(String(node.attrs.lang ?? ''));
     this.loadLanguage = options.loadLanguage ?? defaultLoadLanguage;
     this.loadFallbackLanguage = options.loadFallbackLanguage ?? defaultLoadFallbackLanguage;
+    this.customHighlight = typeof options.highlight === 'function';
     this.highlight = options.highlight ?? workerCodeTokens;
     this.copyText = options.copyText ?? writeClipboardTextChecked;
     this.mountEditor = options.mountEditor ?? defaultMountEditor;
@@ -410,6 +425,11 @@ export class CodeBlockNodeView implements NodeView {
     const signal = this.listeners.signal;
     // 视口窗口的监听只为分块的大代码块挂（见 syncWindowListeners）：小代码块不监听任何全局事件
     this.syncWindowListeners();
+    this.staticCode.addEventListener('mousedown', event => {
+      if (event.button === 0 && !this.view.editable && !this.chunks && !this.staticCode.firstElementChild) {
+        this.protectDragStart();
+      }
+    }, { signal });
     this.codeHost.addEventListener('mousedown', event => {
       if (!this.view.editable || this.destroyed) return;
       const point = event instanceof MouseEvent && (event.clientX || event.clientY)
@@ -673,7 +693,7 @@ export class CodeBlockNodeView implements NodeView {
       element.classList.toggle('is-active', active);
       element.setAttribute('aria-selected', String(active));
       if (active) this.languageInput.setAttribute('aria-activedescendant', element.id);
-      if (active) options[index]!.scrollIntoView?.({ block: 'nearest' });
+      if (active) options[index].scrollIntoView?.({ block: 'nearest' });
     });
   }
 
@@ -754,8 +774,9 @@ export class CodeBlockNodeView implements NodeView {
       this.ensureEditor();
       return;
     }
-    this.withUpdating(() => this.editor!.setSelection(anchor, head));
-    if (this.view.editable) this.editor.focus();
+    const editor = this.editor;
+    this.withUpdating(() => editor.setSelection(anchor, head));
+    if (this.view.editable) editor.focus();
   }
 
   selectNode(): void {
@@ -811,7 +832,8 @@ export class CodeBlockNodeView implements NodeView {
 
     const text = node.textContent;
     if (!this.editor) {
-      if (this.staticCode.textContent !== text || previousRaw !== this.rawLanguage) {
+      if (this.codeText !== text || previousRaw !== this.rawLanguage) {
+        this.generation++;
         this.renderPlain(text);
         void this.paintStatic(text);
       }
@@ -821,33 +843,150 @@ export class CodeBlockNodeView implements NodeView {
     return true;
   }
 
-  /**
-   * 静态呈现的离线着色：token 来自共享高亮 Worker（随包 highlight.js，45+ 语言），只按 UTF-16 范围把源码切成带 class 的
-   * span 文本节点。迟到的结果（节点已销毁 / 文本或语言已变 / 已切到 CM 子实例）直接丢弃；无 Worker 的环境保持纯文本。
-   * 小块离屏构建后一次换入；大块只给视口附近的分块着色（见 STATIC_HIGHLIGHT_MAX_CHARS 处的说明），滚到哪里亮到哪里。
-   */
-  private async paintStatic(text: string): Promise<void> {
-    const generation = this.generation;
-    const language = this.rawLanguage;
-    if (!language || ['text', 'txt', 'plaintext'].includes(language) || !text) return;
-    const tokens = await this.highlight(language, text);
-    if (this.destroyed || generation !== this.generation || this.editor) return;
-    // 块已离开视口窗口：结果不写入
-    if (!blockPresented(this.view, this.dom)) return;
-    if (this.node.textContent !== text || this.rawLanguage !== language || !tokens.length) return;
+  // 按下到首次移动之间的原生选区仍是折叠的，此时换掉文本节点会让整次拖选失去起点。
+  private protectDragStart(): void {
+    this.staticPress?.abort();
+    const controller = new AbortController();
+    this.staticPress = controller;
+    const doc = this.staticCode.ownerDocument;
+    const finish = (): void => {
+      controller.abort();
+      this.staticPress = null;
+      this.deferredSelection?.retry();
+    };
+    const options = { capture: true, signal: controller.signal };
+    doc.addEventListener('mouseup', finish, options);
+    doc.addEventListener('pointercancel', finish, options);
+    doc.addEventListener('dragend', finish, options);
+    doc.defaultView?.addEventListener('blur', finish, options);
+    doc.addEventListener('mousemove', event => { if (!(event.buttons & 1)) finish(); }, options);
+  }
+
+  private clearDeferredSelection(): void {
+    this.deferredSelection?.controller.abort();
+    this.deferredSelection = null;
+  }
+
+  private clearVisibilityObserver(): void {
+    this.visibilityObserver?.disconnect();
+    this.visibilityObserver = null;
+  }
+
+  /** 判断当前活动非折叠选区是否接触本代码块的静态展示区，防止异步着色改写 DOM 清空读者拖选。 */
+  private selectionTouchesStatic(): boolean {
+    const selection = this.staticCode.ownerDocument.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return false;
+    const range = selection.getRangeAt(0);
+    if (typeof range.intersectsNode === 'function') {
+      try {
+        if (range.intersectsNode(this.staticCode)) return true;
+      } catch { /* 无效范围时退回节点包含判定 */ }
+    }
+    return this.staticCode.contains(selection.anchorNode) || this.staticCode.contains(selection.focusNode);
+  }
+
+  private commitSmallBlockTokens(
+    text: string,
+    language: string,
+    generation: number,
+    tokens: readonly CodeToken[],
+  ): void {
     const stale = (): boolean => this.destroyed || generation !== this.generation || !!this.editor
       || !blockPresented(this.view, this.dom)
       || this.node.textContent !== text || this.rawLanguage !== language;
+    // 在 8ms 帧预算合并器内部且复检 stale 后才构造高亮片段，避免微任务爆发绕过时间片预算
+    batchDomWrite(this.view, () => {
+      if (stale()) return;
+      if (this.staticPress || this.selectionTouchesStatic()) {
+        this.pendingTokens = tokens;
+        this.watchDeferredSelection(text, language, generation);
+        return;
+      }
+      this.pendingTokens = null;
+      this.clearDeferredSelection();
+      const doc = this.staticCode.ownerDocument;
+      const code = doc.createElement('code');
+      code.append(highlightedFragment(doc, text, tokens, 0, text.length));
+      this.staticCode.replaceChildren(code);
+    });
+  }
+
+  private watchDeferredSelection(text: string, language: string, generation: number): void {
+    if (this.deferredSelection) return;
+    const controller = new AbortController();
+    const retry = (): void => {
+      if (this.destroyed || generation !== this.generation || this.editor) {
+        this.pendingTokens = null;
+        this.clearDeferredSelection();
+        return;
+      }
+      if (this.staticPress || this.selectionTouchesStatic()) return;
+      const pending = this.pendingTokens;
+      this.pendingTokens = null;
+      this.clearDeferredSelection();
+      if (pending?.length) this.commitSmallBlockTokens(text, language, generation, pending);
+    };
+    this.deferredSelection = { controller, retry };
+    this.staticCode.ownerDocument.addEventListener('selectionchange', retry, { signal: controller.signal });
+  }
+
+  /**
+   * 静态呈现的离线着色：token 来自共享高亮 Worker（随包 highlight.js，45+ 语言），只按 UTF-16 范围把源码切成带 class 的
+   * span 文本节点。视口外小块经 IntersectionObserver 按需排队，过期请求随 AbortSignal 取消；
+   * 小块在 8ms 帧预算内构造并受选区保护（拖选期间暂缓回写，释放选区后自动补齐着色）。
+   */
+  private async paintStatic(text: string): Promise<void> {
+    this.highlightAbort?.abort();
+    this.highlightAbort = null;
+    this.pendingTokens = null;
+    this.staticPress?.abort();
+    this.staticPress = null;
+    this.clearDeferredSelection();
+    this.clearVisibilityObserver();
+    const generation = this.generation;
+    const language = this.rawLanguage;
+    if (!language || ['text', 'txt', 'plaintext'].includes(language) || !text) return;
+    if (!this.chunks && !this.customHighlight && typeof IntersectionObserver !== 'undefined') {
+      const frame = this.dom.ownerDocument.defaultView;
+      const rect = this.dom.isConnected ? this.dom.getBoundingClientRect() : null;
+      const nearViewport = !!(rect && frame && (rect.height > 0 || rect.width > 0)
+        && rect.bottom >= -CODE_WINDOW_MARGIN_PX && rect.top <= frame.innerHeight + CODE_WINDOW_MARGIN_PX);
+      if (!nearViewport) {
+        const observer = new IntersectionObserver(entries => {
+          if (!entries.some(entry => entry.isIntersecting)) return;
+          this.clearVisibilityObserver();
+          if (this.destroyed || generation !== this.generation || this.editor) return;
+          void this.dispatchStaticHighlight(text, language, generation, 'visible');
+        }, { rootMargin: `${CODE_WINDOW_MARGIN_PX}px 0px` });
+        this.visibilityObserver = observer;
+        observer.observe(this.dom);
+        return;
+      }
+    }
+    await this.dispatchStaticHighlight(text, language, generation, 'visible');
+  }
+
+  private async dispatchStaticHighlight(
+    text: string,
+    language: string,
+    generation: number,
+    priority: CodeHighlightPriority,
+  ): Promise<void> {
+    const abort = new AbortController();
+    this.highlightAbort = abort;
+    const tokens = await this.highlight(language, text, { priority, signal: abort.signal });
+    if (this.highlightAbort === abort) this.highlightAbort = null;
+    if (abort.signal.aborted || this.destroyed || generation !== this.generation || this.editor) return;
+    // 块已离开视口窗口：结果不写入
+    if (!blockPresented(this.view, this.dom)) return;
+    if (this.node.textContent !== text || this.rawLanguage !== language || !tokens.length) return;
     if (this.chunks) {
       this.codeTokens = tokens;
       this.codeText = text;
       this.refreshWindow();
       return;
     }
-    const code = this.staticCode.ownerDocument.createElement('code');
-    code.append(highlightedFragment(this.staticCode.ownerDocument, text, tokens, 0, text.length));
-    // 离屏构建好片段，只把「换入 DOM」这一步交给合并器：大文档里逐块回写会让每块都触发一次强制布局（见 dom-batch.ts）
-    batchDomWrite(this.view, () => { if (!stale()) this.staticCode.replaceChildren(code); });
+    this.commitSmallBlockTokens(text, language, generation, tokens);
   }
 
   /**
@@ -884,7 +1023,8 @@ export class CodeBlockNodeView implements NodeView {
     codeOwners.set(code, this);
     this.staticCode.replaceChildren(code);
     this.refreshWindow();
-    this.scheduleWindow();
+    // 已挂载时 refreshWindow 自身会按需调度后续帧；仅在尚未挂载且无交叉观察器的环境保底排一帧
+    if (!this.staticCode.isConnected && !this.windowObserver) this.scheduleWindow();
   }
 
   /**
@@ -965,8 +1105,9 @@ export class CodeBlockNodeView implements NodeView {
   private lockOffscreenHeights(lineHeight: number): void {
     const code = this.staticCode.firstElementChild;
     if (!(lineHeight > 0) || !code || !this.chunks || !this.chunkState) return;
+    const state = this.chunkState;
     this.chunks.forEach(([from, to], index) => {
-      if (this.chunkState![index] === CHUNK_OFFSCREEN) {
+      if (state[index] === CHUNK_OFFSCREEN) {
         this.setOffscreen(code.children[index] as HTMLElement, codeChunkLineCount(this.codeText, from, to), lineHeight);
       }
     });
@@ -1029,15 +1170,26 @@ export class CodeBlockNodeView implements NodeView {
       top = Math.max(top, rect.top - CODE_WINDOW_MARGIN_PX);
       bottom = Math.min(bottom, rect.bottom + CODE_WINDOW_MARGIN_PX);
     }
-    let first = -1, last = -1;
-    chunkElements.forEach((chunk, index) => {
-      const rect = chunk.getBoundingClientRect();
-      if (rect.bottom > top && rect.top < bottom) {
-        if (first < 0) first = index;
-        last = index;
-      }
-    });
-    return first < 0 ? null : [first, last];
+    const count = chunkElements.length;
+    if (count === 0) return null;
+    // 分块纵向单调递增：用二分查找定位首尾可见分片，避免 O(N) 逐块触发布局读取
+    let low = 0, high = count;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (chunkElements[mid].getBoundingClientRect().bottom > top) high = mid;
+      else low = mid + 1;
+    }
+    const first = low;
+    if (first >= count) return null;
+    if (chunkElements[first].getBoundingClientRect().top >= bottom) return null;
+    low = first;
+    high = count;
+    while (low + 1 < high) {
+      const mid = (low + high) >> 1;
+      if (chunkElements[mid].getBoundingClientRect().top < bottom) low = mid;
+      else high = mid;
+    }
+    return [first, low];
   }
 
   /**
@@ -1053,26 +1205,47 @@ export class CodeBlockNodeView implements NodeView {
     if (visible === undefined) return;
     const state = this.chunkState;
     const document = this.staticCode.ownerDocument;
-    const code = this.staticCode.firstElementChild!;
+    const code = this.staticCode.firstElementChild;
+    if (!code) return;
     const selection = document.getSelection();
-    // 选区端点所在的分块不改写：替换文本节点会让浏览器丢掉这段选区；它离屏后浏览器也画不出选区，所以保持排版。
-    const pinned = (chunk: Element): boolean => !!selection
-      && (chunk.contains(selection.anchorNode) || chunk.contains(selection.focusNode));
+    // 定位选区端点所在分片；仅当起止端点均落在当前代码块内且跨度受限时保护中间分片，
+    // 避免全选时放开全部几百个分片引发 DOM 与无障碍树膨胀。
+    const chunkIndexOf = (node: globalThis.Node | null): number => {
+      if (!node || !code.contains(node)) return -1;
+      const element = node.nodeType === 1 ? (node as Element) : node.parentElement;
+      const chunk = element?.closest('.md-code-chunk');
+      return chunk && chunk.parentElement === code ? Array.prototype.indexOf.call(code.children, chunk) : -1;
+    };
+    const anchorIdx = selection?.rangeCount ? chunkIndexOf(selection.anchorNode) : -1;
+    const focusIdx = selection?.rangeCount ? chunkIndexOf(selection.focusNode) : -1;
+    let pinnedSpanMin = -1;
+    let pinnedSpanMax = -1;
+    if (anchorIdx >= 0 && focusIdx >= 0 && !selection?.isCollapsed) {
+      const spanLo = Math.min(anchorIdx, focusIdx);
+      const spanHi = Math.max(anchorIdx, focusIdx);
+      if (spanHi - spanLo <= PINNED_CHUNK_SPAN_LIMIT) {
+        pinnedSpanMin = spanLo;
+        pinnedSpanMax = spanHi;
+      }
+    }
+    const pinned = (index: number): boolean =>
+      index === anchorIdx || index === focusIdx
+      || (pinnedSpanMin >= 0 && index >= pinnedSpanMin && index <= pinnedSpanMax);
     const keepFrom = visible ? Math.max(0, visible[0] - CODE_LAYOUT_CHUNK_MARGIN) : chunks.length;
     const keepTo = visible ? Math.min(chunks.length - 1, visible[1] + CODE_LAYOUT_CHUNK_MARGIN) : -1;
-    const plainText = (index: number): string => this.codeText.slice(chunks[index]![0], chunks[index]![1]);
+    const plainText = (index: number): string => this.codeText.slice(chunks[index][0], chunks[index][1]);
     let paints = 0, shown = false, pending = false;
     for (let index = 0; index < chunks.length; index++) {
-      const chunk = code.children[index]!;
+      const chunk = code.children[index];
       if (index < keepFrom || index > keepTo) {
-        if (pinned(chunk)) {
+        if (pinned(index)) {
           if (state[index] === CHUNK_OFFSCREEN) { this.setOnscreen(chunk as HTMLElement); state[index] = CHUNK_PLAIN; }
           continue;
         }
         if (state[index] === CHUNK_OFFSCREEN) continue;
         // 排版窗口之外：着色的先还原成单个文本节点，再停止排版——DOM 节点数与辅助树有界全靠这一步
         if (state[index] === CHUNK_HIGHLIGHTED) chunk.replaceChildren(plainText(index));
-        this.setOffscreen(chunk as HTMLElement, codeChunkLineCount(this.codeText, chunks[index]![0], chunks[index]![1]), this.lineHeightPx);
+        this.setOffscreen(chunk as HTMLElement, codeChunkLineCount(this.codeText, chunks[index][0], chunks[index][1]), this.lineHeightPx);
         state[index] = CHUNK_OFFSCREEN;
         continue;
       }
@@ -1083,14 +1256,14 @@ export class CodeBlockNodeView implements NodeView {
       }
       if (!visible || index < visible[0] || index > visible[1]) {
         // 排版窗口内、着色窗口外：保持纯文本
-        if (state[index] === CHUNK_HIGHLIGHTED && !pinned(chunk)) {
+        if (state[index] === CHUNK_HIGHLIGHTED && !pinned(index)) {
           chunk.replaceChildren(plainText(index));
           state[index] = CHUNK_PLAIN;
         }
         continue;
       }
-      if (!this.codeTokens.length || state[index] !== CHUNK_PLAIN || pinned(chunk)) continue;
-      const [from, to] = chunks[index]!;
+      if (!this.codeTokens.length || state[index] !== CHUNK_PLAIN || pinned(index)) continue;
+      const [from, to] = chunks[index];
       // 一块就超过小块上限（超长行）：着色后的节点数没有保证，保持纯文本
       if (to - from > STATIC_HIGHLIGHT_MAX_CHARS) {
         state[index] = CHUNK_OVERSIZED;
@@ -1141,7 +1314,8 @@ export class CodeBlockNodeView implements NodeView {
     this.languageInput.readOnly = !editable;
     this.languageInput.setAttribute('aria-readonly', String(!editable));
     this.dom.dataset.editable = String(editable);
-    if (changed && this.editor) this.withUpdating(() => this.editor!.setEditable(editable));
+    const editor = this.editor;
+    if (changed && editor) this.withUpdating(() => editor.setEditable(editable));
   }
 
   private commitLanguage(): void {
@@ -1218,6 +1392,13 @@ export class CodeBlockNodeView implements NodeView {
     this.destroyed = true;
     this.generation++;
     this.languageGeneration++;
+    this.highlightAbort?.abort();
+    this.highlightAbort = null;
+    this.pendingTokens = null;
+    this.staticPress?.abort();
+    this.staticPress = null;
+    this.clearDeferredSelection();
+    this.clearVisibilityObserver();
     clearTimeout(this.copyReset);
     cancelAnimationFrame(this.windowFrame);
     this.windowListeners?.abort();
@@ -1300,12 +1481,15 @@ export function codeBlockPlugin(options: CodeNodeViewOptions = {}): Plugin {
       const synchronize = (current: EditorView): void => {
         if (current.editable === editable) return;
         editable = current.editable;
-        nodeViews.get(current)?.forEach(nodeView => nodeView.syncEditable());
+        nodeViews.get(current)?.forEach(nodeView => { nodeView.syncEditable(); });
       };
-      nodeViews.get(editorView)?.forEach(nodeView => nodeView.syncEditable());
+      nodeViews.get(editorView)?.forEach(nodeView => { nodeView.syncEditable(); });
       return {
         update: synchronize,
-        destroy() { nodeViews.delete(editorView); },
+        destroy() {
+          if (isReconfiguring(editorView)) return;
+          nodeViews.delete(editorView);
+        },
       };
     },
   });

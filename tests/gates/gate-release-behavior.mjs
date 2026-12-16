@@ -46,7 +46,7 @@ async function typeFind(cdp, selector, text) {
   await sleep(200);
   const value = await cdp.evaluate(`document.querySelector(${JSON.stringify(selector)})?.value ?? null`);
   if (value === text) return;
-  (report.notes ??= []).push(`find input ${JSON.stringify(text)} got ${JSON.stringify(value)}; entered programmatically`);
+  report.notes ??= []; report.notes.push(`find input ${JSON.stringify(text)} got ${JSON.stringify(value)}; entered programmatically`);
   await cdp.evaluate(`(() => { const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()`);
   await sleep(200);
 }

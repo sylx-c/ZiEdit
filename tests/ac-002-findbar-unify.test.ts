@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from './required';
 import { describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { findAllIn } from '../src/common/findall';
@@ -34,7 +35,7 @@ describe('002 查找 Rust 黄金向量', () => {
     expect(() => buildNeedleRe('[', { ...opts, regex: true })).toThrow('Regex error:');
   });
   it('编辑 fbRun 实例直调：字符列、行内正则、错误与导航', async () => {
-    const edit = Object.create(EditView.prototype) as any;
+    const edit: { view: { state: EditorState }; navigateTo: () => void; fbRun: import('../src/text-view/findbar').FindBarCfg['run'] } = Object.create(EditView.prototype);
     edit.view = { state: EditorState.create({ doc: '😀x\nerror err err_1 err-2' }) };
     edit.navigateTo = vi.fn();
     expect((await edit.fbRun('x', opts, 1, true, true)).hit).toEqual({ line: 1, col: 2 });
@@ -42,9 +43,9 @@ describe('002 查找 Rust 黄金向量', () => {
     await expect(edit.fbRun('[', { ...opts, regex: true }, 1, true, false)).rejects.toThrow('Regex error:');
     const bar = new FindBar({ run: (...args) => edit.fbRun(...args) });
     bar.inputEl.value = '[';
-    (bar as any).opts.regex = true;
+    bar['opts'].regex = true;
     await bar.go(1);
-    expect(bar.el.querySelector('.fb-count')!.textContent).toContain('Regex error:');
+    expect(required(bar.el.querySelector('.fb-count')).textContent).toContain('Regex error:');
     bar.hide();
   });
 });

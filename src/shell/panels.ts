@@ -12,7 +12,6 @@ import {
   textOpen,
 } from '../common/ipc';
 import { listen } from '@tauri-apps/api/event';
-import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { extractTreeSymbols, loadHighlightParser } from '../text-view/highlight';
 import { dlgAlert, overlayDialog, type OverlayMask } from './chrome';
 import { errorText, t, tf } from '../common/i18n';
@@ -140,6 +139,7 @@ export function normalizeSaveDialog(opts: {
     const g = (k: string) => (body.querySelector(`[data-opt=${k}]`) as HTMLInputElement)?.checked ?? false;
     void (async () => {
       try { assertSaveAllowed(opts); } catch (err) { (opts.onError ?? dlgAlert)(String(err)); return; }
+      const { save: saveDialog } = await import('@tauri-apps/plugin-dialog');
       const target = await saveDialog({
         defaultPath: (opts.path.split(/[\\/]/).pop() ?? 'a') + '.normalized',
       });
@@ -207,6 +207,7 @@ export function encodeConvertDialog(opts: {
   btn.addEventListener('click', () => {
     void (async () => {
       try { assertSaveAllowed(opts); } catch (err) { (opts.onError ?? dlgAlert)(String(err)); return; }
+      const { save: saveDialog } = await import('@tauri-apps/plugin-dialog');
       const target = await saveDialog({
         defaultPath: (opts.path.split(/[\\/]/).pop() ?? 'a') + '.' + sel.value.toLowerCase().replace(/-/g, ''),
       });
@@ -239,9 +240,9 @@ const SYMBOL_RULES: Record<string, RegExp[]> = {
   Markdown: [/^#{1,6}\s+(.+)/],
   JSON: [/^\s{2}"([^"]+)"\s*:/],
   YAML: [/^(\s*)([A-Za-z_][\w-]*):/],
-  C: [/^\s*(?:static\s+)?[A-Za-z_][\w\s\*]*\s+\**([A-Za-z_]\w*)\s*\(/],
-  'C++': [/^\s*(?:[A-Za-z_][\w:<>,\s\*]+)\s+([A-Za-z_]\w*)\s*\(/, /^\s*(?:class|struct)\s+([A-Za-z_]\w*)/],
-  Java: [/^\s*(?:public|private|protected)?\s*(?:static\s+)?(?:final\s+)?(?:class|void|[A-Za-z_][\w<>\[\]]*)\s+([A-Za-z_]\w*)\s*\(/, /^\s*class\s+([A-Za-z_]\w*)/],
+  C: [/^\s*(?:static\s+)?[A-Za-z_][\w\s*]*\s+\**([A-Za-z_]\w*)\s*\(/],
+  'C++': [/^\s*(?:[A-Za-z_][\w:<>,\s*]+)\s+([A-Za-z_]\w*)\s*\(/, /^\s*(?:class|struct)\s+([A-Za-z_]\w*)/],
+  Java: [/^\s*(?:public|private|protected)?\s*(?:static\s+)?(?:final\s+)?(?:class|void|[A-Za-z_][\w<>[\]]*)\s+([A-Za-z_]\w*)\s*\(/, /^\s*class\s+([A-Za-z_]\w*)/],
 };
 
 export interface SymbolItem {
@@ -274,7 +275,7 @@ export function symbolsFromText(text: string, language: string): SymbolItem[] {
     const line = text.slice(from, end < 0 ? text.length : end);
     for (const re of rules) {
       const m = line.match(re);
-      if (m && m[1]) {
+      if (m?.[1]) {
         out.push({ line: lineNo, name: m[1].trim(), kind: t('sym.symbol') });
         break;
       }
@@ -307,7 +308,7 @@ export async function extractSymbols(path: string, language: string, encoding: s
       if (got[i].no !== from + i) break;
       all.push(got[i].text);
     }
-    from = got[got.length - 1]!.no + 1;
+    from = got[got.length - 1].no + 1;
   }
   return symbolsFromTextAsync(all.join('\n'), language);
 }
@@ -402,6 +403,7 @@ export function findInFilesPanel(root: string, onOpen: (path: string, line: numb
   exportBtn.addEventListener('click', () => void (async () => {
     const text = exportText;
     try {
+      const { save: saveDialog } = await import('@tauri-apps/plugin-dialog');
       const path = await saveDialog({ defaultPath: 'search-results.txt', filters: [{ name: 'Text', extensions: ['txt'] }] });
       if (path) await textSave(path, text, 'UTF-8', 0);
     } catch (e) { if (!disposed) status.textContent = tf('fif.fail', errorText(e)); }
@@ -474,7 +476,7 @@ export function findInFilesPanel(root: string, onOpen: (path: string, line: numb
           if (f.hits.length === 0) return;
           cur = (cur < 0 ? (d === 1 ? 0 : f.hits.length - 1) : (cur + d + f.hits.length) % f.hits.length);
           showPos();
-          onOpen(f.path, f.hits[cur]!.line);
+          onOpen(f.path, f.hits[cur].line);
         };
         const mkNav = (label: string, d: 1 | -1): HTMLButtonElement => {
           const b = document.createElement('button');

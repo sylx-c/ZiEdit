@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { connectCDP } from '../tests/gates/gate-lib.mjs';
 import { workDir } from './work-dir.mjs';
 import { invokedDirectly } from './invoked-directly.mjs';
+import { verifyGenerator } from './asset-generator-history.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const evidence = 'compliance/asset-provenance/website/';
@@ -50,7 +51,7 @@ export function sanitizeText(value, substitutions = []) {
   text = text.split(root).join('');
   // 顺序有讲究：file URL 与 UNC 先于盘符，盘符先于 POSIX 路径，最后处理工作区外的相对路径
   text = text.replace(/file:\/\/[^\s]*/gi, '<removed-absolute-path>');
-  text = text.replace(/\\\\[^\\\/\s]+[\\\/][^\s]*/g, '<removed-absolute-path>');
+  text = text.replace(/\\\\[^\\/\s]+[\\/][^\s]*/g, '<removed-absolute-path>');
   text = text.replace(new RegExp(String.raw`(^|${PATH_LEAD})[A-Za-z]:[\\/][^\r\n\t]*`, 'g'), '$1<removed-absolute-path>');
   text = text.replace(/(?:\/(?:Users|home|root|tmp|mnt|Volumes)\/)[^\r\n\t\s]*/g, '<removed-absolute-path>');
   text = text.replace(/(^|[\s(=])(?:\.\.[\\/])+[^\r\n\t]*/g, '$1<removed-outside-path>');
@@ -62,7 +63,7 @@ export function assertPublicSafe(value, where = 'receipt') {
     assert(!ABSOLUTE_PATH.test(value), `Receipt ${where} would expose a local or outside-workspace path: ${value.slice(0, 120)}`);
     return value;
   }
-  if (Array.isArray(value)) { value.forEach((item, index) => assertPublicSafe(item, where + '[' + index + ']')); return value; }
+  if (Array.isArray(value)) { value.forEach((item, index) => { assertPublicSafe(item, where + '[' + index + ']'); }); return value; }
   if (value && typeof value === 'object') { for (const [key, item] of Object.entries(value)) assertPublicSafe(item, where + '.' + key); return value; }
   return value;
 }
@@ -211,7 +212,7 @@ async function nativeCapture() {
   const examplesDir = abs(evidence + 'examples');
   const build = { executable: programRecord(executable), currentDistSnapshot: files(abs('dist')).map(record),
     note: 'Current dist is recorded independently. Only loaded application assets whose hashes match may be identified with it. The review executable is a separately identified build of this source revision; its own embedded assets are verified through the loaded-asset records, not assumed from the dist snapshot.' };
-  let loadedAssets = [];
+  const loadedAssets = [];
   // 单实例转发的启动器：正常情况下转发后自行退出；没等到标签出现等异常路径上由收尾统一收掉——
   // 它的工作目录在映射盘上，留着不收，盘符就撤不掉
   const openers = new Set();
@@ -401,7 +402,10 @@ function verify() {
   const counts = {};
   for (const file of ['native-capture.json', 'og-capture.json']) {
     const report = JSON.parse(read(evidence + file));
-    assert.equal(record(abs('scripts/capture-website-assets.mjs')).sha256, report.script.sha256, `Capture script changed since ${file}; recapture or explicitly audit the difference`);
+    const script = 'scripts/capture-website-assets.mjs';
+    const { name, ...generator } = report.script;
+    assert.equal(name, path.basename(script));
+    verifyGenerator(script, read(script), generator);
     const pairs = report.results ?? [report];
     for (const pair of pairs) {
       for (const item of [pair.raw, pair.published, ...(pair.sample ? [pair.sample] : [])]) assert.deepEqual(record(abs(item.path)), { path: item.path, bytes: item.bytes, sha256: item.sha256 });

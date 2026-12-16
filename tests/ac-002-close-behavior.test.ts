@@ -69,9 +69,9 @@ describe('002 AC：关闭按钮行为（ADR 015）', () => {
 
   it('换行动作完成后立即刷新工具栏选中态', () => {
     // 动作定义在 action-registry；「view.wrap 动作体 → 工具栏上下文动作段之前」的模块内顺序保持。
-    const actions = shellSource('action-registry');
+    const actions = shellSource('actions/view-appearance-actions');
     const start = actions.indexOf("id: 'view.wrap'");
-    const end = actions.indexOf("// ---- 工具栏上下文动作", start);
+    const end = actions.indexOf("return { fsInputEl", start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
     expect(actions.slice(start, end)).toContain('refreshViewCommands();');

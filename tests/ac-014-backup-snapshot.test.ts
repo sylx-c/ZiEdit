@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from './required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLang, t, tf } from '../src/common/i18n';
 import { DEFAULT_SETTINGS, type Settings } from '../src/common/ipc';
@@ -50,18 +51,18 @@ function openSettings(initial: Settings = {}) {
     group: 'files',
   });
   masks.push(mask);
-  const row = (key: string) => [...mask.querySelectorAll<HTMLElement>('.settings-row')]
-    .find(el => el.querySelector('.settings-label')?.textContent?.startsWith(t(key)))!;
+  const row = (key: string) => required([...mask.querySelectorAll<HTMLElement>('.settings-row')]
+    .find(el => el.querySelector('.settings-label')?.textContent?.startsWith(t(key))));
   return { mask, save, browseSnapshot, row, current: () => current };
 }
-const selectedOption = (select: HTMLSelectElement): string => select.options[select.selectedIndex]!.textContent ?? '';
+const selectedOption = (select: HTMLSelectElement): string => select.options[select.selectedIndex].textContent ?? '';
 
 describe('自动保存与备份目录', () => {
   it('自动保存目标文案随间隔输入实时更新（不写死 15 秒）', () => {
     const f = openSettings();
-    const interval = f.mask.querySelector<HTMLInputElement>('input[name="autoSaveSec"]')!;
-    const target = f.mask.querySelector<HTMLSelectElement>('select[name="autoSaveTarget"]')!;
-    const fileOption = [...target.options].find(option => option.value === 'file')!;
+    const interval = required(f.mask.querySelector<HTMLInputElement>('input[name="autoSaveSec"]'));
+    const target = required(f.mask.querySelector<HTMLSelectElement>('select[name="autoSaveTarget"]'));
+    const fileOption = required([...target.options].find(option => option.value === 'file'));
     expect(selectedOption(target)).toBe(t('set.autoSaveSidecar'));
     expect(fileOption.textContent).toBe(tf('set.autoSaveFile', 15));
     interval.value = '5';
@@ -88,11 +89,11 @@ describe('自动保存与备份目录', () => {
     const f = openSettings({ backupDir: '/old' });
     f.browseSnapshot.mockResolvedValueOnce('/Windows');
     const row = f.row('set.backupDir');
-    row.querySelector<HTMLButtonElement>('button')!.click();
+    required(row.querySelector<HTMLButtonElement>('button')).click();
     await vi.waitFor(() => expect(row.querySelector('.settings-error')?.textContent).toBe(t('backend.dirForbiddenSystem')));
-    expect(row.querySelector('output')!.textContent).toBe('/old');
-    expect(row.querySelector('.settings-error')!.textContent).not.toContain('DIR_FORBIDDEN_SYSTEM');
-    f.mask.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    expect(required(row.querySelector('output')).textContent).toBe('/old');
+    expect(required(row.querySelector('.settings-error')).textContent).not.toContain('DIR_FORBIDDEN_SYSTEM');
+    required(f.mask.querySelector<HTMLButtonElement>('button[type=submit]')).click();
     expect(f.current().backupDir).toBe('/old');
     expect(ipcMocks.validateUserDir).toHaveBeenCalledWith('/Windows');
   });
@@ -109,7 +110,7 @@ describe('CSV 保存遵守备份开关', () => {
       scheduleStatusRender: vi.fn(),
       dlgAlert: vi.fn(),
     };
-    const ops = createFileOps(ctx as unknown as FileOpsCtx);
+    const ops = createFileOps({ state: ctx, docs: { ...ctx, store: ctx.documents }, chrome: ctx } as unknown as FileOpsCtx);
     return { view, ops };
   }
   it('关闭「保存前自动备份旧版本」后向 CsvView.save 传 0', async () => {
@@ -138,14 +139,14 @@ describe('备份目录缺失引导对话框', () => {
     openExternalUrl: vi.fn(),
   };
   function dialogs() {
-    return createAppDialogs(dialogsCtx as unknown as AppDialogsCtx);
+    return createAppDialogs({ ...dialogsCtx, state: dialogsCtx, docs: dialogsCtx, chrome: dialogsCtx } as unknown as AppDialogsCtx);
   }
 
   it('目录不存在时弹出说明与三个动作，而不是底栏短暂提示', async () => {
     ipcMocks.backupStats.mockResolvedValue({ dir: '/missing-backups', exists: false, isCustom: true, fileCount: 0, totalBytes: 0 });
     dialogs().openBackupDirectory();
     await flush();
-    const box = [...document.querySelectorAll<HTMLElement>('.ov-mask')].find(el => !el.classList.contains('settings-mask'))!;
+    const box = required([...document.querySelectorAll<HTMLElement>('.ov-mask')].find(el => !el.classList.contains('settings-mask')));
     expect(box.textContent).toContain(t('set.bakDirMissingWhy'));
     expect(box.textContent).toContain('/missing-backups');
     const labels = [...box.querySelectorAll('.ov-row button')].map(button => button.textContent);
@@ -158,8 +159,8 @@ describe('备份目录缺失引导对话框', () => {
     ipcMocks.backupEnsureDir.mockResolvedValue('/missing-backups');
     dialogs().openBackupDirectory();
     await flush();
-    const create = [...document.querySelectorAll<HTMLButtonElement>('.ov-mask button')]
-      .find(button => button.textContent === t('set.bakDirCreateOpen'))!;
+    const create = required([...document.querySelectorAll<HTMLButtonElement>('.ov-mask button')]
+      .find(button => button.textContent === t('set.bakDirCreateOpen')));
     create.click();
     await flush();
     expect(ipcMocks.backupEnsureDir).toHaveBeenCalledOnce();
@@ -170,14 +171,14 @@ describe('备份目录缺失引导对话框', () => {
     ipcMocks.backupStats.mockResolvedValue({ dir: '/missing-backups', exists: false, isCustom: true, fileCount: 0, totalBytes: 0 });
     dialogs().openBackupDirectory();
     await flush();
-    const go = [...document.querySelectorAll<HTMLButtonElement>('.ov-mask button')]
-      .find(button => button.textContent === t('set.bakDirGoSettings'))!;
+    const go = required([...document.querySelectorAll<HTMLButtonElement>('.ov-mask button')]
+      .find(button => button.textContent === t('set.bakDirGoSettings')));
     go.click();
     await flush();
-    const settings = document.querySelector<HTMLElement>('.settings-mask')!;
+    const settings = required(document.querySelector<HTMLElement>('.settings-mask'));
     masks.push(settings as unknown as OverlayMask);
     const visible = [...settings.querySelectorAll<HTMLElement>('fieldset')].filter(group => !group.hidden);
-    expect(visible[0]!.dataset.group).toBe('files');
+    expect(visible[0].dataset.group).toBe('files');
     expect(settings.querySelector('[data-setting="backupDir"]')?.classList.contains('settings-row-focus')).toBe(true);
   });
 });

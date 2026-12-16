@@ -5,6 +5,7 @@ import { keymap } from 'prosemirror-keymap';
 import { EditorState, Plugin, type Transaction } from 'prosemirror-state';
 import { EditorView, type DirectEditorProps, type NodeViewConstructor } from 'prosemirror-view';
 import { toLf } from '../../common/text';
+import { beginReconfigure, endReconfigure } from './reconfigure-guard';
 
 export type MarkdownRenderMode = 'md' | 'wysiwyg';
 
@@ -32,7 +33,10 @@ export interface MarkdownKernelOptions {
   write(doc: MarkdownDocument): string;
   inheritedDirty?: boolean;
   readOnly?: boolean;
+  /** 常驻插件（md 与 wysiwyg 共享同一实例，保留 NodeView 构造器与状态）。 */
   plugins?: readonly Plugin[];
+  /** 仅可编辑态挂载的插件（切入 wysiwyg 且非只读时通过 state.reconfigure 原地装入，只读态卸载）。 */
+  editPlugins?: readonly Plugin[];
   viewProps?: Omit<DirectEditorProps, 'state' | 'editable' | 'dispatch_transaction'>;
   /**
    * 视口窗口：文档达到窗口化门槛时带上。nodeViews 是两态视图外壳，作为视图的直接 props 传入；
@@ -68,6 +72,11 @@ export class MarkdownKernel {
   /** 加载文本（toLf 后）是否以换行结尾；全新草稿（空源文本）视为带换行。决定保存序列化是否补末尾 \n。 */
   private trailingNewline: boolean;
   private transient?: TransientDocController;
+  private readonly guardPlugin: Plugin;
+  private readonly historyPlugin: Plugin;
+  private readonly basePlugins: readonly Plugin[];
+  private readonly editPlugins: readonly Plugin[];
+  private readonly editKeymaps: readonly Plugin[];
 
   constructor(private readonly options: MarkdownKernelOptions) {
     this.initialText = options.source;
@@ -75,12 +84,29 @@ export class MarkdownKernel {
     this.renderMode = options.mode;
     this.locked = options.readOnly === true;
     this.trailingNewline = options.source === '' || toLf(options.source).endsWith('\n');
-    const guard = new Plugin({ filterTransaction: tr => !tr.docChanged || this.editable });
+    this.guardPlugin = new Plugin({ filterTransaction: tr => !tr.docChanged || this.editable });
+    this.historyPlugin = history();
+    this.basePlugins = [...(options.plugins ?? [])];
+    this.editPlugins = [...(options.editPlugins ?? [])];
+    this.editKeymaps = [
+      keymap({ 'Mod-z': undo, 'Shift-Mod-z': redo, 'Mod-y': redo }),
+      keymap(baseKeymap),
+    ];
     this.content = EditorState.create({
       doc: options.doc,
-      plugins: [guard, history(), ...(options.plugins ?? []), keymap({ 'Mod-z': undo, 'Shift-Mod-z': redo, 'Mod-y': redo }), keymap(baseKeymap)],
+      plugins: this.activePlugins(),
     });
     if (!options.inheritedDirty) this.acceptedSave = { revision: 0, doc: this.initialDoc, text: this.initialText };
+  }
+
+  private activePlugins(): Plugin[] {
+    if (this.editPlugins.length === 0) {
+      return [this.guardPlugin, this.historyPlugin, ...this.basePlugins, ...this.editKeymaps];
+    }
+    if (!this.editable) {
+      return [this.guardPlugin, this.historyPlugin, ...this.basePlugins];
+    }
+    return [this.guardPlugin, this.historyPlugin, ...this.editPlugins, ...this.basePlugins, ...this.editKeymaps];
   }
 
   get state(): EditorState { return this.content; }
@@ -154,7 +180,24 @@ export class MarkdownKernel {
 
   private refreshEditable(wasEditable: boolean): void {
     if (this.editable === wasEditable) return;
-    this.mountedView?.setProps({ editable: () => this.editable });
+    const view = this.mountedView;
+    // 先广播 editable 变化（通知常驻 PluginView 与 NodeView 同步可编辑态），
+    // 再用重配守卫包裹 state.reconfigure 原地热插拔可编辑插件，保留同一 history 撤销栈与全部 DOM/NodeView
+    view?.setProps({ editable: () => this.editable });
+    if (this.editPlugins.length > 0) {
+      const plugins = this.activePlugins();
+      if (view) {
+        beginReconfigure(view);
+        try {
+          this.content = this.content.reconfigure({ plugins });
+          view.updateState(this.content);
+        } finally {
+          endReconfigure(view);
+        }
+      } else {
+        this.content = this.content.reconfigure({ plugins });
+      }
+    }
     this.options.onEditableChange?.(this.editable);
   }
 

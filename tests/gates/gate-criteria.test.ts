@@ -2,6 +2,7 @@
 // 原生门禁判据的离线回归（审查修复批次 E）：gate-criteria.mjs 里的纯函数、经 .toString() 注入页面的自包含探针，以及各门禁源码的契约。
 // 各门禁脚本在模块顶层就启动应用，vitest 无法导入；能脱离 WebView2 验证的判据都收在 gate-criteria.mjs。
 // 这里不以离线检查冒充原生门禁 PASS——真机结论仍以隔离构建上的门禁运行结果为准；本文件只保证判据本身不被改回永真 / 永假。
+import { required } from '../required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import zlib from 'node:zlib';
@@ -45,7 +46,7 @@ function frameClock() {
 
 // ── CF_HTML（poc-webview2-clipboard，G01-5）────────────────────────────────────────────────────────────────────
 describe('CF_HTML 头的声明偏移', () => {
-  const declared = (text: string, name: string) => Number(new RegExp(name + ':([0-9]+)').exec(text)![1]);
+  const declared = (text: string, name: string) => Number(required(new RegExp(name + ':([0-9]+)').exec(text))[1]);
 
   it('四个声明偏移与实际字节位置一致，按声明切片正好是原片段（ASCII / 中文与 emoji / 空片段）', () => {
     for (const fragment of ['<b>POCBOLD</b> <i>italic</i>', '<b>PLAIN</b>', '<a href="x">链接 with 中文 and emoji \u{1F600}</a>', '']) {
@@ -85,7 +86,7 @@ describe('系统剪贴板快照与还原脚本', () => {
   it('三段脚本经命令行传给 pwsh：不含双引号、纯 ASCII（命令行转义与代码页都不会弄坏它们）', () => {
     for (const script of [CLIPBOARD_SNAPSHOT_PS, CLIPBOARD_RESTORE_PS, CLIPBOARD_CLEAR_PS]) {
       expect(script).not.toContain('"');
-      expect(/^[\x00-\x7f]*$/.test(script)).toBe(true);
+      expect([...script].every(ch => ch.charCodeAt(0) <= 127)).toBe(true);
       expect(script).toContain('Add-Type -AssemblyName System.Windows.Forms');
     }
   });
@@ -101,7 +102,7 @@ describe('系统剪贴板快照与还原脚本', () => {
   it('asciiJson 把非 ASCII 一律写成 \\u 转义：任何代码页下字节都一样，解析回来逐字符相等', () => {
     const value = { text: '中文 \u{1F600} "quoted" \\back\\slash\n\ttab', files: ['C:\\文件夹\\a b.txt'], image: null };
     const encoded = asciiJson(value);
-    expect(/^[\x00-\x7f]*$/.test(encoded)).toBe(true);
+    expect([...encoded].every(ch => ch.charCodeAt(0) <= 127)).toBe(true);
     expect(JSON.parse(encoded)).toEqual(value);
   });
 });
@@ -125,7 +126,7 @@ describe('图片记录合并', () => {
     const oldMerge = (i: Record<string, unknown>) => {
       const k = i.placeholder ? 'ph:' + i.placeholder : (String(i.src || '').replace(/\\/g, '/') || '(empty)');
       const old = seen.get(k) as Record<string, unknown> | undefined;
-      if (!old || (i.w as number) > 0 || i.broken === '1' || i.box || (!(old!.complete as boolean) && i.complete)) seen.set(k, i);
+      if (!old || (i.w as number) > 0 || i.broken === '1' || i.box || (!(old.complete as boolean) && i.complete)) seen.set(k, i);
     };
     oldMerge({ src: missing, complete: false, w: 0, broken: false, status: '' });
     oldMerge({ src: missing, complete: false, w: 0, broken: true, status: '加载失败' });
@@ -166,9 +167,9 @@ describe('查找计数', () => {
 describe('查找落点', () => {
   function page(coords: { top: number; bottom: number; left: number; right: number }) {
     document.body.innerHTML = '<div class="md-pm-scroll"><div class="md-prose"></div></div><div class="md-pm-surface"><input class="tv-bar-input"><span class="fb-count"></span></div>';
-    const scroller = document.querySelector('.md-pm-scroll')!, prose = document.querySelector('.md-prose')!;
+    const scroller = required(document.querySelector('.md-pm-scroll')), prose = required(document.querySelector('.md-prose'));
     setRect(scroller, rect(100, 600));
-    const input = document.querySelector<HTMLInputElement>('.tv-bar-input')!;
+    const input = required(document.querySelector<HTMLInputElement>('.tv-bar-input'));
     input.value = 'Heading';
     const parent = { type: { name: 'heading' }, textContent: 'Heading 1' };
     const view = {
@@ -411,13 +412,13 @@ describe('保位容差', () => {
 describe('视口顶视觉锚', () => {
   function page() {
     document.body.innerHTML = '<div class="md-pm-scroll"><div class="md-prose"><p id="a">above</p><p id="b">top block</p><ul><li><p id="c">nested</p></li></ul><table><tbody><tr><td>cell</td></tr></tbody></table></div></div>';
-    const scroller = document.querySelector('.md-pm-scroll')!;
+    const scroller = required(document.querySelector('.md-pm-scroll'));
     setRect(scroller, rect(100, 700));
-    setRect(document.querySelector('#a')!, rect(50, 80));
-    setRect(document.querySelector('#b')!, rect(130, 160));
-    setRect(document.querySelector('ul')!, rect(130, 300));
-    setRect(document.querySelector('#c')!, rect(134, 160));
-    setRect(document.querySelector('table')!, rect(400, 470));
+    setRect(required(document.querySelector('#a')), rect(50, 80));
+    setRect(required(document.querySelector('#b')), rect(130, 160));
+    setRect(required(document.querySelector('ul')), rect(130, 300));
+    setRect(required(document.querySelector('#c')), rect(134, 160));
+    setRect(required(document.querySelector('table')), rect(400, 470));
     return scroller;
   }
 
@@ -428,8 +429,8 @@ describe('视口顶视觉锚', () => {
 
   it('顶层块不是正文元素时取它里面的第一个正文元素，路径逐层记到 .md-prose 下；销毁重建后按路径与文本找回', () => {
     const scroller = page();
-    setRect(document.querySelector('#b')!, rect(60, 90));
-    const anchor = pmTopAnchorPath(scroller, 24)!;
+    setRect(required(document.querySelector('#b')), rect(60, 90));
+    const anchor = required(pmTopAnchorPath(scroller, 24));
     expect(anchor).toEqual({ path: [2, 0, 0], text: 'nested', y: 34 });
     expect(pmAnchorAtPath(scroller, anchor.path, anchor.text)).toEqual({ text: 'nested', y: 34 });
   });
@@ -441,9 +442,9 @@ describe('视口顶视觉锚', () => {
     expect(pmAnchorAtPath(scroller, [9], 'top block')).toBeNull();
     expect(pmAnchorAtPath(scroller, [1, 0], 'top block')).toBeNull();
     // 探测线以下已经没有块（都滚到了视口上方）
-    setRect(document.querySelector('#a')!, rect(50, 80));
-    setRect(document.querySelector('#b')!, rect(60, 90));
-    document.querySelector('ul')!.remove(); document.querySelector('table')!.remove();
+    setRect(required(document.querySelector('#a')), rect(50, 80));
+    setRect(required(document.querySelector('#b')), rect(60, 90));
+    required(document.querySelector('ul')).remove(); required(document.querySelector('table')).remove();
     expect(pmTopAnchorPath(scroller, 24)).toBeNull();
     scroller.replaceChildren();
     expect(pmTopAnchorPath(scroller, 24)).toBeNull();   // 没有 .md-prose
@@ -454,23 +455,23 @@ describe('视口顶视觉锚', () => {
 describe('停稳跟踪', () => {
   function page() {
     document.body.innerHTML = '<div class="md-pm-scroll"><div class="md-prose"><p id="a">above</p><p id="b">top block</p><div class="md-render-node"><div class="md-render-preview"></div></div><table><tbody><tr><td>cell</td></tr></tbody></table><p id="tail">tail</p></div></div>';
-    const scroller = document.querySelector('.md-pm-scroll')!;
+    const scroller = required(document.querySelector('.md-pm-scroll'));
     const geometry = {
       a: rect(50, 80), b: rect(130, 160), math: rect(200, 300), table: rect(350, 450), tail: rect(2000, 2030),
     };
     setRect(scroller, rect(100, 700));
-    setRect(document.querySelector('#a')!, geometry.a);
-    setRect(document.querySelector('#b')!, geometry.b);
-    setRect(document.querySelector('.md-render-node')!, geometry.math);
-    setRect(document.querySelector('table')!, geometry.table);
-    setRect(document.querySelector('#tail')!, geometry.tail);
+    setRect(required(document.querySelector('#a')), geometry.a);
+    setRect(required(document.querySelector('#b')), geometry.b);
+    setRect(required(document.querySelector('.md-render-node')), geometry.math);
+    setRect(required(document.querySelector('table')), geometry.table);
+    setRect(required(document.querySelector('#tail')), geometry.tail);
     return { scroller, geometry };
   }
 
   it('锚点按几何取：视口顶附近的正文块、此刻在视口内的公式与表格；停稳不动就没有位移', async () => {
     const { scroller } = page(), clock = frameClock();
     const tracking = trackPmSettle(scroller, 24, 100);
-    for (let i = 0; clock.queued; i++) await clock.step();
+    while (clock.queued) await clock.step();
     const track = await tracking;
     expect(track.anchors.map((anchor: { name: string }) => anchor.name)).toEqual(['top', 'math', 'table']);
     expect(track.anchors.every((anchor: { maxDrift: number; lost: boolean }) => anchor.maxDrift === 0 && !anchor.lost)).toBe(true);
@@ -483,9 +484,9 @@ describe('停稳跟踪', () => {
     const { scroller, geometry } = page(), clock = frameClock();
     const tracking = trackPmSettle(scroller, 24, 100);
     await clock.step();                                                    // 第 1 帧：取基线
-    setRect(document.querySelector('table')!, rect(geometry.table.top + 12, geometry.table.bottom + 12));
-    document.querySelector('.md-render-node')!.remove();                  // NodeView 被重建（卸载了被跟踪的那个节点）
-    for (let i = 0; clock.queued; i++) await clock.step();
+    setRect(required(document.querySelector('table')), rect(geometry.table.top + 12, geometry.table.bottom + 12));
+    required(document.querySelector('.md-render-node')).remove();                  // NodeView 被重建（卸载了被跟踪的那个节点）
+    while (clock.queued) await clock.step();
     const track = await tracking;
     expect(track.anchors.find((anchor: { name: string }) => anchor.name === 'table')).toMatchObject({ maxDrift: 12, lost: false });
     expect(track.anchors.find((anchor: { name: string }) => anchor.name === 'math')).toMatchObject({ maxDrift: 0, lost: true });
@@ -494,10 +495,10 @@ describe('停稳跟踪', () => {
 
   it('视口外的公式与表格不会被跟踪——调用方须另行保证覆盖；一个锚点都取不到也算失败', async () => {
     const { scroller, geometry } = page(), clock = frameClock();
-    setRect(document.querySelector('.md-render-node')!, rect(geometry.math.top + 5000, geometry.math.bottom + 5000));
-    setRect(document.querySelector('table')!, rect(geometry.table.top + 5000, geometry.table.bottom + 5000));
+    setRect(required(document.querySelector('.md-render-node')), rect(geometry.math.top + 5000, geometry.math.bottom + 5000));
+    setRect(required(document.querySelector('table')), rect(geometry.table.top + 5000, geometry.table.bottom + 5000));
     const tracking = trackPmSettle(scroller, 24, 100);
-    for (let i = 0; clock.queued; i++) await clock.step();
+    while (clock.queued) await clock.step();
     const track = await tracking;
     expect(track.anchors.map((anchor: { name: string }) => anchor.name)).toEqual(['top']);
     expect(pmSettleFailures(null)).toEqual(['no anchor could be tracked']);
@@ -523,7 +524,7 @@ describe('停稳跟踪', () => {
     Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => top });
     vi.stubGlobal('requestAnimationFrame', (callback: () => void) => { top += 3; callback(); return 1; }); // 每帧都在动
     expect(await waitScrollStable(6)).toMatchObject({ stable: false, frames: 7 });
-    document.querySelector('.md-pm-scroll')!.remove();
+    required(document.querySelector('.md-pm-scroll')).remove();
     expect(await waitScrollStable(6)).toEqual({ stable: false, frames: 0, scrollTop: null });
   });
 });
@@ -583,14 +584,14 @@ describe('门禁源码契约', () => {
   });
 
   it('G02-4 gate-md-navigation 的默认语料带标题（repeated-6001.md 一个标题都没有，无参运行必在首项失败）', () => {
-    const line = gate('gate-md-navigation.mjs').split('\n').find(text => text.startsWith('const corpus ='))!;
+    const line = required(gate('gate-md-navigation.mjs').split('\n').find(text => text.startsWith('const corpus =')));
     expect(line).toContain("'navigation-headings.md'");
     expect(line).not.toContain('repeated-6001.md');
   });
 
   it('G02-6 gate-md-early-input 不再导入已无调用的 clickXY；其余导入都在正文里有调用', () => {
     const source = gate('gate-md-early-input.mjs');
-    const imported = /import \{([^}]*)\} from '\.\/gate-lib\.mjs';/.exec(source)![1]!.split(',').map(name => name.trim());
+    const imported = required(required(/import \{([^}]*)\} from '\.\/gate-lib\.mjs';/.exec(source))[1]).split(',').map(name => name.trim());
     expect(imported).not.toContain('clickXY');
     expect(source).not.toMatch(/\bclickXY\(/);
     const body = source.replace(/^import .*$/gm, ''); // 只看导入以外的正文：导入行本身必然含这些名字
@@ -724,4 +725,20 @@ describe('gate-md-surfaces 的三项量具（2026-11-26）', () => {
     expect(lib).toMatch(/export const INPUT_WATCHDOG = Object\.freeze\(\{ limitMs: 10_000, intervalMs: 1_000 \}\);/);
     expect(lib).toMatch(/export const hostAbortReason = \(\) => hostAbort \? `主机保护已终止门禁应用：\$\{hostAbort\.reason\}`\s*\n\s*: inputWatchdogAbort \? `输入看门狗已终止门禁应用：\$\{inputWatchdogAbort\.reason\}` : null;/);
   });
+});
+
+it('主机检查在启动和首导航后各取一次独立进程树，仍限制整个隔离进程树并持续监控', () => {
+  const lib = gate('gate-lib.mjs');
+  const guard = lib.slice(lib.indexOf('async function enterHostGuard()'), lib.indexOf('export async function waitTargets'));
+  const target = lib.slice(lib.indexOf('export async function waitTargets'), lib.indexOf('const FIRST_BOOT_TAB_TIMEOUT'));
+  const sample = lib.slice(lib.indexOf('async function gateProcessTree'), lib.indexOf('async function gateProcessIds'));
+  expect(guard).toMatch(/await acquireGateLock[\s\S]*minFreeMemoryMB[\s\S]*await gateProcessTree\(true\)/);
+  expect(guard).toMatch(/abortFreeMemoryMB[\s\S]*await gateProcessTree\(\)[\s\S]*maxGateTreeMB[\s\S]*killProcesses\(tree.ids\)/);
+  expect(target).toMatch(/await enterHostGuard\(\)[\s\S]*list.find[\s\S]*await gateProcessTree\(true\)[\s\S]*return page/);
+  expect(sample.match(/run\('powershell'/g)).toHaveLength(1);
+  expect(sample).toContain('ExecutablePath -eq');
+  expect(sample).toContain('$p.ParentProcessId');
+  expect(sample).toContain('GetProcessById($id).PriorityClass');
+  expect(sample).toContain('$p.WorkingSetSize');
+  expect(sample).toContain('if (lowerPriority) throw error');
 });

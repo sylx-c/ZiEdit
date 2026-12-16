@@ -2,12 +2,13 @@
 // 006-r4 审查修复的回归锁（壳层挂载失败与懒加载绑定）：
 // - S02-1：view-router 的 CSV 分支里 xlsxOpen / currentEncoding / csv.mount 的拒绝必须被接住并提示——
 //   修前 mountView 整体 reject，而调用方只 .then 不 .catch：未处理拒绝，视图区空白且没有任何提示。
-// - S02-4：loadRichDocx 回填 RichDocxView 绑定——instanceof 成立、切走时走 destroy()。
+// - S02-4：loadRichDocx 返回真实构造器，实例身份一致、切走时走 destroy()。
 // - S02-5 / S02-6：伴生绑定失败不静默；模块加载失败不被永久缓存。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const csv = vi.hoisted(() => ({ views: [] as Array<Record<string, any>>, failNextMount: null as Error | null }));
-const rich = vi.hoisted(() => ({ views: [] as Array<Record<string, any>> }));
+const csv = vi.hoisted(() => ({ views: [] as Array<{ path: string; host: HTMLElement; destroyed: boolean }>, failNextMount: null as Error | null }));
+const rich = vi.hoisted(() => ({ views: [] as Array<{ path: string; host: HTMLElement; destroyed: boolean }> }));
 
 vi.mock('../src/csv-view/table', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/csv-view/table')>();
@@ -55,7 +56,7 @@ const openInfo = (path: string): OpenedInfo => ({
 const textOpenOk = (path: string): TextOpenResult => ({
   path, len: 10, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', mixed: false, totalLines: 1, indexReady: true,
 });
-const viewarea = () => document.getElementById('viewarea')!;
+const viewarea = () => required(document.getElementById('viewarea'));
 
 /** 等条件成立（假计时器下只让微任务；真实计时器下每轮让出一次事件循环）。 */
 async function until(ready: () => boolean, label = '条件'): Promise<void> {
@@ -96,7 +97,7 @@ describe('S02-1：CSV / XLSX 挂载链上的拒绝被接住', () => {
     // 干净标签的 F5 走哨兵重挂：第二次探测成功后表格就位
     shell.actions.run('file.reload');
     await until(() => csv.views.length > 0, '重载后表格应挂上');
-    expect(csv.views.at(-1)!.path).toBe('C:\\book.xlsx');
+    expect(required(csv.views.at(-1)).path).toBe('C:\\book.xlsx');
     expect(viewarea().children).toHaveLength(1);
   });
 
@@ -123,11 +124,11 @@ describe('S02-1：CSV / XLSX 挂载链上的拒绝被接住', () => {
     await start('C:\\a.csv');
     await until(() => shell.flash.mock.calls.length > 0, '应提示打开失败');
     expect(shell.flash).toHaveBeenCalledWith(tf('err.openFail', 'csv_records failed'));
-    expect(csv.views.at(-1)!.destroyed).toBe(true);
+    expect(required(csv.views.at(-1)).destroyed).toBe(true);
     expect(viewarea().children).toHaveLength(0);
     csv.failNextMount = null;
     shell.actions.run('file.reload');
-    await until(() => csv.views.length > 1 && !csv.views.at(-1)!.destroyed, '重载后表格应重新挂上');
+    await until(() => csv.views.length > 1 && !required(csv.views.at(-1)).destroyed, '重载后表格应重新挂上');
     expect(viewarea().children).toHaveLength(1);
   });
 });
@@ -140,12 +141,12 @@ describe('xlsx 公式开关的原地重挂', () => {
     await start('C:\\book.xlsx');
     await until(() => csv.views.length > 0, '表格应挂上');
     expect(viewarea().children).toHaveLength(1);
-    const first = csv.views.at(-1)!;
+    const first = required(csv.views.at(-1));
     shell.actions.run('tbxlsx.formula');
     await until(() => csv.views.length > 1, '切换公式口径后应重挂');
     expect(first.destroyed).toBe(true);
     expect(viewarea().children).toHaveLength(1);
-    const second = csv.views.at(-1)!;
+    const second = required(csv.views.at(-1));
     shell.actions.run('tbxlsx.formula');
     await until(() => csv.views.length > 2, '切回显示值后应再次重挂');
     expect(second.destroyed).toBe(true);
@@ -153,14 +154,15 @@ describe('xlsx 公式开关的原地重挂', () => {
   });
 });
 
-describe('S02-4：docx 富预览的视图绑定', () => {  it('加载后 vm.RichDocxView 是真实类：视图实例 instanceof 成立，切走时走 destroy()', async () => {
+describe('S02-4：docx 富预览的视图绑定', () => {  it('加载后返回真实构造器，挂载实例与模块一致，切走时走 destroy()', async () => {
     await start('C:\\doc.docx');
     await until(() => rich.views.length > 0, '富预览应挂上');
     const vm = await import('../src/shell/view-modules');
     const mod = await import('../src/docx-rich/view');
-    expect(vm.viewModules.RichDocxView).toBe(mod.RichDocxView);
-    const view = rich.views.at(-1)!;
-    expect(view).toBeInstanceOf(vm.viewModules.RichDocxView);
+    const loaded = await vm.loadRichDocx();
+    expect(loaded.RichDocxView).toBe(mod.RichDocxView);
+    const view = required(rich.views.at(-1));
+    expect(view).toBeInstanceOf(loaded.RichDocxView);
     shell.cli(['C:\\b.txt']);
     await until(() => view.destroyed, '切走时应调用 destroy()');
     expect(view.host.isConnected).toBe(false);
@@ -205,10 +207,10 @@ describe('S02-5 / S02-6：懒加载绑定的失败处理', () => {
     ['loadTextView', '../src/text-view/view',
       { TextView: class TextView {} },
       // 与替身导出的构造器比较身份：`typeof === 'function'` 连「漏回填、留占位」都放不过
-      (fresh: typeof import('../src/shell/view-modules'), mod: { TextView: unknown }) => fresh.viewModules.TextView === mod.TextView],
+      async (fresh: typeof import('../src/shell/view-modules'), mod: { TextView: unknown }) => (await fresh.loadTextView()).TextView === mod.TextView],
     ['loadImage', '../src/image-view/view',
       { ImageView: class ImageView {} },
-      (fresh: typeof import('../src/shell/view-modules'), mod: { ImageView: unknown }) => fresh.viewModules.ImageView === mod.ImageView],
+      async (fresh: typeof import('../src/shell/view-modules'), mod: { ImageView: unknown }) => (await fresh.loadImage()).ImageView === mod.ImageView],
   ] as const)('S02-6：%s 加载失败不缓存——下一次使用重试', async (loader, path, exports, bound) => {
     vi.doMock(path, () => { throw new Error('chunk load failed'); });
     vi.resetModules();
@@ -219,7 +221,7 @@ describe('S02-5 / S02-6：懒加载绑定的失败处理', () => {
       vi.doMock(path, () => exports);
       // 修前：缓存的仍是那份 rejected Promise，第二次照旧失败、绑定永不回填，直到重启
       await fresh[loader]();
-      expect(bound(fresh, exports as never)).toBe(true);
+      expect(await bound(fresh, exports as never)).toBe(true);
     } finally {
       vi.doUnmock(path);
     }

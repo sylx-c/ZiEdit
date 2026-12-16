@@ -4,7 +4,7 @@
 // 补解析以 ~100ms 长帧形式落在主线程（与 IR 滚动的长任务同源）。
 // 预热经应用渲染队列，用 ≤8ms 预算推进全文；单次解析 advance 仍可能不可抢占。
 // 只使用公开 API（ensureSyntaxTree/forceParsing）；isInputPending 时让出。
-import { EditorView } from '@codemirror/view';
+import type { EditorView } from '@codemirror/view';
 import { ensureSyntaxTree, forceParsing, language, syntaxTreeAvailable } from '@codemirror/language';
 import { requestIrFrame, cancelIrFrame, remainingRenderBudget } from './render-queue';
 import { hasPendingInput } from './input-pending';

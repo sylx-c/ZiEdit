@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
+import { required } from '../../../tests/required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DOMParser, DOMSerializer } from 'prosemirror-model';
 
 import { TextSelection } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import type { EditorView } from 'prosemirror-view';
 import { MarkdownKernel } from './kernel';
 import { parseMarkdown, parseMarkdownSafely } from './markdown-parser';
 import { serializeMarkdown } from './markdown-writer';
@@ -14,7 +15,7 @@ Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => new DOMRect() as DOMRect;
 
 const revealed: MarkdownKernel[] = [];
-afterEach(() => { revealed.splice(0).forEach(kernel => kernel.destroy()); document.body.replaceChildren(); });
+afterEach(() => { revealed.splice(0).forEach(kernel => { kernel.destroy(); }); document.body.replaceChildren(); });
 
 const mixed = [
   '---\nname: 示例  \n...',
@@ -80,7 +81,7 @@ describe('Markdown conversion', () => {
     const tree = parseMarkdown(mixed).toJSON();
     for (const eol of ['\r\n', '\r', '\n']) expect(parseMarkdown(mixed.replace(/\n/g, eol)).toJSON()).toEqual(tree);
     let i = 0;
-    expect(parseMarkdown(mixed.replace(/\n/g, () => ['\n', '\r', '\r\n'][i++ % 3]!)).toJSON()).toEqual(tree);
+    expect(parseMarkdown(mixed.replace(/\n/g, () => ['\n', '\r', '\r\n'][i++ % 3])).toJSON()).toEqual(tree);
   });
 
   it('preserves raw regions after an edit and caches the resulting serialization', () => {
@@ -103,12 +104,12 @@ describe('Markdown conversion', () => {
     const persist = vi.fn();
     const source = '| a |\n| --- |';
     const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc: parseMarkdown(source), write });
-    const cell = kernel.state.doc.firstChild!.firstChild!.firstChild!;
+    const cell = required(required(required(kernel.state.doc.firstChild).firstChild).firstChild);
     kernel.dispatch(kernel.state.tr.setNodeMarkup(2, null, { ...cell.attrs, colspan: 2 }));
     expect(() => persist(kernel.captureSave().text)).toThrow(/without spans/);
     expect(persist).not.toHaveBeenCalled();
     expect(kernel.dirty).toBe(true);
-    expect(kernel.state.doc.firstChild!.firstChild!.firstChild!.attrs.colspan).toBe(2);
+    expect(required(required(required(kernel.state.doc.firstChild).firstChild).firstChild).attrs.colspan).toBe(2);
   });
 
   it('keeps unclosed blocks and unknown inline HTML opaque', () => {
@@ -168,8 +169,8 @@ describe('Markdown conversion', () => {
     const serializers = DOMSerializer.fromSchema(schema);
     const link = schema.marks.link.create({ href: 'https://example.invalid/' });
     const image = schema.nodes.image.create({ src: 'https://example.invalid/pic.png', alt: '<alt>' });
-    expect(serializers.marks.link!(link, true)).toEqual(['a', { 'data-md-link': '', title: null }, 0]);
-    expect(serializers.nodes.image!(image)).toEqual(['span', { 'data-image-placeholder': '', role: 'img', 'aria-label': '<alt>' }, '<alt>']);
+    expect(serializers.marks.link(link, true)).toEqual(['a', { 'data-md-link': '', title: null }, 0]);
+    expect(serializers.nodes.image(image)).toEqual(['span', { 'data-image-placeholder': '', role: 'img', 'aria-label': '<alt>' }, '<alt>']);
     const unknown = 'Inline <a href="javascript:noop" onclick="noop">**opaque**</a> end.';
     expect(rawParts(parseMarkdown(unknown))).toEqual(['<a href="javascript:noop" onclick="noop">**opaque**</a>']);
   });
@@ -179,7 +180,7 @@ describe('Markdown conversion', () => {
     host.innerHTML = '<p><span data-md-color="red;position:fixed;inset:0">x</span> <span data-md-color="#FF0000">y</span></p>'
       + '<ol start="abc"><li>a</li></ol><ol start="4"><li>b</li></ol>';
     const doc = DOMParser.fromSchema(markdownSchema).parse(host);
-    const paragraph = doc.firstChild!;
+    const paragraph = required(doc.firstChild);
     expect(paragraph.child(0).marks.map(m => m.type.name)).toEqual([]);
     expect(paragraph.child(1).marks.find(m => m.type.name === 'text_color')?.attrs.color).toBe('#ff0000');
     expect(doc.child(1).attrs.order).toBe(1);
@@ -201,10 +202,10 @@ describe('就地展开编辑后的往返保真（行内语法按光标展开）'
       return inside;
     };
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, firstMarked(view.state))));
-    const active = inlineRevealKey.getState(view.state)!.active!;
+    const active = required(required(inlineRevealKey.getState(view.state)).active);
     const open = syntaxEdges(active.originalMarkdown).open;
     view.dispatch(view.state.tr.insertText('新', active.from + open, active.from + open + 1));
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.doc.firstChild!.content.size)));
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, required(view.state.doc.firstChild).content.size)));
     const text = kernel.getMarkdown(); // 保存路径：收起 + 序列化（含末尾换行）
     return { text, reparsed: parseMarkdown(text), view, firstMarked };
   }
@@ -213,7 +214,7 @@ describe('就地展开编辑后的往返保真（行内语法按光标展开）'
   function marked(doc: ReturnType<typeof parseMarkdown>): Array<[string[], string]> {
     const out: Array<[string[], string]> = [];
     doc.descendants(node => {
-      if (node.isText && node.marks.length) out.push([node.marks.map(mark => mark.type.name), node.text!]);
+      if (node.isText && node.marks.length) out.push([node.marks.map(mark => mark.type.name), required(node.text)]);
       return true;
     });
     return out;
@@ -233,7 +234,7 @@ describe('就地展开编辑后的往返保真（行内语法按光标展开）'
     const { text, reparsed } = editRevealed(`前 ${markdown} 后\n`);
     expect(text).toBe(`前 ${written} 后\n`);
     expect(marked(reparsed)).toEqual([[marks, inner]]);
-    const link = reparsed.firstChild!.firstChild!.marks.find(mark => mark.type.name === 'link');
+    const link = required(required(reparsed.firstChild).firstChild).marks.find(mark => mark.type.name === 'link');
     if (link) expect(link.attrs).toEqual({ href: 'https://example.com', title: '标题' });
     expect(`${serializeMarkdown(reparsed)}\n`).toBe(text); // 再保存一次（写入器不输出末尾换行，保存层按原文件特征补）
   });
@@ -244,10 +245,10 @@ describe('就地展开编辑后的往返保真（行内语法按光标展开）'
     expect(marked(reparsed)).toEqual([[['strong'], '新点']]);
     // 重新展开并把结尾定界符删掉
     view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, firstMarked(view.state))));
-    const active = inlineRevealKey.getState(view.state)!.active!;
+    const active = required(required(inlineRevealKey.getState(view.state)).active);
     view.dispatch(view.state.tr.delete(active.to - 1, active.to));
-    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, view.state.doc.firstChild!.content.size)));
-    const unclosed = revealed[revealed.length - 1]!.getMarkdown();
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, required(view.state.doc.firstChild).content.size)));
+    const unclosed = revealed[revealed.length - 1].getMarkdown();
     expect(unclosed).toBe('前 \\*\\*新点\\* 后\n');
     expect(marked(parseMarkdown(unclosed))).toEqual([]);
     expect(parseMarkdown(unclosed).textContent).toBe('前 **新点* 后');

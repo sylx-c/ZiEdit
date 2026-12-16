@@ -6,7 +6,7 @@ vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({ TextLayer: class {
   textDivs = [document.createElement('span')];
   textContentItemsStr = ['正文'];
   constructor(private options: { container: HTMLElement; viewport: { rotation: number } }) {
-    this.textDivs[0]!.textContent = '正文';
+    this.textDivs[0].textContent = '正文';
     options.container.dataset.rotation = String(options.viewport.rotation);
   }
   render() { return api.render(this.options); }
@@ -18,7 +18,7 @@ import { PdfTextLayer } from '../src/pdf-view/text-layer';
 const page = { streamTextContent: vi.fn(() => new ReadableStream()) } as never;
 const views: PdfTextLayer[] = [];
 beforeEach(() => { api.render.mockClear(); api.render.mockResolvedValue(undefined); api.update.mockClear(); api.cancel.mockClear(); });
-afterEach(() => { views.splice(0).forEach(view => view.cancel()); document.body.replaceChildren(); });
+afterEach(() => { views.splice(0).forEach(view => { view.cancel(); }); document.body.replaceChildren(); });
 function viewport(scale: number, rotation = 0) {
   return { width: 100 * scale, height: 200 * scale, scale, rotation, userUnit: 1 } as never;
 }

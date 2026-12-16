@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { invokedDirectly } from './invoked-directly.mjs';
+import { verifyGenerator } from './asset-generator-history.mjs';
 
 // Offline by default. --write regenerates only reviewed Emoji derivatives, not policy.
 // --fetch-check additionally compares each immutable upstream URL byte for byte.
@@ -71,7 +72,7 @@ export function derive(policy, upstream, unicodeRows) {
   for (const tuple of policy.entries) {
     assert(Array.isArray(tuple) && tuple.length >= 3 && tuple.length <= 4, 'Invalid alias policy tuple');
     const [alias, source, aliasOf, presentation] = tuple;
-    assert(typeof alias === 'string' && /^[A-Za-z0-9_+\-]+$/.test(alias), `Invalid alias: ${alias}`);
+    assert(typeof alias === 'string' && /^[A-Za-z0-9_+-]+$/.test(alias), `Invalid alias: ${alias}`);
     assert(!Object.hasOwn(table, alias), `Duplicate runtime alias: ${alias}`);
     const candidates = upstream.filter(row => row.source === source && row.alias === aliasOf);
     assert.equal(candidates.length, 1, `Missing/ambiguous upstream aliasOf: ${alias} -> ${source}:${aliasOf}`);
@@ -178,20 +179,25 @@ async function main() {
   assert.equal(read(runtimePath).toString('utf8'), runtime, 'Emoji map differs from reviewed sources; inspect policy, then explicitly regenerate with --write');
   assert.deepEqual(read(directory + 'unicode-emojis.json'), read(runtimePath), 'Readable distributed Emoji map is stale');
   assert.deepEqual(read(directory + 'NOTICE.md'), read(noticePath), 'Readable distributed Emoji notice is stale');
+  const manifestPath = directory + 'manifest.json';
+  const generator = args.has('--write') ? record(scriptPath)
+    : verifyGenerator(scriptPath, read(scriptPath), json(manifestPath).generator);
   const manifest = {
     schema: 1, scope: 'Emoji shortcode data only; not an audit of fonts, icons, website, or other dependencies.',
     licenses: { gemoji: 'MIT', iamcal: 'MIT', unicode17: 'Unicode-3.0' },
     versions: { gemoji: gemojiCommit, iamcal: iamcalCommit, unicode17: '17.0.0', unicodeRepository: unicodeCommit },
     sources: sources.map(([id, file, url]) => ({ id, url, ...record(directory + file) })),
-    policy: record(directory + 'alias-policy.json'), generator: record(scriptPath),
+    policy: record(directory + 'alias-policy.json'), generator,
     runtime: record(runtimePath), distributedRuntime: record(directory + 'unicode-emojis.json'),
     notices: [record(noticePath), record(directory + 'NOTICE.md')],
     baseline: policy.baseline, changes: policy.changes,
-    summary: entries.reduce((counts, entry) => ({ ...counts, [entry.status]: (counts[entry.status] ?? 0) + 1 }), {}),
+    summary: entries.reduce((counts, entry) => {
+      counts[entry.status] = (counts[entry.status] ?? 0) + 1;
+      return counts;
+    }, {}),
     entries,
   };
   const manifestText = stringify(manifest);
-  const manifestPath = directory + 'manifest.json';
   if (args.has('--write')) fs.writeFileSync(path.join(root, manifestPath), manifestText);
   assert.equal(read(manifestPath).toString('utf8'), manifestText, 'Emoji evidence manifest differs; audit changes before explicitly running --write');
   if (args.has('--distribution')) {

@@ -1,12 +1,18 @@
 /** 当前视图能力：菜单/工具栏/快捷键的启用与执行共用的轻量判决。
  *  这里只识别结构能力，不包含具体实例；app.ts 的动作执行仍持有具体视图。 */
-export type ViewKind = 'text' | 'edit' | 'ir' | 'preview' | 'csv' | 'compare' | 'image' | 'pdf' | 'rich' | 'slides' | 'prose' | 'none';
+export type ViewKind = 'text' | 'edit' | 'ir' | 'preview' | 'csv' | 'compare' | 'image' | 'pdf' | 'rich' | 'slides' | 'prose' | 'none' | 'markdown' | 'conflict-compare' | 'rich-docx';
 export type ViewCapability = 'edit' | 'sourceEdit' | 'find' | 'replace' | 'goto' | 'minimap' | 'save' | 'format';
+
+// 视图键只有末尾的路由和模式是固定字段，路径本身也可以包含 #。
+export function viewPath(key: string): string {
+  return key.replace(/#[^#]*#[^#]*$/, '');
+}
 
 const COMMON: Readonly<Record<ViewCapability, boolean>> = {
   edit: false, sourceEdit: false, find: false, replace: false, goto: false, minimap: false, save: false, format: false,
 };
 const BY_KIND: Readonly<Record<ViewKind, Readonly<Record<ViewCapability, boolean>>>> = {
+  markdown: { ...COMMON, find: true, goto: true }, 'conflict-compare': { ...COMMON, find: true }, 'rich-docx': { ...COMMON, minimap: true },
   text: { ...COMMON, find: true, goto: true, minimap: true },
   edit: { ...COMMON, edit: true, sourceEdit: true, find: true, replace: true, goto: true, minimap: true, save: true },
   ir: { ...COMMON, edit: true, find: true, replace: true, goto: true, minimap: true, save: true, format: true },
@@ -60,6 +66,10 @@ export interface ViewToggleProvider {
 }
 
 export interface WorkbenchViewProviders {
+  source?: import('../text-view/edit').EditView;
+  streamText?: import('../text-view/view').TextView;
+  table?: import('../csv-view/table').CsvView;
+  paper?: Pick<import('../docx-rich/view').RichDocxView, 'setPaper'>;
   /** 工具栏中段。每次读取现算，动作与状态始终读同一份描述；缺省即无中段。 */
   context?: () => ViewContextItem[];
   edit?: ViewEditProvider;
@@ -72,6 +82,7 @@ export interface WorkbenchViewProviders {
 }
 
 export interface WorkbenchViewContract<T extends object = object> {
+  readonly kind: ViewKind;
   /** 视图键：路径#路由#形态，与壳层的渲染键同源。 */
   readonly tabKey: string;
   readonly instance: T;
@@ -80,6 +91,38 @@ export interface WorkbenchViewContract<T extends object = object> {
   readonly phase: ViewPhase;
   readonly released: boolean;
   readonly providers: WorkbenchViewProviders;
+}
+
+// 视图切换时旧实例可能已暂存，按实例读取登记的能力，避免误用新标签的活动描述。
+const entries = new WeakMap<object, WorkbenchViewContract>();
+
+export function trackView(entry: WorkbenchViewContract): void {
+  entries.set(entry.instance, entry);
+}
+
+function registered(view: object | null | undefined): WorkbenchViewContract | undefined {
+  const entry = view && entries.get(view);
+  return entry && !entry.released ? entry : undefined;
+}
+
+export function isSourceView(view: object | null | undefined): view is import('../text-view/edit').EditView {
+  return !!view && registered(view)?.providers.source === view;
+}
+
+export function isStreamView(view: object | null | undefined): view is import('../text-view/view').TextView {
+  return !!view && registered(view)?.providers.streamText === view;
+}
+
+export function isTableView(view: object | null | undefined): view is import('../csv-view/table').CsvView {
+  return !!view && registered(view)?.providers.table === view;
+}
+
+export function isProseView(view: object | null | undefined): view is import('../prose-view/view').ProseView {
+  return registered(view)?.kind === 'prose';
+}
+
+export function paperOf(view: object | null | undefined) {
+  return registered(view)?.providers.paper;
 }
 
 export type ProviderState = { enabled: boolean; reasonKey?: string };

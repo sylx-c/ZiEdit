@@ -3,10 +3,11 @@
 // 静态 <pre>（见 code.ts），不加载 CodeMirror——两套编辑内核按需互斥加载（ac-perf3 契约）。
 // 本模块只负责 CM 的创建与事件翻译；持久内容权威始终是外层 PM 的 code_block 节点。
 // 这里没有 CM 历史、查找、保存：撤销/保存/查找由外层 PM 统一承担。
+import { hasOwnKey } from '../../../common/has-own-key';
 import { defaultKeymap, indentWithTab, insertNewlineAndIndent } from '@codemirror/commands';
 import { syntaxHighlighting } from '@codemirror/language';
 import { classHighlighter } from '@lezer/highlight';
-import { ChangeSet, Compartment, EditorState as CodeMirrorState, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { type ChangeSet, Compartment, EditorState as CodeMirrorState, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, drawSelection, EditorView, keymap, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { compositionGuard, isComposing } from '../../../common/composition';
 import { workerCodeTokens, WORKER_HIGHLIGHT_MAX_CHARS } from '../../code-worker-client';
@@ -82,7 +83,7 @@ export const CODE_LANGUAGE_LOADERS: Record<string, () => Promise<Extension[]>> =
 /** 按语言名取 CM 扩展；同一语言的包只加载一次（缓存）；未知/纯文本语言返回空。 */
 export function codeLanguageExtensions(language: string): Promise<Extension[]> {
   // 自有属性才算已登记的加载器：语言名撞上 Object 原型属性（constructor…）时不能把继承来的函数当加载器调用
-  const loader = Object.prototype.hasOwnProperty.call(CODE_LANGUAGE_LOADERS, language) ? CODE_LANGUAGE_LOADERS[language] : undefined;
+  const loader = hasOwnKey(CODE_LANGUAGE_LOADERS, language) ? CODE_LANGUAGE_LOADERS[language] : undefined;
   if (!loader) return Promise.resolve([]);
   const cached = languageCache.get(language);
   if (cached) return Promise.resolve(cached);
@@ -121,16 +122,19 @@ export function workerLanguageExtensions(language: string): Extension {
     decorations,
     EditorView.decorations.from(decorations),
     ViewPlugin.fromClass(class {
-      private alive = true;
+      private pending?: AbortController;
       constructor(view: EditorView) { this.request(view); }
       update(update: ViewUpdate) { if (update.docChanged) this.request(update.view); }
-      destroy() { this.alive = false; }
+      destroy() { this.pending?.abort(); }
       private request(view: EditorView): void {
+        this.pending?.abort();
         const doc = view.state.doc; // 身份比较：文档未变才落装饰
-        const source = doc.toString();
-        if (source.length > WORKER_HIGHLIGHT_MAX_CHARS) return;
-        void workerCodeTokens(language, source).then(tokens => {
-          if (!this.alive || view.state.doc !== doc) return;
+        if (doc.length > WORKER_HIGHLIGHT_MAX_CHARS) return;
+        const request = new AbortController();
+        this.pending = request;
+        void workerCodeTokens(language, doc.toString(), { priority: 'editor', signal: request.signal }).then(tokens => {
+          if (request.signal.aborted || view.state.doc !== doc) return;
+          this.pending = undefined;
           view.dispatch({ effects: setTokens.of(tokens) });
         });
       }
@@ -167,7 +171,7 @@ export function mountCodeEditor(host: HTMLElement, code: string, hooks: CodeEdit
     if (line && main.head !== (direction < 0 ? line.from : line.to)) return false;
     return direction < 0 ? (line?.from ?? main.from) <= 0 : (line?.to ?? main.to) >= cm.state.doc.length;
   };
-  const escape = (unit: 'line' | 'char', direction: -1 | 1): boolean => atBoundary(unit, direction) && hooks.onEscape(direction);
+  const escapeAtBoundary = (unit: 'line' | 'char', direction: -1 | 1): boolean => atBoundary(unit, direction) && hooks.onEscape(direction);
   /** 空代码块、空选区、非组字期按 Backspace：交给宿主删掉整个空块；其余情况放行给默认的删除。 */
   const emptyBackspace = (): boolean => !isComposing(cm) && cm.state.doc.length === 0 && cm.state.selection.main.empty && hooks.onEmptyBackspace();
   /** 整块选中时的 Backspace / Delete：先于 CM 默认删除交给宿主删整块——CM 若先吃掉按键，只会删光内容并吞掉事件，外层再也删不了块。 */
@@ -197,10 +201,10 @@ export function mountCodeEditor(host: HTMLElement, code: string, hooks: CodeEdit
       keymap.of([
         // 代码块内 Enter 永远是代码内换行：排在最前，任何语言包都不能把它改成别的（空行照留、不自动跳出）
         { key: 'Enter', run: insertNewlineAndIndent },
-        { key: 'ArrowUp', run: () => escape('line', -1) },
-        { key: 'ArrowLeft', run: () => escape('char', -1) },
-        { key: 'ArrowDown', run: () => escape('line', 1) },
-        { key: 'ArrowRight', run: () => escape('char', 1) },
+        { key: 'ArrowUp', run: () => escapeAtBoundary('line', -1) },
+        { key: 'ArrowLeft', run: () => escapeAtBoundary('char', -1) },
+        { key: 'ArrowDown', run: () => escapeAtBoundary('line', 1) },
+        { key: 'ArrowRight', run: () => escapeAtBoundary('char', 1) },
         { key: 'Mod-Enter', run: () => hooks.onExit() },
         { key: 'Backspace', run: selectedDelete },
         { key: 'Delete', run: selectedDelete },

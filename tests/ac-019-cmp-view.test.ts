@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/common/ipc', () => ({
@@ -22,19 +24,19 @@ import { CompareView, panePixelWidth } from '../src/compare-view/view';
 import { ROW_H, ROW_PAGE, cmpFontPx } from '../src/compare-view/layout';
 import { createActionRegistry, type ActionRegistryCtx } from '../src/shell/action-registry';
 import { compareDetail, compareOpen, docxRevisionReport, fileStat, xlsxDiff } from '../src/common/ipc';
-import appCss from '../src/styles.css?raw';
+const appCss = readGlobalStyles();
 import { errorText, t } from '../src/common/i18n';
 
 /** 底部双横滚条某侧哑元的当前宽度（px） */
 const dummyWidth = (side: 'a' | 'b'): number =>
-  Number.parseFloat(host.querySelector<HTMLElement>(`.cmp-hscroll.${side} .cmp-hscroll-dummy`)!.style.width);
+  Number.parseFloat(required(host.querySelector<HTMLElement>(`.cmp-hscroll.${side} .cmp-hscroll-dummy`)).style.width);
 /** 应用样式表（真实 styles.css）的顶层样式规则：按选择器文本取声明。 */
 function appStyleRules(): CSSStyleRule[] {
   const style = document.createElement('style');
   style.textContent = appCss;
   document.head.append(style);
   try {
-    return [...style.sheet!.cssRules].filter((rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE);
+    return [...required(style.sheet).cssRules].filter((rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE);
   } finally {
     style.remove();
   }
@@ -51,6 +53,7 @@ function anything(): object {
   });
 }
 /** 用壳层真实动作注册表驱动对比布局，验证动作自己把偏好交给视图保存。 */
+const stopPolling: Array<() => void> = [];
 function compareRegistry(view: CompareView) {
   const tab = { path: 'compare://a|b', route: 'text', language: null };
   const given: Record<string, unknown> = {
@@ -68,8 +71,12 @@ function compareRegistry(view: CompareView) {
     modeOf: () => 'edit', refreshViewCommands: vi.fn(),
     cmpView: view, store: { tabs: [], active: () => tab },
   };
-  const ctx = new Proxy(given, { get: (target, key) => (key in target ? target[key as string] : anything()) }) as unknown as ActionRegistryCtx;
-  return createActionRegistry(ctx).reg;
+  const ctx = new Proxy({
+    ...given, state: given, chrome: given, docs: { store: { sizes: given.fileSizes, deleted: new Set<string>() } },
+  } as Record<string, unknown>, { get: (target, key) => (key in target ? target[key as string] : anything()) }) as unknown as ActionRegistryCtx;
+  const actions = createActionRegistry(ctx);
+  stopPolling.push(actions.disposeExternalPoll);
+  return actions.reg;
 }
 
 let host: HTMLElement;
@@ -78,7 +85,10 @@ beforeEach(() => {
   host = document.createElement('div');
   document.body.append(host);
 });
-afterEach(() => host.remove());
+afterEach(() => {
+  for (const stop of stopPolling.splice(0)) stop();
+  host.remove();
+});
 
 async function mount(onJump = vi.fn()): Promise<CompareView> {
   vi.mocked(compareOpen).mockResolvedValue({
@@ -94,7 +104,7 @@ async function mount(onJump = vi.fn()): Promise<CompareView> {
   } as never);
   const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn(), onJump });
   await tick();
-  const scroller = host.querySelector<HTMLElement>('.cmp-scroller')!;
+  const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
   Object.defineProperty(scroller, 'clientHeight', { value: 4000, configurable: true });
   view.setFontSize(13);
   await tick();
@@ -105,15 +115,15 @@ describe('对比视图行为', () => {
   it('单击行号跳转，单击文本不跳转，右键菜单有两项', async () => {
     const onJump = vi.fn();
     await mount(onJump);
-    const line = host.querySelector<HTMLElement>('.cmp-ln.cmp-jump')!;
+    const line = required(host.querySelector<HTMLElement>('.cmp-ln.cmp-jump'));
     line.click();
     expect(onJump).toHaveBeenCalledWith('C:/a.txt', 1);
-    const text = host.querySelector<HTMLElement>('.cmp-tx')!;
+    const text = required(host.querySelector<HTMLElement>('.cmp-tx'));
     text.click();
     expect(onJump).toHaveBeenCalledTimes(1);
     text.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
     // 右键菜单走应用统一的上下文菜单（与其余右键同一主题、键盘导航和定位）
-    const menu = document.querySelector<HTMLElement>('.ctx-menu')!;
+    const menu = required(document.querySelector<HTMLElement>('.ctx-menu'));
     expect(menu, '右键应弹出上下文菜单').toBeTruthy();
     expect([...menu.querySelectorAll('.ctx-label')].map(b => b.textContent)).toEqual([t('cmp.jumpLine'), t('cmp.copyLine')]);
     expect(document.querySelector('.cmp-row-menu')).toBeNull();
@@ -124,10 +134,10 @@ describe('对比视图行为', () => {
     const view = await mount(onJump);
     view.setLayout('unified');
     await tick();
-    const line = host.querySelector<HTMLElement>('.cmp-unified .cmp-ln.cmp-jump')!;
+    const line = required(host.querySelector<HTMLElement>('.cmp-unified .cmp-ln.cmp-jump'));
     line.click();
     expect(onJump).toHaveBeenCalledWith('C:/a.txt', 1);
-    const text = host.querySelector<HTMLElement>('.cmp-unified .cmp-tx')!;
+    const text = required(host.querySelector<HTMLElement>('.cmp-unified .cmp-tx'));
     text.click();
     expect(onJump).toHaveBeenCalledTimes(1);
     text.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
@@ -194,7 +204,7 @@ describe('对比视图行为', () => {
     ] as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
     await tick();
-    const scroller = host.querySelector<HTMLElement>('.cmp-scroller')!;
+    const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
     const proto = HTMLElement.prototype;
     const priorHeight = Object.getOwnPropertyDescriptor(proto, 'offsetHeight');
@@ -262,7 +272,7 @@ describe('对比视图行为', () => {
     ] as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
     await tick();
-    const scroller = host.querySelector<HTMLElement>('.cmp-scroller')!;
+    const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
     const proto = HTMLElement.prototype;
     const prior = Object.getOwnPropertyDescriptor(proto, 'scrollHeight');
@@ -293,7 +303,7 @@ describe('对比视图行为', () => {
     ] as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
     await tick();
-    const scroller = host.querySelector<HTMLElement>('.cmp-scroller')!;
+    const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
     const proto = HTMLElement.prototype;
     const priorHeight = Object.getOwnPropertyDescriptor(proto, 'scrollHeight');
@@ -341,13 +351,13 @@ describe('对比视图行为', () => {
     expect(host.classList.contains('cmp-nowrap')).toBe(true);
     expect(host.classList.contains('cmp-hs-on')).toBe(true);
     // 正文网格不设整幅内容宽：块级自适应宽度 = 滚动区可视宽（占宽的原生纵向滚动条已扣除）
-    expect(host.querySelector<HTMLElement>('.cmp-sizer')!.style.width).toBe('');
+    expect(required(host.querySelector<HTMLElement>('.cmp-sizer')).style.width).toBe('');
     // 内容宽只写进 A/B 两条哑元：长行经底部双横滚条滚出，不被省略号截断
     expect(dummyWidth('a')).toBe(panePixelWidth(20_000));
     expect(dummyWidth('b')).toBe(panePixelWidth(8000));
     // 统一视图仍是整幅内容宽画布（两栏同宽，取两侧最大行宽的同一个值）
     view.setLayout('unified');
-    expect(Number.parseFloat(host.querySelector<HTMLElement>('.cmp-sizer')!.style.width))
+    expect(Number.parseFloat(required(host.querySelector<HTMLElement>('.cmp-sizer')).style.width))
       .toBe(48 + panePixelWidth(20_000) + 30 + 48 + panePixelWidth(20_000));
     view.destroy();
   });
@@ -430,7 +440,7 @@ describe('输入文件改写后的「重新加载」与开关读数', () => {
     vi.mocked(fileStat).mockResolvedValue({ modifiedMs: 5, len: 9 } as never);
     await vi.advanceTimersByTimeAsync(2100);
     expect(reloadButton(), '输入变化后应出现「重新加载」').toBeTruthy();
-    reloadButton()!.click();
+    required(reloadButton()).click();
     expect(onReload).toHaveBeenCalledTimes(1);
     expect(host.querySelector('.cmp-scroller'), '宿主接管重载：旧实例由宿主经路由拆除，视图自己不动').not.toBeNull();
     expect(view.isWrapOn()).toBe(false);
@@ -441,7 +451,7 @@ describe('输入文件改写后的「重新加载」与开关读数', () => {
     const view = await mountTimed();
     vi.mocked(fileStat).mockResolvedValue({ modifiedMs: 5, len: 9 } as never);
     await vi.advanceTimersByTimeAsync(2100);
-    reloadButton()!.click();
+    required(reloadButton()).click();
     await vi.advanceTimersByTimeAsync(60);
     expect(host.querySelector('.cmp-scroller'), '新实例应重新铺出滚动区').not.toBeNull();
     expect(view.isWrapOn()).toBe(false);
@@ -509,7 +519,7 @@ describe('大块按页渲染', () => {
       encMarksA: [], encMarksB: [], degraded: true, revisions: false,
     } as never);
     const view = new CompareView(host, 'C:/big.log', 'C:/small.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    const scroller = host.querySelector<HTMLElement>('.cmp-scroller')!;
+    const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 800, configurable: true });
     await tick();
     expect(host.querySelector('.cmp-row'), '布局应完成初始化而不抛异常').toBeTruthy();
@@ -519,10 +529,10 @@ describe('大块按页渲染', () => {
     // 正文网格不设整幅内容宽
     expect(dummyWidth('a')).toBe(panePixelWidth(5000));
     expect(dummyWidth('b')).toBe(panePixelWidth(8));
-    expect(host.querySelector<HTMLElement>('.cmp-sizer')!.style.width).toBe('');
+    expect(required(host.querySelector<HTMLElement>('.cmp-sizer')).style.width).toBe('');
     // 统一非折行：单栏画布取两侧最大行宽的同一个值（aw 最大 5000）
     view.setLayout('unified');
-    expect(Number.parseFloat(host.querySelector<HTMLElement>('.cmp-sizer')!.style.width))
+    expect(Number.parseFloat(required(host.querySelector<HTMLElement>('.cmp-sizer')).style.width))
       .toBe(48 + panePixelWidth(5000) + 30 + 48 + panePixelWidth(5000));
     view.destroy();
   });
@@ -537,12 +547,12 @@ describe('大块按页渲染', () => {
       encMarksA: [], encMarksB: [], degraded: true, revisions: false,
     } as never);
     const view = new CompareView(host, 'C:/big.log', 'C:/small.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    const scroller = host.querySelector<HTMLElement>('.cmp-scroller')!;
+    const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 800, configurable: true });
     await tick();
     const rows = (): number => host.querySelectorAll('.cmp-row').length;
     /** 最近一次取详  情的行区间 [A 起, A 止, B 起, B 止] */
-    const lastRange = (): unknown[] => vi.mocked(compareDetail).mock.calls.at(-1)!.slice(2, 6);
+    const lastRange = (): unknown[] => required(vi.mocked(compareDetail).mock.calls.at(-1)).slice(2, 6);
     expect(rows()).toBe(ROW_PAGE);
     expect(lastRange()).toEqual([1, 200, 1, 4]);
     // 滚到第 30 万行附近：仍只有一页的行，取数落在对应的行区间；B 侧只有 4 行，窗口落在它之外时按空窗口传
@@ -577,14 +587,14 @@ describe('修订报告停靠与开关', () => {
 
   it('修订报告接入停靠让位，头部有关闭按钮，重复点击切换收起', async () => {
     const view = await mountDocxRev();
-    const btn = [...host.querySelectorAll('button')].find(b => b.title === t('cmp.revisionModeTitle'))!;
+    const btn = required([...host.querySelectorAll('button')].find(b => b.title === t('cmp.revisionModeTitle')));
     btn.click();
     await tick();
-    const panel = host.querySelector<HTMLElement>('.cmp-list')!;
+    const panel = required(host.querySelector<HTMLElement>('.cmp-list'));
     expect(panel, '修订报告面板应打开').toBeTruthy();
     // 停靠让位：--cmp-dock 写在根元素上，双表对照与主视图让出右侧宽度
     expect(host.style.getPropertyValue('--cmp-dock')).toBe('360px');
-    const close = [...panel.querySelectorAll('button')].find(b => b.textContent === t('common.close'))!;
+    const close = required([...panel.querySelectorAll('button')].find(b => b.textContent === t('common.close')));
     expect(close, '头部应有关闭按钮').toBeTruthy();
     close.click();
     expect(host.querySelector('.cmp-list'), '关闭按钮应收起面板').toBeNull();
@@ -600,13 +610,13 @@ describe('修订报告停靠与开关', () => {
   it('修订报告加载失败：只替换内容区，头部与关闭按钮保留，面板可收起且让位归零', async () => {
     const view = await mountDocxRev();
     vi.mocked(docxRevisionReport).mockRejectedValue(new Error('DOCX_REVISION_LIMIT:10000'));
-    const btn = [...host.querySelectorAll('button')].find(b => b.title === t('cmp.revisionModeTitle'))!;
+    const btn = required([...host.querySelectorAll('button')].find(b => b.title === t('cmp.revisionModeTitle')));
     btn.click();
     await tick();
-    const panel = host.querySelector<HTMLElement>('.cmp-list')!;
+    const panel = required(host.querySelector<HTMLElement>('.cmp-list'));
     expect(panel.querySelector('.cmp-list-head'), '头部保留').toBeTruthy();
     expect(panel.textContent).toContain(errorText(new Error('DOCX_REVISION_LIMIT:10000')));
-    const close = [...panel.querySelectorAll('button')].find(b => b.textContent === t('common.close'))!;
+    const close = required([...panel.querySelectorAll('button')].find(b => b.textContent === t('common.close')));
     expect(close, '关闭按钮保留').toBeTruthy();
     close.click();
     expect(host.querySelector('.cmp-list')).toBeNull();
@@ -633,8 +643,8 @@ describe('修订报告停靠与开关', () => {
     } as never);
     const view = new CompareView(host, 'C:/a.docx', 'C:/b.xlsx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
     await tick();
-    const listBtn = [...host.querySelectorAll('button')].find(b => b.textContent === t('cmp.diffList'))!;
-    const revBtn = [...host.querySelectorAll('button')].find(b => b.title === t('cmp.revisionModeTitle'))!;
+    const listBtn = required([...host.querySelectorAll('button')].find(b => b.textContent === t('cmp.diffList')));
+    const revBtn = required([...host.querySelectorAll('button')].find(b => b.title === t('cmp.revisionModeTitle')));
     const panels = (): number => host.querySelectorAll('.cmp-list').length;
     listBtn.click(); // 打开差异清单
     await tick();
@@ -678,7 +688,7 @@ describe('并排非折行双栏独立横滚', () => {
     expect(host.classList.contains('cmp-hs-on'), '并排非折行应启用底部双横滚条').toBe(true);
     return view;
   }
-  const barOf = (side: 'a' | 'b'): HTMLElement => host.querySelector<HTMLElement>(`.cmp-hscroll.${side}`)!;
+  const barOf = (side: 'a' | 'b'): HTMLElement => required(host.querySelector<HTMLElement>(`.cmp-hscroll.${side}`));
   const sxVars = (): [string, string] =>
     [host.style.getPropertyValue('--cmp-sx-a'), host.style.getPropertyValue('--cmp-sx-b')];
   /** 原生条的几何：jsdom 不做布局，按需给出滚动内容宽与可视宽（scrollLeft 的赋值读数不被浏览器钳制） */
@@ -764,7 +774,7 @@ describe('并排非折行双栏独立横滚', () => {
       expect(dummyWidth('b')).toBe(1516);
       // 统一视图：整幅内容宽画布同样容纳已渲染行的实测宽（两侧文本列各 1516 + 行号与分隔 126）
       view.setLayout('unified');
-      expect(host.querySelector<HTMLElement>('.cmp-sizer')!.style.width).toBe('3158px');
+      expect(required(host.querySelector<HTMLElement>('.cmp-sizer')).style.width).toBe('3158px');
       view.destroy();
     } finally {
       if (prior) Object.defineProperty(proto, 'scrollWidth', prior);
@@ -847,7 +857,7 @@ describe('并排非折行双栏独立横滚', () => {
       userScrolls(barA, 1200);
       // 侧栏收起后宿主变宽：A 的可视宽 1400，最大行程缩到 200——不派发窗口 resize，只送尺寸观察通知
       setGeometry(barA, 1600, 1400);
-      notify!([], {} as ResizeObserver);
+      required(notify)([], {} as ResizeObserver);
       expect(sxVars()).toEqual(['200px', '400px']);
       expect(positions(barA, barB)).toEqual([200, 400]);
       view.destroy();
@@ -863,10 +873,10 @@ describe('并排非折行双栏独立横滚', () => {
     expect(host.classList.contains('cmp-hs-on')).toBe(false);
     expect(sxVars()).toEqual(['0px', '0px']);
     // 统一视图保持原有单栏横滚：画布宽度仍由 .cmp-sizer 撑出（长行不被裁剪）
-    expect(Number.parseFloat(host.querySelector<HTMLElement>('.cmp-sizer')!.style.width)).toBeGreaterThan(1000);
+    expect(Number.parseFloat(required(host.querySelector<HTMLElement>('.cmp-sizer')).style.width)).toBeGreaterThan(1000);
     view.setLayout('side');
     expect(host.classList.contains('cmp-hs-on')).toBe(true);
-    expect(host.querySelector<HTMLElement>('.cmp-sizer')!.style.width).toBe('');
+    expect(required(host.querySelector<HTMLElement>('.cmp-sizer')).style.width).toBe('');
     view.destroy();
   });
 
@@ -875,7 +885,7 @@ describe('并排非折行双栏独立横滚', () => {
     const decl = (selector: string, prop: string): string => {
       const rule = rules.filter(item => item.selectorText === selector).at(-1);
       expect(rule, selector).toBeTruthy();
-      return rule!.style.getPropertyValue(prop);
+      return required(rule).style.getPropertyValue(prop);
     };
     const tracks = '48px minmax(0,1fr) 30px 48px minmax(0,1fr)';
     // 文本列 minmax(0,1fr)：不会被超长行撑宽，B 栏始终占滚动区可视宽的右半

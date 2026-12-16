@@ -14,7 +14,7 @@ function topLevelKeys(raw: string): string[] {
   const keys: string[] = [];
   for (const line of raw.split('\n')) {
     const match = /^([A-Za-z_][\w.-]*)\s*:/.exec(line);
-    if (match) keys.push(match[1]!);
+    if (match) keys.push(match[1]);
   }
   return keys;
 }
@@ -26,9 +26,9 @@ function topLevelKeys(raw: string): string[] {
 export function normalizeFrontMatter(value: string): string {
   let text = value.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
   if (!text) return '';
-  if (!/^---[ \t]*$/.test(text.split('\n')[0]!)) text = `---\n${text}`;
+  if (!/^---[ \t]*$/.test(text.split('\n')[0])) text = `---\n${text}`;
   const lines = text.split('\n');
-  if (lines.length < 2 || !/^(?:---|\.\.\.)[ \t]*$/.test(lines[lines.length - 1]!)) text += '\n---';
+  if (lines.length < 2 || !/^(?:---|\.\.\.)[ \t]*$/.test(lines[lines.length - 1])) text += '\n---';
   return text;
 }
 
@@ -41,14 +41,16 @@ class FrontMatterNodeView implements NodeView {
   private readonly listeners = new AbortController();
   private readonly untrack: () => void;
   private node: ProseMirrorNode;
-  /** 折叠是这张卡片自己的瞬时状态（不进文档）：只读预览默认折叠，可编辑形态默认展开。 */
+  /** 折叠是这张卡片自己的瞬时状态（不进文档）：仅在首次构造时按初始可编辑态设默认折叠，后续切换模式保持用户当前状态。 */
   private collapsed: boolean;
+  private editable: boolean;
   private editing = false;
   private disposed = false;
 
   constructor(node: ProseMirrorNode, private readonly view: EditorView, private readonly getPos: () => number | undefined) {
     const document = view.dom.ownerDocument;
     this.node = node;
+    this.editable = view.editable;
     this.collapsed = !view.editable;
     this.dom = document.createElement('section');
     this.dom.className = 'md-front-matter';
@@ -117,15 +119,13 @@ class FrontMatterNodeView implements NodeView {
     this.render();
   }
 
-  /** 可编辑态由整篇视图决定（形态切换只改视图属性，不重建节点）：切成只读时收起编辑框；折叠的缺省值也随之切换。 */
+  /** 可编辑态由整篇视图决定（形态切换只改视图属性，不重建节点）：切只读时收起编辑框，保留当前折叠/展开状态避免顶偏正文。 */
   private syncEditable(editable: boolean): void {
-    const was = this.dom.dataset.editable === 'true';
+    const was = this.editable;
+    this.editable = editable;
     this.dom.dataset.editable = String(editable);
     this.source.tabIndex = editable ? 0 : -1;
-    if (was !== editable) {
-      if (!editable && this.editing) this.closeEditor();
-      this.collapsed = !editable;
-    }
+    if (was !== editable && !editable && this.editing) this.closeEditor();
     this.render();
   }
 

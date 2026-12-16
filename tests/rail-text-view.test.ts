@@ -3,9 +3,10 @@
 //（FR-011「所有文本类形态始终有滚动条」、FR-019「连续文本呈现的视图默认使用右轨」）。
 // 规格核对时记下：四种文本类形态里只有这一种此前没有自动化用例。
 // jsdom 没有布局：挂一个真实的滚动容器元素，内部字段用替身（与 ac-005-stream-rect 同一做法）。
+import { required } from './required';
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LinesCache, SparseSampleBatch, TextView } from '../src/text-view/view';
+import { LinesCache, type SparseSampleBatch, TextView } from '../src/text-view/view';
 import { MAX_SAMPLES, sampleLineNumbers, summarizeLine } from '../src/common/rail-samples';
 import { onTextIndex, textLineSegment, textLines, textOpen, type TextLine } from '../src/common/ipc';
 
@@ -56,21 +57,21 @@ describe('流式查看面只提供右轨数据', () => {
       scrollHeight: { value: 4000, configurable: true },
       clientHeight: { value: 600, configurable: true },
     });
-    expect(adapter!.scrollTop()).toBe(120);
-    expect(adapter!.scrollHeight()).toBe(4000);
-    expect(adapter!.clientHeight()).toBe(600);
-    adapter!.scrollTo(900);
+    expect(required(adapter).scrollTop()).toBe(120);
+    expect(required(adapter).scrollHeight()).toBe(4000);
+    expect(required(adapter).clientHeight()).toBe(600);
+    required(adapter).scrollTo(900);
     expect(inner.scroller.scrollTop).toBe(900);
-    expect(adapter!.totalLines()).toBe(10000);
-    expect(adapter!.lineText(1)).toBe('alpha');
-    expect(adapter!.lineText(9)).toBeUndefined();
-    expect(adapter!.cacheVersion!()).toBe(3);
-    expect(adapter!.spansVersion!()).toBe(0); // 没有语法高亮时不按分段版本重建
+    expect(required(adapter).totalLines()).toBe(10000);
+    expect(required(adapter).lineText(1)).toBe('alpha');
+    expect(required(adapter).lineText(9)).toBeUndefined();
+    expect(required(required(adapter).cacheVersion)()).toBe(3);
+    expect(required(required(adapter).spansVersion)()).toBe(0); // 没有语法高亮时不按分段版本重建
     // 折叠后的显示行 → 真实行号映射（dispLines 里存的就是 1 基真实行号，直接取用）
     inner.dispLines = [4, 8, 11];
-    expect(adapter!.totalLines()).toBe(3);
-    expect(adapter!.realLineOf!(1)).toBe(4);
-    expect(adapter!.realLineOf!(2)).toBe(8);
+    expect(required(adapter).totalLines()).toBe(3);
+    expect(required(required(adapter).realLineOf)(1)).toBe(4);
+    expect(required(required(adapter).realLineOf)(2)).toBe(8);
     view.destroy();
     expect(view.railAdapter()).toBeNull();
   });
@@ -85,7 +86,7 @@ describe('流式查看面只提供右轨数据', () => {
       inner.scheduleScrollReport();
       expect(frames).toHaveLength(1); // 两次上报合并成一帧
       expect(onRailSync).not.toHaveBeenCalled();
-      frames.shift()!(0);
+      required(frames.shift())(0);
       expect(inner.reportStatus).toHaveBeenCalledTimes(1);
       expect(onRailSync).toHaveBeenCalledTimes(1);
     } finally {
@@ -148,7 +149,7 @@ function sparse(path: string, totalLines: number, budgetBytes = 32 * 1024 * 1024
   inner.dispLines = null;
   inner.encoding = 'UTF-8';
   inner.render = vi.fn(); // jsdom 无布局：采样链路不绘制
-  return { view, inner, onRailSync, adapter: view.railAdapter()! };
+  return { view, inner, onRailSync, adapter: required(view.railAdapter()) };
 }
 
 /** 立即落定的行读取替身，并记录每次实际请求 */
@@ -202,20 +203,20 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     const [hit, ...rest] = wanted;
     inner.lines.set(hit, TEXT(hit)); // 视口已缓存的行：直接出摘要，不发请求
     const calls = instantSource();
-    expect(adapter.lineSamples!(wanted).every(s => s === undefined)).toBe(true); // 只读：取摘要不触发读取
+    expect(required(adapter.lineSamples)(wanted).every(s => s === undefined)).toBe(true); // 只读：取摘要不触发读取
     expect(calls).toHaveLength(0);
 
-    adapter.requestSamples!(wanted);
-    adapter.requestSamples!(wanted); // 组件重取同一缺行集合：不重复入队
-    expect(adapter.lineSamples!([hit])[0]).toEqual(summarizeLine({ line: hit, text: TEXT(hit), revision: 0 }));
+    required(adapter.requestSamples)(wanted);
+    required(adapter.requestSamples)(wanted); // 组件重取同一缺行集合：不重复入队
+    expect(required(adapter.lineSamples)([hit])[0]).toEqual(summarizeLine({ line: hit, text: TEXT(hit), revision: 0 }));
     await settle(inner);
 
     expect(calls.map(c => c.from)).toEqual(rest); // 每个缺行恰好一次
     expect(calls.every(c => c.to === c.from && c.path === 'huge.log')).toBe(true); // 全是单行请求，没有区间
-    expect(adapter.samplesVersion!()).toBe(1 + Math.ceil(rest.length / 24)); // 命中缓存一次 + 每批交付递增一次
-    const samples = adapter.lineSamples!(wanted);
+    expect(required(adapter.samplesVersion)()).toBe(1 + Math.ceil(rest.length / 24)); // 命中缓存一次 + 每批交付递增一次
+    const samples = required(adapter.lineSamples)(wanted);
     expect(samples.map(s => s?.address.line)).toEqual(wanted);
-    expect(samples.every(s => s!.revision === 0)).toBe(true); // 同一张采样表只含同一修订
+    expect(samples.every(s => required(s).revision === 0)).toBe(true); // 同一张采样表只含同一修订
     for (const n of [rest[0], rest[199], rest[398]]) {
       expect(samples[wanted.indexOf(n)]).toEqual(summarizeLine({ line: n, text: TEXT(n), revision: 0 }));
     }
@@ -226,10 +227,10 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     vi.useFakeTimers();
     const { inner, adapter } = sparse('small.log', 300);
     const calls = instantSource();
-    adapter.requestSamples!([40, 10, 12, 41, 11]);
+    required(adapter.requestSamples)([40, 10, 12, 41, 11]);
     await settle(inner);
     expect(calls.map(c => [c.from, c.to])).toEqual([[10, 12], [40, 41]]);
-    expect(adapter.lineSamples!([10, 11, 12, 40, 41]).map(s => s?.address.line)).toEqual([10, 11, 12, 40, 41]);
+    expect(required(adapter.lineSamples)([10, 11, 12, 40, 41]).map(s => s?.address.line)).toEqual([10, 11, 12, 40, 41]);
     expect(calls).toHaveLength(2);
   });
 
@@ -238,17 +239,17 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     const { inner, adapter, onRailSync } = sparse('still.log', 600_000);
     const wanted = sampleLineNumbers(MAX_SAMPLES, 600_000);
     instantSource();
-    adapter.requestSamples!(wanted);
+    required(adapter.requestSamples)(wanted);
     await vi.advanceTimersByTimeAsync(0); // 首批 24 个请求落定；批间让出计时器尚未到点
     await microtasks();
-    expect(adapter.samplesVersion!()).toBe(1);
+    expect(required(adapter.samplesVersion)()).toBe(1);
     expect(onRailSync).toHaveBeenCalledTimes(1);
-    expect(adapter.lineSamples!(wanted.slice(0, 24)).every(Boolean)).toBe(true);
-    expect(adapter.lineSamples!(wanted.slice(24, 25))[0]).toBeUndefined();
+    expect(required(adapter.lineSamples)(wanted.slice(0, 24)).every(Boolean)).toBe(true);
+    expect(required(adapter.lineSamples)(wanted.slice(24, 25))[0]).toBeUndefined();
     await settle(inner);
-    expect(adapter.samplesVersion!()).toBe(17); // 400 行按每批 24 个请求分 17 批
+    expect(required(adapter.samplesVersion)()).toBe(17); // 400 行按每批 24 个请求分 17 批
     expect(onRailSync).toHaveBeenCalledTimes(17);
-    expect(adapter.lineSamples!(wanted).every(Boolean)).toBe(true);
+    expect(required(adapter.lineSamples)(wanted).every(Boolean)).toBe(true);
   });
 
   it('预算耗尽后可续：行缓存满时不拒收也不清空待取，原文淘汰后摘要仍能绘图', async () => {
@@ -257,20 +258,20 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     for (const n of [1, 2, 3, 4, 5]) inner.lines.set(n, PAD(`v${n}`)); // 视口行已把预算占满
     expect(inner.lines.hasBudget()).toBe(false);
     const calls = instantSource(no => PAD(`L${no}`));
-    adapter.requestSamples!([50, 60, 70]);
+    required(adapter.requestSamples)([50, 60, 70]);
     await settle(inner);
     expect(calls.map(c => c.from)).toEqual([50, 60, 70]);
-    const samples = adapter.lineSamples!([50, 60, 70]);
+    const samples = required(adapter.lineSamples)([50, 60, 70]);
     expect(samples.map(s => s?.address.line)).toEqual([50, 60, 70]);
-    expect(samples[2]!.cols).toBe(30); // 摘要在，条纹照画
+    expect(required(samples[2]).cols).toBe(30); // 摘要在，条纹照画
     expect(inner.lines.has(70)).toBe(false); // 远离视口的原文按预算淘汰
     expect(inner.mmSamples.pending.size).toBe(0); // 待取没有被清空
-    expect(adapter.samplesVersion!()).toBe(1);
+    expect(required(adapter.samplesVersion)()).toBe(1);
     expect(onRailSync).toHaveBeenCalledTimes(1);
-    adapter.requestSamples!([80, 90]); // 预算仍满：下一次有效请求照常服务
+    required(adapter.requestSamples)([80, 90]); // 预算仍满：下一次有效请求照常服务
     await settle(inner);
     expect(calls.map(c => c.from)).toEqual([50, 60, 70, 80, 90]);
-    expect(adapter.lineSamples!([80, 90]).every(Boolean)).toBe(true);
+    expect(required(adapter.lineSamples)([80, 90]).every(Boolean)).toBe(true);
     expect(inner.lines.has(1)).toBe(true); // 视口行保留
   });
 
@@ -278,7 +279,7 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     vi.useFakeTimers();
     const { view, inner, adapter, onRailSync } = sparse('a.log', 600_000);
     const reads = deferredSource();
-    adapter.requestSamples!([5, 9]);
+    required(adapter.requestSamples)([5, 9]);
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     expect(reads.map(r => [r.path, r.from])).toEqual([['a.log', 5]]);
@@ -293,8 +294,8 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     reads[0].resolve([{ no: 5, text: 'from-a-late-result' }]); // 旧租约的迟到结果
     await microtasks();
     expect(reads.map(r => [r.path, r.from])).toEqual([['a.log', 5], ['b.log', 5], ['b.log', 9]]);
-    expect(adapter.lineSamples!([5, 9]).map(s => s?.cols)).toEqual([6, 4]);
-    expect(adapter.samplesVersion!()).toBe(1);
+    expect(required(adapter.lineSamples)([5, 9]).map(s => s?.cols)).toEqual([6, 4]);
+    expect(required(adapter.samplesVersion)()).toBe(1);
     expect(onRailSync).toHaveBeenCalledTimes(1);
     expect(inner.mmSamples.inFlight.size + inner.mmSamples.pending.size).toBe(0);
   });
@@ -303,13 +304,13 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     vi.useFakeTimers();
     const { view, inner, adapter } = sparse('enc.log', 600_000);
     const reads = deferredSource();
-    adapter.requestSamples!([5]);
+    required(adapter.requestSamples)([5]);
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     reads[0].resolve(range(5));
     await microtasks();
-    expect(adapter.lineSamples!([5])[0]?.revision).toBe(0);
-    adapter.requestSamples!([9]);
+    expect(required(adapter.lineSamples)([5])[0]?.revision).toBe(0);
+    required(adapter.requestSamples)([9]);
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     expect(reads.map(r => r.encoding)).toEqual(['UTF-8', 'UTF-8']);
@@ -323,9 +324,9 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     await microtasks(20);
     reads[1].resolve(range(9)); // 旧代次的在途结果
     await microtasks();
-    expect(adapter.lineSamples!([5, 9]).every(s => s === undefined)).toBe(true);
-    expect(adapter.samplesVersion!()).toBe(2); // 一次交付 + 一次作废
-    adapter.requestSamples!([5, 9]);
+    expect(required(adapter.lineSamples)([5, 9]).every(s => s === undefined)).toBe(true);
+    expect(required(adapter.samplesVersion)()).toBe(2); // 一次交付 + 一次作废
+    required(adapter.requestSamples)([5, 9]);
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     expect(reads.slice(2).map(r => [r.path, r.from, r.encoding])).toEqual([['enc.log', 5, 'GBK']]); // 同批内顺序读取
@@ -334,7 +335,7 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     expect(reads[3] && [reads[3].path, reads[3].from, reads[3].encoding]).toEqual(['enc.log', 9, 'GBK']);
     reads[3].resolve(range(9));
     await microtasks();
-    expect(adapter.lineSamples!([5, 9]).map(s => s?.revision)).toEqual([1, 1]);
+    expect(required(adapter.lineSamples)([5, 9]).map(s => s?.revision)).toEqual([1, 1]);
     expect(inner.fill).toHaveBeenCalledTimes(1);
   });
 
@@ -352,9 +353,9 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     await view.mount();
     const inner = view as unknown as SparseInner;
     inner.render = vi.fn();
-    const adapter = view.railAdapter()!;
+    const adapter = required(view.railAdapter());
     const reads = deferredSource();
-    adapter.requestSamples!([1]); // 索引未就绪时地图只问第 1 行
+    required(adapter.requestSamples)([1]); // 索引未就绪时地图只问第 1 行
     await vi.advanceTimersByTimeAsync(500);
     expect(reads).toHaveLength(0); // 让出：不派发
 
@@ -362,7 +363,7 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     expect(reads.map(r => [r.from, r.to])).toEqual([[1, 40]]); // 视口填充先行
-    adapter.requestSamples!([1, 5000]); // 组件发现摘要版本变化后重取
+    required(adapter.requestSamples)([1, 5000]); // 组件发现摘要版本变化后重取
     await vi.advanceTimersByTimeAsync(500);
     expect(reads).toHaveLength(1); // 填充仍在途：采样继续让路
     reads[0].resolve(range(1, TEXT, 40));
@@ -370,11 +371,11 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     expect(reads.map(r => [r.from, r.to])).toEqual([[1, 40], [5000, 5000]]); // 第 1 行已随视口进入行缓存：直接出摘要，不发请求
-    expect(adapter.lineSamples!([1])[0]?.revision).toBe(1);
+    expect(required(adapter.lineSamples)([1])[0]?.revision).toBe(1);
     reads[1].resolve(range(5000));
     await microtasks();
 
-    adapter.requestSamples!([6000]);
+    required(adapter.requestSamples)([6000]);
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     expect(reads[2]?.from).toBe(6000);
@@ -384,7 +385,7 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     expect(reads[3] && [reads[3].from, reads[3].to]).toEqual([1, 40]); // 行缓存清空后的视口重填
     reads[2].resolve(range(6000)); // 旧代次的在途结果
     await microtasks();
-    expect(adapter.lineSamples!([1, 5000, 6000]).every(s => s === undefined)).toBe(true); // 迟到结果与旧摘要都不保留
+    expect(required(adapter.lineSamples)([1, 5000, 6000]).every(s => s === undefined)).toBe(true); // 迟到结果与旧摘要都不保留
     expect(inner.mmSamples.inFlight.size).toBe(0);
     view.destroy();
   });
@@ -394,7 +395,7 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     const { inner, adapter } = sparse('busy.log', 600_000);
     const reads = deferredSource();
     const filling = inner.fill(); // 视口填充：窗口读取在途
-    adapter.requestSamples!([1000]);
+    required(adapter.requestSamples)([1000]);
     await vi.advanceTimersByTimeAsync(500);
     await microtasks();
     expect(reads.map(r => [r.from, r.to])).toEqual([[1, 40]]);
@@ -405,7 +406,7 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     expect(reads.map(r => [r.from, r.to])).toEqual([[1, 40], [1000, 1000]]);
     reads[1].resolve(range(1000));
     await microtasks();
-    expect(adapter.lineSamples!([1000])[0]?.address.line).toBe(1000);
+    expect(required(adapter.lineSamples)([1000])[0]?.address.line).toBe(1000);
   });
 
   it('读取错误可观测、留在缺行态，下一次有效请求再重试；索引未就绪退回待取', async () => {
@@ -413,7 +414,7 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     const { inner, adapter, onRailSync } = sparse('err.log', 600_000);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const reads = deferredSource();
-    adapter.requestSamples!([5, 9]);
+    required(adapter.requestSamples)([5, 9]);
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     reads[0].reject(new Error('EIO'));
@@ -422,18 +423,18 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     await microtasks();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0])).toContain('5');
-    expect(adapter.lineSamples!([5])[0]).toBeUndefined(); // 缺行：画中性短条
-    expect(adapter.lineSamples!([9])[0]?.address.line).toBe(9);
+    expect(required(adapter.lineSamples)([5])[0]).toBeUndefined(); // 缺行：画中性短条
+    expect(required(adapter.lineSamples)([9])[0]?.address.line).toBe(9);
     expect(inner.mmSamples.inFlight.size + inner.mmSamples.pending.size).toBe(0);
-    adapter.requestSamples!([5]); // 下一次有效请求
+    required(adapter.requestSamples)([5]); // 下一次有效请求
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     expect(reads[2]?.from).toBe(5);
     reads[2].resolve(range(5));
     await microtasks();
-    expect(adapter.lineSamples!([5])[0]?.address.line).toBe(5);
+    expect(required(adapter.lineSamples)([5])[0]?.address.line).toBe(5);
 
-    adapter.requestSamples!([20, 21]);
+    required(adapter.requestSamples)([20, 21]);
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     reads[3].reject(new Error('INDEXING')); // 索引未就绪：不是失败
@@ -441,7 +442,7 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     expect(inner.mmSamples.pending).toEqual(new Set([20, 21]));
     expect(warn).toHaveBeenCalledTimes(1);
     expect(onRailSync).toHaveBeenCalledTimes(2);
-    adapter.requestSamples!([20, 21]);
+    required(adapter.requestSamples)([20, 21]);
     await vi.advanceTimersByTimeAsync(0);
     await microtasks(20);
     expect(reads.slice(4).map(r => [r.from, r.to])).toEqual([[20, 21]]);
@@ -461,13 +462,13 @@ describe('流式查看面的稀疏采样（010 FR-012）', () => {
     vi.mocked(textLineSegment).mockImplementation(async (_path, line) => ({
       no: line, offset: 0, nextOffset: 4096, totalBytes: 3 * 1024 * 1024, text: `  ${'x'.repeat(4094)}`,
     }));
-    adapter.requestSamples!([1, 2, 3, 4]);
+    required(adapter.requestSamples)([1, 2, 3, 4]);
     await settle(inner);
     expect(calls).toEqual([{ from: 1, to: 4 }, { from: 1, to: 2 }, { from: 1, to: 1 }, { from: 2, to: 2 }, { from: 3, to: 4 }, { from: 3, to: 3 }, { from: 4, to: 4 }]);
     expect(vi.mocked(textLineSegment).mock.calls.map(c => [c[1], c[3]])).toEqual([[2, 4096], [4, 4096]]);
-    expect(adapter.lineSamples!([1, 3]).map(s => s?.address.line)).toEqual([1, 3]);
-    expect(adapter.lineSamples!([2])[0]).toMatchObject({ indent: 2, cols: 4094, revision: 0 });
+    expect(required(adapter.lineSamples)([1, 3]).map(s => s?.address.line)).toEqual([1, 3]);
+    expect(required(adapter.lineSamples)([2])[0]).toMatchObject({ indent: 2, cols: 4094, revision: 0 });
     expect(inner.lines.has(2)).toBe(false); // 片段不进入行缓存
-    expect(adapter.samplesVersion!()).toBe(1);
+    expect(required(adapter.samplesVersion)()).toBe(1);
   });
 });

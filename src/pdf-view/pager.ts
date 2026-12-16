@@ -19,7 +19,7 @@ export function canvasPlan(pages: readonly Candidate[], scale: number, dpr: numb
   const weights = sorted.map((_, i) => 1 / (1 + Math.floor(i / 6)));
   const weightSum = weights.reduce((a, b) => a + b, 0);
   return sorted.map((page, i) => {
-    const share = budget * weights[i]! / weightSum;
+    const share = budget * weights[i] / weightSum;
     const density = Math.min(dpr / (1 + Math.floor(i / 6)), Math.sqrt(share / (4 * page.width * page.height)) / scale);
     const renderScale = clampScale(page.width, page.height, scale, density) * density;
     return { id: page.id, width: Math.floor(page.width * renderScale), height: Math.floor(page.height * renderScale), dpr: renderScale / scale };
@@ -126,7 +126,7 @@ export class PdfPager {
       }
       // 远跳留下的估算页滚进视口即回填真实尺寸（按中心锚点补偿，视觉位置不跳）。
       if (this.estimated.size) void this.fillEstimated().catch(error => this.onError?.(error));
-    }, { signal });
+    }, { passive: true, signal });
     signal.addEventListener('abort', this.abort, { once: true });
   }
   async start(): Promise<void> { await this.measureMore(5); }
@@ -223,7 +223,7 @@ export class PdfPager {
     if (!sample.length) return { width: 612, height: 792, rotation: 0 };
     const width = sample.reduce((sum, page) => sum + page.width, 0) / sample.length;
     const height = sample.reduce((sum, page) => sum + page.height, 0) / sample.length;
-    return { width, height, rotation: sample[sample.length - 1]!.rotation };
+    return { width, height, rotation: sample[sample.length - 1].rotation };
   }
 
   /** 视口附近的估算页逐页精测；改动后按跳前中心锚点补偿，用户看到的位置不跳。 */
@@ -319,11 +319,11 @@ export class PdfPager {
     }
     this.layout = pageLayout(this.pages, this.scale, this.rotation);
     this.layout.forEach((size, index) => {
-      const element = this.pages[index]!.element;
+      const element = this.pages[index].element;
       element.style.width = `${size.width}px`; element.style.height = `${size.height}px`;
     });
     if (anchor && this.layout[anchor.id - 1]) {
-      const page = this.layout[anchor.id - 1]!;
+      const page = this.layout[anchor.id - 1];
       this.scroll.scrollTop = Math.max(0, page.top + page.height * anchor.fraction - this.scroll.clientHeight / 2);
     }
     this.schedule(); this.onChange?.();
@@ -361,10 +361,10 @@ export class PdfPager {
     if (raster.retirement) return raster.retirement;
     raster.canvas.remove();
     raster.task.cancel();
-    return raster.retirement = raster.task.promise.catch(() => {}).then(() => {
+    raster.retirement = raster.task.promise.catch(() => {}).then(() => {
       raster.canvas.width = 0;
       raster.canvas.height = 0;
-    });
+    }); return raster.retirement;
   }
 
   private release(id: number, slot: Slot): void {
@@ -387,7 +387,7 @@ export class PdfPager {
     const wanted = new Set(this.candidates);
     if (this.jumpCandidate !== undefined) wanted.add(this.jumpCandidate);
     const plan = canvasPlan([...wanted].map(id => {
-      const page = this.layout[id - 1]!;
+      const page = this.layout[id - 1];
       return { id, width: page.width / this.scale, height: page.height / this.scale, distance: Math.abs(page.top + page.height / 2 - center) };
     }), this.scale, this.dpr);
     const rasterKeys = new Map(plan.map(item => [item.id, `${item.width}:${item.height}`]));
@@ -401,7 +401,7 @@ export class PdfPager {
     for (const item of plan) {
       if (!current()) return;
       if (item.width < 1 || item.height < 1) continue;
-      const measured = this.pages[item.id - 1]!;
+      const measured = this.pages[item.id - 1];
       const rotation = (measured.rotation + this.rotation) % 360;
       let slot = this.slots.get(item.id);
       const page = slot?.page ?? await this.doc.getPage(item.id);
@@ -415,7 +415,8 @@ export class PdfPager {
         slot.textDpr = this.dpr;
         void slot.text.refreshDpr(cssViewport).catch(() => {});
       }
-      const key = rasterKeys.get(item.id)!;
+      const key = rasterKeys.get(item.id);
+      if (key === undefined) throw new Error("Missing PDF raster key");
       if (slot.raster?.key === key && !slot.raster.retirement) continue;
       const canvas = document.createElement('canvas');
       canvas.width = item.width;

@@ -1,4 +1,5 @@
-import { type RenderBlock } from './render-model';
+import { evictOldest } from '../common/cache';
+import type { RenderBlock } from './render-model';
 import { requestIrFrame, cancelIrFrame } from '../common/render-queue';
 import { MathWorkerClient, type MathItem, type MathResult, type MathWorkerStats } from './math-worker/math-worker-client';
 import { MeasurementTable, environmentSignature, type MathMetrics, type OutputJaxLike } from './math-worker/measurements';
@@ -10,7 +11,6 @@ export type RenderResult = { html: string; error?: undefined } | { html?: undefi
 interface MathJaxApi {
   startup: { promise: Promise<void>; document?: { outputJax?: OutputJaxLike; inputJax?: Array<{ parseOptions?: { tags?: { allLabels?: unknown }; options?: { ignoreDuplicateLabels?: boolean } } }> } };
   texReset(): void;
-  tex2svgPromise(source: string): Promise<HTMLElement>;
   typesetPromise(elements: HTMLElement[]): Promise<void>;
   typesetClear(elements: HTMLElement[]): void;
   /** 页面一侧给公式线程量度量 / 量文字宽度用（startup 之后才有）。 */
@@ -25,7 +25,7 @@ const withDetail = (code: string, detail: string | null | undefined): string => 
 const CSS_COMMENT = /\/\*[\s\S]*?\*\//g;
 const CSS_KEYWORD = /@import|expression\(|-moz-binding|behavior\s*:|image-set\(|\\/i;
 const hasUnsafeUrl = (text: string): boolean =>
-  [...text.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)].some(match => !match[2]!.trim().startsWith('#'));
+  [...text.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)].some(match => !match[2].trim().startsWith('#'));
 const unsafeCss = (text: string): boolean => {
   // 先剥除 CSS 注释，再拦截反斜杠转义（如 \75rl）、image-set、@import、expression 及任何非局部片段 url()
   const cleaned = text.replace(CSS_COMMENT, '');
@@ -100,7 +100,7 @@ function retryable<T>(task: Promise<T>, reset: () => void): Promise<T> {
 }
 
 function loadMath(): Promise<MathJaxApi> {
-  return mathLoader ??= retryable((async () => {
+  mathLoader ??= retryable((async () => {
     mathWindow().MathJax = {
       loader: { paths: { mathjax: '/renderers/mathjax', 'mathjax-stix2': '/renderers/font' },
         load: ['input/tex-base', '[tex]/ams', '[tex]/newcommand', '[tex]/configmacros', '[tex]/textmacros', '[tex]/begingroup',
@@ -117,18 +117,18 @@ function loadMath(): Promise<MathJaxApi> {
     // 初始化字体/输出器可能已用掉整片时间，首批公式不能在同一微任务链继续排版。
     await yieldIdle();
     return api;
-  })(), () => { mathLoader = undefined; });
+  })(), () => { mathLoader = undefined; }); return mathLoader;
 }
 
 function loadMermaid(): Promise<typeof import('mermaid')['default']> {
   // 原生 module 入口使开发服务器与安装包使用相同资源路径，不经过 Vite 的 public import 改写。
-  return mermaidLoader ??= retryable(new Promise<typeof import('mermaid')['default']>((resolve, reject) => {
+  mermaidLoader ??= retryable(new Promise<typeof import('mermaid')['default']>((resolve, reject) => {
     const script = document.createElement('script'); script.type = 'module'; script.src = '/renderers/mermaid/loader.mjs';
     const loaded = (event: Event): void => { script.remove(); resolve((event as CustomEvent<typeof import('mermaid')['default']>).detail); };
     window.addEventListener('ZiEdit-mermaid-loaded', loaded, { once: true });
     script.onerror = () => { window.removeEventListener('ZiEdit-mermaid-loaded', loaded); script.remove(); reject(new Error('RENDER_DIAGRAM_ASSET_FAILED')); };
     document.head.append(script);
-  }), () => { mermaidLoader = undefined; });
+  }), () => { mermaidLoader = undefined; }); return mermaidLoader;
 }
 
 /** 渲染库就绪（超时计时只从库可用后开始：库加载耗时不算渲染超时）。 */
@@ -140,7 +140,7 @@ function libraryReady(kind: RenderBlock['kind']): Promise<unknown> {
 export function cleanRenderHtml(html: string): string {
   const root = document.createElement('template'); root.innerHTML = html;
   root.content.querySelectorAll('script,foreignObject,iframe,object,embed,image,img,audio,video,link,style,animate,animateMotion,set')
-    .forEach(node => node.remove());
+    .forEach(node => { node.remove(); });
   for (const element of root.content.querySelectorAll('*')) {
     for (const attribute of [...element.attributes]) {
       const name = attribute.name.toLowerCase(), value = attribute.value.trim();
@@ -155,6 +155,20 @@ export function cleanRenderHtml(html: string): string {
 const cache = new Map<string, { results: RenderResult[]; bytes: number }>();
 const pending = new Map<string, Promise<RenderResult[]>>();
 let cachedBytes = 0;
+
+function cacheResults(key: string, results: RenderResult[], bytes: number): void {
+  cachedBytes -= cache.get(key)?.bytes ?? 0;
+  cache.delete(key);
+  cache.set(key, { results, bytes });
+  cachedBytes += bytes;
+  while (cache.size > CACHE_ENTRIES || cachedBytes > CACHE_BYTES) {
+    const oldest = cache.entries().next();
+    if (oldest.done) break;
+    const [id, entry] = oldest.value;
+    cachedBytes -= entry.bytes;
+    cache.delete(id);
+  }
+}
 const CACHE_BYTES = 4 * 1024 * 1024, CACHE_ENTRIES = 128;
 function memo(key: string, work: () => Promise<RenderResult[]>): Promise<RenderResult[]> {
   const hit = cache.get(key);
@@ -166,10 +180,7 @@ function memo(key: string, work: () => Promise<RenderResult[]>): Promise<RenderR
     if (transient) { pending.delete(key); return results; }
     const bytes = 2 * (key.length + results.reduce((size, result) => size + (result.html?.length ?? result.error?.length ?? 0), 0));
     if (bytes <= CACHE_BYTES) {
-      cache.set(key, { results, bytes }); cachedBytes += bytes;
-      while (cache.size > CACHE_ENTRIES || cachedBytes > CACHE_BYTES) {
-        const oldest = cache.keys().next().value!; cachedBytes -= cache.get(oldest)!.bytes; cache.delete(oldest);
-      }
+      cacheResults(key, results, bytes);
     }
     pending.delete(key); return results;
   });
@@ -201,7 +212,7 @@ async function renderMathOnMainThread(blocks: readonly RenderBlock[], deliver?: 
     const metrics = block.display ? snapshot.display : snapshot.inline;
     const duplicate = duplicateIn(priming, itemKey(block), seen.next(itemKey(block)));
     results[index] = duplicate ? { error: duplicate } : await typesetOnMainThread(api, numberedSource(block), block.display, metrics);
-    deliver?.(index, results[index]!);
+    deliver?.(index, results[index]);
     // 按时间预算分片、空闲让出主线程——公式密集文档不再冻结输入（无跨公式状态时公式外观与处理顺序无关）
     if ((index + 1) % MATH_SLICE === 0 && performance.now() - sliceStart >= 8) {
       await yieldIdle();
@@ -238,16 +249,16 @@ let mathWorkerEnabled = true;
 
 /** 页面一侧的度量与宽度表：量法用主线程 MathJax 自己的（与页面直出同一把尺）。 */
 function mathMeasurements(): MeasurementTable {
-  return measurements ??= new MeasurementTable({ load: loadMath });
+  measurements ??= new MeasurementTable({ load: loadMath }); return measurements;
 }
 
 function mathWorker(): MathWorkerClient {
-  return mathClient ??= new MathWorkerClient({
+  mathClient ??= new MathWorkerClient({
     measurements: mathMeasurements(),
     // 回落不经队列：此刻就在公式队列的任务里，再排队会等自己。整批从开头排，已由线程交付的条目由客户端保留
     fallback: items => renderMathOnMainThread(items as readonly RenderBlock[]),
     sanitize: cleanRenderHtml,
-  });
+  }); return mathClient;
 }
 
 /** 缓存键里的度量版本（字号 / 栏宽变了结果就不同）与排版路径（线程 / 主线程）：两种路径的结果在门禁里要能各自取到。还没量过时版本为 0。 */
@@ -365,8 +376,13 @@ export function createRenderContext(blocks: readonly RenderBlock[], mapPos: (pos
   return {
     mathDigest: generation.digest,
     mathBatch: generation.batch,
-    resolve: () => materialized ??= (renderContextCounters.materializations++,
-      blocks.map(item => ({ ...item, from: mapPos(item.from), to: mapPos(item.to) }))),
+    resolve: () => {
+      if (!materialized) {
+        renderContextCounters.materializations++;
+        materialized = blocks.map(item => ({ ...item, from: mapPos(item.from), to: mapPos(item.to) }));
+      }
+      return materialized;
+    },
   };
 }
 
@@ -378,8 +394,8 @@ export function cachedRender(block: RenderBlock, context: RenderContext, dark: b
     : !context.mathBatch && !MATH_BATCH_FEATURE.test(block.source) ? JSON.stringify(['math', block.source, block.display, mathCacheTag()]) : null;
   // 缓存里只有确定结果（成功或语法错误）；瞬时失败不入缓存（见 memo），可放心同步交付。
   const hit = key ? cache.get(key) : undefined;
-  if (!hit?.results[0]) return undefined;
-  cache.delete(key!); cache.set(key!, hit);
+  if (!key || !hit?.results[0]) return undefined;
+  cache.delete(key); cache.set(key, hit);
   return hit.results[0];
 }
 
@@ -401,7 +417,7 @@ function requestRenderOn(pipeline: RenderPipeline, block: RenderBlock, context: 
     // 排完再让一帧给下一张——几十张图的文档里不会连成一条长任务。
     return memo(key, () => enqueue(pipeline.diagram,
       () => yieldIdle().then(() => renderDiagram(block.source, dark)), () => yieldIdle()))
-      .then(results => results[0]!);
+      .then(results => results[0]);
   }
   // 无跨公式状态（编号/引用/宏）时逐块渲染：特征按世代缓存加当前块即时检测，不为探测物化整表；
   // 块装饰按视口挂载，队列里只有可见公式，不存在整篇积压。含跨公式状态时保持整批语义
@@ -430,7 +446,7 @@ function requestRenderOn(pipeline: RenderPipeline, block: RenderBlock, context: 
 
 function memoMath(pipeline: RenderPipeline, key: string, math: readonly RenderBlock[], index: number): Promise<RenderResult> {
   const hit = cache.get(key);
-  if (hit) { cache.delete(key); cache.set(key, hit); return Promise.resolve(hit.results[index] ?? hit.results[0]!); }
+  if (hit) { cache.delete(key); cache.set(key, hit); return Promise.resolve(hit.results[index] ?? hit.results[0]); }
   let job = pipeline.mathJobs.get(key);
   if (!job) {
     const resolves: Array<(result: RenderResult) => void> = [];
@@ -442,20 +458,17 @@ function memoMath(pipeline: RenderPipeline, key: string, math: readonly RenderBl
       .catch((error): RenderResult[] => { transient = true; return math.map(() => ({ error: errorText(error) })); })
       .then(results => {
         // 整批结束后未交付的槽位（异常中断）兜底交付，缓存沿用统一上限策略；瞬时失败不入缓存。
-        results.forEach((result, i) => resolves[i]?.(result));
+        results.forEach((result, i) => { resolves[i]?.(result); });
         if (transient) { pipeline.mathJobs.delete(key); return; }
         const bytes = 2 * (key.length + results.reduce((size, result) => size + (result.html?.length ?? result.error?.length ?? 0), 0));
         if (bytes <= CACHE_BYTES) {
-          cache.set(key, { results, bytes }); cachedBytes += bytes;
-          while (cache.size > CACHE_ENTRIES || cachedBytes > CACHE_BYTES) {
-            const oldest = cache.keys().next().value!; cachedBytes -= cache.get(oldest)!.bytes; cache.delete(oldest);
-          }
+          cacheResults(key, results, bytes);
         }
         pipeline.mathJobs.delete(key);
       });
     advanceQueue(pipeline.math, task.then(() => {}, () => {}).then(() => yieldIdle())); // 队尾空闲让出（同单块路径）
   }
-  return job[index]!;
+  return job[index];
 }
 
 /** 渲染库就绪后单个挂载的等待上限（超时仅提示，结果迟到仍会替换）。 */
@@ -483,7 +496,7 @@ export function rememberRenderHeight(block: RenderBlock, context: RenderContext,
   if (!block.display || !(height > 0)) return;
   const key = heightKey(block, context);
   renderHeights.delete(key); renderHeights.set(key, height);
-  if (renderHeights.size > RENDER_HEIGHT_ENTRIES) renderHeights.delete(renderHeights.keys().next().value!);
+  if (renderHeights.size > RENDER_HEIGHT_ENTRIES) evictOldest(renderHeights);
   if (block.kind === 'mermaid') noteRenderedKindHeight('mermaid', height);
 }
 

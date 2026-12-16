@@ -16,7 +16,8 @@ const scripts = {
 let toWorker: (event: { data: unknown }) => void = () => {};
 let toPage: (message: unknown) => void = () => {};
 Object.assign(globalThis, {
-  importScripts: (url: string) => { (0, eval)(scripts['/public' + url]); },
+  // biome-ignore lint/security/noGlobalEval: vmThreads 沙箱内按随包路径模拟 classic Worker 的全局脚本求值。
+  importScripts: (url: string) => { globalThis.eval(scripts['/public' + url]); },
   postMessage: (message: unknown) => { setTimeout(() => toPage(message), 0); },
 });
 

@@ -4,7 +4,7 @@
 import { writeClipboardTextChecked } from '../common/clipboard';
 import { t, tf } from '../common/i18n';
 import { revealInDir } from '../common/ipc';
-import { relativeToRoot } from '../file-tree/tree';
+import { relativeToRoot } from '../file-tree/tree-paths';
 
 export type PathActionId = 'copy-full' | 'copy-relative' | 'reveal';
 

@@ -1,8 +1,40 @@
+import { hasOwnKey } from '../../common/has-own-key';
 import type { MarkdownIt, StateBlock, StateInline, Token } from 'markdown-it';
 import { safeHtmlAlignOpening } from './html-policy';
-import emojiTable from '../unicode-emojis.json';
 
-const emojis: Readonly<Record<string, string>> = emojiTable;
+/** 表情短码模式：按需预判是否需要动态加载 52 KB 的 unicode-emojis.json。 */
+export const EMOJI_SHORTCODE_RE = /:[\w+-]+:/;
+
+let emojis: Readonly<Record<string, string>> = {};
+let emojiLoaded = false;
+let emojiLoading: Promise<void> | null = null;
+
+/** 文本是否包含可能的表情短码（如 :smile:）。 */
+export function hasEmojiShortcode(source: string): boolean {
+  return source.includes(':') && EMOJI_SHORTCODE_RE.test(source);
+}
+
+/**
+ * 按需加载离线表情映射表；提供 source 时仅在文本包含短码时触发加载。
+ * 失败时自动清除在途 Promise 允许后续重试，不永久停留在空表态。
+ */
+export function ensureEmojiTable(source?: string): Promise<void> {
+  if (emojiLoaded) return Promise.resolve();
+  if (source !== undefined && !hasEmojiShortcode(source)) return Promise.resolve();
+  if (!emojiLoading) {
+    emojiLoading = import('../unicode-emojis.json')
+      .then(mod => {
+        emojis = (mod.default ?? mod) as Readonly<Record<string, string>>;
+        emojiLoaded = true;
+      })
+      .catch(error => {
+        emojiLoading = null;
+        throw error;
+      });
+  }
+  return emojiLoading;
+}
+
 const calloutTypes = ['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION'] as const;
 export type CalloutType = typeof calloutTypes[number];
 
@@ -13,15 +45,15 @@ function fenceTracker(): (text: string) => boolean {
   return (text) => {
     const run = /^(`{3,}|~{3,})/.exec(text);
     if (fence) {
-      if (run && run[1]![0] === fence.char && run[1]!.length >= fence.length && text.slice(run[1]!.length).trim() === '') fence = null;
+      if (run && run[1][0] === fence.char && run[1].length >= fence.length && text.slice(run[1].length).trim() === '') fence = null;
       return true;
     }
-    if (run) { fence = { char: run[1]![0], length: run[1]!.length }; return true; }
+    if (run) { fence = { char: run[1][0], length: run[1].length }; return true; }
     return false;
   };
 }
 function lineText(state: StateBlock, line: number): string {
-  return state.src.slice(state.bMarks[line]! + state.tShift[line]!, state.eMarks[line]);
+  return state.src.slice(state.bMarks[line] + state.tShift[line], state.eMarks[line]);
 }
 
 function rawLines(state: StateBlock, start: number, end: number, throughEof = false): string {
@@ -68,7 +100,7 @@ function delimitedBlock(state: StateBlock, startLine: number, endLine: number): 
   } else {
     const match = /^\\begin\{([^}]+)\}(.*)$/.exec(first);
     if (!match) return null;
-    environment = match[1]!;
+    environment = match[1];
     opening = `\\begin{${environment}}`;
     closing = `\\end{${environment}}`;
     initial = match[2] ?? '';
@@ -82,7 +114,7 @@ function delimitedBlock(state: StateBlock, startLine: number, endLine: number): 
   if (initialClose >= 0) return null;
   const lines = initial ? [initial] : [];
   for (let line = startLine + 1; line < endLine; line++) {
-    if (!state.isEmpty(line) && state.sCount[line]! < state.blkIndent) break;
+    if (!state.isEmpty(line) && state.sCount[line] < state.blkIndent) break;
     const text = rawLines(state, line, line + 1);
     const at = text.indexOf(closing);
     if (at >= 0 && !text.slice(at + closing.length).trim()) {
@@ -99,12 +131,12 @@ function delimitedBlock(state: StateBlock, startLine: number, endLine: number): 
 
 function mathBlock(state: StateBlock, startLine: number, endLine: number, silent: boolean): boolean {
   const parsed = delimitedBlock(state, startLine, endLine);
-  if (!parsed || state.sCount[startLine]! - state.blkIndent >= 4) return false;
+  if (!parsed || state.sCount[startLine] - state.blkIndent >= 4) return false;
   if (silent) return true;
   if (parsed.close < 0) {
     // An opening math fence without its closer is opaque source, not an empty formula.
     let next = startLine + 1;
-    while (next < endLine && (state.isEmpty(next) || state.sCount[next]! >= state.blkIndent)) next++;
+    while (next < endLine && (state.isEmpty(next) || state.sCount[next] >= state.blkIndent)) next++;
     const token = state.push('raw_block', '', 0);
     token.map = [startLine, next];
     token.content = rawLines(state, startLine, next, true);
@@ -130,15 +162,15 @@ function footnoteDefinition(state: StateBlock, startLine: number, endLine: numbe
     if (state.isEmpty(next)) {
       let following = next + 1;
       while (following < endLine && state.isEmpty(following)) following++;
-      if (following >= endLine || state.sCount[following]! - state.blkIndent < 4) break;
+      if (following >= endLine || state.sCount[following] - state.blkIndent < 4) break;
       body.push(''); next++; continue;
     }
-    if (state.sCount[next]! - state.blkIndent < 4) break;
+    if (state.sCount[next] - state.blkIndent < 4) break;
     // 列表等嵌套块里的脚注续行要一并剥去外层容器缩进（blkIndent + 4），否则每保存一次多出 4 个空格。
     const targetIndent = state.blkIndent + 4;
-    let pos = state.bMarks[next]!;
+    let pos = state.bMarks[next];
     let col = 0;
-    const max = state.eMarks[next]!;
+    const max = state.eMarks[next];
     while (pos < max && col < targetIndent) {
       const ch = state.src.charCodeAt(pos);
       if (ch === 0x09) col += 4 - (col % 4);
@@ -219,13 +251,13 @@ function alignedHtml(state: StateBlock, startLine: number, endLine: number, sile
   let body = '';
   const oneLine = /^(<(?:center|div|p)\b[^>]*>)([\s\S]*)<\/(center|div|p)>$/i.exec(first);
   if (oneLine) {
-    opening = safeHtmlAlignOpening(oneLine[1]!, state.md);
-    if (!opening || opening.tag !== oneLine[3]!.toLowerCase()) return false;
+    opening = safeHtmlAlignOpening(oneLine[1], state.md);
+    if (!opening || opening.tag !== oneLine[3].toLowerCase()) return false;
     body = oneLine[2] ?? '';
   } else {
     const match = /^(<(?:center|div|p)\b[^>]*>)$/i.exec(first);
     if (!match) return false;
-    opening = safeHtmlAlignOpening(match[1]!, state.md);
+    opening = safeHtmlAlignOpening(match[1], state.md);
     if (!opening) return false;
     const close = `</${opening.tag}>`;
     let depth = 1;
@@ -262,6 +294,8 @@ function precededByUnescapedDollar(src: string, pos: number): boolean {
 }
 
 function mathInline(state: StateInline, silent: boolean): boolean {
+  const firstChar = state.src.charCodeAt(state.pos);
+  if (firstChar !== 0x24 /* $ */ && firstChar !== 0x5c /* \ */) return false;
   const rest = state.src.slice(state.pos, state.posMax);
   let opening = '';
   let closing = '';
@@ -294,17 +328,19 @@ function mathInline(state: StateInline, silent: boolean): boolean {
 }
 
 function footnoteRef(state: StateInline, silent: boolean): boolean {
+  if (state.src.charCodeAt(state.pos) !== 0x5b /* [ */ || state.src.charCodeAt(state.pos + 1) !== 0x5e /* ^ */) return false;
   const match = /^\[\^([^\]\n]+)\]/.exec(state.src.slice(state.pos, state.posMax));
   if (!match) return false;
-  if (!silent) state.push('footnote_ref', '', 0).content = match[1]!;
+  if (!silent) state.push('footnote_ref', '', 0).content = match[1];
   state.pos += match[0].length;
   return true;
 }
 
 function emoji(state: StateInline, silent: boolean): boolean {
+  if (!emojiLoaded || state.src.charCodeAt(state.pos) !== 0x3a /* : */) return false;
   const match = /^:([\w+-]+):/.exec(state.src.slice(state.pos, state.posMax));
   // 自有属性才算别名：constructor / toString / __proto__ 等原型属性不得变成表情文字写回文件
-  const value = match && Object.prototype.hasOwnProperty.call(emojis, match[1]!) ? emojis[match[1]!] : undefined;
+  const value = match && hasOwnKey(emojis, match[1]) ? emojis[match[1]] : undefined;
   if (!match || !value) return false;
   if (!silent) state.push('text', '', 0).content = value;
   state.pos += match[0].length;
@@ -315,6 +351,8 @@ function emoji(state: StateInline, silent: boolean): boolean {
 const styledTags: Readonly<Record<string, string>> = { '==': 'highlight', '^': 'superscript', '~': 'subscript' };
 
 function styledInline(state: StateInline, silent: boolean): boolean {
+  const firstChar = state.src.charCodeAt(state.pos);
+  if (firstChar !== 0x3d /* = */ && firstChar !== 0x5e /* ^ */ && firstChar !== 0x7e /* ~ */) return false;
   const rest = state.src.slice(state.pos, state.posMax);
   // 高亮内容不得跨过「==」：否则同一行的两处高亮会并成一处（a== ==b）。
   // 内容允许空格（==marked text==），但首尾不能是空白、不能包含 ==、不能为空。
@@ -322,13 +360,13 @@ function styledInline(state: StateInline, silent: boolean): boolean {
   const match = /^(==)((?!\s)(?:[^=]|=(?!=))*?(?<!\s))==/.exec(rest)
     ?? /^(\^)([^\s^]+)\^/.exec(rest)
     ?? /^(~)([^\s~]+)~(?!~)/.exec(rest);
-  if (!match || !match[2] || (match[1] === '~' && rest.startsWith('~~'))) return false;
+  if (!match?.[2] || (match[1] === '~' && rest.startsWith('~~'))) return false;
   if (silent) { state.pos += match[0].length; return true; }
-  const tag = styledTags[match[1]!];
+  const tag = styledTags[match[1]];
   const outerPos = state.pos, outerMax = state.posMax;
   state.push(`${tag}_open`, '', 1);
-  state.pos = outerPos + match[1]!.length;
-  state.posMax = state.pos + match[2]!.length;
+  state.pos = outerPos + match[1].length;
+  state.posMax = state.pos + match[2].length;
   state.md.inline.tokenize(state);
   state.pos = outerPos + match[0].length; state.posMax = outerMax;
   state.push(`${tag}_close`, '', -1);
@@ -360,32 +398,35 @@ export function configureMarkdownTokens(md: MarkdownIt): MarkdownIt {
     return matched;
   });
 
-  const fence = md.block.ruler.__rules__.find(rule => rule.name === 'fence')!.fn;
+  const fence = md.block.ruler.__rules__.find(rule => rule.name === 'fence')?.fn;
+  if (!fence) throw new Error('Missing Markdown rule fence');
   md.block.ruler.at('fence', (state, startLine, endLine, silent) => {
     const matched = fence(state, startLine, endLine, silent);
     if (matched && !silent) {
-      const token = state.tokens[state.tokens.length - 1]!;
+      const token = state.tokens[state.tokens.length - 1];
       const last = state.line - 1;
       const text = lineText(state, last).trimEnd();
-      const closed = last > startLine && state.sCount[last]! - state.blkIndent < 4
+      const closed = last > startLine && state.sCount[last] - state.blkIndent < 4
         && text.startsWith(token.markup) && [...text].every(char => char === token.markup[0]);
       if (!closed) token.meta = { unclosed: true, raw: rawLines(state, startLine, state.line, true) };
     }
     return matched;
   }, { alt: ['paragraph', 'reference', 'blockquote', 'list'] });
 
-  const htmlBlock = md.block.ruler.__rules__.find(rule => rule.name === 'html_block')!.fn;
+  const htmlBlock = md.block.ruler.__rules__.find(rule => rule.name === 'html_block')?.fn;
+  if (!htmlBlock) throw new Error('Missing Markdown rule html_block');
   md.block.ruler.at('html_block', (state, startLine, endLine, silent) => {
     const matched = htmlBlock(state, startLine, endLine, silent);
-    if (matched && !silent) state.tokens[state.tokens.length - 1]!.meta = { raw: rawLines(state, startLine, state.line) };
+    if (matched && !silent) state.tokens[state.tokens.length - 1].meta = { raw: rawLines(state, startLine, state.line) };
     return matched;
   }, { alt: ['paragraph', 'reference', 'blockquote'] });
 
-  const htmlInline = md.inline.ruler.__rules__.find(rule => rule.name === 'html_inline')!.fn;
+  const htmlInline = md.inline.ruler.__rules__.find(rule => rule.name === 'html_inline')?.fn;
+  if (!htmlInline) throw new Error('Missing Markdown rule html_inline');
   md.inline.ruler.at('html_inline', (state, silent) => {
     const start = state.pos;
     const matched = htmlInline(state, silent);
-    if (matched && !silent) state.tokens[state.tokens.length - 1]!.meta = { start, end: state.pos };
+    if (matched && !silent) state.tokens[state.tokens.length - 1].meta = { start, end: state.pos };
     return matched;
   });
 
@@ -412,7 +453,7 @@ export function getCalloutMarker(content: string): CalloutMarker | null {
   const match = CALLOUT_HEAD.exec(content);
   if (!match) return null;
   return {
-    type: match[1]!.toUpperCase(),
+    type: match[1].toUpperCase(),
     fold: match[2] ?? '',
     title: (match[3] ?? '').trimEnd(),
     rest: content.slice(match[0].length),
@@ -421,7 +462,7 @@ export function getCalloutMarker(content: string): CalloutMarker | null {
 
 export function getTaskMarker(content: string): { checked: boolean; rest: string } | null {
   const match = /^\[([ xX])\](?:[ \t]+|$)/.exec(content);
-  return match ? { checked: match[1]!.toLowerCase() === 'x', rest: content.slice(match[0].length) } : null;
+  return match ? { checked: match[1].toLowerCase() === 'x', rest: content.slice(match[0].length) } : null;
 }
 
 export function tokenAttr(token: Token, name: string): string | null {

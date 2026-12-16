@@ -105,7 +105,11 @@ async function traceBreakdown(cdp) {
   const stack = [], tasks = [];
   for (const slice of slices) {
     while (stack.length && stack[stack.length - 1].ts + stack[stack.length - 1].dur <= slice.ts) stack.pop();
-    if (stack.length) (stack[stack.length - 1].kids ??= []).push(slice); else tasks.push(slice);
+    if (stack.length) {
+      const parent = stack[stack.length - 1];
+      parent.kids ??= [];
+      parent.kids.push(slice);
+    } else tasks.push(slice);
     stack.push(slice);
   }
   const describe = event => event.name === 'FunctionCall' ? `脚本 ${event.args?.data?.functionName || '(匿名)'} ${String(event.args?.data?.url ?? '').split('/').pop()}:${(event.args?.data?.lineNumber ?? 0) + 1}`

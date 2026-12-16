@@ -153,7 +153,7 @@ async function runFixture(item) {
         await switchMdMode(cdp, '渲染预览');
         await settle(cdp);
         const preview = await cdp.evaluate(COLLECT);
-        if (!preview || preview.mode !== 'md' || preview.editable !== false) throw new Error('rendered preview did not mount read-only PM surface');
+        if (preview?.mode !== 'md' || preview.editable !== false) throw new Error('rendered preview did not mount read-only PM surface');
         await cdp.evaluate(`(() => { const surface = window.__zieditTest.getMarkdownSurface(); window.__mdConsistency = {
           surface, kernel:surface.kernel, view:surface.kernel.view, doc:surface.kernel.state.doc,
           dom:surface.kernel.view.dom, host:surface.kernel.view.dom.parentElement, body:surface.kernel.view.dom.firstChild,
@@ -163,7 +163,7 @@ async function runFixture(item) {
         await switchMdMode(cdp, '即时渲染');
         await settle(cdp);
         const instant = await cdp.evaluate(COLLECT);
-        if (!instant || instant.mode !== 'wysiwyg' || instant.editable !== true) throw new Error('instant rendering did not mount editable PM surface');
+        if (instant?.mode !== 'wysiwyg' || instant.editable !== true) throw new Error('instant rendering did not mount editable PM surface');
         const identity = await cdp.evaluate(`(() => { const before = window.__mdConsistency, surface = window.__zieditTest?.getMarkdownSurface?.(); return {
           surface: surface === before.surface, kernel: surface?.kernel === before.kernel, view: surface?.kernel?.view === before.view,
           doc: surface?.kernel?.state.doc === before.doc, dom: surface?.kernel?.view?.dom === before.dom,

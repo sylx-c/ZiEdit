@@ -2,9 +2,15 @@
 // 脏表格视图的跨标签暂存有上限（4）：超出时最早暂存的实例被淘汰，但它的未保存修改先取走保管，
 // 切回时恢复到重建的视图——不丢数据。关闭表格标签时释放后端的记录偏移表（csv_close）。
 // 整份文件只启动一次壳层（重复启动会在 document 上累积全局监听）。
+import { required } from './required';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const csv = vi.hoisted(() => ({ views: [] as Array<Record<string, any>>, rejectRestore: false }));
+type TableDouble = {
+  path: string; dirty: boolean; destroyed: boolean; onDirtyChange?: () => void;
+  edits: Array<{ recordNo: number; cells: string[] }>;
+};
+
+const csv = vi.hoisted(() => ({ views: [] as Array<TableDouble>, rejectRestore: false }));
 vi.mock('../src/csv-view/table', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/csv-view/table')>();
   return { ...actual,
@@ -55,12 +61,12 @@ async function settleUntil(ready: () => boolean, what: string): Promise<void> {
   expect(ready(), what).toBe(true);
   await settle();
 }
-const activeCsv = (path: string): Record<string, any> | undefined => csv.views.find(view => view.path === path && !view.destroyed);
+const activeCsv = (path: string): TableDouble | undefined => csv.views.find(view => view.path === path && !view.destroyed);
 /** 打开一个表格标签并让它变脏（未保存的修改只存在于视图实例里）。 */
-async function openDirty(path: string, mark: number): Promise<Record<string, any>> {
+async function openDirty(path: string, mark: number): Promise<TableDouble> {
   shell.cli([path]);
   await settleUntil(() => shell.store.active()?.path === path && activeCsv(path) !== undefined, `${path} 的表格视图应就位`);
-  const view = activeCsv(path)!;
+  const view = required(activeCsv(path));
   view.edits = [{ recordNo: mark, cells: [`edit-${mark}`] }];
   view.dirty = true;
   view.onDirtyChange?.();
@@ -85,7 +91,7 @@ async function renameTab(name: string, value: string): Promise<void> {
   tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
   clickText('.ctx-menu > div', t('ctx.rename'));
   await vi.waitFor(() => expect(document.querySelector('.dlg-input')).toBeTruthy());
-  document.querySelector<HTMLInputElement>('.dlg-input')!.value = value;
+  required(document.querySelector<HTMLInputElement>('.dlg-input')).value = value;
   clickText('.dlg-btn', t('common.ok'));
   await settle();
 }
@@ -119,7 +125,7 @@ describe('脏表格暂存：上限 4，淘汰不丢修改', () => {
     const index = shell.store.tabs.findIndex(tab => tab.path === CSV(1));
     shell.store.activate(index);
     await settleUntil(() => activeCsv(CSV(1)) !== undefined && activeCsv(CSV(1)) !== first, '应重建表格视图');
-    const rebuilt = activeCsv(CSV(1))!;
+    const rebuilt = required(activeCsv(CSV(1)));
     expect([rebuilt.dirty, rebuilt.edits]).toEqual([true, [{ recordNo: 1, cells: ['edit-1'] }]]);
     expect(document.querySelector('.tab.active .tab-dot'), '标签上的未保存圆点应回来').not.toBeNull();
   });
@@ -190,7 +196,7 @@ describe('脏表格暂存：上限 4，淘汰不丢修改', () => {
       await activate(CSV(45));
       await activate(CSV(41));
       await settleUntil(() => activeCsv(CSV(41))?.dirty === true, '切回后修改恢复');
-      expect(activeCsv(CSV(41))!.edits).toEqual([{ recordNo: 41, cells: ['edit-41'] }]);
+      expect(required(activeCsv(CSV(41))).edits).toEqual([{ recordNo: 41, cells: ['edit-41'] }]);
     } finally {
       csv.rejectRestore = false;
       shell.setSettings({ ...shell.getSettings(), closeAutoSave: false });

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // 选页小地图组件：虚拟化窗口、点击 / 键盘选页、当前页高亮与保护锁、PDF 缩略图队列。
+import { required } from '../../tests/required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PAGE_MINIMAP_SLOT, PageMinimap } from './page-minimap';
 import type { PageRailAdapter } from './rail-surface';
@@ -55,7 +56,7 @@ describe('虚拟化窗口', () => {
     const minimap = mount(adapterOf(200));
     try {
       expect(minimap.root.querySelectorAll('.page-minimap-card').length).toBeLessThanOrEqual(20);
-      expect(minimap.root.querySelector<HTMLElement>('.page-minimap-spacer')!.style.height)
+      expect(required(minimap.root.querySelector<HTMLElement>('.page-minimap-spacer')).style.height)
         .toBe(`${200 * PAGE_MINIMAP_SLOT}px`);
       for (const offset of [0, 60, 140, 199]) {
         minimap.root.scrollTop = offset * PAGE_MINIMAP_SLOT;
@@ -74,7 +75,7 @@ describe('虚拟化窗口', () => {
     const minimap = mount(adapterOf(1));
     try {
       expect(minimap.root.querySelectorAll('.page-minimap-card')).toHaveLength(1);
-      expect(minimap.root.querySelector<HTMLElement>('.page-minimap-spacer')!.style.height)
+      expect(required(minimap.root.querySelector<HTMLElement>('.page-minimap-spacer')).style.height)
         .toBe(`${PAGE_MINIMAP_SLOT}px`);
     } finally {
       minimap.remove();
@@ -87,7 +88,7 @@ describe('选页交互', () => {
     const adapter = adapterOf(200);
     const minimap = mount(adapter);
     try {
-      const card = minimap.root.querySelector<HTMLElement>('[data-page="3"]')!;
+      const card = required(minimap.root.querySelector<HTMLElement>('[data-page="3"]'));
       card.click();
       expect(adapter.jump).toHaveBeenCalledWith(3);
       expect(card.classList.contains('is-current')).toBe(true);
@@ -122,7 +123,7 @@ describe('选页交互', () => {
       minimap.sync();
       const card = minimap.root.querySelector<HTMLElement>('[data-page="150"]');
       expect(card).not.toBeNull();
-      expect(card!.classList.contains('is-current')).toBe(true);
+      expect(required(card).classList.contains('is-current')).toBe(true);
       expect(minimap.root.scrollTop).toBeGreaterThan(0);
       expect(minimap.root.querySelectorAll('.page-minimap-card.is-current')).toHaveLength(1);
     } finally {
@@ -142,7 +143,7 @@ describe('选页交互', () => {
       vi.advanceTimersByTime(600);
       minimap.sync();
       expect(minimap.root.scrollTop).toBeGreaterThan(0);
-      expect(minimap.root.querySelector('[data-page="150"]')!.classList.contains('is-current')).toBe(true);
+      expect(required(minimap.root.querySelector('[data-page="150"]')).classList.contains('is-current')).toBe(true);
     } finally {
       minimap.remove();
     }
@@ -178,18 +179,18 @@ describe('缩略图', () => {
       await vi.advanceTimersByTimeAsync(500);
       await vi.runAllTimersAsync();
       expect(calls.map(call => call.page)).toEqual([1]);
-      calls[0]!.resolve();
+      calls[0].resolve();
       await resumePump();
       expect(calls.map(call => call.page)).toEqual([1, 2]);
-      calls[1]!.resolve();
+      calls[1].resolve();
       await resumePump();
       expect(calls.map(call => call.page)).toEqual([1, 2, 3]);
-      calls[2]!.resolve();
+      calls[2].resolve();
       await resumePump();
       // 300px 视口只覆盖前 3 张卡片；overscan 卡片不请求缩略图
       expect(calls.map(call => call.page)).toEqual([1, 2, 3]);
       expect(maxActive()).toBe(1);
-      expect(minimap.root.querySelector('[data-page="1"]')!.classList.contains('has-thumb')).toBe(true);
+      expect(required(minimap.root.querySelector('[data-page="1"]')).classList.contains('has-thumb')).toBe(true);
     } finally {
       minimap.remove();
     }
@@ -203,13 +204,13 @@ describe('缩略图', () => {
     const minimap = mount(adapter);
     try {
       await pumpOnce();
-      calls[0]!.resolve();
+      calls[0].resolve();
       await resumePump();
-      calls[1]!.resolve();
+      calls[1].resolve();
       await resumePump();
-      calls[2]!.resolve();
+      calls[2].resolve();
       await resumePump();
-      const first = minimap.root.querySelector<HTMLElement>('[data-page="1"]')!;
+      const first = required(minimap.root.querySelector<HTMLElement>('[data-page="1"]'));
       expect(first.classList.contains('has-thumb')).toBe(true);
       expect(first.dataset.thumbVersion).toBe('0');
       version = 180;
@@ -229,7 +230,7 @@ describe('缩略图', () => {
     try {
       await pumpOnce();
       expect(calls).toHaveLength(1);
-      const first = calls[0]!;
+      const first = calls[0];
       minimap.root.scrollTop = 100 * PAGE_MINIMAP_SLOT;
       minimap.root.dispatchEvent(new Event('scroll'));
       expect(first.signal.aborted).toBe(true);
@@ -237,9 +238,9 @@ describe('缩略图', () => {
       await resumePump();
       await pumpOnce();
       expect(calls).toHaveLength(2);
-      expect(calls[1]!.page).toBeGreaterThanOrEqual(101);
-      expect(calls[1]!.page).toBeLessThanOrEqual(103);
-      expect(calls[1]!.signal.aborted).toBe(false);
+      expect(calls[1].page).toBeGreaterThanOrEqual(101);
+      expect(calls[1].page).toBeLessThanOrEqual(103);
+      expect(calls[1].signal.aborted).toBe(false);
     } finally {
       minimap.remove();
     }
@@ -252,7 +253,7 @@ describe('缩略图', () => {
     await pumpOnce();
     expect(calls).toHaveLength(1);
     minimap.remove();
-    expect(calls[0]!.signal.aborted).toBe(true);
+    expect(calls[0].signal.aborted).toBe(true);
     expect(rail.childElementCount).toBe(0);
   });
 });
@@ -264,10 +265,10 @@ describe('Word / 幻灯片纯 CSS 骨架', () => {
     });
     const minimap = mount(adapter);
     try {
-      const card = minimap.root.querySelector<HTMLElement>('[data-page="1"]')!;
+      const card = required(minimap.root.querySelector<HTMLElement>('[data-page="1"]'));
       expect(card.querySelector('.page-minimap-canvas')).toBeNull();
       expect(card.querySelectorAll('.page-minimap-line')).toHaveLength(3);
-      const thumb = card.querySelector<HTMLElement>('.page-minimap-thumb')!;
+      const thumb = required(card.querySelector<HTMLElement>('.page-minimap-thumb'));
       expect(Number(thumb.style.getPropertyValue('--page-ratio'))).toBeCloseTo(16 / 9, 5);
     } finally {
       minimap.remove();
@@ -276,18 +277,18 @@ describe('Word / 幻灯片纯 CSS 骨架', () => {
 
   it('带页摘要标签时给卡片挂 has-label 并设置 title 悬停提示，DOM 顺序为缩略图 → 页码 → 标签', () => {
     const adapter = adapterOf(2, {
-      pageInfo: page => ({ page, label: `章节标题 ${page}`, aspectRatio: 0.707, previewLines: [0.8, 0.5] }),
+      pageInfo: page => ({ page, label: `章节标题 ${page}`, aspectRatio: Math.SQRT1_2, previewLines: [0.8, 0.5] }),
     });
     const minimap = mount(adapter);
     try {
-      const card = minimap.root.querySelector<HTMLElement>('[data-page="1"]')!;
+      const card = required(minimap.root.querySelector<HTMLElement>('[data-page="1"]'));
       expect(card.classList.contains('has-label')).toBe(true);
       expect([...card.children].map(el => el.className)).toEqual([
         'page-minimap-thumb',
         'page-minimap-no',
         'page-minimap-label',
       ]);
-      expect(card.querySelector<HTMLElement>('.page-minimap-label')!.title).toBe('章节标题 1');
+      expect(required(card.querySelector<HTMLElement>('.page-minimap-label')).title).toBe('章节标题 1');
     } finally {
       minimap.remove();
     }

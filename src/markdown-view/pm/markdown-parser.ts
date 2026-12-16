@@ -1,5 +1,5 @@
 import MarkdownItConstructor, { type Env, type MarkdownIt, type Token } from 'markdown-it';
-import { Fragment, Node, Mark, type MarkType, type NodeType } from 'prosemirror-model';
+import { Fragment, type Node, Mark, type MarkType, type NodeType } from 'prosemirror-model';
 import { markdownSchema } from './schema';
 import { configureMarkdownTokens, getCalloutMarker, getTaskMarker, tokenAttr } from './markdown-rules';
 import { htmlAttributes, safeHtmlColorStyle, safeHtmlImageAttributes } from './html-policy';
@@ -55,7 +55,7 @@ class DocumentBuilder {
   }
 
   constructor() { this.frames.push({ type: markdownSchema.nodes.doc, attrs: null, content: [] }); }
-  get current(): NodeType { return this.frames[this.frames.length - 1]!.type; }
+  get current(): NodeType { return this.frames[this.frames.length - 1].type; }
 
   open(type: NodeType, attrs: Record<string, unknown> | null = null): void {
     this.frames.push({ type, attrs, content: [] });
@@ -79,7 +79,7 @@ class DocumentBuilder {
     this.frames.pop();
   }
 
-  add(node: Node): void { this.frames[this.frames.length - 1]!.content.push(node); }
+  add(node: Node): void { this.frames[this.frames.length - 1].content.push(node); }
   /** 表格单元格里的文本换行（`&#10;` 一类实体）折成硬换行节点：单元格写回时统一用 `<br>`，重解析得到同一棵树。 */
   text(content: string): void {
     if (!content) return;
@@ -97,7 +97,7 @@ class DocumentBuilder {
   }
   finish(): Node {
     if (this.frames.length !== 1) throw new Error(`Unclosed Markdown node: ${this.current.name}`);
-    const content = this.frames[0]!.content.length ? this.frames[0]!.content : [markdownSchema.nodes.paragraph.create()];
+    const content = this.frames[0].content.length ? this.frames[0].content : [markdownSchema.nodes.paragraph.create()];
     const doc = markdownSchema.nodes.doc.createAndFill(null, content);
     if (!doc) throw new Error('Markdown parser produced an invalid document');
     doc.check();
@@ -106,11 +106,11 @@ class DocumentBuilder {
 }
 
 function matchingClose(tokens: Token[], start: number): number {
-  const open = tokens[start]!;
+  const open = tokens[start];
   let depth = 0;
   for (let i = start; i < tokens.length; i++) {
-    if (tokens[i]!.type === open.type) depth++;
-    if (tokens[i]!.type === open.type.replace(/_open$/, '_close') && --depth === 0) return i;
+    if (tokens[i].type === open.type) depth++;
+    if (tokens[i].type === open.type.replace(/_open$/, '_close') && --depth === 0) return i;
   }
   throw new Error(`Missing closing token for ${open.type}`);
 }
@@ -121,9 +121,9 @@ function firstParagraph(tokens: Token[], start: number): Token | undefined {
 }
 
 function isListLoose(tokens: Token[], start: number, end: number): boolean {
-  const level = tokens[start]!.level + 2;
+  const level = tokens[start].level + 2;
   for (let i = start + 1; i < end; i++) {
-    const token = tokens[i]!;
+    const token = tokens[i];
     if (token.level === level && token.type === 'paragraph_open' && !token.hidden) return true;
   }
   return false;
@@ -167,16 +167,16 @@ function convertHtmlInline(builder: DocumentBuilder, token: Token, md: MarkdownI
   }
   const open = /^<([a-z][\w]*)\s*>$/i.exec(source);
   if (open) {
-    const name = open[1]!.toLowerCase();
+    const name = open[1].toLowerCase();
     if (htmlMarks[name]) {
-      const type = markdownSchema.marks[htmlMarks[name]!]!;
+      const type = markdownSchema.marks[htmlMarks[name]];
       builder.pushMark(type.create(), 'html');
       return true;
     }
   }
   const close = /^<\/([a-z][\w]*)\s*>$/i.exec(source);
   if (close) {
-    const markName = htmlMarks[close[1]!.toLowerCase()];
+    const markName = htmlMarks[close[1].toLowerCase()];
     const type = markName ? markdownSchema.marks[markName] : undefined;
     if (type && builder.popMark(type, 'html')) return true;
   }
@@ -262,14 +262,14 @@ function convertInline(builder: DocumentBuilder, source: string, children: Token
   });
 
   for (let index = 0; index < children.length; index++) {
-    const child = children[index]!;
+    const child = children[index];
     if (child.type !== 'html_inline') { convertInlineToken(builder, child, md); continue; }
     const opening = /^<([a-z][\w:-]*)\b/i.exec(child.content)?.[1]?.toLowerCase();
     const paired = opening && !voidHtml.has(opening) && !child.content.endsWith('/>');
     const close = htmlClosers.get(index);
     if ((!paired || close !== undefined) && convertHtmlInline(builder, child, md)) continue;
     if (paired && typeof child.meta?.start === 'number') {
-      const end = close === undefined ? source.length : children[close]!.meta?.end;
+      const end = close === undefined ? source.length : children[close].meta?.end;
       if (typeof end === 'number') {
         rawInline(builder, source.slice(child.meta.start, end));
         index = close ?? children.length;
@@ -294,7 +294,7 @@ function convertTokens(source: string, tokens: Token[], md: MarkdownIt, env: Env
   let quoteDepth = 0;
 
   for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i]!;
+    const token = tokens[i];
     switch (token.type) {
       case 'paragraph_open': builder.open(markdownSchema.nodes.paragraph); continue;
       case 'heading_open': builder.open(markdownSchema.nodes.heading, {
@@ -449,7 +449,7 @@ export interface SourceHeading {
 function sourceHeadingsOfTokens(tokens: Token[]): SourceHeading[] {
   const headings: SourceHeading[] = [];
   for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i]!;
+    const token = tokens[i];
     if (token.type !== 'heading_open') continue;
     const inline = tokens[i + 1];
     let plain = '';

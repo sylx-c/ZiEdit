@@ -152,7 +152,7 @@ export function openContextMenu(items: CtxMenuItem[], x: number, y: number): Con
     const focused = document.activeElement as HTMLElement;
     const row = root.contains(focused) && focused !== root ? focused.closest<HTMLElement>('[role^=menuitem]') : null;
     const host = row?.parentElement ?? root;
-    const options = entries(host), at = options.indexOf(row!);
+    const options = entries(host), at = row ? options.indexOf(row) : -1;
     if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       const index = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1
         : at < 0 ? (event.key === 'ArrowUp' ? options.length - 1 : 0)
@@ -161,16 +161,20 @@ export function openContextMenu(items: CtxMenuItem[], x: number, y: number): Con
     } else if (event.key === 'ArrowLeft' && host !== root) {
       host.parentElement?.setAttribute('aria-expanded', 'false'); host.parentElement?.focus();
     } else if (event.key === 'ArrowRight' && row?.classList.contains('ctx-parent')) {
-      row.click(); entries(row.querySelector<HTMLElement>('.ctx-sub')!)[0]?.focus();
+      row.click(); focusSubmenu(row);
     } else if (event.key === 'Enter' || event.key === ' ') {
       row?.click();
-      if (row?.classList.contains('ctx-parent')) entries(row.querySelector<HTMLElement>('.ctx-sub')!)[0]?.focus();
+      if (row?.classList.contains('ctx-parent')) focusSubmenu(row);
     }
   };
+  function focusSubmenu(row: HTMLElement): void {
+    const sub = row.querySelector<HTMLElement>('.ctx-sub');
+    if (sub) entries(sub)[0]?.focus();
+  }
   for (const item of items) add(item, root);
   root.addEventListener('scroll', event => {
-    (event.target as HTMLElement).querySelectorAll('.ctx-parent[aria-expanded="true"]').forEach(row => row.setAttribute('aria-expanded', 'false'));
-  }, true);
+    (event.target as HTMLElement).querySelectorAll('.ctx-parent[aria-expanded="true"]').forEach(row => { row.setAttribute('aria-expanded', 'false'); });
+  }, { capture: true, passive: true });
   document.body.append(root);
   placeContextPopup(root, x, y);
   document.addEventListener('pointerdown', outside, true);

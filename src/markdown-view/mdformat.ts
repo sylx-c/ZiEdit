@@ -2,7 +2,7 @@
 // 纯函数 applyFormat：输入文档与选区集合，输出变更与光标（不触碰 EditorView，可单测）；
 // runMdFormat 薄封装：单次 dispatch = Ctrl+Z 单步撤销。多 range（列模式矩形选区）按序累计偏移。
 // 命令清单与类型是源码面和即时渲染面共用的：两面的菜单与工具栏都取同一份清单（见 md-commands），执行各走各的内核。
-import { EditorSelection, EditorState, type ChangeSpec, type Line, type Text } from '@codemirror/state';
+import { EditorSelection, type EditorState, type ChangeSpec, type Line, type Text } from '@codemirror/state';
 import { isolateHistory } from '@codemirror/commands';
 import type { EditorView } from '@codemirror/view';
 import { overlayDialog } from '../shell/chrome';
@@ -99,16 +99,16 @@ function gapAfter(doc: Text, to: number, right: Line): string {
 function splitPrefix(line: string): { lead: string; body: string } {
   const match = ANY_PREFIX.exec(line);
   if (!match) return { lead: '', body: line };
-  return { lead: match[1]!, body: line.slice(match[0].length) };
+  return { lead: match[1], body: line.slice(match[0].length) };
 }
 
 function isCmdPrefix(cmd: MdFormatCmd, line: string): boolean {
-  const rest = line.slice(LINE_INDENT.exec(line)![0].length);
+  const rest = line.slice(LINE_INDENT.exec(line)?.[0].length ?? 0);
   const heading = /^h([1-6])$/.exec(cmd);
   switch (true) {
     case heading !== null: {
-      const prefix = LINE_PREFIX[cmd]!;
-      return rest.startsWith(prefix) && !rest.startsWith(prefix + '#');
+      const prefix = LINE_PREFIX[cmd];
+      return prefix !== undefined && rest.startsWith(prefix) && !rest.startsWith(prefix + '#');
     }
     case cmd === 'quote': return /^> ?/.test(rest);
     case cmd === 'ul': return /^[-*+] (?!\[[ x]\] )/.test(rest);
@@ -137,10 +137,10 @@ function relevelHeadings(doc: Text, from: number, to: number, cmd: 'promoteHeadi
     const text = doc.line(n).text;
     const match = ATX_LINE.exec(text);
     if (match) {
-      let level = match[2]!.length + (promote ? -1 : 1);
+      let level = match[2].length + (promote ? -1 : 1);
       if (level < 1) continue; // 一级标题不能再升
       if (level > 6) level = 0; // 六级标题再降为普通段落
-      result.set(n, level === 0 ? match[1]! + text.slice(match[0].length) : match[1]! + '#'.repeat(level) + match[3] + text.slice(match[0].length));
+      result.set(n, level === 0 ? match[1] + text.slice(match[0].length) : match[1] + '#'.repeat(level) + match[3] + text.slice(match[0].length));
     } else if (single && promote && text.trim()) result.set(n, '# ' + text);
   }
   return result;
@@ -353,7 +353,7 @@ export function applyFormat(doc: Text, ranges: { from: number; to: number }[], c
         const separate = !was && !body.trim() && ['ul', 'ol', 'task'].includes(cmd) && n > 1
           // 只有上一行是「同一种列表」才接着排：无序项下面接有序（或反过来）是另一张表，仍要空行隔开，
           // 否则空列表项不能中断段落，'1.' 会被并进上一项的文字里
-          && !!doc.line(n - 1).text.trim()
+          && doc.line(n - 1).text.trim()
           && !(cmd === 'ol' ? /^\s*\d+[.)]\s/ : /^\s*[-+*]\s/).test(doc.line(n - 1).text) ? '\n' : '';
         const next = separate + lead + added + body;
         edited.set(n, { from: line.from + off + separate.length, removed: raw.length - body.length, added: lead.length + added.length, length: body.length });

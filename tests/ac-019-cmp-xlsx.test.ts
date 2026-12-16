@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/common/ipc', () => ({
@@ -19,7 +21,7 @@ import { CompareView } from '../src/compare-view/view';
 import { DuoPanel } from '../src/compare-view/duo-panel';
 import { compareOpen, xlsxDiff, xlsxOpen, xlsxRecords, type XlsxOpenResult, type XlsxRecordsResult } from '../src/common/ipc';
 import { errorText, t } from '../src/common/i18n';
-import appCss from '../src/styles.css?raw';
+const appCss = readGlobalStyles();
 
 const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
 /** 双表行高（面板内常量）：窗口与坐标换算用 */
@@ -31,7 +33,7 @@ function appStyleRules(): CSSStyleRule[] {
   style.textContent = appCss;
   document.head.append(style);
   try {
-    return [...style.sheet!.cssRules].filter((rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE);
+    return [...required(style.sheet).cssRules].filter((rule): rule is CSSStyleRule => rule.type === CSSRule.STYLE_RULE);
   } finally {
     style.remove();
   }
@@ -88,7 +90,7 @@ describe('工作簿对比停靠', () => {
   it('停靠清单可聚焦，showSheet 记住目标表', async () => {
     const view = await mount(1200);
     view.setDiffListDocked(true);
-    const dock = host.querySelector<HTMLElement>('.cmp-dock')!;
+    const dock = required(host.querySelector<HTMLElement>('.cmp-dock'));
     expect(dock.tabIndex).toBeGreaterThanOrEqual(0);
     view.showSheet(2);
     expect(view.activeSheet()).toBe(2);
@@ -114,7 +116,7 @@ describe('工作簿对比停靠', () => {
     const button = [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList'));
     button?.click();
     await tick();
-    const row = host.querySelector<HTMLElement>('.cmp-list-row.cmp-jump')!;
+    const row = required(host.querySelector<HTMLElement>('.cmp-list-row.cmp-jump'));
     expect(row.tabIndex).toBe(0);
     expect(row.getAttribute('role')).toBe('button');
     row.focus();
@@ -129,7 +131,7 @@ describe('工作簿对比停靠', () => {
     vi.mocked(xlsxDiff).mockResolvedValue({ diffs: [], groups: [] } as never);
     const view = new CompareView(host, 'C:/a.xlsx', 'C:/b.xlsx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
     await tick();
-    const button = [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList'))!;
+    const button = required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList')));
     expect(button.classList.contains('on')).toBe(false);
     button.click();
     expect(button.classList.contains('on')).toBe(true);
@@ -160,26 +162,26 @@ describe('工作簿对比停靠', () => {
       mockPair(true, 'docx'); // 工作簿对文档：清单与「按修订对比」两个入口都在
       vi.mocked(xlsxDiff).mockResolvedValue({ diffs: [], groups: [] } as never);
       const view = await mount(700, true); // 放不下「面板 360px + 最小正文 480px」：清单浮动
-      const button = [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList'))!;
+      const button = required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList')));
       view.setDiffListDocked(true);
       await tick();
-      const list = host.querySelector<HTMLElement>('.cmp-list')!;
+      const list = required(host.querySelector<HTMLElement>('.cmp-list'));
       expect(list.classList.contains('cmp-dock')).toBe(false);
       const live = (): Watcher[] => watchers.filter(item => !item.disconnected);
       expect(live().some(item => item.targets.includes(host) && item.targets.includes(list)), '面板打开期间一直观察宿主与当前面板').toBe(true);
       // 宿主变宽：只触发尺寸观察回调，不派发窗口 resize
       Object.defineProperty(host, 'clientWidth', { value: 1200, configurable: true });
-      live().find(item => item.targets.includes(host))!.callback([], {} as ResizeObserver);
+      required(live().find(item => item.targets.includes(host))).callback([], {} as ResizeObserver);
       expect(list.classList.contains('cmp-dock')).toBe(true);
       // 从清单切到修订报告：旧观察器断开，新观察器只盯新面板与宿主
-      [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.revisionMode'))!.click();
+      required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.revisionMode'))).click();
       await tick();
-      const report = host.querySelector<HTMLElement>('.cmp-list')!;
+      const report = required(host.querySelector<HTMLElement>('.cmp-list'));
       expect(report).not.toBe(list);
       expect(host.contains(list)).toBe(false);
       const watching = live().filter(item => item.targets.includes(report));
       expect(watching).toHaveLength(1);
-      expect(watching[0]!.targets).toContain(host);
+      expect(watching[0].targets).toContain(host);
       // 面板开着（不论清单还是报告）工具栏清单按钮都点亮；收起后熄灭、观察全部撤掉
       expect(button.classList.contains('on')).toBe(true);
       view.setDiffListDocked(false);
@@ -199,11 +201,11 @@ describe('工作簿对比停靠', () => {
       groups: [['Sheet1', 1]],
     } as never);
     const view = await mount(1200, true);
-    const button = [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList'))!;
+    const button = required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList')));
     view.setDiffListDocked(true);
     await tick();
     expect(button.classList.contains('on')).toBe(true);
-    const keyInput = host.querySelector<HTMLInputElement>('.cmp-list-key input')!;
+    const keyInput = required(host.querySelector<HTMLInputElement>('.cmp-list-key input'));
     expect(keyInput, '首次装载成功：头部带键列输入').toBeTruthy();
     const older = Promise.withResolvers<Awaited<ReturnType<typeof xlsxDiff>>>();
     vi.mocked(xlsxDiff)
@@ -215,7 +217,7 @@ describe('工作簿对比停靠', () => {
     keyInput.value = '3';
     keyInput.dispatchEvent(new Event('change'));
     await tick();
-    const panel = host.querySelector<HTMLElement>('.cmp-list')!;
+    const panel = required(host.querySelector<HTMLElement>('.cmp-list'));
     expect(panel.textContent).toContain('新值');
     // 较早那次装载这时才失败：较新的结果在场，不得被换成旧错误
     older.reject(new Error('XLSX_DIFF_LIMIT:20000'));
@@ -224,7 +226,7 @@ describe('工作簿对比停靠', () => {
     expect(panel.textContent).toContain('新值');
     expect(panel.querySelector('.cmp-list-key input'), '键列输入仍在场').toBeTruthy();
     // 面板内的关闭按钮：面板收起、让位归零、工具栏按钮熄灭
-    [...panel.querySelectorAll('button')].find(b => b.textContent === t('common.close'))!.click();
+    required([...panel.querySelectorAll('button')].find(b => b.textContent === t('common.close'))).click();
     expect(host.querySelector('.cmp-list')).toBeNull();
     expect(host.style.getPropertyValue('--cmp-dock')).toBe('0px');
     expect(button.classList.contains('on')).toBe(false);
@@ -264,17 +266,17 @@ describe('工作簿对比停靠', () => {
     const view = await mount(1200, true);
     view.setDiffListDocked(true);
     await tick();
-    const keyInput = host.querySelector<HTMLInputElement>('.cmp-list-key input')!;
+    const keyInput = required(host.querySelector<HTMLInputElement>('.cmp-list-key input'));
     expect(keyInput, '首次装载成功：头部带键列输入').toBeTruthy();
     // 键列改动后的重新装载失败：不能连头部一起清掉
     vi.mocked(xlsxDiff).mockRejectedValue(new Error('XLSX_DIFF_LIMIT:20000'));
     keyInput.value = '2';
     keyInput.dispatchEvent(new Event('change'));
     await tick();
-    const panel = host.querySelector<HTMLElement>('.cmp-list')!;
+    const panel = required(host.querySelector<HTMLElement>('.cmp-list'));
     expect(panel.textContent).toContain(errorText(new Error('XLSX_DIFF_LIMIT:20000')));
     expect(panel.querySelector('.cmp-list-key input'), '键列输入仍在场').toBeTruthy();
-    const close = [...panel.querySelectorAll('button')].find(b => b.textContent === t('common.close'))!;
+    const close = required([...panel.querySelectorAll('button')].find(b => b.textContent === t('common.close')));
     expect(close, '关闭按钮仍在场').toBeTruthy();
     close.click();
     expect(host.querySelector('.cmp-list')).toBeNull();
@@ -289,7 +291,7 @@ describe('工作簿对比停靠', () => {
     Object.defineProperty(window, 'innerWidth', { value: 800, configurable: true });
     try {
       view.setDiffListDocked(true);
-      const panel = host.querySelector<HTMLElement>('.cmp-list')!;
+      const panel = required(host.querySelector<HTMLElement>('.cmp-list'));
       expect(panel.classList.contains('cmp-dock')).toBe(true);
       // 量不到面板宽度时（未布局）按视口宽回落估算，与 CSS 面板宽同式
       expect(host.style.getPropertyValue('--cmp-dock')).toBe('336px');
@@ -303,7 +305,7 @@ describe('工作簿对比停靠', () => {
       const decl = (selector: string, prop: string): string => {
         const rule = rules.filter(item => item.selectorText === selector).at(-1);
         expect(rule, selector).toBeTruthy();
-        return rule!.style.getPropertyValue(prop);
+        return required(rule).style.getPropertyValue(prop);
       };
       expect(decl('.cmp-list.cmp-dock', 'right')).toBe('0px');
       expect(decl('.cmp-list.cmp-dock', 'width')).toMatch(/^min\(360px,\s*42vw\)$/);
@@ -357,9 +359,9 @@ describe('双表对照长表滚动与并排停靠', () => {
     mockRecords();
     const view = new CompareView(host, 'C:/a.xlsx', 'C:/b.xlsx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
     await tick();
-    [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList'))!.click();
+    required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList'))).click();
     await tick();
-    [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.duo'))!.click();
+    required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.duo'))).click();
     await tick(60);
     return view;
   }
@@ -377,7 +379,7 @@ describe('双表对照长表滚动与并排停靠', () => {
     // 记下列头首个子节点（行号角），滚动后比对身份：重建过 replaceChildren 就会换成新节点
     const corners = heads.map(head => head.querySelector('.cmp-duo-corner'));
     // 滚动重绘不重建列头（仅列数变化时重建）：滚到远处行号正确、列头原样
-    const scroller = host.querySelector<HTMLElement>('.cmp-duo-scroll')!;
+    const scroller = required(host.querySelector<HTMLElement>('.cmp-duo-scroll'));
     scroller.scrollTop = 300 * 24;
     scroller.dispatchEvent(new Event('scroll'));
     await tick(60);
@@ -393,7 +395,7 @@ describe('双表对照长表滚动与并排停靠', () => {
   it('滚动到远处行：补取请求落在目标行区间，目标行内容真实渲染（固定回第 1 行的假实现会挂）', async () => {
     const view = await mountDuo();
     vi.mocked(xlsxRecords).mockClear();
-    const scroller = host.querySelector<HTMLElement>('.cmp-duo-scroll')!;
+    const scroller = required(host.querySelector<HTMLElement>('.cmp-duo-scroll'));
     scroller.scrollTop = 300 * 24;
     scroller.dispatchEvent(new Event('scroll'));
     await tick(60);
@@ -404,7 +406,7 @@ describe('双表对照长表滚动与并排停靠', () => {
     const row301 = [...host.querySelectorAll('.cmp-duo-row')]
       .find(r => r.querySelector('.cmp-duo-no')?.textContent === '301');
     expect(row301, '第 301 行应在补取后真实渲染').toBeTruthy();
-    expect(row301!.querySelector('.cmp-duo-cell')?.textContent).toBe('R301C0');
+    expect(required(row301).querySelector('.cmp-duo-cell')?.textContent).toBe('R301C0');
     view.destroy();
   });
 
@@ -418,12 +420,12 @@ describe('双表对照长表滚动与并排停靠', () => {
     expect(host.querySelector('.cmp-duo')).toBeTruthy();
     // 定位之前第 400 行不在页面上（只有首屏窗口）：条目的点击接线真的触发了定位才算数
     expect([...host.querySelectorAll('.cmp-duo-no')].map(el => el.textContent)).not.toContain('400');
-    host.querySelector<HTMLElement>('.cmp-list-row.cmp-jump')!.click();
+    required(host.querySelector<HTMLElement>('.cmp-list-row.cmp-jump')).click();
     await tick(60);
     expect([...host.querySelectorAll('.cmp-duo-no')].map(el => el.textContent)).toContain('400');
     // 目标格两侧同坐标命中；纵向滚到目标行上方留 40px
     expect([...host.querySelectorAll<HTMLElement>('.cmp-duo-cell-hit')].map(h => h.textContent)).toEqual(['R400C2', 'R400C2']);
-    expect(host.querySelector<HTMLElement>('.cmp-duo-scroll')!.scrollTop).toBe((400 - 1) * ROW_H - 40);
+    expect(required(host.querySelector<HTMLElement>('.cmp-duo-scroll')).scrollTop).toBe((400 - 1) * ROW_H - 40);
     view.destroy();
   });
 
@@ -432,7 +434,7 @@ describe('双表对照长表滚动与并排停靠', () => {
     const decl = (selector: string, prop: string): string => {
       const rule = rules.filter(item => item.selectorText === selector).at(-1);
       expect(rule, selector).toBeTruthy();
-      return rule!.style.getPropertyValue(prop);
+      return required(rule).style.getPropertyValue(prop);
     };
     // 滚动容器只有 .cmp-duo-scroll；列头自带 overflow 会让自己成为角格最近的滚动容器，横滚时角格随列头移走
     expect(decl('.cmp-duo-scroll', 'overflow')).toBe('auto');
@@ -498,7 +500,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
   }
   /** 某侧某行的格文本（该行不在当前渲染窗口时为 null） */
   function rowCells(panelHost: HTMLElement, side: 'A' | 'B', row: number): string[] | null {
-    const scroller = panelHost.querySelectorAll<HTMLElement>('.cmp-duo-side')[side === 'A' ? 0 : 1]!;
+    const scroller = panelHost.querySelectorAll<HTMLElement>('.cmp-duo-side')[side === 'A' ? 0 : 1];
     const el = [...scroller.querySelectorAll<HTMLElement>('.cmp-duo-row')]
       .find(r => r.querySelector('.cmp-duo-no')?.textContent === String(row));
     return el ? [...el.querySelectorAll('.cmp-duo-cell')].map(c => c.textContent ?? '') : null;
@@ -547,10 +549,10 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
       expect(rowCells(panelHost, 'A', 400)).toEqual(['A400C0', 'A400C1', 'A400C2', 'A400C3']);
       expect(rowCells(panelHost, 'B', 400)?.[2]).toBe('B400C2');
       // 目标行的纵向坐标 = 行号对应的绝对位置（体平移 + 行内 top）
-      const sideA = panelHost.querySelectorAll<HTMLElement>('.cmp-duo-side')[0]!;
-      const translateY = Number.parseFloat(/translateY\(([-\d.]+)px\)/.exec(sideA.querySelector<HTMLElement>('.cmp-duo-rows')!.style.transform)![1]!);
-      const rowEl = [...sideA.querySelectorAll<HTMLElement>('.cmp-duo-row')]
-        .find(r => r.querySelector('.cmp-duo-no')?.textContent === '400')!;
+      const sideA = panelHost.querySelectorAll<HTMLElement>('.cmp-duo-side')[0];
+      const translateY = Number.parseFloat(required(required(/translateY\(([-\d.]+)px\)/.exec(required(sideA.querySelector<HTMLElement>('.cmp-duo-rows')).style.transform))[1]));
+      const rowEl = required([...sideA.querySelectorAll<HTMLElement>('.cmp-duo-row')]
+        .find(r => r.querySelector('.cmp-duo-no')?.textContent === '400'));
       expect(translateY + Number.parseFloat(rowEl.style.top)).toBe((400 - 1) * ROW_H);
       // 横向：目标格滚进可视区（留 48px 余量），两侧同步
       expect([...panelHost.querySelectorAll<HTMLElement>('.cmp-duo-scroll')].map(s => s.scrollLeft))
@@ -639,10 +641,10 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     await tick();
     viewport(panelHost, 10);
     const gaps = [Promise.withResolvers<XlsxRecordsResult>(), Promise.withResolvers<XlsxRecordsResult>()];
-    const immediate = fetchRecords.getMockImplementation()!;
+    const immediate = required(fetchRecords.getMockImplementation());
     let held = 0;
     // 两侧为第 400 行起的窗口各挂起一次请求，其余照常应答
-    fetchRecords.mockImplementation((...args) => (held < 2 ? gaps[held++]!.promise : immediate(...args)));
+    fetchRecords.mockImplementation((...args) => (held < 2 ? gaps[held++].promise : immediate(...args)));
     const first = panel.duoLocate('Sheet1', 400, 2);
     await Promise.resolve();
     const second = panel.duoLocate('Sheet1', 401, 1);
@@ -733,10 +735,10 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     const first = [deferred(), deferred()];
     const second = [deferred(), deferred()];
     vi.mocked(xlsxOpen)
-      .mockImplementationOnce(() => first[0]!.promise)
-      .mockImplementationOnce(() => first[1]!.promise)
-      .mockImplementationOnce(() => second[0]!.promise)
-      .mockImplementationOnce(() => second[1]!.promise);
+      .mockImplementationOnce(() => first[0].promise)
+      .mockImplementationOnce(() => first[1].promise)
+      .mockImplementationOnce(() => second[0].promise)
+      .mockImplementationOnce(() => second[1].promise);
     const choice0 = panel.showIndex(0);
     const choice1 = panel.showIndex(1);
     // 后选择的元数据先到：展示它

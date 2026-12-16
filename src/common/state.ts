@@ -56,7 +56,7 @@ export class TabStore {
     const existing = this.tabs.findIndex(t => t.path === path);
     if (existing !== this.activeIndex && this.active() && this.beforeActiveChange?.() === false) return null;
     if (existing >= 0) {
-      const t = this.tabs[existing]!;
+      const t = this.tabs[existing];
       //  缺陷修复：激活已存在标签时以**本次打开的探测路由**刷新——否则富预览
       // 一次回退（或旧会话污染）写入的 route 永久压过「Word 默认富预览」。
       // 路由变化才重置滚动（同路由激活保持位置）；语言不动（草稿格式切换走 setTabLanguage）。
@@ -118,7 +118,7 @@ export class TabStore {
   /** 模式切换由路由层更新视图，这里只持久化用户的选择。 */
   setMarkdownMode(path: string, mode: MarkdownTabMode | undefined): void {
     const tab = this.tabs.find(item => item.path === normalizePath(path));
-    if (!tab || tab.language !== 'Markdown' || tab.mdMode === mode) return;
+    if (tab?.language !== 'Markdown' || tab.mdMode === mode) return;
     if (mode === undefined) delete tab.mdMode;
     else tab.mdMode = mode;
     this.saveHandler?.(this.session());
@@ -221,7 +221,7 @@ export class TabStore {
       kept.push({ tab: t, active: i === s.activeIndex });
     });
     this.tabs = kept.map(({ tab: t }) => {
-      let draft = t.path.startsWith('draft://') && typeof t.draftContent === 'string'
+      const draft = t.path.startsWith('draft://') && typeof t.draftContent === 'string'
         ? t.draftContent : undefined;
       // 草稿正文是未保存内容的唯一副本：恢复不得置空——emit 后的会话保存会把空正文
       // 写回 session.json，原稿即丢。超 10MB 编辑上限时正文**原样保留**（fail-closed，

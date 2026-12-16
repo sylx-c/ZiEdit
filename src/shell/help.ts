@@ -1,5 +1,5 @@
 import { t, tf } from '../common/i18n';
-import { ActionRegistry, DLG_SEARCH_ICON, L, overlayDialog, type ActionDef, type OverlayMask } from './chrome';
+import { type ActionRegistry, DLG_SEARCH_ICON, L, overlayDialog, type ActionDef, type OverlayMask } from './chrome';
 
 const GROUPS: ActionDef['group'][] = ['file', 'edit', 'find', 'view', 'tools', 'help'];
 const GROUP_LABELS: Record<ActionDef['group'], string> = {
@@ -22,7 +22,7 @@ export function shortcutKeys(chord: string): string[] {
   for (;;) {
     const match = /^(Ctrl|Alt|Shift|Meta)\+/.exec(rest);
     if (!match) break;
-    modifiers.push(match[1]!);
+    modifiers.push(match[1]);
     rest = rest.slice(match[0].length);
   }
   return [...modifiers, rest || '+'].map(key => ({
@@ -45,7 +45,7 @@ function keycaps(chord: string): HTMLElement {
 function mount(title: string, body: HTMLElement, variant: string): OverlayMask {
   const mask = overlayDialog(title, body, () => void 0);
   mask.classList.add('help-mask');
-  mask.querySelector('.ov-box')!.classList.add('help-dialog', variant);
+  mask.querySelector('.ov-box')?.classList.add('help-dialog', variant);
   document.body.append(mask);
   return mask;
 }
@@ -107,7 +107,7 @@ export function openShortcuts(reg: ActionRegistry): OverlayMask {
       for (const d of defs) {
         const row = rows.insertRow();
         row.insertCell().textContent = L(d.label);
-        row.insertCell().append(keycaps(d.shortcut!));
+        row.insertCell().append(keycaps(d.shortcut ?? ''));
       }
       section.append(heading, table);
       results.append(section);
@@ -178,11 +178,11 @@ export function openUserGuide(): OverlayMask {
     if (!horizontal && event.key === 'ArrowRight') { article.focus(); return; }
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
       : (at + (['ArrowDown', 'ArrowRight'].includes(event.key) ? 1 : -1) + buttons.length) % buttons.length;
-    buttons[next]!.focus();
-    showChapter(CHAPTERS[next]!);
+    buttons[next].focus();
+    showChapter(CHAPTERS[next]);
   });
   layout.append(nav, article);
   body.append(layout);
-  showChapter(CHAPTERS[0]!);
+  showChapter(CHAPTERS[0]);
   return mount(t('act.manual'), body, 'help-guide');
 }

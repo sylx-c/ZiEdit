@@ -57,7 +57,7 @@ describe('非 Markdown 视图零改动（004 FR-010）', () => {
 describe('视图接线源码契约（004 FR-001；统一 PM 面）', () => {
   it('阅读面右键「复制代码块」只按 PM 节点取值（codeBlockCopyText），取值绝不依赖 DOM textContent；壳层只组装菜单', () => {
     // 渲染面的挂载归 view-router，右键菜单的组装归 shell-menus（菜单项经 execContextAction 回到表面）。
-    const app = shellSource('view-router');
+    const app = shellSource('adapters/text-markdown-adapters');
     expect(app).toContain('surface.onContextMenu = ');
     const menus = shellSource('shell-menus');
     expect(menus).toContain("[$t('ctx.copyCode'), run('copyCode')]");

@@ -270,3 +270,24 @@ declare module '*/run-impacted.mjs' {
   /** 隔离壳处理方式：'none'（复用）| 'frontend-only'（热更前端）| 'rebuild'（重编 fast-dev 壳）。 */
   export function chooseBuildAction(plan: ImpactPlan, manifest: { mode?: string; status?: string; exe?: string } | null, opts: { nativeChanged: boolean; exeExists: boolean }): 'none' | 'frontend-only' | 'rebuild';
 }
+
+declare module '*/measure-md-cold-open.mjs' {
+  export function observeGuardedOpen<C extends {
+    send(method: string, params?: Record<string, unknown>): Promise<unknown>;
+    close(): void;
+  }>(gate: {
+    INIT_OBSERVERS: string;
+    waitTargets(timeout: number): Promise<{ id: string; webSocketDebuggerUrl: string }>;
+    connectCDP(url: string): Promise<C>;
+    waitFor(cdp: C, expression: string, timeout: number): Promise<unknown>;
+  }, started: number): Promise<{ pageId: string; guardMs: number; firstColdOpenWallMs: number }>;
+  export function compareColdOpens(pairs: ReadonlyArray<ReadonlyArray<unknown>>): {
+    oldMs: number;
+    newMs: number;
+    dropPercent: number;
+    guard?: { oldMs: number; newMs: number };
+    guardedWall?: { oldMs: number; newMs: number; dropPercent: number };
+    verdict: boolean;
+    failures: string[];
+  };
+}

@@ -16,6 +16,22 @@ const SHELL_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'src', 
 /** 拆分后的装配模块；app.ts 是总装单元，其余按职责各管一摊。 */
 export const SHELL_ASSEMBLY_MODULES = [
   'app',
+  'workbench-state',
+  'document-session-service',
+  'chrome-service',
+  'boot-sequence',
+  'global-events',
+  'menu-layout',
+  'view-parking',
+  'adapters/text-markdown-adapters',
+  'adapters/compare-table-adapters',
+  'adapters/document-media-adapters',
+  'actions/file-edit-actions',
+  'actions/view-appearance-actions',
+  'actions/toolbar-actions',
+  'external-change-controller',
+  'export-ops',
+
   'view-router',
   'file-ops',
   'action-registry',
@@ -45,7 +61,7 @@ export function shellSource(name: string): string {
 
 /** 壳层全部非测试 TS 模块的源码（文件名升序）。仅用于「任意处均不得存在」的否定断言。 */
 export function shellSources(): readonly string[] {
-  return readdirSync(SHELL_DIR)
+  return readdirSync(SHELL_DIR, { recursive: true, encoding: 'utf8' })
     .filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts') && f !== 'shell-sources.ts')
     .sort()
     .map(readShell);
@@ -79,7 +95,7 @@ const IDENT = /[A-Za-z_$][\w$]*/y;
 export function withOptionalCtx(literal: string): RegExp {
   let out = '';
   for (let i = 0; i < literal.length; ) {
-    const ch = literal[i]!;
+    const ch = literal.charAt(i);
     if (ch === "'" || ch === '"' || ch === '`') {
       let j = i + 1;
       while (j < literal.length && literal[j] !== ch) j++;
@@ -90,7 +106,7 @@ export function withOptionalCtx(literal: string): RegExp {
     IDENT.lastIndex = i;
     const m = IDENT.exec(literal);
     if (m) {
-      const prev = i > 0 ? literal[i - 1]! : '';
+      const prev = i > 0 ? literal.charAt(i - 1) : '';
       const free = !/[\w$.]/.test(prev);
       // 标识符本身也过转义：`$t` 这类名字里的 `$` 不转义会变成行尾锚点
       out += (free ? '(?:ctx\\.)?' : '') + escapeRegExp(m[0]);

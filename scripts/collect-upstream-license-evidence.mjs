@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { inBuildPlatformScope, BUILD_PLATFORM_SCOPE_NOTE } from './build-platform-scope.mjs';
+import { inBuildPlatformScope } from './build-platform-scope.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const base = path.join(root, 'compliance/third-party-sources/license-evidence');
 const manifestPath = path.join(base, 'manifest.json');
@@ -24,7 +24,7 @@ const hasFullLicense = p => p.documents.some(d=>(licenseName.test(path.posix.bas
 async function supplementaryEvidence(p,entries,prefix,url,details) {
   if(p.name==='r-efi'&&['5.3.0','6.0.0'].includes(p.version)) {
     const authors=entries.get(prefix+'AUTHORS'), readme=entries.get(prefix+'README.md');
-    if(!authors||!authors.toString('utf8').includes('AUTHORS-MIT:')||!authors.toString('utf8').includes('Permission is hereby granted, free of charge')||!authors.toString('utf8').includes('COPYRIGHT:'))throw Error('Reviewed r-efi AUTHORS evidence changed');
+    if(!authors?.toString('utf8').includes('AUTHORS-MIT:')||!authors.toString('utf8').includes('Permission is hereby granted, free of charge')||!authors.toString('utf8').includes('COPYRIGHT:'))throw Error('Reviewed r-efi AUTHORS evidence changed');
     attach(p,'archive/AUTHORS',authors,url,{...details,archivePath:prefix+'AUTHORS',evidenceRole:'full-license-text',manualEvidence:'AUTHORS contains the full MIT permission, warranty disclaimer and original copyright owners. README and Cargo metadata explicitly allow MIT OR Apache OR LGPL; MIT selected.'});
     if(readme)attach(p,'archive/README.md',readme,url,{...details,archivePath:prefix+'README.md',evidenceRole:'license-choice-notice'});
     p.selectedLicense='MIT';return;

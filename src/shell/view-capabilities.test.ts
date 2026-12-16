@@ -1,5 +1,10 @@
 // @vitest-environment jsdom
+import { required } from '../../tests/required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { ShellEditOptions } from '../../tests/shell-behavior-harness';
+type FallbackOptions = { onFallback(path: string, error: Error): void };
+type KernelDouble = { mode: string; dirty: boolean; editable: boolean; getMarkdown(): string; destroy(): void; setMode(mode: string): void; setReadOnly(value: boolean): void };
 import { compareContext, csvContext, editState, imageContext, pdfContext, proseContext, slidesContext, hasViewCapability, markdownContext, providerState, textContext, viewCapabilities, xlsxContext, type WorkbenchViewContract } from './view-capabilities';
 
 describe('视图能力是启用与执行的共同契约', () => {
@@ -25,7 +30,7 @@ describe('视图能力是启用与执行的共同契约', () => {
 
 describe('活动描述的提供者缺省规则', () => {
   const contract = (providers: WorkbenchViewContract['providers']): WorkbenchViewContract =>
-    ({ tabKey: 'a#text#edit', instance: {}, epoch: 1, phase: 'active', released: false, providers });
+    ({ kind: 'edit', tabKey: 'a#text#edit', instance: {}, epoch: 1, phase: 'active', released: false, providers });
 
   it('没有提供者就是不可用，原因回落到「当前视图不支持此操作」', () => {
     expect(providerState(undefined)).toEqual({ enabled: false, reasonKey: 'action.unsupported' });
@@ -72,17 +77,17 @@ vi.mock('../text-view/view', () => ({
 const BIG = 20 * 1024 * 1024;
 /** 路由桩按扩展名给出（与原生 kind_detect 的默认路由一致）。 */
 const openInfo = (path: string): OpenedInfo => {
-  const ext = path.split('.').pop()!.toLowerCase();
+  const ext = required(path.split('.').pop()).toLowerCase();
   const route = { log: 'text', txt: 'text', md: 'text', csv: 'text', doc: 'prose', docx: 'rich', pptx: 'slides', pdf: 'pdf', png: 'image', xlsx: 'text' }[ext] ?? 'text';
   const language = { log: 'Log', md: 'Markdown', csv: 'CSV', doc: 'Doc', docx: 'Docx', pptx: 'Pptx', pdf: 'Pdf', xlsx: 'Xlsx' }[ext] ?? null;
   return { path, len: ext === 'log' ? BIG : 10, modifiedMs: 100, route, language, readonly: false, binary: false } as OpenedInfo;
 };
-const bridge = shell as any;
+const bridge = shell;
 /** 壳层测试骨架不含标尺行：按 index.html 的位置（视口行之上）补上。 */
 const RULER = '<div class="ruler"><div class="ruler-marks" id="rulerMarks"></div></div>';
 async function bootWithRail(): Promise<void> {
   await startShell({ rail: true });
-  document.getElementById('editorBody')!.insertAdjacentHTML('beforebegin', RULER);
+  required(document.getElementById('editorBody')).insertAdjacentHTML('beforebegin', RULER);
 }
 const current = (): WorkbenchViewContract | null => bridge.activity?.current ?? null;
 const actionsOf = (ids: string[]): Record<string, unknown> => Object.fromEntries(ids.map(id => [id, shell.actions.availability(id)]));
@@ -100,7 +105,7 @@ function useSourceDouble(): HTMLElement {
     filePath: string | null; destroyed = false;
     view = { state: { doc: { length: 10 } }, scrollDOM: scroller };
     fontSizes: number[] = [];
-    constructor(_host: unknown, opts: any) { this.filePath = opts.path; }
+    constructor(_host: unknown, opts: ShellEditOptions) { this.filePath = opts.path; }
     destroy = vi.fn(() => { this.destroyed = true; });
     focus() {} setWrap() {} setReadOnly() {} setLanguage() {} goToLine() {} openFindBar() {} openReplace() {} findStep() {}
     toggleColumnMode() {} toggleOverwrite() {}
@@ -132,7 +137,7 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     await bootWithRail();
     shell.cli(['C:\\note.txt']);
     await settleUntil(() => bridge.activity?.current?.tabKey === 'C:\\note.txt#text#edit', '源码面应成为活动视图');
-    const source = current()!;
+    const source = required(current());
     expect(source.phase).toBe('active');
     expect(editState(source)).toEqual({ enabled: true });
     expect(source.providers.context?.()).toEqual(textContext());
@@ -143,7 +148,7 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     });
     // 字号：读偏好、写入经同一入口落到当前视图并持久化
     expect(source.providers.zoom?.get()).toBe(12);
-    source.providers.zoom!.set(14);
+    required(source.providers.zoom).set(14);
     expect(shell.edit.fontSizes).toEqual([14]);
     expect(bridge.getSettings().fontSize).toBe(14);
     // 右轨与列标尺：标尺指向编辑器的滚动容器
@@ -164,10 +169,10 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     // 挂载中：未就绪的实例只是登记在册（pending），不是活动视图——标尺不绑、动作按挂载锁说明「忙」
     expect(current()).toBeNull();
     expect(bridge.getRulerTarget()).toBeNull();
-    expect(bridge.activity.pending?.tabKey).toBe('C:\\app.log#text#view');
+    expect(bridge.activity?.pending?.tabKey).toBe('C:\\app.log#text#view');
     tv.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\app.log#text#view', '查看面挂载完成后应接管');
-    const stream = current()!;
+    const stream = required(current());
     expect(stream.instance).toBe(tv.made[0]);
     expect(editState(stream)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     // 改写类动作读编辑提供者（只读原因）；粘贴的可用性仍按路由判定，统一消费提供者留给 T045
@@ -175,7 +180,7 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
       'edit.undo': { enabled: false, reasonKey: 'action.readOnly' }, 'find.find': { enabled: true }, 'find.goto': { enabled: true },
     });
     expect(stream.providers.zoom?.get()).toBe(12);
-    stream.providers.zoom!.set(13);
+    required(stream.providers.zoom).set(13);
     expect(tv.made[0].fontSizes).toEqual([13]);
     expect(bridge.getRailOwner()).toEqual({ kind: 'text', path: 'C:\\app.log' });
     expect(bridge.getRulerTarget()).toBe(tv.made[0].scroller);
@@ -205,7 +210,7 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
     expect(actionsOf(['view.toggleRuler', 'view.toggleColumnMarkers'])).toMatchObject({
       'view.toggleRuler': { enabled: true }, 'view.toggleColumnMarkers': { enabled: true },
     });
-    const ruler = document.querySelector<HTMLElement>('.ruler')!;
+    const ruler = required(document.querySelector<HTMLElement>('.ruler'));
     expect(bridge.getRulerTarget()).toBe(scroller);
     // 列标尺出厂显示：关掉即整行收起并写盘，再打开恢复
     expect(ruler.style.display).toBe('');
@@ -230,13 +235,13 @@ describe('工作台矩阵：真实路由 → 活动描述', () => {
 });
 
 /** 旧文档阅读面替身：实现阅读导航与右轨协议，字号入口照真实接口；mount 由用例放行。 */
-const prose = vi.hoisted(() => ({ made: [] as Array<{ path: string; fontSizes: number[]; destroy: ReturnType<typeof vi.fn>; opts: any; openFindBar: ReturnType<typeof vi.fn> }>, mounts: [] as Array<() => void> }));
+const prose = vi.hoisted(() => ({ made: [] as Array<{ path: string; fontSizes: number[]; destroy: ReturnType<typeof vi.fn>; opts: FallbackOptions; openFindBar: ReturnType<typeof vi.fn> }>, mounts: [] as Array<() => void> }));
 vi.mock('../prose-view/view', () => ({
   ProseView: class {
     destroyed = false;
     fontSizes: number[] = [];
     destroy = vi.fn(() => { this.destroyed = true; });
-    constructor(public host: HTMLElement, public path: string, public opts: any) { prose.made.push(this); }
+    constructor(public host: HTMLElement, public path: string, public opts: FallbackOptions) { prose.made.push(this); }
     mount(): Promise<void> { return new Promise<void>(resolve => { prose.mounts.push(resolve); }); }
     setFontSize(n: number): void { this.fontSizes.push(n); }
     openFindBar = vi.fn(); findStep = vi.fn();
@@ -269,12 +274,12 @@ describe('工作台矩阵：旧文档阅读版式', () => {
     await bootWithRail();
     shell.cli(['C:\\old.doc']);
     await settleUntil(() => prose.made.length === 1, '阅读面应已构造');
-    expect(bridge.activity.pending?.tabKey).toBe('C:\\old.doc#prose#view');
+    expect(bridge.activity?.pending?.tabKey).toBe('C:\\old.doc#prose#view');
     expect(bridge.getRailOwner()).toBeNull();
     expect(bridge.getRulerTarget()).toBeNull();
     prose.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\old.doc#prose#view', '阅读面挂载完成后应接管');
-    const reader = current()!;
+    const reader = required(current());
     expect(reader.instance).toBe(prose.made[0]);
     expect(editState(reader)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     // 阅读面的工具栏中段只留阅读字号：编辑 / 锁定 / 列模式 / 格式化 / 折行不再错配地置灰出现
@@ -287,7 +292,7 @@ describe('工作台矩阵：旧文档阅读版式', () => {
     });
     shell.actions.run('find.find');
     expect(prose.made[0].openFindBar).toHaveBeenCalledOnce();
-    reader.providers.zoom!.set(18);
+    required(reader.providers.zoom).set(18);
     expect(prose.made[0].fontSizes).toEqual([18]);
     expect(bridge.getRailOwner()).toEqual({ kind: 'prose', path: 'C:\\old.doc' });
     // 不暂存：切走释放一次，切回是新实例
@@ -313,13 +318,13 @@ describe('工作台矩阵：旧文档阅读版式', () => {
     await settleUntil(() => current()?.tabKey === 'C:\\old.doc#text#edit', '回退后应由源码面接管');
     expect(shell.store.active()?.route).toBe('text');
     expect(prose.made[0].destroy).toHaveBeenCalledTimes(1);
-    expect(current()!.providers.context?.()).toEqual(textContext());
+    expect(required(current()).providers.context?.()).toEqual(textContext());
     expect(editState(current())).toEqual({ enabled: true });
   });
 });
 
 /** 表格视图替身：真实模块图（分隔符嗅探等纯函数照旧），只换 CsvView——挂载由用例放行，脏标与可编辑性由用例设置。 */
-const csv = vi.hoisted(() => ({ made: [] as Array<any>, mounts: [] as Array<() => void> }));
+const csv = vi.hoisted(() => ({ made: [] as Array<{ dirty: boolean; canEdit: boolean; fontSizes: number[]; destroy(): void }>, mounts: [] as Array<() => void> }));
 vi.mock('../csv-view/table', async importOriginal => {
   const actual = await importOriginal<typeof import('../csv-view/table')>();
   return { ...actual,
@@ -342,29 +347,45 @@ vi.mock('../csv-view/table', async importOriginal => {
 await import('../csv-view/table');
 
 describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
+  it('路径含 # 的脏表格切换标签后仍能恢复原实例', async () => {
+    await bootWithRail();
+    const path = 'C:\\a#b\\data#1.csv';
+    shell.cli([path]);
+    await settleUntil(() => csv.made.length === 1, '表格应已构造');
+    csv.mounts[0]();
+    await settleUntil(() => current()?.instance === csv.made[0], '表格挂载完成');
+    csv.made[0].dirty = true;
+    shell.cli(['C:\\note.txt']);
+    await settleUntil(() => current()?.tabKey === 'C:\\note.txt#text#edit', '切到源码标签');
+    expect(csv.made[0].destroy).not.toHaveBeenCalled();
+    shell.store.activate(shell.store.tabs.findIndex(tab => tab.path === path));
+    await settleUntil(() => current()?.instance === csv.made[0], '切回原脏表格');
+    expect(csv.made[0].dirty).toBe(true);
+  });
+
   it('CSV 表格：按原能力可编辑，源码/表格切换与分隔符、表格查找、网格字号；无右轨；脏表格切走暂存、切回原样恢复、关闭只释放一次', async () => {
     await bootWithRail();
     shell.cli(['C:\\data.csv']);
     await settleUntil(() => csv.made.length === 1, '表格应已构造');
-    expect(bridge.activity.pending?.tabKey).toBe('C:\\data.csv#text#csv');
+    expect(bridge.activity?.pending?.tabKey).toBe('C:\\data.csv#text#csv');
     csv.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\data.csv#text#csv', '表格挂载完成后应接管');
-    const table = current()!;
+    const table = required(current());
     expect(table.instance).toBe(csv.made[0]);
     expect(editState(table)).toEqual({ enabled: true });
     expect(table.providers.context?.()).toEqual(csvContext());
     expect(table.providers.rail).toBeUndefined();
     expect(table.providers.parking).toBeUndefined(); // 暂存边界由壳层按「脏才暂存」裁决，不承诺给视图
     expect(actionsOf(['find.find'])).toEqual({ 'find.find': { enabled: true } }); // 粘贴等改写动作的可用性统一读编辑提供者留给 T045
-    table.providers.zoom!.set(14);
-    expect(csv.made[0].fontSizes.at(-1)).toBe(14); // 挂载时先带上保存值 12，再随偏好派发
+    required(table.providers.zoom).set(14);
+    expect(csv.made[0].fontSizes.slice(-1)[0]).toBe(14); // 挂载时先带上保存值 12，再随偏好派发
     expect(bridge.getRailOwner()).toBeNull();
     expect(bridge.getRulerTarget()).toBeNull();
     expect(modeCell()).toBe(t('st.mode.csv'));
     // 源码态走源码描述
     shell.actions.run('tbcsv.source');
     await settleUntil(() => current()?.tabKey === 'C:\\data.csv#text#edit', '切到源码态');
-    expect(current()!.providers.context?.()).toEqual(textContext());
+    expect(required(current()).providers.context?.()).toEqual(textContext());
     expect(csv.made[0].destroy).toHaveBeenCalledTimes(1);
     // 脏表格切走：暂存不销毁，壳层没有活动表格；切回原实例恢复为新代次的活动实例
     shell.actions.run('tbcsv.table');
@@ -372,7 +393,7 @@ describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
     csv.mounts[1]();
     await settleUntil(() => current()?.tabKey === 'C:\\data.csv#text#csv', '表格应再次接管');
     csv.made[1].dirty = true;
-    const before = current()!;
+    const before = required(current());
     shell.cli(['C:\\note.txt']);
     await settleUntil(() => current()?.tabKey === 'C:\\note.txt#text#edit', '切到源码标签');
     expect(csv.made[1].destroy).not.toHaveBeenCalled();
@@ -381,8 +402,8 @@ describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
     expect(before.phase).toBe('parked');
     shell.store.activate(shell.store.tabs.findIndex((tab: { path: string }) => tab.path === 'C:\\data.csv'));
     await settleUntil(() => current()?.tabKey === 'C:\\data.csv#text#csv', '切回表格');
-    expect(current()!.instance).toBe(csv.made[1]);
-    expect(current()!.phase).toBe('active');
+    expect(required(current()).instance).toBe(csv.made[1]);
+    expect(required(current()).phase).toBe('active');
     expect(csv.made[1].destroy).not.toHaveBeenCalled();
     shell.store.close(shell.store.tabs.findIndex((tab: { path: string }) => tab.path === 'C:\\data.csv'));
     await settle();
@@ -398,7 +419,7 @@ describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
     csv.made[0].canEdit = false; // 工作簿记录提供者不支持编辑（真实 CsvView 据此判定）
     csv.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\book.xlsx#text#csv', '工作簿表格挂载完成后应接管');
-    const book = current()!;
+    const book = required(current());
     expect(editState(book)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(book.providers.context?.()).toEqual(xlsxContext());
     expect(book.providers.zoom?.get()).toBe(12);
@@ -414,7 +435,7 @@ describe('工作台矩阵：CSV/TSV 表格与 Excel', () => {
 });
 
 /** PDF 与图片替身：保留各自的阅读缩放入口（相对缩放，不是字号）与阅读导航；mount 由用例放行。 */
-const pdf = vi.hoisted(() => ({ made: [] as Array<any>, mounts: [] as Array<() => void> }));
+const pdf = vi.hoisted(() => ({ made: [] as Array<{ fitToWindow(): void; openFindBar(): void; fallback(path: string): void; destroy(): void }>, mounts: [] as Array<() => void> }));
 vi.mock('../pdf-view/view', () => ({
   PdfView: class {
     destroyed = false;
@@ -426,7 +447,7 @@ vi.mock('../pdf-view/view', () => ({
     openFindBar = vi.fn(); findStep = vi.fn(); outline() { return []; } revealOutline() {}
   },
 }));
-const img = vi.hoisted(() => ({ made: [] as Array<any>, mounts: [] as Array<() => void> }));
+const img = vi.hoisted(() => ({ made: [] as Array<{ rotate(angle: number): void; destroy(): void }>, mounts: [] as Array<() => void> }));
 vi.mock('../image-view/view', () => ({
   ImageView: class {
     destroyed = false;
@@ -448,7 +469,7 @@ describe('工作台矩阵：PDF 与图片', () => {
     expect(actionsOf(['tbpdf.fit'])).toEqual({ 'tbpdf.fit': { enabled: false, reasonKey: 'action.busy' } });
     pdf.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\doc.pdf#pdf#view', 'PDF 挂载完成后应接管');
-    const reader = current()!;
+    const reader = required(current());
     expect(reader.instance).toBe(pdf.made[0]);
     expect(editState(reader)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(reader.providers.context?.()).toEqual(pdfContext());
@@ -483,7 +504,7 @@ describe('工作台矩阵：PDF 与图片', () => {
     expect(pdf.made[0].destroy).toHaveBeenCalledTimes(1);
     tv.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\doc.pdf#text#view', '流式面应接管');
-    expect(current()!.providers.context?.()).toEqual(textContext());
+    expect(required(current()).providers.context?.()).toEqual(textContext());
     expect(editState(current())).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
   });
 
@@ -497,7 +518,7 @@ describe('工作台矩阵：PDF 与图片', () => {
     expect(img.made[0].rotate).not.toHaveBeenCalled();
     img.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\pic.png#image#view', '图片挂载完成后应接管');
-    const image = current()!;
+    const image = required(current());
     expect(image.instance).toBe(img.made[0]);
     expect(editState(image)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(image.providers.context?.()).toEqual(imageContext());
@@ -513,13 +534,13 @@ describe('工作台矩阵：PDF 与图片', () => {
 });
 
 /** 幻灯片替身：翻页 / 缩放 / 字号与查找入口照真实接口；mount 由用例放行。 */
-const pptx = vi.hoisted(() => ({ made: [] as Array<any>, mounts: [] as Array<() => void> }));
+const pptx = vi.hoisted(() => ({ made: [] as Array<{ opts: FallbackOptions; setFontSize(value: number): void; setZoom(value: number): void; destroy(): void }>, mounts: [] as Array<() => void> }));
 vi.mock('../pptx-view/view', () => ({
   PptxView: class {
     destroyed = false;
     zoom = 1;
     destroy = vi.fn(() => { this.destroyed = true; });
-    constructor(public host: HTMLElement, public path: string, public opts: any) { pptx.made.push(this); }
+    constructor(public host: HTMLElement, public path: string, public opts: FallbackOptions) { pptx.made.push(this); }
     mount(): Promise<void> { return new Promise<void>(resolve => { pptx.mounts.push(resolve); }); }
     get ready() { return !this.destroyed; }
     stepPage = vi.fn(); setZoom = vi.fn(); setFontSize = vi.fn();
@@ -532,17 +553,17 @@ describe('工作台矩阵：PPTX 幻灯片', () => {
     await bootWithRail();
     shell.cli(['C:\\deck.pptx']);
     await settleUntil(() => pptx.made.length === 1, '幻灯片视图应已构造');
-    expect(bridge.activity.pending?.tabKey).toBe('C:\\deck.pptx#slides#view');
+    expect(bridge.activity?.pending?.tabKey).toBe('C:\\deck.pptx#slides#view');
     expect(current()).toBeNull();
     expect(actionsOf(['tbpptx.next'])).toEqual({ 'tbpptx.next': { enabled: false, reasonKey: 'action.busy' } });
     pptx.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\deck.pptx#slides#view', '幻灯片挂载完成后应接管');
-    const slides = current()!;
+    const slides = required(current());
     expect(slides.instance).toBe(pptx.made[0]);
     expect(editState(slides)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(slides.providers.context?.()).toEqual(slidesContext());
     expect(slides.providers.zoom?.get()).toBe(12);
-    slides.providers.zoom!.set(15);
+    required(slides.providers.zoom).set(15);
     expect(pptx.made[0].setFontSize).toHaveBeenCalledWith(15);
     expect(pptx.made[0].setZoom).not.toHaveBeenCalled(); // 幻灯片的相对缩放是中段动作，不走字号
     expect(slides.providers.rail).toBeUndefined();
@@ -558,7 +579,7 @@ describe('工作台矩阵：PPTX 幻灯片', () => {
     expect(pptx.made[0].destroy).toHaveBeenCalledTimes(1);
     tv.mounts[0]();
     await settleUntil(() => current()?.tabKey === 'C:\\deck.pptx#text#view', '流式面应接管');
-    expect(current()!.providers.context?.()).toEqual(textContext());
+    expect(required(current()).providers.context?.()).toEqual(textContext());
     expect(actionsOf(['tbpptx.next'])).toEqual({ 'tbpptx.next': { enabled: false, reasonKey: 'action.unsupported' } });
   });
 });
@@ -582,7 +603,7 @@ vi.mock('../compare-view/view', () => ({
 }));
 
 /** PM 内核与渲染面替身：只承载形态与只读状态（真实行为由 pm/kernel 测试覆盖）；渲染面实现右轨协议。 */
-const pm = vi.hoisted(() => ({ scroll: { top: 0, height: 2000, viewport: 600 }, surface: null as any, kernel: null as any }));
+const pm = vi.hoisted(() => ({ scroll: { top: 0, height: 2000, viewport: 600 }, surface: null as null | { destroy(): void }, kernel: null as null | KernelDouble }));
 vi.mock('../markdown-view/pm/view', () => ({
   createMarkdownKernel: vi.fn((options: { mode: string; readOnly?: boolean }) => {
     const kernel = {
@@ -595,7 +616,7 @@ vi.mock('../markdown-view/pm/view', () => ({
   }),
   MarkdownSurface: class {
     onScroll: null | (() => void) = null;
-    constructor(_host: unknown, public path: string, public kernel: any) { pm.surface = this; }
+    constructor(_host: unknown, public path: string, public kernel: KernelDouble) { pm.surface = this; }
     get isDirty() { return this.kernel.dirty; }
     get isReadOnly() { return !this.kernel.editable; }
     get needle() { return ''; }
@@ -626,10 +647,10 @@ describe('工作台矩阵：Markdown 预览 / 即时渲染', () => {
     await settleUntil(() => current()?.tabKey === 'C:\\doc.md#text#md', 'Markdown 应以渲染预览打开');
     await mdMode('view.mdSource');
     // 源码（Markdown）：格式组按锁启用
-    expect(current()!.providers.context?.()).toEqual(markdownContext());
+    expect(required(current()).providers.context?.()).toEqual(markdownContext());
     expect(actionsOf(['tbmd.bold', 'edit.paste'])).toEqual({ 'tbmd.bold': { enabled: true }, 'edit.paste': { enabled: true } });
     await mdMode('view.mdPreview');
-    const preview = current()!;
+    const preview = required(current());
     expect(preview.tabKey).toBe('C:\\doc.md#text#md');
     expect(editState(preview)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(preview.providers.context?.()).toEqual(markdownContext()); // 同一份中段：格式钮留位
@@ -638,17 +659,17 @@ describe('工作台矩阵：Markdown 预览 / 即时渲染', () => {
       'tbmd.bold': { enabled: false, reasonKey: 'action.readOnly' }, 'find.find': { enabled: true }, 'find.replace': { enabled: false, reasonKey: 'action.readOnly' },
     });
     expect(preview.providers.zoom?.get()).toBe(12);
-    preview.providers.zoom!.set(13);
+    required(preview.providers.zoom).set(13);
     expect(bridge.getSettings().fontSize).toBe(13);
     expect(bridge.getRailOwner()).toEqual({ kind: 'pm', path: 'C:\\doc.md' });
     await mdMode('view.mdWysiwyg');
-    const live = current()!;
+    const live = required(current());
     expect(live.tabKey).toBe('C:\\doc.md#text#wysiwyg');
     expect(editState(live)).toEqual({ enabled: true });
     expect(actionsOf(['tbmd.bold', 'find.replace'])).toEqual({ 'tbmd.bold': { enabled: true }, 'find.replace': { enabled: true } });
     expect(bridge.getRailOwner()).toEqual({ kind: 'pm', path: 'C:\\doc.md' });
     // 渲染面不暂存：切走释放一次
-    const surface = pm.surface;
+    const surface = required(pm.surface);
     shell.cli(['C:\\note.txt']);
     await settleUntil(() => current()?.tabKey === 'C:\\note.txt#text#edit', '切到源码标签');
     expect(surface.destroy).toHaveBeenCalledTimes(1);
@@ -666,7 +687,7 @@ describe('工作台矩阵：磁盘对比与冲突快照（虚拟标签）', () =
     vi.mocked(textRefresh).mockResolvedValue({ len: CHANGED.len, changed: true });
     window.dispatchEvent(new Event('focus'));
     await settleUntil(() => !!document.querySelector('#conflictSlot .conflict-bar'), '应出现冲突条');
-    document.querySelector<HTMLElement>('#conflictSlot .conflict-compare')!.click();
+    required(document.querySelector<HTMLElement>('#conflictSlot .conflict-compare')).click();
     await settleUntil(() => (current()?.tabKey ?? '').startsWith('compare-conflict://') && cmp.made.length === 1, '应打开冲突快照对比');
   }
 
@@ -674,13 +695,13 @@ describe('工作台矩阵：磁盘对比与冲突快照（虚拟标签）', () =
     await bootWithRail();
     shell.store.open({ path: COMPARE, route: 'text', language: null, scroll: 0 });
     await settleUntil(() => current()?.tabKey === COMPARE + '#text#edit', '对比应挂上'); // 键与渲染键同源：伪标签的形态按文本标签推导
-    const diff = current()!;
+    const diff = required(current());
     expect(cmp.made).toHaveLength(1);
     expect(diff.providers.context?.()).toEqual(compareContext());
     expect(diff.providers.compare?.frozen).toBe(false);
     expect(editState(diff)).toEqual({ enabled: false, reasonKey: 'action.readOnly' });
     expect(actionsOf(['tbcmp.swap', 'edit.undo'])).toEqual({ 'tbcmp.swap': { enabled: true }, 'edit.undo': { enabled: false, reasonKey: 'action.readOnly' } });
-    diff.providers.zoom!.set(14);
+    required(diff.providers.zoom).set(14);
     expect(cmp.made[0].fontSizes[cmp.made[0].fontSizes.length - 1]).toBe(14);
     expect(bridge.getRailOwner()).toBeNull();
     expect(bridge.getRulerTarget()).toBeNull();
@@ -692,7 +713,7 @@ describe('工作台矩阵：磁盘对比与冲突快照（虚拟标签）', () =
 
   it('冲突快照对比：冻结快照禁用交换并说明原因，其余同一份对比上下文', async () => {
     await openDiskAndConflict();
-    const frozen = current()!;
+    const frozen = required(current());
     expect(frozen.providers.compare?.frozen).toBe(true);
     expect(frozen.providers.context?.()).toEqual(compareContext());
     expect(actionsOf(['tbcmp.swap', 'tbcmp.side'])).toEqual({ 'tbcmp.swap': { enabled: false, reasonKey: 'action.frozenSnapshot' }, 'tbcmp.side': { enabled: true } });
@@ -706,7 +727,7 @@ describe('工作台矩阵：草稿（虚拟标签）', () => {
     await bootWithRail();
     shell.actions.run('file.newDraft');
     await settleUntil(() => (current()?.tabKey ?? '').startsWith('draft://'), '草稿应打开');
-    const draft = current()!;
+    const draft = required(current());
     expect(draft.tabKey).toMatch(/^draft:\/\/[^#]+#text#edit$/);
     expect(editState(draft)).toEqual({ enabled: true });
     expect(draft.providers.context?.()).toEqual(textContext());

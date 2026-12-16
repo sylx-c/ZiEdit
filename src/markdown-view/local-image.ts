@@ -7,13 +7,13 @@ export function decodeLocalRef(ref: string): string {
 /** UNC 主机（`\\server\share` 或 `//server/share`）。盘符路径返回 null。 */
 export function uncHost(path: string): string | null {
   const match = /^\/\/([^/]+)/.exec(path.replace(/\\/g, '/'));
-  return match ? match[1]!.toLowerCase() : null;
+  return match ? match[1].toLowerCase() : null;
 }
 
 /** UNC 共享根：主机 + 共享名（`\\server\share` → `server/share`，大小写不敏感）。盘符路径与没有共享名的主机路径返回 null。 */
 export function uncShare(path: string): string | null {
   const match = /^\/\/([^/]+)\/([^/]+)/.exec(path.replace(/\\/g, '/'));
-  return match ? `${match[1]!.toLowerCase()}/${match[2]!.toLowerCase()}` : null;
+  return match ? `${match[1].toLowerCase()}/${match[2].toLowerCase()}` : null;
 }
 
 /** 路径拼接：base 目录 + 相对片段，容忍 ./ 与混合分隔符，统一输出 /。 */
@@ -37,7 +37,7 @@ export function joinRelPath(dir: string, rel: string): string {
  */
 export function localImagePath(src: string, baseDir: string | null): string | null {
   if (!src || !baseDir || /^(https?:|data:|asset:|zasset:|blob:|tauri:|\/\/)/i.test(src)) return null;
-  const path = joinRelPath(baseDir, decodeLocalRef(src.split(/[?#]/)[0]!));
+  const path = joinRelPath(baseDir, decodeLocalRef(src.split(/[?#]/)[0]));
   const imageShare = uncShare(path);
   if (imageShare && imageShare !== uncShare(baseDir)) return null;
   return path;
@@ -50,6 +50,10 @@ export function localImagePath(src: string, baseDir: string | null): string | nu
  * 「关闭远程图片」的判定（粘贴净化、图片 NodeView）统一走这里——只看 `^https?` 会漏掉上面这些写法。
  */
 export function isRemoteImageUrl(raw: string): boolean {
-  const value = raw.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+  let start = 0;
+  let end = raw.length;
+  while (start < end && raw.charCodeAt(start) <= 32) start++;
+  while (end > start && raw.charCodeAt(end - 1) <= 32) end--;
+  const value = raw.slice(start, end).replace(/[\t\n\r]/g, '');
   return /^https?:/i.test(value) || /^(?:\/\/|\/\\|\\\/)/.test(value);
 }

@@ -1,3 +1,7 @@
+import type { WorkbenchState } from './workbench-state';
+import type { ChromeService } from './chrome-service';
+import type { DocumentSessionService } from './document-session-service';
+import { isSourceView, paperOf } from './view-capabilities';
 /**
  * 应用级对话框与界面语言：关于 / 规范化另存 / 图床专项设置 / 通用设置面板 / 备份目录 / 语言切换。
  * - openSettings 只负责把设置面板的回调接到壳层（保存后同步只读、主题、字体、标尺与树，再按需重建界面）；
@@ -9,61 +13,23 @@
  */
 import { openSettingsDialog, type SettingsDialogContext, type SettingsFormDraft, type SettingsGroupId } from './settings';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
-import {
-  backupEnsureDir, backupStats, logOpenDir, logStats,
-  revealInDir, s3CredentialsClear, s3CredentialsSave, s3CredentialsStatus, s3TestConnection,
-  setSaveDefaults, settingsSave as settingsSaveRaw, traySetLanguage, type Settings, type TabState,
-} from '../common/ipc';
+import { backupEnsureDir, backupStats, logOpenDir, logStats, revealInDir, s3CredentialsClear, s3CredentialsSave, s3CredentialsStatus, s3TestConnection, setSaveDefaults, settingsSave as settingsSaveRaw, traySetLanguage, type Settings } from '../common/ipc';
 import { writeClipboardText } from '../common/clipboard';
 import { endpointProblem, findPreset, publicBaseUrlProblem, regionAfterPresetSwitch, S3_PROVIDER_PRESETS, type S3ProviderTemplate } from '../markdown-view/s3-presets';
 import { brandSvg, closeTopOverlay, flash, overlayDialog, type OverlayMask } from './chrome';
 import { ensureLang, errorText, t as $t, tf as $tf, getLang, setLang, type Lang } from '../common/i18n';
 import { isRealFilePath } from '../common/paths';
 import { fmtSize } from '../common/format';
-import type { TextView as TextViewT } from '../text-view/view';
-import type { EditView as EditViewT } from '../text-view/edit';
-import type { CsvView as CsvViewT } from '../csv-view/table';
-import type { CompareView as CompareViewT } from '../compare-view/view';
-import type { ImageView as ImageViewT } from '../image-view/view';
-import type { PdfView } from '../pdf-view/view';
-import type { RichDocxView as RichDocxViewT } from '../docx-rich/view';
-import { SidebarCtl } from './sidebar';
-import { FileTree } from '../file-tree/tree';
-import type { MarkdownSurface as MarkdownSurfaceT } from '../markdown-view/pm/view';
 
 // ---- ctx 类型（依据 app.ts 的注入字面量生成，成员随拆分自动更新；改名/收窄请改 app.ts 的绑定）----
 export interface AppDialogsCtx {
-  EditView: import('./view-modules').ViewModules['EditView'];
-  RichDocxView: import('./view-modules').ViewModules['RichDocxView'];
-  activeTab: () => TabState | null;
+  readonly state: WorkbenchState;
+  readonly chrome: ChromeService;
+  readonly docs: DocumentSessionService;
   applyFontSize: (n: number) => void;
-  /** 列标线列位 / 字号变更后重建标尺与列标线。 */
-  updateMarkers: () => void;
   applyLineHlOverride: () => void;
-  applySavedTheme: (s: Settings) => void;
-  currentMarkdown: MarkdownSurfaceT | undefined;
-  currentView: TextViewT | EditViewT | CsvViewT | CompareViewT | ImageViewT | PdfView | RichDocxViewT | null;
-  currentViewKey: string;
   ensurePanels: typeof import('./view-modules').ensurePanels;
   importLocalFont: () => Promise<void>;
-  mountChrome: () => void;
-  mountSidebar: () => void;
-  openExternalUrl: (url: string) => void;
-  openFontPopover: () => void;
-  rebuildTree: () => Promise<void>;
-  refreshRecents: () => Promise<void>;
-  refreshViewCommands: () => void;
-  render: () => void;
-  renderOutlineInto: (host: HTMLElement) => Promise<void>;
-  renderStatus: () => void;
-  sbLayoutKey: string;
-  settings: Settings;
-  settingsSave: (s?: Settings | Record<string, unknown>) => void;
-  /** 启动时设置文件读取失败：内存里是默认值，任何直接落盘的路径都不得写回（会覆盖磁盘上的真实设置） */
-  settingsWriteBlocked: boolean;
-  sidebarCtl: SidebarCtl;
-  tabLock: Set<string>;
-  tree: FileTree | null;
 }
 // ---- ctx 类型结束 ----
 export function createAppDialogs(ctx: AppDialogsCtx) {
@@ -114,7 +80,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       // 只保留无障碍标签（读屏用，不可见）：版本/渠道点开即跳转，
       // 不显示任何悬停文字提示（title 会经自定义提示层弹出说明）。
       el.setAttribute('aria-label', ariaLabel);
-      el.addEventListener('click', () => ctx.openExternalUrl(url));
+      el.addEventListener('click', () => ctx.docs.openExternalUrl(url));
       return el;
     };
     // 整个「版本 1.0.2」都可点（不只点数字）。
@@ -146,7 +112,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     site.className = 'about-link';
     site.textContent = $t('about.website');
     site.title = 'https://sylx-c.github.io/ZiEdit/';
-    site.addEventListener('click', () => ctx.openExternalUrl(site.title));
+    site.addEventListener('click', () => ctx.docs.openExternalUrl(site.title));
     const github = document.createElement('button');
     github.type = 'button';
     github.className = 'about-github';
@@ -154,7 +120,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     github.setAttribute('aria-label', $t('about.github'));
     // Octicons mark-github 16，primer/octicons v19.19.0，MIT，Copyright (c) 2025 GitHub Inc.
     github.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>';
-    github.addEventListener('click', () => ctx.openExternalUrl(github.title));
+    github.addEventListener('click', () => ctx.docs.openExternalUrl(github.title));
     cr.append(github, site);
     body.append(logo, name, ver, tag, sep, idf, cr);
     if ('__TAURI_INTERNALS__' in window) {
@@ -185,9 +151,9 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
   }
   /** 独立规范化另存（增补 闭环的单文件入口；对话框与对比视图共享 panels.normalizeSaveDialog） */
   function openNormalizeDialog(): void {
-    const tab = ctx.activeTab();
+    const tab = ctx.state.activeTab();
     if (!tab || !isRealFilePath(tab.path)) return;
-    void ctx.ensurePanels().then((m: typeof import('./panels')) => m.normalizeSaveDialog({ path: tab.path, title: $tf('st.normSaveTitle', tab.path), flash, isReadOnly: () => ctx.settings.readOnlyMode === true }));
+    void ctx.ensurePanels().then((m: typeof import('./panels')) => m.normalizeSaveDialog({ path: tab.path, title: $tf('st.normSaveTitle', tab.path), flash, isReadOnly: () => ctx.state.settings.readOnlyMode === true }));
   }
   /** 界面语言切换：词典分片就位并成功后才提交（就地重建 chrome（菜单/工具栏）、侧栏与视图，无页面重载）。
    *  慢分片保护：以「最后请求的语言」为准——期间又发起的语言请求会作废本请求，只有最新请求可以
@@ -222,19 +188,19 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       setLang(lang);
       if ('__TAURI_INTERNALS__' in window) void traySetLanguage(lang).catch(err => console.warn('tray_set_language', String(err)));
       closeTopOverlay();
-      ctx.mountChrome();
-      ctx.mountSidebar();
-      void ctx.rebuildTree();
-      void ctx.refreshRecents(); // 重灌最近/收藏：侧栏重建后需要重新填充
-      if (ctx.sidebarCtl.isOutlineShown()) void ctx.renderOutlineInto(ctx.sidebarCtl.outlineHostEl);
-      ctx.sbLayoutKey = '\u0000'; // 哨兵：状态栏布局键不含语言，重置以强制按新语言重建
+      ctx.chrome.mountChrome();
+      ctx.chrome.mountSidebar();
+      void ctx.chrome.rebuildTree();
+      void ctx.chrome.refreshRecents(); // 重灌最近/收藏：侧栏重建后需要重新填充
+      if (ctx.chrome.sidebarCtl.isOutlineShown()) void ctx.chrome.renderOutlineInto(ctx.chrome.sidebarCtl.outlineHostEl);
+      ctx.chrome.sbLayoutKey = '\u0000'; // 哨兵：状态栏布局键不含语言，重置以强制按新语言重建
       // 即时渲染面有未保存内容时不重挂视图（沿用旧口径：避免打断编辑态），仅 chrome/侧栏换语言
-      if (ctx.currentMarkdown?.isDirty) {
+      if (ctx.state.currentMarkdown?.isDirty) {
         flash($t('msg.langChanged'));
-        ctx.render();
+        ctx.chrome.render();
       } else {
-        ctx.currentViewKey = '\u0000lang'; // 哨兵：强制重挂当前视图，使视图内文案按新语言重建
-        ctx.render();
+        ctx.state.currentViewKey = '\u0000lang'; // 哨兵：强制重挂当前视图，使视图内文案按新语言重建
+        ctx.chrome.render();
       }
       if (reopen) openSettings();
       request.onSettled?.(true);
@@ -286,7 +252,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     const body = document.createElement('div'); body.className = 'ov-body';
     const mkSel = (value: string, options: string[][]): HTMLSelectElement => {
       const sel = document.createElement('select');
-      for (const [v, label] of options) { const o = document.createElement('option'); o.value = v!; o.textContent = label!; sel.append(o); }
+      for (const [v, label] of options) { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.append(o); }
       sel.value = value; return sel;
     };
     const ihText = (v: string, ph = ''): HTMLInputElement => {
@@ -317,36 +283,36 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     };
 
     // 启用开关：关闭时除本开关外整张表单置灰（未启用不提供任何上传 / 取图入口）。
-    const ihEnabledCb = ihCheck(ctx.settings.imageHostEnabled === true, 'ih-enabled');
+    const ihEnabledCb = ihCheck(ctx.state.settings.imageHostEnabled === true, 'ih-enabled');
     const rowIhOn = row($t('set.ihEnabled'), ihEnabledCb);
 
     // 服务商预设：只填充端点与桶名占位、默认区域、寻址风格、明文豁免建议与填写要点，不决定请求协议或签名。
-    const initialPreset = findPreset(ctx.settings.s3ProviderPreset);
+    const initialPreset = findPreset(ctx.state.settings.s3ProviderPreset);
     const presetSel = mkSel(initialPreset.id, S3_PROVIDER_PRESETS.map(p => [p.id, $t(p.labelKey)]));
     presetSel.className = 'ih-preset';
     const rowPreset = row($t('set.ihPreset'), presetSel);
 
-    const ihEndpoint = ihText(ctx.settings.s3Endpoint ?? '', initialPreset.endpointPlaceholder);
+    const ihEndpoint = ihText(ctx.state.settings.s3Endpoint ?? '', initialPreset.endpointPlaceholder);
     ihEndpoint.className = 'ih-endpoint';
-    const ihRegion = ihText(ctx.settings.s3Region ?? '', initialPreset.defaultRegion);
+    const ihRegion = ihText(ctx.state.settings.s3Region ?? '', initialPreset.defaultRegion);
     ihRegion.className = 'ih-region';
-    const ihBucket = ihText(ctx.settings.s3Bucket ?? '', initialPreset.bucketPlaceholder);
+    const ihBucket = ihText(ctx.state.settings.s3Bucket ?? '', initialPreset.bucketPlaceholder);
     ihBucket.className = 'ih-bucket';
-    const ihBase = ihText(ctx.settings.publicBaseUrl ?? '', initialPreset.publicBasePlaceholder);
+    const ihBase = ihText(ctx.state.settings.publicBaseUrl ?? '', initialPreset.publicBasePlaceholder);
     ihBase.className = 'ih-base';
-    const ihPrefix = ihText(ctx.settings.s3Prefix ?? '', 'img');
+    const ihPrefix = ihText(ctx.state.settings.s3Prefix ?? '', 'img');
     ihPrefix.className = 'ih-prefix';
-    const ihTpl = ihText(ctx.settings.s3NameTemplate ?? '{date}/{hash}', '{date}/{hash}');
+    const ihTpl = ihText(ctx.state.settings.s3NameTemplate ?? '{date}/{hash}', '{date}/{hash}');
     ihTpl.className = 'ih-template';
-    const ihStyleSel = mkSel(ctx.settings.s3AddressStyle ?? 'path', [
+    const ihStyleSel = mkSel(ctx.state.settings.s3AddressStyle ?? 'path', [
       ['path', $t('set.ihStylePath')],
       ['virtual-host', $t('set.ihStyleVHost')],
     ]);
     ihStyleSel.className = 'ih-style';
-    const ihInsecureCb = ihCheck(ctx.settings.s3AllowInsecure === true, 'ih-insecure');
-    const ihStripCb = ihCheck(ctx.settings.s3StripMetadata !== false, 'ih-strip');
+    const ihInsecureCb = ihCheck(ctx.state.settings.s3AllowInsecure === true, 'ih-insecure');
+    const ihStripCb = ihCheck(ctx.state.settings.s3StripMetadata !== false, 'ih-strip');
     // 旧 ask 设置按智能 auto 展示，保存时迁移；不再每次询问。
-    const ihPasteSel = mkSel(ctx.settings.pasteImageAction === 'ask' ? 'auto' : ctx.settings.pasteImageAction ?? 'auto', [
+    const ihPasteSel = mkSel(ctx.state.settings.pasteImageAction === 'ask' ? 'auto' : ctx.state.settings.pasteImageAction ?? 'auto', [
       ['auto', $t('set.ihPasteAuto')],
       ['upload', $t('set.ihPasteUpload')],
       ['local', $t('set.ihPasteLocal')],
@@ -456,7 +422,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
 
     let mask: OverlayMask | null = null;
     const collect = (): Settings => ({
-      ...ctx.settings,
+      ...ctx.state.settings,
       imageHostEnabled: ihEnabledCb.checked,
       s3ProviderPreset: findPreset(presetSel.value).id,
       s3Endpoint: ihEndpoint.value.trim(),
@@ -476,7 +442,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     ] as const;
     const formDirty = (): boolean => {
       const next = collect() as Record<string, unknown>;
-      const saved = ctx.settings as Record<string, unknown>;
+      const saved = ctx.state.settings as Record<string, unknown>;
       return FORM_KEYS.some(key => next[key] !== saved[key]);
     };
     /** 严格串行：先落盘配置，再提交凭据（后端按已落盘端点计算绑定指纹），最后清空输入并刷新状态。 */
@@ -494,7 +460,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       }
       // 这里走的是原始落盘接口，绕过了 app.ts 的写回守卫：读取失败后表单里是默认值，
       // 一旦文件恢复可写就会把用户的真实配置整体覆盖
-      if (ctx.settingsWriteBlocked) {
+      if (ctx.state.settingsWriteBlocked) {
         flash($t('err.settingsUnreadable'));
         return false;
       }
@@ -505,7 +471,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
         return false;
       }
       // 保存成功才替换内存设置：失败时表单仍算脏，测试连接也不会去探未落盘的端点。
-      ctx.settings = next;
+      ctx.state.settings = next;
       // 密钥按行粘贴时尾部常带换行：首尾空白一并清掉再入库（后端同样会清理）
       const ak = ihAk.value.trim();
       const sk = ihSk.value.trim();
@@ -598,7 +564,7 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       group: options?.group,
       focus: options?.focus,
       draft,
-      getSettings: () => ctx.settings,
+      getSettings: () => ctx.state.settings,
       browseSnapshot: async snapshotDir => {
         if (!('__TAURI_INTERNALS__' in window)) return null;
         const path = await openDialog({ directory: true, multiple: false, defaultPath: snapshotDir || undefined });
@@ -608,8 +574,8 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       openImageHost: () => openImageHost(),
       openAbout: () => { void openAboutDialog(); },
       clearRemembered: () => {
-        ctx.settings = { ...ctx.settings, rememberedCloseAction: undefined };
-        void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+        ctx.state.settings = { ...ctx.state.settings, rememberedCloseAction: undefined };
+        void ctx.state.saveSettings(ctx.state.settings as Record<string, unknown>);
       },
       pendingLanguage: () => pendingLangTarget,
       switchLanguage: (picked, draftFromPanel) => {
@@ -620,42 +586,42 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
           takeDraft: draftFromPanel,
           onSettled: ok => dialogCtx.onLanguageSettled?.(ok),
           onReady: () => {
-            ctx.settings = { ...ctx.settings, language: picked };
-            void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+            ctx.state.settings = { ...ctx.state.settings, language: picked };
+            void ctx.state.saveSettings(ctx.state.settings as Record<string, unknown>);
             pendingSettingsDraft = draftFromPanel(); // 成功重建前再采集当前草稿
             reopenSettings = true;
           },
         });
       },
       save: next => {
-        const locked = next.readOnlyMode === true || ctx.tabLock.has(ctx.activeTab()?.path ?? '');
+        const locked = next.readOnlyMode === true || ctx.state.tabLock.has(ctx.state.activeTab()?.path ?? '');
         // applyFontSize compares against the previous value before updating every active view.
         // 语言切换与下拉路径共用同一个成功提交点：分片未就位时新语言不落盘，失败时原设置原样保留
         //（不再「先写新语言再回滚」）；其余字段照常立即生效并写盘。
         const picked = next.language && next.language !== getLang() ? next.language : undefined;
-        ctx.settings = { ...next, fontSize: ctx.settings.fontSize, ...(picked ? { language: getLang() } : {}) };
-        if (ctx.currentView instanceof ctx.EditView) ctx.currentView.setReadOnly(locked);
+        ctx.state.settings = { ...next, fontSize: ctx.state.settings.fontSize, ...(picked ? { language: getLang() } : {}) };
+        if (isSourceView(ctx.state.currentView)) ctx.state.currentView.setReadOnly(locked);
         // 即时渲染面的可编辑性由内核的只读标志决定：设置面板保存时要和「只读」动作一样同步过去
-        ctx.currentMarkdown?.setReadOnly(locked);
-        ctx.sbLayoutKey = '\u0000readonly'; ctx.renderStatus();
+        ctx.state.currentMarkdown?.setReadOnly(locked);
+        ctx.chrome.sbLayoutKey = '\u0000readonly'; ctx.chrome.renderStatus();
         setSaveDefaults({ backupKeep: next.backupEnabled !== false ? next.backupKeep ?? 3 : 0 });
-        ctx.applySavedTheme(ctx.settings);
+        ctx.state.applySavedTheme(ctx.state.settings);
         ctx.applyLineHlOverride();
-        void ctx.tree?.setShowAllFiles(ctx.settings.fileTreeShowAll === true);
-        void ctx.settingsSave(ctx.settings as Record<string, unknown>);
-        if (ctx.RichDocxView && ctx.currentView instanceof ctx.RichDocxView) ctx.currentView.setPaper(ctx.settings.docxPaper === 'white' ? 'white' : 'theme');
-        ctx.updateMarkers();
+        void ctx.chrome.tree?.setShowAllFiles(ctx.state.settings.fileTreeShowAll === true);
+        void ctx.state.saveSettings(ctx.state.settings as Record<string, unknown>);
+        paperOf(ctx.state.currentView)?.setPaper(ctx.state.settings.docxPaper === 'white' ? 'white' : 'theme');
+        ctx.chrome.updateMarkers();
         ctx.applyFontSize(next.fontSize ?? 12);
         if (picked) {
           switchLanguage(picked, {
             onSettled: ok => dialogCtx.onLanguageSettled?.(ok),
             onReady: () => {
-              ctx.settings = { ...ctx.settings, language: picked };
-              void ctx.settingsSave(ctx.settings as Record<string, unknown>);
+              ctx.state.settings = { ...ctx.state.settings, language: picked };
+              void ctx.state.saveSettings(ctx.state.settings as Record<string, unknown>);
             },
           });
         }
-        ctx.refreshViewCommands();
+        ctx.chrome.refreshViewCommands();
       },
     };
     const panelMask = openSettingsDialog(dialogCtx);

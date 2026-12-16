@@ -3,6 +3,7 @@
 // - S06-1：PM 面图片入稿——等待判决 / 上传 / 落盘期间文档或视图有变时，结果不得静默丢弃（上传已成功、
 //   文件已落盘）。修前守卫不通过直接 return：文档里没有图片、状态栏没有提示，用户以为粘贴失败再去传一遍。
 // - S06-2：ingestImageBytes 内部的拒绝（含 try 外的模块加载）必须落成提示——调用方一律 void 掉返回的 Promise。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const clipboard = vi.hoisted(() => ({ write: vi.fn(async () => undefined) }));
@@ -37,14 +38,15 @@ function mountKernel(): { kernel: MarkdownKernel; view: EditorView } {
   return { kernel, view: kernel.mount(host) };
 }
 
+import { ViewActivity } from '../src/shell/view-lifecycle';
+
 function build(ctx: Partial<Record<keyof ImageIngestCtx, unknown>>, mod: Record<string, unknown> = {}) {
   return createImageIngest({
-    currentMarkdown: { path: DOC, kernel },
-    documents: { get: () => ({ path: DOC }), isCurrent: () => true },
+    state: { currentMarkdown: { path: DOC, kernel }, settings: { readOnlyMode: false }, uploadActive: 0 },
+    docs: { store: { get: () => ({ path: DOC }), isCurrent: () => true }, ihEnabled: () => true },
     ensureImagehost: async () => ({ ...imagehost, localImageName: async () => 'abc123.png', ...mod }),
-    settings: { readOnlyMode: false },
     bytesToBase64: () => '',
-    renderStatus: () => {}, uploadActive: 0, ihEnabled: () => true, mimeOfPath: () => 'image/png',
+    chrome: { renderStatus: () => {} }, mimeOfPath: () => 'image/png',
     ...ctx,
   } as unknown as ImageIngestCtx);
 }
@@ -91,10 +93,10 @@ describe('S06-1：PM 面图片入稿，等待期间文档或视图有变', () =>
       createUploader: () => ({ upload: () => new Promise(resolve => { release = () => resolve({ url: 'https://cdn.x/abc123.png' }); }) }),
     });
     const done = ingest.ingestPmImageSources(TAB, view, [SOURCE]);
-    await waitGate(() => !!release);
+    await waitGate(() => required(!!release));
     expect(release).toBeTypeOf('function'); // 上传在途
     view.dispatch(view.state.tr.insertText('x', 1)); // 期间用户敲了一个字符
-    release!();
+    required(release)();
     await done;
     expect(view.state.doc.textContent).toBe('xhello');
     expect(imageCount()).toBe(0);
@@ -107,10 +109,10 @@ describe('S06-1：PM 面图片入稿，等待期间文档或视图有变', () =>
     ipc.imageWrite.mockImplementation(() => new Promise(resolve => { release = () => resolve(undefined); }));
     const ingest = build({}, { imageIngestPlan: () => 'local' });
     const done = ingest.ingestPmImageSources(TAB, view, [SOURCE]);
-    await waitGate(() => !!release);
+    await waitGate(() => required(!!release));
     expect(release).toBeTypeOf('function'); // 落盘在途
     kernel.setReadOnly(true); // 期间文档转为只读：不再适合落笔
-    release!();
+    required(release)();
     await done;
     expect(imageCount()).toBe(0);
     expect(ipc.imageWrite).toHaveBeenCalledOnce(); // 文件确实写成功了
@@ -125,14 +127,21 @@ describe('S06-2：ingestImageBytes 的拒绝落成提示（调用方一律 void 
     dispatch() {}
   }
   const base = {
-    EditView, activeTab: () => TAB, currentView: new EditView(), settings: { readOnlyMode: false },
-    bytesToBase64: () => '', renderStatus: () => {}, uploadActive: 0, ihEnabled: () => true, mimeOfPath: () => 'image/png',
+    bytesToBase64: () => '', chrome: { renderStatus: () => {} }, docs: { ihEnabled: () => true }, mimeOfPath: () => 'image/png',
   };
+  function sourceState(currentView = new EditView()) {
+    const activity = new ViewActivity(() => 1);
+    activity.activate(activity.open({
+      instance: currentView, kind: 'edit', tabKey: DOC, epoch: 1,
+      providers: { source: currentView as never }, hooks: { release: vi.fn() },
+    }));
+    return { activeTab: () => TAB, currentView, settings: { readOnlyMode: false }, uploadActive: 0 };
+  }
 
   it('图片模块加载失败（try 之外的拒绝）：不成为未处理拒绝，提示读取失败', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const ingest = createImageIngest({ ...base, ensureImagehost: async () => { throw new Error('chunk load failed'); } } as unknown as ImageIngestCtx);
+      const ingest = createImageIngest({ ...base, state: sourceState(), ensureImagehost: async () => { throw new Error('chunk load failed'); } } as unknown as ImageIngestCtx);
       // 修前：函数直接 reject，而调用方（粘贴 / 拖放）都是 void 调用——未处理拒绝且界面无任何提示
       await expect(ingest.ingestImageBytes(TAB, async () => [])).resolves.toBeUndefined();
       expect(flash).toHaveBeenCalledWith(t('ih.readFail'));
@@ -147,7 +156,7 @@ describe('S06-2：ingestImageBytes 的拒绝落成提示（调用方一律 void 
     const dispatch = vi.fn();
     try {
       const ingest = createImageIngest({
-        ...base, currentView: Object.assign(new EditView(), { view: { state: { selection: { main: { from: 0, to: 0 } } }, dispatch } }),
+        ...base, state: sourceState(Object.assign(new EditView(), { view: { state: { selection: { main: { from: 0, to: 0 } } }, dispatch } })),
         ensureImagehost: async () => ({ ...imagehost, imageIngestPlan: () => { throw new Error('plan failed'); } }),
       } as unknown as ImageIngestCtx);
       await expect(ingest.ingestImageBytes(TAB, async () => [])).resolves.toBeUndefined();

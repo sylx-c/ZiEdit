@@ -9,7 +9,7 @@ import zlib from 'node:zlib';
 import http from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import {
-  EXE, RUN_DIR, REPO_ROOT, acquireGateLock, connectCDP, waitTargets, waitFor, reloadApp, dismissOverlay, killChild, sleep, pressKey,
+  EXE, RUN_DIR, REPO_ROOT, acquireGateLock, connectCDP, waitTargets, reloadApp, dismissOverlay, killChild, sleep, pressKey,
 } from '../gate-lib.mjs';
 
 const ONLY = (() => { const i = process.argv.indexOf('--only'); return i > 0 ? process.argv[i + 1] : null; })();
@@ -159,7 +159,7 @@ fs.writeFileSync(S('ctl2.xlsx'), zipStore({
   'xl/workbook.xml': '<workbook xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="首表" sheetId="1" r:id="rId1"/><sheet name="次表" sheetId="2" r:id="rId2"/></sheets></workbook>',
   'xl/_rels/workbook.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
   'xl/styles.xml': '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cellXfs count="1"><xf numFmtId="0"/></cellXfs></styleSheet>',
-  'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>公式格</t></is></c><c r="B1"><f>A1&amp;\"后缀\"</f><v>0</v></c><c r="A2" t="inlineStr"><is><t>次行</t></is></c></row></sheetData></worksheet>',
+  'xl/worksheets/sheet1.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>公式格</t></is></c><c r="B1"><f>A1&amp;"后缀"</f><v>0</v></c><c r="A2" t="inlineStr"><is><t>次行</t></is></c></row></sheetData></worksheet>',
   'xl/worksheets/sheet2.xml': '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>第二张表</t></is></c></row></sheetData></worksheet>',
 }));
 fs.copyFileSync(F('feature-006-pixel.png'), S('ctl2.png'));
@@ -298,13 +298,7 @@ const doubleClickAt = async (x, y) => {
   await clickAt(x, y, { clicks: 2 });
   await sleep(150);
 };
-const doubleClickSel = async sel => {
-  await ev(`(() => { const el = ${sel}; if (!el) throw new Error('missing click target'); el.scrollIntoView({ block: 'center' }); return 1; })()`);
-  await sleep(60);
-  const p = await rectOf(sel);
-  if (!p) throw new Error('not clickable (no box): ' + sel);
-  await doubleClickAt(Math.round(p.x), Math.round(p.y));
-};
+
 /** 修饰键位掩码（CDP 口径）：Alt=1、Ctrl=2、Meta=4、Shift=8 → Ctrl+Shift 用 10 */
 const key = async (k, code, vk, mods = 0) => {
   // 按住 Shift 时真实键盘上报的是大写字母；编辑器内核按「是否大写」区分 Mod-z 与 Mod-Shift-z
@@ -454,7 +448,7 @@ const selection = () => ev(`window.getSelection()?.toString() ?? ''`);
 const selectDomText = async (sel, word = '正文段落里有') => ev(`(() => { const root = (${sel}); if (!root) return ''; const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT); for (let n = walker.nextNode(); n; n = walker.nextNode()) { const s = n.nodeValue ?? ''; const i = s.indexOf(${JSON.stringify(word)}); if (i < 0) continue; const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${JSON.stringify(word.length)}); const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r); return sel.toString(); } return ''; })()`);
 /** 当前可见的 Markdown 阅读面：暂存的旧渲染面带 hidden 留在 DOM 里，querySelector 会先命中它 */
 const visibleMdProse = `[...document.querySelectorAll('.md-prose')].find(e => e.offsetParent !== null)`;
-const visibleMdScroll = `[...document.querySelectorAll('.md-pm-scroll')].find(e => e.offsetParent !== null)`;
+
 /** 可见阅读面的首个段落（窗口化渲染下只有视口附近的块在 DOM 里） */
 const visibleMdParagraph = `(${visibleMdProse})?.querySelector('p') ?? null`;
 /** 在给定根内建立确定性的 DOM 选区（双击合成事件在只读渲染面不保证产生选区）：选第一段连续非空白字符 */
@@ -521,7 +515,7 @@ const closeActiveTabViaX = async () => {
 };
 const fsWrite = (file, content) => fs.writeFileSync(file, content);
 const sha256 = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-const sleepMs = ms => sleep(ms);
+
 
 // ── 系统剪贴板整体备份/还原（与 gate-md-editing 同一做法） ──────────────────
 const clipDir = path.join(evidenceDir, 'clip-backup').replace(/\\/g, '/');
@@ -1014,7 +1008,7 @@ row('CTL-086', 'text', async () => {
   await menu.topOpen('文件'); await menu.click('重新加载');
   await sleep(800);
   const doc = await content();
-  return doc !== null && doc.includes('RELOADMARK');
+  return doc?.includes('RELOADMARK');
 });
 row('CTL-089', 'text', async () => {
   const st0 = await tabState();
@@ -1100,7 +1094,7 @@ row('CTL-100', 'json', async () => {
   await menu.topOpen('编辑'); await menu.click('格式化');
   await sleep(700);
   const doc = await content();
-  return doc !== null && doc.includes('\n  ') && doc.includes('"a"');
+  return doc?.includes('\n  ') && doc.includes('"a"');
 });
 row('CTL-102', 'text', async () => {
   // 全局只读是编辑开关（作用所有标签），在「编辑」菜单末尾；验完回到进入前的开关状态
@@ -1420,7 +1414,7 @@ row('CTL-152', 'text', async () => {
   await key('F5', 'F5', 116);
   await sleep(900);
   const doc = await content();
-  return doc !== null && doc.includes('RELOADF5');
+  return doc?.includes('RELOADF5');
 });
 row('CTL-154', 'text', async () => {
   await key('0', 'Digit0', 48, 2); await sleep(300);
@@ -1516,7 +1510,7 @@ row('CTL-167', 'json', async () => {
   await key('j', 'KeyJ', 74, 10);
   await sleep(700);
   const doc = await content();
-  return doc !== null && doc.includes('\n  ');
+  return doc?.includes('\n  ');
 });
 row('CTL-168', 'text', async () => {
   await key('f', 'KeyF', 70, 2);
@@ -2107,7 +2101,7 @@ row('CTL-208', 'sidebar', async () => {
     await clickSel(`document.querySelector('#sidebar .pa-up')`);
     await sleep(700);
     const afterTitle = await ev(`document.querySelector('#sidebar .pa-up')?.title ?? ''`);
-    return !/关闭|close/i.test(afterTitle) && !!afterTitle ? true : 'fail-close-root ' + JSON.stringify({ before: up.title, after: afterTitle });
+    return !/关闭|close/i.test(afterTitle) && afterTitle ? true : 'fail-close-root ' + JSON.stringify({ before: up.title, after: afterTitle });
   }
   const rootBefore = await ev(`(() => { const t = document.querySelector('#sidebar .tree-root,[class*=tree] [data-path]'); return t?.dataset?.path ?? (document.querySelector('#sidebar')?.textContent ?? '').slice(0, 60); })()`);
   await clickSel(`document.querySelector('#sidebar .pa-up')`);
@@ -2299,7 +2293,7 @@ row('CTL-222', 'sidebar', async () => {
   }
   // 最近列表有条数上限：整轮里开过几十个文件后 ctl2-text 可能已被挤出列表。本行验的是「最近行的右键菜单」，
   // 取当前任意一条可见行即可；没有行（空列表）才记不适用。
-  let rowSel = `(() => [...document.querySelectorAll('#sidebar .rc-row .rc-name')].find(x => x.offsetParent !== null) ?? null)()`;
+  const rowSel = `(() => [...document.querySelectorAll('#sidebar .rc-row .rc-name')].find(x => x.offsetParent !== null) ?? null)()`;
   if (!(await until(`!!${rowSel}`, 2500))) {
     // 前序行可能把最近列表删空了：开一个文件把它补回一条，再回最近面板
     await openCtx(S('ctl2-a.txt'));
@@ -2514,13 +2508,8 @@ const editFaceMenuRow = (ctl, label, verify) => row(ctl, 'text', async () => {
   await sleep(400);
   return await verify(label);
 });
-const ctxClickVerify = label => async () => {
-  await ctxMenu.click(label);
-  await sleep(500);
-  await dismissCtxAndPopups();
-  return true;
-};
-editFaceMenuRow('CTL-233', '撤销', async label => {
+
+editFaceMenuRow('CTL-233', '撤销', async () => {
   await focusContent(); await ev(`(() => { const c = [...document.querySelectorAll('.cm-content')].find(e => e.offsetParent !== null && e.cmTile?.view); if (!c) return 0; const v = c.cmTile.view; v.dispatch({changes:{from:v.state.doc.length,insert:'右键撤销'}}); return 1; })()`); await sleep(200);
   const withEdit = (await content())?.includes('右键撤销');
   const p = await rectOf(`(() => { const el = [...document.querySelectorAll('.cm-content')].find(e => e.offsetParent !== null); const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + 80 }; })()`);
@@ -2753,7 +2742,7 @@ row('CTL-247', 'mdprev', async () => {
     await sleep(450);
     return ctxMenu.items();
   };
-  let items = await rightClick();
+  const items = await rightClick();
   const hasOpen = items.some(i => i.label.includes('打开链接'));
   if (hasOpen) {
     await ctxMenu.click('打开链接');
@@ -3086,7 +3075,7 @@ row('CTL-270', 'twotabs', async () => {
 const ensureTreeReady = async () => {
   const rootName = path.basename(scratchDir);
   const visible = name => ev(`[...document.querySelectorAll('#sidebar .tr-name')].some(n => (n.textContent ?? '') === ${JSON.stringify(name)} && n.offsetParent !== null)`);
-  const groupCollapsed = name => ev(`(() => { const n = [...document.querySelectorAll('#sidebar .tr-name')].find(x => (x.textContent ?? '') === ${JSON.stringify(name)}); const g = n?.closest('.tr-group'); return g ? g.classList.contains('collapsed') : null; })()`);
+
   const clickRow = async name => {
     const p = await rectOf(`(() => { const n = [...document.querySelectorAll('#sidebar .tr-name')].find(x => (x.textContent ?? '') === ${JSON.stringify(name)}); return n ? n.closest('.tr') : null; })()`);
     if (p) { await clickAt(Math.round(p.x), Math.round(p.y)); await sleep(450); }
@@ -3350,12 +3339,6 @@ const openSettings = async () => {
 };
 /** 设置面板里标签文字含 labelText 的那一行：只在带控件的候选里取文字最短的一个。
  *  行类名是 .settings-row；label 往往是最短的文字节点但不含控件（复选框是行内兄弟），不能直接选中它。 */
-const settingsRowExpr = labelText => `(() => {
-  const m = [...document.querySelectorAll('.ov-mask')].at(-1); if (!m) return null;
-  const rows = [...m.querySelectorAll('.settings-row, .set-row, label, li, tr, div')]
-    .filter(r => (r.textContent ?? '').includes(${JSON.stringify(labelText)}) && r.querySelector('input, select, button'));
-  rows.sort((a, b) => (a.textContent ?? '').length - (b.textContent ?? '').length);
-  (window.__ctl.setlog ??= []).push(${JSON.stringify(labelText)} + ' => ' + (rows[0]?.textContent ?? 'NONE').slice(0, 40)); return rows[0] ?? null; })()`;
 /** 按控件名定位设置行（输入控件都带 name，比中文标签稳） */
 const settingsRowByName = name => `(() => { const m = [...document.querySelectorAll('.ov-mask')].at(-1); return m?.querySelector('[data-setting=${JSON.stringify(name)}]') ?? null; })()`;
 /** 设置行可能落在未显示的分组 fieldset 里：先点对应的分类页签把该组切出来，真实点击才有几何 */
@@ -3387,14 +3370,14 @@ const settingsInputIn = async (rowExpr, value) => {
   await sleep(150);
   return true;
 };
-const settingsInput = (labelText, value) => settingsInputIn(settingsRowExpr(labelText), value).catch(() => false);
+
 const settingsInputByName = (name, value) => settingsInputIn(settingsRowByName(name), value).catch(() => false);
 const settingsSelectIn = async (rowExpr, value) => {
   const ok = await ev(`(() => { const r = ${rowExpr}; const s = r?.querySelector('select'); if (!s) return false; s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
   await sleep(150);
   return ok;
 };
-const settingsSelect = (labelText, value) => settingsSelectIn(settingsRowExpr(labelText), value);
+
 const settingsSelectByName = (name, value) => settingsSelectIn(settingsRowByName(name), value);
 const settingsCheckIn = async rowExpr => {
   if (!(await revealSettingRow(rowExpr))) return false;
@@ -3407,7 +3390,7 @@ const settingsCheckIn = async rowExpr => {
   await sleep(200);
   return true;
 };
-const settingsCheck = labelText => settingsCheckIn(settingsRowExpr(labelText));
+
 const settingsCheckByName = name => settingsCheckIn(settingsRowByName(name));
 /** 设置面板中某个 name 控件当前是否勾选（不含点击） */
 const settingsChecked = name => ev(`(() => { const r = ${settingsRowByName(name)}; const c = r?.querySelector('input[type=checkbox]'); return c ? c.checked : null; })()`);
@@ -4047,7 +4030,7 @@ row('CTL-348', 'conflict3', async () => {
   await clickSel(btnSel);
   await sleep(1200);
   const doc = await content();
-  return doc !== null && doc.includes('外部改写行');
+  return doc?.includes('外部改写行');
 });
 row('CTL-349', 'conflict4', async () => {
   const bar = `document.querySelector('.conflict-bar')`;
@@ -5035,7 +5018,7 @@ row('CTL-425', 'pptx', async () => {
 /** 富预览分页夹具：单页 fixture 上翻页按钮永远不动页码，先切到多页文档再测（表内按钮在 .docx-info）。
  *  富预览切换/多标签会留下隐藏的旧 .docx-rich：页码框与翻页键一律取当前可见那张纸的。 */
 const docxPageSel = `(() => { const v = [...document.querySelectorAll('.docx-rich')].find(e => e.offsetParent !== null); return v ? (v.querySelector('.docx-info input[type=number]') ?? null) : null; })()`;
-const docxPagesActive = () => ev(`(() => { const i = ${docxPageSel}; return !!i && Number(i.max) > 1; })()`);
+
 const openDocxPages = async () => {
   await openCtx(S('ctl2-pages.docx'));
   await until(`(() => { const i = ${docxPageSel}; return !!i; })()`, 25000);
@@ -5278,7 +5261,7 @@ row('CTL-038', 'csvsrc', async () => {
   // 同 CTL-037：源码态工具栏没有「源码｜表格」分段，「切回表格」的入口不在本上下文——
   // 表格态下的分段切换由 CTL-036 + CTL-403 覆盖。有可见入口则照常验切换。
   const st = await ev(`(() => { const b = ${toolbarBtn('tbcsv.table')}; return b ? { disabled: b.classList.contains('disabled'), visible: b.offsetParent !== null } : null; })()`);
-  if (!st || !st.visible) return 'na-csv-source-toolbar-has-no-segment（源码态工具栏是文本中段）';
+  if (!st?.visible) return 'na-csv-source-toolbar-has-no-segment（源码态工具栏是文本中段）';
   if (st.disabled) return 'na-disabled-here';
   await clickAction('tbcsv.table');
   await until(`!!document.querySelector('.csv-wrap')`, 6000);
@@ -5293,7 +5276,7 @@ row('CTL-039', 'csv', async () => {
   if (!items.length) return false;
   await ctxMenu.click('分号');
   await sleep(800);
-  const cols = await ev(`(() => { const h = [...document.querySelectorAll('.csv-header [class*=cell],.csv-header th')].filter(e => e.offsetParent !== null); return h.length; })()`);
+  await ev(`(() => { const h = [...document.querySelectorAll('.csv-header [class*=cell],.csv-header th')].filter(e => e.offsetParent !== null); return h.length; })()`);
   await clickAction('tbcsv.delim'); await sleep(250);
   await ctxMenu.click('逗号');
   await sleep(500);
@@ -5317,7 +5300,7 @@ row('CTL-042', 'img', async () => {
   await clickAction('tbimg.100');
   await sleep(450);
   const pct = await ev(`(() => { const el = document.querySelector('.img-pct'); return el ? (el.textContent ?? '').trim() : null; })()`);
-  return pct !== null && pct.includes('100');
+  return pct?.includes('100');
 });
 row('CTL-043', 'img', async () => {
   const before = await ev(`(() => { const el = document.querySelector('.img-pct'); return el ? (el.textContent ?? '').trim() : null; })()`);
@@ -5537,7 +5520,7 @@ row('CTL-070', 'cmp', async () => {
   return before !== '' && before !== after;
 });
 row('CTL-071', 'cmp', async () => {
-  const r = await clickAction('tbcmp.expandAll');
+  await clickAction('tbcmp.expandAll');
   await sleep(600);
   const flag = await instance(`this.expandAllFlag ?? null`);
   return flag === true;
@@ -5597,7 +5580,7 @@ row('CTL-202', 'upload-cell', async () => withMockImageHost(750, async (mock, se
   const statusExpr = `[...document.querySelectorAll('#statusbar .st-cell')].some(e => e.offsetParent !== null && /上传中|Uploading/i.test(e.textContent ?? ''))`;
   const statusEarly = await until(statusExpr, 2500, 25);
   const pendingPut = await waitNode(() => mock.puts[0], 8000);
-  const observedAt = Date.now();
+
   const pendingWhenObserved = !!pendingPut && !pendingPut.respondedAt;
   const statusDuringDelay = pendingWhenObserved ? await ev(statusExpr) : false;
   const inserted = await until(`window.__zieditTest?.getMarkdownSurface?.()?.kernel?.getMarkdown?.().includes(${JSON.stringify(mock.endpoint + '/gate/')}) === true`, 15000);
@@ -5889,7 +5872,7 @@ const SETUPS = {
     // 按真实点击把根与 treebox 展开到确定深度，不靠前序阶段的临时展开态。
     const hasRow = name => ev(`[...document.querySelectorAll('#sidebar .tr-name')].some(n => (n.textContent ?? '') === ${JSON.stringify(name)})`);
     // 树默认只落根行、子层懒加载：本阶段的行都在 treebox 里，按真实点击把根与 treebox 展开。
-    const rootRow = () => rectOf(`(() => { const n = [...document.querySelectorAll('#sidebar .tr-name')].find(x => (x.textContent ?? '') === ${JSON.stringify(path.basename(scratchDir))}); return n ? n.closest('.tr') : null; })()`);
+
     const clickRect = async r => { if (r) { await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: Math.round(r.x), y: Math.round(r.y), button: 'left', clickCount: 1 }); await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: Math.round(r.x), y: Math.round(r.y), button: 'left', clickCount: 1 }); await sleep(500); } };
     for (let attempt = 0; attempt < 3 && !(await hasRow('treebox')); attempt++) {
       await clickRect(await rectOf(`(() => { const n = [...document.querySelectorAll('#sidebar .tr-name')].find(x => (x.textContent ?? '') === ${JSON.stringify(path.basename(scratchDir))}); return n ? n.closest('.tr') : null; })()`));

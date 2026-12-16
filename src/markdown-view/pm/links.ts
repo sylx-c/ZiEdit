@@ -29,7 +29,7 @@ export function decodeLinkRef(ref: string): string {
 }
 
 /** 判定协议前剔除控制字符：`\x01javascript:` 这类前导控制字符不改变浏览器对协议的解析，却能让前缀匹配落空。 */
-const schemeOf = (raw: string): string => raw.replace(/[\u0000-\u001f\u007f]/g, '');
+const schemeOf = (raw: string): string => raw.split('').filter(ch => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127).join('');
 
 /** 把链接地址分类；空地址返回 null。 */
 export function classifyLink(href: string): LinkTarget | null {

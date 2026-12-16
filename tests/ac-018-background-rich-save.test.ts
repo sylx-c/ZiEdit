@@ -8,7 +8,7 @@ const PATH = 'C:\\docs\\a.md';
 
 function build() {
   const kernel = { getMarkdown: () => '# 最新内容\n' };
-  const rich = { kind: 'rich', kernel } as unknown as NonNullable<ReturnType<FileOpsCtx['documents']['getMarkdownContent']>>;
+  const rich = { kind: 'rich', kernel } as unknown as NonNullable<ReturnType<FileOpsCtx['docs']['store']['getMarkdownContent']>>;
   const session = { path: PATH };
   const ctx = {
     activeTab: () => ({ path: 'C:\\docs\\other.md' }),
@@ -36,11 +36,17 @@ function build() {
 describe('后台标签保存路由', () => {
   it('富文本脏标签在后台：saveDirtyTab 走富文本保存（内核当前内容），不写恢复快照', async () => {
     const { ctx, kernel } = build();
-    const ops = createFileOps(ctx as unknown as FileOpsCtx);
+    const ops = createFileOps({
+      state: ctx,
+      docs: {
+        ...ctx,
+        store: { ...ctx.documents, buffers: ctx.editorBuffers, recovery: ctx.recoveryPending },
+      },
+    } as unknown as FileOpsCtx);
     expect(await ops.saveDirtyTab(PATH)).toBe(true);
     // 富文本保存队列拿到的是内核本身（当前内容），恢复快照分支的落盘与确认弹窗都没有走到
     expect(ctx.markdownSaves.save).toHaveBeenCalledTimes(1);
-    expect(ctx.markdownSaves.save.mock.calls[0]![0].kernel).toBe(kernel);
+    expect(ctx.markdownSaves.save.mock.calls[0][0].kernel).toBe(kernel);
     expect(ctx.currentEncoding).not.toHaveBeenCalled();
     expect(ctx.dlgAlert).not.toHaveBeenCalled();
     expect(ctx.recoveryPending.get(PATH)?.content).toBe('# 过期快照\n');

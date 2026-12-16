@@ -1,3 +1,4 @@
+import { required } from './required';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { clipboardImageOf, imageIngestPlan, localImageName, imageMarkdown, readImageFile } from '../src/markdown-view/imagehost';
@@ -14,7 +15,7 @@ describe('Markdown clipboard image local fallback', () => {
     const file = new File([new Uint8Array([1, 2, 3])], 'screenshot.png', { type: 'image/png' });
     const dt = { items: [{ kind: 'file', type: file.type, getAsFile: () => file }] } as unknown as DataTransfer;
     expect(clipboardImageOf(dt)).toBe(file);
-    const src = await readImageFile(clipboardImageOf(dt)!);
+    const src = await readImageFile(required(clipboardImageOf(dt)));
     const name = await localImageName(src.bytes, src.mime, 123456);
     expect(name).toBe('039058c6f2c0.png');
     expect(imageMarkdown('screenshot', name)).toBe('![screenshot](039058c6f2c0.png)');
@@ -24,22 +25,22 @@ describe('Markdown clipboard image local fallback', () => {
   });
   it('接线：捕获粘贴、本地选项、草稿提示与 Rust 写入', () => {
     // 壳层拆分（006 T068）：粘贴/拖放的监听留在 app.ts，入稿执行体（本地落盘、草稿提示、三选弹窗）归 image-ingest。
-    const app = readFileSync(new URL('../src/shell/app.ts', import.meta.url), 'utf8');
+    const app = readFileSync(new URL('../src/shell/global-events.ts', import.meta.url), 'utf8');
     const ingest = shellSource('image-ingest');
-    const paste = app.slice(app.indexOf("document.addEventListener('paste'"), app.indexOf('// 拖放（001'));
+    const paste = app.slice(app.indexOf("document.addEventListener('paste'"), app.indexOf('// 拖放：'));
     expect(paste).not.toContain('ihEnabled()');
     expect(paste).toContain('e.preventDefault()');
     expect(paste).toContain('e.stopPropagation()');
     expect(paste).toContain('}, true)');
     expect(ingest).toContain("flash($t('ih.saveMdFirst'))");
-    expect(ingest).toMatch(withOptionalCtx('await imageWrite(`${dir}/${rel}`, bytesToBase64(bytes))'));
-    expect(ingest).toMatch(withOptionalCtx("if (ihEnabled()) mk($t('ih.upload')"));
+    expect(ingest).toMatch(withOptionalCtx('await imageWrite(`$' + '{dir}/$' + '{rel}`, bytesToBase64(bytes))'));
+    expect(ingest).toMatch(withOptionalCtx("if (ctx.docs.ihEnabled()) mk($t('ih.upload')"));
   });
   it('严格只读的渲染预览不承接贴图/拖图入稿（US1 T017：删除「预览可追加图片」特例）', () => {
-    const app = readFileSync(new URL('../src/shell/app.ts', import.meta.url), 'utf8');
+    const app = readFileSync(new URL('../src/shell/global-events.ts', import.meta.url), 'utf8');
     const ingest = shellSource('image-ingest');
     // 粘贴：非编辑器焦点时按标签级判定接管；拖放拦截同口径
-    expect(app).toMatch(withOptionalCtx('editorFocused ? mdEditableContext(t) : mdImageIngestContext(t)'));
+    expect(app).toMatch(withOptionalCtx('editorFocused ? workbench.docs.mdEditableContext(t) : workbench.docs.mdImageIngestContext(t)'));
     expect(ingest).toContain('if (!mdImageIngestContext(t)) return false;');
     // 入稿上下文 = 可编辑的源码/即时渲染面（经 mdEditableContext：排除只读模式、要求可编辑 CM 宿主）；
     // 'md'（严格只读）不在其列——粘贴/拖图在只读预览下不得产生任何文档变更
@@ -49,7 +50,7 @@ describe('Markdown clipboard image local fallback', () => {
     const editable = shellSection(ingest, 'function mdEditableContext', 'function mdImageIngestContext');
     expect(editable).toContain("m === 'edit' || m === 'wysiwyg'");
     // 源码编辑面（EditView）是壳层这条 CM 落点的唯一承载；即时渲染（PM）面的贴图/拖图由内核 onPasteImages/onDropImages 承接
-    expect(editable).toMatch(withOptionalCtx('currentView instanceof EditView'));
+    expect(editable).toMatch(withOptionalCtx('isSourceView(ctx.state.currentView)'));
     expect(editable).not.toContain('LivePreviewView');
     expect(editable).toContain('settings.readOnlyMode');
     // 「文档末尾追加」特例分支已删除（壳层任意模块都不得回漂）
@@ -62,7 +63,7 @@ describe('Markdown clipboard image local fallback', () => {
 // ── 混合文本/图片剪贴板仲裁——一次手势只一次插入）。 ──
 describe('粘贴仲裁单入口单提交', () => {
     // 动作定义随 006 T070 归 action-registry；「edit.paste → edit.selectAll」的注册先后即模块内顺序。
-    const pasteBody = () => shellSection(shellSource('action-registry'), "id: 'edit.paste'", "id: 'edit.selectAll'");
+    const pasteBody = () => shellSection(shellSource('actions/file-edit-actions'), "id: 'edit.paste'", "id: 'edit.selectAll'");
     it('edit.paste 注册体：文本与图片两条路径互斥，各路径恰一次 pasteText', () => {
         const body = pasteBody();
         // 调用恰 2 处（立即文本路径 / 图片不可用回退路径），互斥不叠加；图片成功路径 return 前不落文本。

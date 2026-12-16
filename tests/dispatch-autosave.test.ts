@@ -88,9 +88,9 @@ describe('AC 自动保存调度（伪定时器）', () => {
   function fakeTimers() {
     const cbs: Array<() => void> = [];
     return {
-      setInterval: (fn: () => void) => (cbs.push(fn), cbs.length),
+      setInterval: (fn: () => void) => { cbs.push(fn); return cbs.length; },
       clearInterval: () => {},
-      tick: () => cbs.forEach(cb => cb()),
+      tick: () => cbs.forEach(cb => { cb(); }),
       now: 0,
     };
   }

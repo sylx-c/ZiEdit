@@ -2,8 +2,9 @@
 // （jsdom 没有排版；每个顶层块固定 40px 高 + 10px 间隙，滚动容器高 300px）。由 ac-018-window-surface / ac-018-window-editing 共用。
 // 注意：导出的符号里 `vi` 相关的钩子在导入时登记（afterEach），须由测试文件静态导入；
 // src/ 下的测试（如 pm/window/block-window.test.ts）也导入它，所以这份夹具须过 tsc。
+import { required } from '../required';
 import { afterEach, expect, vi } from 'vitest';
-import { createMarkdownKernel, MarkdownSurface } from '../../src/markdown-view/pm/view';
+import { createMarkdownKernel, MarkdownSurface, preloadBlockWindow } from '../../src/markdown-view/pm/view';
 import type { MarkdownInputOptions } from '../../src/markdown-view/pm/input-rules';
 import { PLACEHOLDER_CLASS, SPACER_CLASS } from '../../src/markdown-view/pm/window/placeholder';
 
@@ -142,11 +143,11 @@ export function installLayout(options: LayoutOptions = {}) {
   return {
     /** 视口顶落在哪个顶层块（按假版面算）。 */
     topIndex(scroller: HTMLElement): number {
-      const children = [...scroller.querySelector('.md-prose')!.children];
+      const children = [...required(scroller.querySelector('.md-prose')).children];
       const top = tops.get(scroller) ?? 0;
       let y = 0;
       for (let index = 0; index < children.length; index++) {
-        const height = layoutHeight(children[index]!);
+        const height = layoutHeight(children[index]);
         if (height > 0 && y + height > top) return index;
         y += height;
       }
@@ -206,11 +207,12 @@ export async function open(source: string, mode: 'md' | 'wysiwyg' = 'md', input?
   const host = document.createElement('div');
   document.body.append(host);
   const kernel = createMarkdownKernel({ mode, source, input });
+  if (kernel.windowNodeViews) await preloadBlockWindow();
   const surface = new MarkdownSurface(host, 'C:\\doc.md', kernel);
   mounted.push(surface);
   await flush();
   const scroller = host.querySelector('.md-pm-scroll') as HTMLElement;
-  return { surface, kernel, host, layout, scroller, view: kernel.view! };
+  return { surface, kernel, host, layout, scroller, view: required(kernel.view) };
 }
 export const childrenOf = (view: NonNullable<MarkdownSurface['kernel']['view']>) => [...view.dom.children] as HTMLElement[];
 /** 撑高度的合并占位：带占位类名，但在布局里。 */

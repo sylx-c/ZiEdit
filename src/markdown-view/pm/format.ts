@@ -2,7 +2,7 @@ import { setBlockType, toggleMark, wrapIn } from 'prosemirror-commands';
 import { wrapInList } from 'prosemirror-schema-list';
 import { Fragment, Slice, type Node as ProseMirrorNode, type ResolvedPos } from 'prosemirror-model';
 import { TextSelection, type Command, type EditorState } from 'prosemirror-state';
-import { EditorView } from 'prosemirror-view';
+import type { EditorView } from 'prosemirror-view';
 import { canJoin, findWrapping } from 'prosemirror-transform';
 import type { CalloutType } from './markdown-rules';
 import type { MdFormatCmd } from '../mdformat';
@@ -96,7 +96,7 @@ function atomSource(node: ProseMirrorNode): string {
 function selectedCodeText(doc: ProseMirrorNode, from: number, to: number): string {
   let text = '';
   doc.nodesBetween(from, to, (node, pos) => {
-    if (node.isText) text += node.text!.slice(Math.max(from, pos) - pos, to - pos);
+    if (node.isText) text += node.textContent.slice(Math.max(from, pos) - pos, to - pos);
     else if (node.type === schema.nodes.hard_break) text += '\n';
     else if (node.isLeaf) text += node.isInline ? atomSource(node) : `${text && !text.endsWith('\n') ? '\n' : ''}${atomSource(node)}\n`;
     else if (node.isBlock && text && !text.endsWith('\n')) text += '\n';

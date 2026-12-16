@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from './required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CsvView, CSV_COPY_CHUNK, CSV_COPY_LIMIT, CSV_NOTICE_MS, type TableRecordProvider } from '../src/csv-view/table';
 import { CSV_EDIT_LIMIT, CsvEditSession } from '../src/csv-view/edit-session';
@@ -21,7 +22,7 @@ function provider(): TableRecordProvider {
   };
 }
 const mounted: CsvView[] = [];
-afterEach(() => { mounted.splice(0).forEach(view => view.destroy()); document.body.replaceChildren(); vi.clearAllMocks(); vi.useRealTimers(); });
+afterEach(() => { mounted.splice(0).forEach(view => { view.destroy(); }); document.body.replaceChildren(); vi.clearAllMocks(); vi.useRealTimers(); });
 function create(size = 100, records = provider()): { host: HTMLElement; view: CsvView } {
   mocks.fileStat.mockResolvedValue({ len: size, modifiedMs: 100, isDir: false });
   const host = document.createElement('div'); document.body.append(host);
@@ -33,13 +34,13 @@ async function mount(size = 100, records = provider()) {
   const { view } = create(size, records);
   await view.mount(); return view;
 }
-const cellOf = (row: number, col: number) => document.querySelector<HTMLElement>(`.csv-cell[data-row="${row}"][data-col="${col}"]`)!;
+const cellOf = (row: number, col: number) => required(document.querySelector<HTMLElement>(`.csv-cell[data-row="${row}"][data-col="${col}"]`));
 const editorOf = (row: number, col: number) => document.querySelector<HTMLTextAreaElement>(`.csv-cell[data-row="${row}"][data-col="${col}"] textarea`);
 /** 双击进入编辑并输入文字，返回编辑框 */
 function editCell(row: number, col: number, value: string): HTMLTextAreaElement {
   const cell = cellOf(row, col);
   cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-  const input = cell.querySelector('textarea')!;
+  const input = required(cell.querySelector('textarea'));
   input.value = value;
   return input;
 }
@@ -51,7 +52,7 @@ describe('CSV selection and editing', () => {
     view.selectCell(2, 0); view.selectCell(3, 1, true);
     expect(view.selectionRectangle).toEqual({ top: 2, bottom: 3, left: 0, right: 1 });
     expect(view.selectionText).toBe('row2\t2\nrow3\t3');
-    const cell = document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="0"]')!;
+    const cell = required(document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="0"]'));
     expect(cell.title).toBe('row2');
     mocks.copy.mockResolvedValue(true);
     await view.copySelection('selection');
@@ -60,8 +61,8 @@ describe('CSV selection and editing', () => {
 
   it('drags across cells without collapsing the rectangle on pointerup/click', async () => {
     const view = await mount();
-    const first = document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="0"]')!;
-    const last = document.querySelector<HTMLElement>('.csv-cell[data-row="3"][data-col="1"]')!;
+    const first = required(document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="0"]'));
+    const last = required(document.querySelector<HTMLElement>('.csv-cell[data-row="3"][data-col="1"]'));
     first.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, buttons: 1 }));
     last.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, buttons: 1 }));
     last.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
@@ -71,17 +72,17 @@ describe('CSV selection and editing', () => {
 
   it('edits one cell with one undo, preserves multiline values, and saves only patches', async () => {
     const view = await mount();
-    const cell = document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="1"]')!;
+    const cell = required(document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="1"]'));
     cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-    const input = cell.querySelector('textarea')!;
+    const input = required(cell.querySelector('textarea'));
     input.value = 'quoted "value"\nnext'; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await vi.waitFor(() => expect(view.dirty).toBe(true));
     expect(view.patches).toEqual([{ recordNo: 2, cells: ['row2', 'quoted "value"\nnext'] }]);
     view.undo(); expect(view.dirty).toBe(false);
     await vi.waitFor(() => expect(document.querySelector('.csv-cell[data-row="2"][data-col="1"] textarea')).toBeNull());
-    const currentCell = document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="1"]')!;
+    const currentCell = required(document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="1"]'));
     currentCell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-    const again = currentCell.querySelector('textarea')!;
+    const again = required(currentCell.querySelector('textarea'));
     again.value = 'saved'; again.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await vi.waitFor(() => expect(view.dirty).toBe(true));
     mocks.csvSavePatch.mockResolvedValue({ len: 120, modifiedMs: 200 });
@@ -95,9 +96,9 @@ describe('CSV selection and editing', () => {
 
   it('keeps dirty content and baseline after a failed save', async () => {
     const view = await mount();
-    const cell = document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="0"]')!;
+    const cell = required(document.querySelector<HTMLElement>('.csv-cell[data-row="2"][data-col="0"]'));
     cell.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-    const input = cell.querySelector('textarea')!; input.value = 'changed';
+    const input = required(cell.querySelector('textarea')); input.value = 'changed';
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await vi.waitFor(() => expect(view.dirty).toBe(true));
     mocks.csvSavePatch.mockRejectedValue(new Error('EXTERNAL_CHANGED'));
@@ -146,7 +147,7 @@ describe('CSV selection copy across unloaded records', () => {
     const windows = read.mock.calls.filter(([, from] ) => from > 1);
     expect(windows.length).toBeGreaterThan(1);
     for (const [, from, to] of windows) expect(to - from + 1).toBeLessThanOrEqual(CSV_COPY_CHUNK);
-    const lines = (mocks.copy.mock.calls[0]![0] as string).split('\n');
+    const lines = (mocks.copy.mock.calls[0][0] as string).split('\n');
     expect(lines).toHaveLength(2999);
     expect(lines.every((line, index) => line === `r${index + 2}\tv${index + 2}`)).toBe(true);
   });
@@ -176,7 +177,7 @@ describe('CSV selection copy across unloaded records', () => {
       return base.records(path, from, to, delim, encoding);
     });
     const view = await mount(100, { ...base, records: read });
-    const info = document.querySelector<HTMLElement>('.csv-bar span')!;
+    const info = required(document.querySelector<HTMLElement>('.csv-bar span'));
     const before = info.textContent;
     view.selectCell(40, 0); view.selectCell(42, 1, true);
     await expect(view.copySelection('selection')).resolves.toBe(false);
@@ -200,7 +201,7 @@ describe('CSV selection copy across unloaded records', () => {
     view.selectCell(40, 0); view.selectCell(41, 1, true);
     await expect(view.copySelection('selection')).resolves.toBe(false);
     expect(mocks.copy).not.toHaveBeenCalled();
-    expect(document.querySelector<HTMLElement>('.csv-bar span')!.textContent).toBe(t('action.tooLarge'));
+    expect(required(document.querySelector<HTMLElement>('.csv-bar span')).textContent).toBe(t('action.tooLarge'));
   });
 });
 

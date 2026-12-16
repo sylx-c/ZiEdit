@@ -4,6 +4,7 @@
 // 单手势至多一次插入；外部 HTML 净化（危险节点/属性/协议剥离，未知标签解包为安全正文）；只读不插入。
 // 注意：不能用 defaultPrevented 判断「是否被仲裁器接管」——PM 的默认粘贴同样会 preventDefault；
 // 一律以文档结果 + history 深度 + 回调调用为证。
+import { required } from './required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
@@ -23,7 +24,7 @@ function clipboardData({ html = '', text = '', files = [] }: Partial<FakeData> =
 
 const views: EditorView[] = [];
 afterEach(() => {
-  views.splice(0).forEach(view => view.destroy());
+  views.splice(0).forEach(view => { view.destroy(); });
   document.body.replaceChildren();
 });
 
@@ -135,12 +136,12 @@ describe('富文本粘贴：净化 → 结构化内容 → 单事务可撤销', 
       + '<img src="data:text/html;base64,PHNjcmlwdD4=" alt="坏"><img width="99999" src="https://cdn.test/b.png" class="track" id="pic">');
     const images = [...clean.querySelectorAll('img')];
     expect(images.map(img => img.getAttribute('src'))).toEqual(['https://cdn.test/a.png', 'data:image/png;base64,iVBORw0KGgo=', 'https://cdn.test/b.png']);
-    expect(images[0]!.getAttribute('width')).toBe('120');
-    expect(images[0]!.getAttribute('srcset')).toBeNull();
-    expect(images[0]!.getAttribute('style')).toBeNull();
-    expect(images[2]!.getAttribute('width')).toBeNull();
-    expect(images[2]!.getAttribute('class')).toBeNull();
-    expect(images[2]!.id).toBe('');
+    expect(images[0].getAttribute('width')).toBe('120');
+    expect(images[0].getAttribute('srcset')).toBeNull();
+    expect(images[0].getAttribute('style')).toBeNull();
+    expect(images[2].getAttribute('width')).toBeNull();
+    expect(images[2].getAttribute('class')).toBeNull();
+    expect(images[2].id).toBe('');
     expect(safeClipboardUrl('mailto:a@b.c', 'link')).toBe('mailto:a@b.c');
     expect(safeClipboardUrl('../doc/x.png', 'image')).toBe('../doc/x.png');
     expect(safeClipboardUrl('#anchor', 'link')).toBe('#anchor');
@@ -172,14 +173,14 @@ describe('富文本粘贴：净化 → 结构化内容 → 单事务可撤销', 
   it('净化器的数字属性只保留白名单内的 width/height/start/value（≤4 位）：表格跨格属性不保留，空字符串属性照常保留', () => {
     const clean = sanitizePastedHtml('<table><tr><td colspan="2" rowspan="3">格</td></tr></table>'
       + '<ol start="3"><li value="123456">项</li></ol><p><img alt="" src="a.png" width="12345"></p>');
-    const cell = clean.querySelector('td')!;
+    const cell = required(clean.querySelector('td'));
     expect(cell.getAttribute('colspan')).toBeNull(); // Markdown 表格是矩形的：不接受 colspan/rowspan
     expect(cell.getAttribute('rowspan')).toBeNull();
     expect(cell.textContent).toBe('格');
-    expect(clean.querySelector('ol')!.getAttribute('start')).toBe('3');
-    expect(clean.querySelector('li')!.getAttribute('value')).toBeNull(); // 超过 4 位：不保留
-    expect(clean.querySelector('img')!.getAttribute('alt')).toBe(''); // 空字符串不是「没有该属性」
-    expect(clean.querySelector('img')!.getAttribute('width')).toBeNull();
+    expect(required(clean.querySelector('ol')).getAttribute('start')).toBe('3');
+    expect(required(clean.querySelector('li')).getAttribute('value')).toBeNull(); // 超过 4 位：不保留
+    expect(required(clean.querySelector('img')).getAttribute('alt')).toBe(''); // 空字符串不是「没有该属性」
+    expect(required(clean.querySelector('img')).getAttribute('width')).toBeNull();
   });
 
   it('HTML 与纯文本并存时以 HTML 为准；只有纯文本时交给 PM 默认（普通文本插入）', () => {
@@ -228,7 +229,7 @@ describe('仲裁顺序', () => {
     const file = new File(['x'], 'image.png', { type: 'image/png' });
     paste(view, { files: [file], text: 'image.png' });
     expect(onPasteImages).toHaveBeenCalledOnce();
-    expect(onPasteImages.mock.calls[0]![0]).toEqual([file]);
+    expect(onPasteImages.mock.calls[0][0]).toEqual([file]);
     expect(textOf(view)).toBe('段落一');
     const plain = mount(['段落一']);
     select(plain, 4);
@@ -245,7 +246,7 @@ describe('仲裁顺序', () => {
     expect(view.state.selection.$from.node(1).type.name).toBe('table');
     paste(view, { text: 'a\tb\nc\td' });
     expect(onPasteTableText).toHaveBeenCalledOnce();
-    expect(onPasteTableText.mock.calls[0]![0]).toBe('a\tb\nc\td');
+    expect(onPasteTableText.mock.calls[0][0]).toBe('a\tb\nc\td');
     expect(textOf(view)).not.toContain('a\tb'); // 未被当成普通文本插入
     select(view, 1);
     paste(view, { text: 'a\tb' });
@@ -272,7 +273,7 @@ describe('表格单元格内的粘贴：只有表格数据才按网格填充', (
     });
     views.push(view);
     let pos = 2;
-    const table = view.state.doc.firstChild!;
+    const table = required(view.state.doc.firstChild);
     for (let r = 0; r < row; r++) pos += table.child(r).nodeSize;
     for (let c = 0; c < col; c++) pos += table.child(row).child(c).nodeSize;
     select(view, pos + 2);
@@ -281,7 +282,7 @@ describe('表格单元格内的粘贴：只有表格数据才按网格填充', (
   const markdown = (view: EditorView) => writeMarkdown(view.state.doc);
   const cellTexts = (view: EditorView) => {
     const cells: string[] = [];
-    view.state.doc.firstChild!.forEach(line => line.forEach(cell => { cells.push(cell.textContent); }));
+    required(view.state.doc.firstChild).forEach(line => { line.forEach(cell => { cells.push(cell.textContent); }); });
     return cells;
   };
 
@@ -307,7 +308,7 @@ describe('表格单元格内的粘贴：只有表格数据才按网格填充', (
   it('格内 Ctrl+Shift+V（纯文本）粘贴多行文本同样留在本格：修前交给 PM 默认被拆成多段落，整篇文档写不了盘', () => {
     const view = mountTable();
     paste(view, { text: '一\n二' }, true);
-    expect(view.state.doc.firstChild!.child(1).child(0).childCount).toBe(1); // 仍是单段落
+    expect(required(view.state.doc.firstChild).child(1).child(0).childCount).toBe(1); // 仍是单段落
     expect(cellTexts(view)[2]).toBe('一二1');
     expect(markdown(view)).toContain('| 一<br>二1 | 2 |');
   });

@@ -80,8 +80,8 @@ describe('T008 pptx / dps 默认路由为 slides', () => {
   });
 
   it('前端扩展名镜像把 pptx / dps 路由到 slides，而不是 text（T014）', () => {
-    const app = codeOnly(shellSource('app'));
-    const mirror = sliceBetween(app, 'function routeForRenamedPath', 'function closeTabsForDeletedPath');
+    const app = codeOnly(shellSource('document-session-service'));
+    const mirror = sliceBetween(app, 'function routeForRenamedPath', '\n  }');
     expect(mirror).toMatch(/pptx:\s*'Pptx'/);
     expect(mirror).toMatch(/dps:\s*'Pptx'/);
     expect(mirror).toMatch(/route:\s*'slides'/);
@@ -104,37 +104,41 @@ describe('T008 会话恢复保留 slides（FR-074）', () => {
 });
 
 describe('T008 懒加载、挂载与销毁（T014）', () => {
-  it('view-modules 为幻灯片视图提供占位类与动态 import，且不静态引入', () => {
+  it('view-modules 为幻灯片视图提供动态 import 并返回真实模块，且不静态引入', () => {
     const modules = codeOnly(read('src/shell/view-modules.ts'));
     expect(modules).not.toMatch(/^import\s+[^;]*pptx-view\/view/m);
     expect(modules).toContain("import('../pptx-view/view')");
     expect(modules).toMatch(/PptxView|loadPptx/);
-    expect(modules).toMatch(/class\s*\{\s*\}\s*as unknown as[\s\S]{0,80}PptxView|PptxView[\s\S]{0,120}class\s*\{\s*\}/);
+    expect(modules).not.toMatch(/class\s*\{\s*\}/);
+    expect(modules).toContain("resetOnFailure(import('../pptx-view/view')");
   });
 
   it('view-router 有 slides 挂载分支、失败回退 text，销毁时调用 destroy（T014）', () => {
     const router = codeOnly(shellSource('view-router'));
     expect(router).toMatch(/tab\.route === 'slides'/);
-    expect(router).toMatch(/pptx-view\/view|loadPptx/);
-    expect(router).toMatch(/new\s+(?:mod\.)?PptxView|new\s+\w+\.PptxView/);
-    const slidesBranch = sliceBetween(router, "tab.route === 'slides'", "tab.route === 'image'");
+    expect(router).toContain("tab.route === 'slides', mount: mediaAdapter('mountSlides')");
+    const media = codeOnly(shellSource('adapters/document-media-adapters'));
+    expect(media).toContain('instance.destroy()');
+    const slidesBranch = sliceBetween(media, 'function mountSlides(', 'function mountProse(');
+    expect(slidesBranch).toContain('mountActivityView(req, ctx.loadPptx');
+    expect(slidesBranch).toContain('new mod.PptxView(');
     expect(slidesBranch).toMatch(/setRoute\(\s*(?:path|tab\.path)\s*,\s*'text'/);
     // 销毁不再按类型枚举（010 T044）：幻灯片经活动登记表单一释放——见下方「真实路由」用例
-    const destroy = sliceBetween(router, 'function destroyView', 'return {');
+    const destroy = sliceBetween(codeOnly(shellSource('view-parking')), 'function destroyView', 'return {');
     expect(destroy).not.toMatch(/instanceof[^;\n]*PptxView/);
   });
 });
 
 describe('T008 动作 view.slides 与 view.pptxText（T014）', () => {
   it('动作已注册，并进入视图菜单', () => {
-    const actions = codeOnly(shellSource('action-registry'));
+    const actions = codeOnly(shellSource('actions/view-appearance-actions'));
     expect(actions).toContain("id: 'view.slides'");
     expect(actions).toContain("id: 'view.pptxText'");
     expect(actions).toMatch(/view\.slides[\s\S]{0,500}setRoute\(\s*t\.path,\s*'slides',\s*\{\s*lock:\s*true\s*\}/);
     expect(actions).toMatch(/view\.pptxText[\s\S]{0,500}setRoute\(\s*t\.path,\s*'text',\s*\{\s*lock:\s*true\s*\}/);
     expect(actions).toMatch(/language === 'Pptx'[\s\S]{0,120}route !== 'slides'|route !== 'slides'[\s\S]{0,120}Pptx/);
     expect(actions).toMatch(/language === 'Pptx'[\s\S]{0,120}route === 'slides'|route === 'slides'[\s\S]{0,120}Pptx/);
-    const menus = codeOnly(shellSource('app'));
+    const menus = codeOnly(shellSource('menu-layout'));
     const viewMenu = sliceBetween(menus, "label: 'menu.viewF'", "label: 'menu.toolsF'");
     expect(viewMenu).toContain("action: 'view.slides'");
     expect(viewMenu).toContain("action: 'view.pptxText'");
@@ -226,7 +230,7 @@ describe('T008 外部修改后干净标签重新加载（FR-081）', () => {
     const reload = sliceBetween(ops, 'reloadDocument', 'openPath:');
     expect(reload).toContain("currentViewKey = '\\u0000reload'");
     expect(reload).not.toMatch(/route !== 'slides'|route === 'slides'[\s\S]{0,40}return/);
-    const registry = codeOnly(shellSource('action-registry'));
+    const registry = codeOnly(shellSource('external-change-controller'));
     const check = sliceBetween(registry, 'async function checkExternal', 'reg.add');
     expect(check).not.toMatch(/route === 'slides'[\s\S]{0,40}return|slides[\s\S]{0,40}skip/);
     // 重新进入标签走同一挂载入口：slides 分支必须存在，干净标签才会按既有逻辑重载后重挂。

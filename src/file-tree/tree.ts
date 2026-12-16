@@ -1,6 +1,7 @@
 // 文件树 —— 懒加载目录树（目录优先排序，点击文件回调打开）
 // 目录跟随——reveal 逐级展开定位；无本地根时空态
 // 行结构：.tr / .tr-group / .tr-children 参考线，kind 色图标
+import { isWinPath, kindOf, relativeToRoot } from './tree-paths';
 import { listDir, fileStat, contentBinary, type DirEntry } from '../common/ipc';
 import { errorText, t, tf } from '../common/i18n';
 
@@ -32,43 +33,7 @@ export interface TreeRoot {
 /** 文件树可见空态原因（无目录 / 空目录 / 全被二进制规则隐藏 / 过滤零命中 / 访问受限） */
 export type FileTreeEmptyReason = 'no-root' | 'empty-dir' | 'all-binary' | 'filter-no-match' | 'access-denied';
 
-/** 扩展名 → 文件类型色（data-kind 驱动 --kc） */
-const KIND_BY_EXT: Record<string, string> = {
-  rs: 'rs', ts: 'ts', tsx: 'ts', js: 'ts', mjs: 'ts', json: 'json', jsonc: 'json',
-  md: 'md', markdown: 'md', bin: 'bin', dat: 'bin', exe: 'bin', dll: 'bin', so: 'bin',
-  toml: 'toml', ini: 'toml', cfg: 'toml', yaml: 'toml', yml: 'toml',
-};
-
-export function kindOf(name: string): string | null {
-  const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : '';
-  return KIND_BY_EXT[ext] ?? null;
-}
-
-/**
- * filePath 相对 rootPath 的路径段（目录跟随用）；不在根下返回 null。
- * Windows 路径统一反斜杠并不区分大小写比较；POSIX 保留原样。纯函数，便于单测。
- */
-/** Windows 路径：盘符开头或 UNC（\\server\share）——统一反斜杠并不区分大小写。 */
-const isWinPath = (path: string): boolean => /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\');
-
-export function relativeToRoot(rootPath: string, filePath: string): string[] | null {
-  const norm = (p: string): string => {
-    let s = p.trim();
-    if (isWinPath(s)) s = s.replace(/\//g, '\\');
-    if (s.length > 3) s = s.replace(/[\\/]+$/, '');
-    return s;
-  };
-  const root = norm(rootPath);
-  const file = norm(filePath);
-  if (!root || !file) return null;
-  const win = isWinPath(root);
-  const sep = win ? '\\' : '/';
-  const low = (s: string): string => (win ? s.toLowerCase() : s);
-  const prefix = root.endsWith(sep) ? root : root + sep;
-  if (low(file) === low(root)) return [];
-  if (!low(file).startsWith(low(prefix))) return null;
-  return file.slice(prefix.length).split(/[\\/]+/).filter(Boolean);
-}
+export { kindOf, relativeToRoot } from './tree-paths';
 
 const SVG_ARROW = '<svg class="ic s12" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.6l4.4 4.4L6 12.4"/></svg>';
 const SVG_DIR = '<svg class="ic s14" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.9 3.9h4.7l1.5 1.9h6v8.3H1.9z"/><path class="sec" d="M1.9 7.1h12.2"/></svg>';
@@ -267,8 +232,8 @@ export class FileTree {
     }
     if (!this.preFilterCollapsed) {
       this.preFilterCollapsed = new Set(this.groupOrder.filter(path => {
-        const g = this.groupEls.get(path)!;
-        return g.group.classList.contains('collapsed') || !this.expanded.has(path);
+        const g = this.groupEls.get(path);
+        return !g || g.group.classList.contains('collapsed') || !this.expanded.has(path);
       }));
     }
     for (const r of this.allRows) {
@@ -277,8 +242,9 @@ export class FileTree {
     // 目录组自底向上：groupOrder 为创建序（父组创建必先于其子组），逆序即子先于父——
     // 每组只查 childRows 索引判断「有可见子行」，不再 querySelectorAll 全树遍历
     for (let i = this.groupOrder.length - 1; i >= 0; i--) {
-      const path = this.groupOrder[i]!;
-      const g = this.groupEls.get(path)!;
+      const path = this.groupOrder[i];
+      const g = this.groupEls.get(path);
+      if (!g) continue;
       const row = g.row;
       const kids = this.childRows.get(path);
       const anyVisible = !!kids && kids.some(k => (this.rowByKey.get(k)?.el.style.display ?? '') !== 'none');
@@ -303,7 +269,7 @@ export class FileTree {
   /** 当前应展示的可见空态（无则 null） */
   private emptyReason(): FileTreeEmptyReason | null {
     if (this.roots.length === 0) return 'no-root';
-    const root = this.roots[0]!;
+    const root = this.roots[0];
     if (this.errorDirs.has(root.path) && this.expanded.has(root.path)) return 'access-denied';
     const rows = this.allRows.filter(r => r.key !== root.path);
     if (this.filter) {
@@ -481,7 +447,7 @@ export class FileTree {
       if (!holder) continue;
       this.pruneSubtree(key);
       holder.remove();
-      await this.expandInto(group, key, this.depthOf(rec!.row), dirToken);
+      await this.expandInto(group, key, this.depthOf(rec.row), dirToken);
       if (gen !== this.renderGen) return; // 全量重建接管：定向刷新就地作废
       if (this.dirGen.get(key) !== dirToken) continue; // 更新的刷新已接管该目录
     }
@@ -572,7 +538,7 @@ export class FileTree {
       }
     }
     if (options.singleLevel) {
-      const fileKey = segs.length === 1 ? this.nodePath(root.path, segs[0]!) : filePath;
+      const fileKey = segs.length === 1 ? this.nodePath(root.path, segs[0]) : filePath;
       // 等待期间活动文件已换：迟到定位不回写高亮（否则会抢走新文件的活动态）
       if (keepActive && this.activePath !== filePath) return true;
       const hit = this.rowByKey.get(fileKey);
@@ -586,7 +552,7 @@ export class FileTree {
     let key = root.path;
     let depth = 0;
     for (let i = 0; i < segs.length - 1; i++) {
-      key = this.nodePath(key, segs[i]!);
+      key = this.nodePath(key, segs[i]);
       depth += 1;
       const group = this.groupEls.get(key)?.group ?? null;
       if (!group) return true; // 祖先目录未物化（读取失败等）：尽力而为
@@ -598,7 +564,7 @@ export class FileTree {
       }
     }
     if (keepActive && this.activePath !== filePath) return true;
-    const fileKey = this.nodePath(key, segs[segs.length - 1]!);
+    const fileKey = this.nodePath(key, segs[segs.length - 1]);
     const hit = this.rowByKey.get(fileKey);
     if (hit) {
       this.setActive(fileKey);
@@ -694,7 +660,7 @@ export class FileTree {
       // 普通单击 = 打开：多选态随动作结束清空（残留 multiSel 使
       // 下次"比较选中文件"取到旧插入序前两个，打开了错误的一对）
       this.multiSel.clear();
-      this.listHost.querySelectorAll('.msel').forEach(r => r.classList.remove('msel'));
+      this.listHost.querySelectorAll('.msel').forEach(r => { r.classList.remove('msel'); });
       this.actions.onOpenFile(key);
     });
     row.addEventListener('contextmenu', e => {

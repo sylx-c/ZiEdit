@@ -24,6 +24,7 @@ import { firstLabeledNode, forgetStructureNodes, notifyStructureDocument, notify
 import { writingModesPlugin } from './writing-modes';
 import { inlineRevealPlugin } from './inline-reveal';
 import { fenceSuggestPlugin } from './fence-suggest';
+import { isReconfiguring } from './reconfigure-guard';
 
 const { nodes, marks } = schema;
 const listItems = [nodes.list_item, nodes.task_item];
@@ -31,8 +32,8 @@ const outsideCode = { inCodeMark: false } as const;
 
 export interface MarkdownInputOptions {
   /** Return false to let the next handler try the shortcut. */
-  onToggleSource?: (view: EditorView) => boolean | void;
-  onEditLink?: (view: EditorView) => boolean | void;
+  onToggleSource?: (view: EditorView) => boolean | undefined;
+  onEditLink?: (view: EditorView) => boolean | undefined;
   /** 剪贴板仲裁（pm/clipboard.ts）：图片入稿 / 表格 TSV / 链接校验。 */
   clipboard?: MarkdownClipboardOptions;
   /** 图片 NodeView 与实时远程图策略。 */
@@ -43,7 +44,8 @@ export interface MarkdownInputOptions {
 
 function replaceBlock(tr: Transaction, pos: number, replacement: PMNode | PMNode[], caret: number) {
   const $pos = tr.doc.resolve(pos);
-  const original = $pos.nodeAfter!;
+  const original = $pos.nodeAfter;
+  if (!original) return null;
   const content = Fragment.from(replacement);
   if (!$pos.parent.canReplace($pos.index(), $pos.index() + 1, content)) return null;
   tr.replaceWith(pos, pos + original.nodeSize, content);
@@ -142,7 +144,10 @@ function inlineRule(marker: string, mark?: MarkType, wordBoundary = false) {
 
 /** 地址是否会被解析器接受（与保存后重新打开同一口径：脚本协议、file: 等不认）。解析器只建一次。 */
 let linkValidator: ((url: string) => boolean) | undefined;
-const acceptableAddress = (address: string): boolean => (linkValidator ??= createMarkdownTokenParser().validateLink)(address);
+const acceptableAddress = (address: string): boolean => {
+  linkValidator ??= createMarkdownTokenParser().validateLink;
+  return linkValidator(address);
+};
 
 /** 行内的链接与图片规则的前置条件：光标在同一个文字块里，且不在代码里。 */
 function inlineTargetOk(state: EditorState, start: number, end: number): boolean {
@@ -152,9 +157,9 @@ function inlineTargetOk(state: EditorState, start: number, end: number): boolean
 
 /** 键入右括号收尾 `[文字](地址)` 或 `[文字](地址 "标题")`：文字成链，定界符、地址与标题从正文里拿掉（进链接属性），光标落在链接之后。 */
 const linkRule = new InputRule(/\[([^\]\n]+)\]\(([^()\s]+)(?:[ \t]+"([^"\n]*)")?\)$/, (state, match, start, end, typed) => {
-  if (!inlineTargetOk(state, start, end) || !acceptableAddress(match[2]!)) return null;
+  if (!inlineTargetOk(state, start, end) || !acceptableAddress(match[2])) return null;
   const $start = state.doc.resolve(start);
-  const href = match[2]!, text = match[1]!;
+  const href = match[2], text = match[1];
   const tr = state.tr;
   if (typed) tr.insertText(typed, start + match[0].length - typed.length, end);
   const textEnd = start + 1 + text.length;
@@ -169,10 +174,10 @@ const linkRule = new InputRule(/\[([^\]\n]+)\]\(([^()\s]+)(?:[ \t]+"([^"\n]*)")?
 /** 键入右括号收尾 `![说明](地址 "标题")`：整段写法换成图片节点（地址与标题进节点属性），光标落在图片之后。 */
 const imageRule = new InputRule(/!\[([^\]\n]*)\]\(([^()\s]+)(?:[ \t]+"([^"\n]*)")?\)$/, (state, match, start, end, typed) => {
   const $start = state.doc.resolve(start);
-  if (!inlineTargetOk(state, start, end) || !$start.parent.type.contentMatch.matchType(nodes.image) || !acceptableAddress(match[2]!)) return null;
+  if (!inlineTargetOk(state, start, end) || !$start.parent.type.contentMatch.matchType(nodes.image) || !acceptableAddress(match[2])) return null;
   const tr = state.tr;
   if (typed) tr.insertText(typed, start + match[0].length - typed.length, end);
-  const image = nodes.image.create({ src: match[2]!, alt: match[1] ?? '', title: match[3] ?? null });
+  const image = nodes.image.create({ src: match[2], alt: match[1] ?? '', title: match[3] ?? null });
   tr.replaceWith(start, start + match[0].length, image);
   return tr.setSelection(TextSelection.create(tr.doc, start + image.nodeSize));
 }, outsideCode);
@@ -195,7 +200,7 @@ const rules = [
   paragraphRule(new RegExp(`^>${SPACE_CLASS}*${CALLOUT_MARKER}${SPACE_CLASS}$`, 'i'), (tr, match, start) => {
     const $start = tr.doc.resolve(start);
     return replaceBlock(tr, $start.before(), nodes.callout.create({
-      type: match[1]!.toUpperCase(), fold: match[2] ?? '', title: '',
+      type: match[1].toUpperCase(), fold: match[2] ?? '', title: '',
     }, nodes.paragraph.create(null, $start.parent.content)), start + 1);
   }),
   // 已在引用里（「> 」先一步成了引用）：在它的第一段开头键入「[!类型] 」或「[!类型]- 」，整段引用变成提示块
@@ -204,7 +209,7 @@ const rules = [
     if ($start.parentOffset !== 0 || $start.depth < 2 || inTable($start) || !inlineTargetOk(state, start, end)) return null;
     if ($start.node(-1).type !== nodes.blockquote || $start.index(-1) !== 0) return null;
     const tr = state.tr.delete(start, end).setNodeMarkup($start.before(-1), nodes.callout, {
-      type: match[1]!.toUpperCase(), fold: match[2] ?? '', title: '',
+      type: match[1].toUpperCase(), fold: match[2] ?? '', title: '',
     });
     return tr.setSelection(TextSelection.create(tr.doc, start));
   }, outsideCode),
@@ -233,9 +238,9 @@ function tableFor(paragraph: PMNode, line: string) {
       let content = Fragment.empty;
       if (from < to) {
         let offset = from;
-        for (const escape of escapes) {
-          content = content.append(paragraph.content.cut(offset, escape));
-          offset = escape + 1;
+        for (const escapePos of escapes) {
+          content = content.append(paragraph.content.cut(offset, escapePos));
+          offset = escapePos + 1;
         }
         content = content.append(paragraph.content.cut(offset, to));
       }
@@ -246,7 +251,8 @@ function tableFor(paragraph: PMNode, line: string) {
     backslashes = char === '\\' ? backslashes + 1 : 0;
   }
   if (start !== line.length || header.length < 2) return null;
-  const body = header.map(() => nodes.table_cell.createAndFill()!);
+  const body = header.map(() => nodes.table_cell.createAndFill());
+  if (!body.every(cell => cell !== null)) return null;
   return nodes.table.create(null, [nodes.table_row.create(null, header), nodes.table_row.create(null, body)]);
 }
 
@@ -426,7 +432,7 @@ const deleteEmptyWrapper: Command = (state, dispatch) => {
 };
 
 function keyboard(options: MarkdownInputOptions) {
-  const callback = (run?: (view: EditorView) => boolean | void): Command => (_state, _dispatch, view) =>
+  const callback = (run?: (view: EditorView) => boolean | undefined): Command => (_state, _dispatch, view) =>
     Boolean(run && view && run(view) !== false);
   return keydownHandler({
     Backspace: chainCommands(undoInputRule, headingAtStart, emptyListItem, deleteSelectedBlock, deleteEmptyWrapper),
@@ -460,7 +466,11 @@ const composingKey = (view: EditorView, event: KeyboardEvent) =>
  */
 function structurePlugin(): Plugin {
   return new Plugin({
-    props: { nodeViews: { toc: createTocNodeView(), task_item: createTaskItemNodeView(), front_matter: createFrontMatterNodeView(), callout: createCalloutNodeView(), details: createDetailsNodeView() } },
+    props: {
+      // 只读面没有可编辑焦点。跳过编辑器的模拟拖选，让浏览器保留原生选区和 Shift 扩选。
+      handleDOMEvents: { mousedown: (view, event) => !view.editable && event.button === 0 },
+      nodeViews: { toc: createTocNodeView(), task_item: createTaskItemNodeView(), front_matter: createFrontMatterNodeView(), callout: createCalloutNodeView(), details: createDetailsNodeView() },
+    },
     view(view) {
       const listeners = new AbortController();
       const signal = listeners.signal;
@@ -503,17 +513,32 @@ function structurePlugin(): Plugin {
           if (current.editable !== editable) { editable = current.editable; notifyStructureEditable(current, editable); }
           if (current.state.doc !== doc) { doc = current.state.doc; notifyStructureDocument(current); }
         },
-        destroy() { listeners.abort(); forgetStructureNodes(view); },
+        destroy() {
+          listeners.abort();
+          if (!isReconfiguring(view)) forgetStructureNodes(view);
+        },
       };
     },
   });
 }
 
-/** Install ahead of baseKeymap. History and mode transitions belong to the host. */
-export function markdownInputPlugins(options: MarkdownInputOptions = {}): Plugin[] {
+/** 常驻插件组：md 与 wysiwyg 共享同一实例，维持全部 NodeView 构造器与结构/写作模式状态。 */
+export function markdownBasePlugins(options: MarkdownInputOptions = {}): Plugin[] {
+  return [
+    structurePlugin(),
+    codeBlockPlugin(options.code),
+    renderNodeViewPlugin(),
+    imageNodeViewPlugin(options.images),
+    writingModesPlugin(),
+  ];
+}
+
+/** 仅可编辑插件组：只在 editable === true 时经 state.reconfigure 装入，避免只读态挂载表格框选/工具条与输入规则。 */
+export function markdownEditPlugins(options: MarkdownInputOptions = {}): Plugin[] {
   const input = inputRules({ rules });
   const version = new PluginKey<number>('markdownInputVersion');
-  const handleText = input.props.handleTextInput!;
+  const handleText = input.props.handleTextInput;
+  if (!handleText) throw new Error('Missing Markdown input rule handler');
   const pending = new WeakMap<EditorView, ReturnType<typeof setTimeout>>();
   const cancel = (view: EditorView) => {
     clearTimeout(pending.get(view));
@@ -543,19 +568,31 @@ export function markdownInputPlugins(options: MarkdownInputOptions = {}): Plugin
   // 粘贴仲裁默认接线：表格上下文的 TSV/表格粘贴由 pm/nodeviews/table.ts 承载（宿主可覆盖）
   const clipboard: MarkdownClipboardOptions = { onPasteTableText: (text, view) => pasteTsvIntoTable(view, text), ...options.clipboard };
   // 表格插件与围栏语言预选先于通用输入键位：菜单打开时 ↑/↓/Enter/Tab/Esc 由预选框优先仲裁（IME 组合期一律放行）
-  return [...markdownTablePlugins(), fenceSuggestPlugin(), new Plugin({
-    key: version,
-    state: {
-      init: () => 0,
-      apply: (tr, current) => tr.getMeta('composition') === undefined &&
-        (tr.docChanged || tr.selectionSet || tr.storedMarksSet) ? current + 1 : current,
-    },
-    props: {
-      // Stop PM keymaps during composition without cancelling the browser/IME event.
-      handleDOMEvents: { keydown: (view, event) => composingKey(view, event) },
-      handleKeyDown: (view, event) => view.editable && !composingKey(view, event) && handleKey(view, event),
-    },
-    view: view => ({ destroy: () => cancel(view) }),
-  }), input, inlineRevealPlugin(), structurePlugin(), codeBlockPlugin(options.code), renderNodeViewPlugin(), imageNodeViewPlugin(options.images), markdownClipboardPlugin(clipboard),
-    writingModesPlugin(), tableEditingPlugin()]; // 官方表格处理兜底（含 fixTables）
+  return [
+    ...markdownTablePlugins(),
+    fenceSuggestPlugin(),
+    new Plugin({
+      key: version,
+      state: {
+        init: () => 0,
+        apply: (tr, current) => tr.getMeta('composition') === undefined &&
+          (tr.docChanged || tr.selectionSet || tr.storedMarksSet) ? current + 1 : current,
+      },
+      props: {
+        // Stop PM keymaps during composition without cancelling the browser/IME event.
+        handleDOMEvents: { keydown: (view, event) => composingKey(view, event) },
+        handleKeyDown: (view, event) => view.editable && !composingKey(view, event) && handleKey(view, event),
+      },
+      view: view => ({ destroy: () => cancel(view) }),
+    }),
+    input,
+    inlineRevealPlugin(),
+    markdownClipboardPlugin(clipboard),
+    tableEditingPlugin(),
+  ];
+}
+
+/** 向后兼容聚合导出：返回常驻组与可编辑组并集。Install ahead of baseKeymap. History and mode transitions belong to the host. */
+export function markdownInputPlugins(options: MarkdownInputOptions = {}): Plugin[] {
+  return [...markdownEditPlugins(options), ...markdownBasePlugins(options)];
 }

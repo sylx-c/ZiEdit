@@ -183,7 +183,7 @@ export function pageWindow(d: DisplayBlock, scrollTop: number, viewportHeight: n
     let hi = d.rows;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (d.rowTops[mid]! + (d.rowHs?.[mid] ?? rowH) > top) hi = mid;
+      if (d.rowTops[mid] + (d.rowHs?.[mid] ?? rowH) > top) hi = mid;
       else lo = mid + 1;
     }
     first = hi;
@@ -191,7 +191,7 @@ export function pageWindow(d: DisplayBlock, scrollTop: number, viewportHeight: n
     hi = d.rows;
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (d.rowTops[mid]! >= bottom) hi = mid;
+      if (d.rowTops[mid] >= bottom) hi = mid;
       else lo = mid + 1;
     }
     end = hi;
@@ -341,10 +341,4 @@ export function totalHeight(display: DisplayBlock[]): number {
   return last ? last.top + last.height : 0;
 }
 
-/** 差异导航键位（单一来源：导航按钮提示与 ActionRegistry.shortcut 同引） */
-export const NAV_SHORTCUTS = { prev: 'Alt+ArrowLeft', next: 'Alt+ArrowRight' } as const;
-
-/** 和弦串 → 提示文本（'Alt+ArrowLeft' → 'Alt+←'） */
-export function chordLabel(chord: string): string {
-  return chord.replace('ArrowLeft', '←').replace('ArrowRight', '→');
-}
+export { NAV_SHORTCUTS, chordLabel } from '../common/compare-shortcuts';

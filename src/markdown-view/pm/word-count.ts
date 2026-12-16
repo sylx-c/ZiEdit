@@ -40,7 +40,7 @@ function nodeTextStats(node: PMNode): MarkdownWordStats {
     stats = textWordStats(node.text ?? '', 0);
   } else {
     stats = emptyWordStats();
-    node.forEach(child => addWordStats(stats, nodeTextStats(child)));
+    node.forEach(child => { addWordStats(stats, nodeTextStats(child)); });
   }
   nodeCache.set(node, stats);
   return stats;
@@ -84,7 +84,7 @@ function schedule(onReady: () => void): void {
     const target = scan;
     // 在途的扫描已被同步算完或被别的文档替换：这一回调无事可做
     if (!target) { notify = undefined; return; }
-    if (!advance(target)) { schedule(notify!); return; }
+    if (!advance(target)) { schedule(notify ?? onReady); return; }
     scan = undefined;
     complete(target);
     const done = notify;
@@ -103,7 +103,8 @@ export function markdownWordStats(doc: PMNode, onReady?: () => void): MarkdownWo
   if (cached) return cached;
   // 文档变了：在途的扫描作废，从新文档的开头重来（没变过的节点命中节点缓存，几毫秒就追平）
   if (scan && scan.doc !== doc) { cancelScheduled(); scan = undefined; }
-  const target = scan ?? (scan = { doc, next: 0, stats: emptyWordStats(), blocks: 0 });
+  scan ??= { doc, next: 0, stats: emptyWordStats(), blocks: 0 };
+  const target = scan;
   if (!advance(target) && onReady && doc.childCount > SYNC_BLOCK_LIMIT) { schedule(onReady); return null; }
   while (!advance(target)) { /* 没人接延后的结果：同步扫完 */ }
   cancelScheduled();

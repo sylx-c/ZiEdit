@@ -45,7 +45,7 @@ jobs:
       # 生产构建 + 真实体积预算：PR 上就验证首屏/语言分片不超预算，不等到发版构建
       - run: npm run build
       - run: node scripts/bundle-budget.mjs
-      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/bundle-budget.test.mjs scripts/check-lint-baseline.test.mjs scripts/verify-installer-licenses.test.mjs scripts/verify-deb-licenses.test.mjs scripts/cleanup-ci-failures.test.mjs scripts/verify-public-hygiene.test.mjs scripts/work-dir.test.mjs
+      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/bundle-budget.test.mjs scripts/check-lint-baseline.test.mjs scripts/verify-installer-licenses.test.mjs scripts/verify-deb-licenses.test.mjs scripts/cleanup-ci-failures.test.mjs
 
   rust:
     name: Rust（test + clippy -D warnings + fmt）

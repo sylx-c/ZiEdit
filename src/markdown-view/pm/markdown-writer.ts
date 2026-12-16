@@ -4,14 +4,14 @@ import { markdownSchema } from './schema';
 
 function children(node: Node): Node[] {
   const result: Node[] = [];
-  node.forEach(child => result.push(child));
+  node.forEach(child => { result.push(child); });
   return result;
 }
 
 function attr(value: unknown): string {
   return String(value ?? '').replace(/[&"<>\n\r]/g, char => ({
     '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;', '\n': '&#10;', '\r': '&#13;',
-  })[char]!);
+  })[char] ?? char);
 }
 
 function escapeText(text: string, table: boolean, start = true, end = true, atOffsets: readonly number[] = [], literalEquals = false): string {
@@ -94,7 +94,7 @@ function markEdges(mark: Mark, run: Node[], previous?: Node, following?: Node): 
   const first = run[0]?.text ?? '';
   const last = run[run.length - 1]?.text ?? '';
   const neighborAllowsDelimiter = (node: Node | undefined, preceding: boolean): boolean => !node
-    || (node.isText && (preceding ? ROOM_BEFORE : ROOM_AFTER).test(node.text!));
+    || (node.isText && (preceding ? ROOM_BEFORE : ROOM_AFTER).test(node.textContent));
   if (delimiter && plain && ALNUM_START.test(first) && ALNUM_END.test(last)
     && (!needsNeighborRoom(delimiter) || (neighborAllowsDelimiter(previous, true) && neighborAllowsDelimiter(following, false)))) {
     return [delimiter, delimiter];
@@ -135,7 +135,7 @@ function emailEscapes(text: string): number[] {
       const at = piece.indexOf('@', from + range.start);
       // 命中的是不含 `@` 的带协议 URL：`:` 已被 escapeText 转义，重载时不会被 linkify
       if (at < 0 || at >= from + range.end) { from += Math.max(range.end, 1); continue; }
-      offsets.push(segment.index! + at);
+      offsets.push(segment.index + at);
       from = at + 1;
     }
   }
@@ -153,25 +153,28 @@ function inline(node: Node, table = false): string {
     mark.type === markdownSchema.marks.link || mark.type === markdownSchema.marks.code);
   const atEscapes: (readonly number[] | undefined)[] = [];
   for (let index = 0; index < nodes.length; index++) {
-    if (!bare(nodes[index]!) || atEscapes[index]) continue;
+    if (!bare(nodes[index]) || atEscapes[index]) continue;
     let end = index + 1;
-    while (end < nodes.length && bare(nodes[end]!)) end++;
-    const offsets = emailEscapes(nodes.slice(index, end).map(candidate => candidate.text!).join(''));
+    while (end < nodes.length && bare(nodes[end])) end++;
+    const offsets = emailEscapes(nodes.slice(index, end).map(candidate => candidate.text).join(''));
     let base = 0;
     for (let at = index; at < end; at++) {
-      const length = nodes[at]!.text!.length;
+      const length = nodes[at].textContent.length;
       atEscapes[at] = offsets.filter(offset => offset >= base && offset < base + length).map(offset => offset - base);
       base += length;
     }
   }
   const transition = (next: readonly Mark[], index: number) => {
     let common = 0;
-    while (common < active.length && common < next.length && active[common]!.mark.eq(next[common]!)) common++;
-    while (active.length > common) parts.push(inCell(active.pop()!.edges[1]));
+    while (common < active.length && common < next.length && active[common].mark.eq(next[common])) common++;
+    while (active.length > common) {
+      parts.push(inCell(active[active.length - 1].edges[1]));
+      active.pop();
+    }
     for (let i = common; i < next.length; i++) {
-      const mark = next[i]!;
+      const mark = next[i];
       let end = index + 1;
-      while (end < nodes.length && nodes[end]!.marks.some(other => other.eq(mark))) end++;
+      while (end < nodes.length && nodes[end].marks.some(other => other.eq(mark))) end++;
       const edges = markEdges(mark, nodes.slice(index, end), nodes[index - 1], nodes[end]);
       active.push({ mark, edges });
       parts.push(inCell(edges[0]));
@@ -183,8 +186,8 @@ function inline(node: Node, table = false): string {
     const next = child.marks.filter(mark => mark.type !== markdownSchema.marks.code);
     transition(next, index);
     switch (child.type.name) {
-      case 'text': parts.push(code ? inCell(codeSpan(child.text!))
-        : escapeText(child.text!, table, index === 0 && next.length === 0, index === nodes.length - 1 && next.length === 0, atEscapes[index],
+      case 'text': parts.push(code ? inCell(codeSpan(child.textContent))
+        : escapeText(child.textContent, table, index === 0 && next.length === 0, index === nodes.length - 1 && next.length === 0, atEscapes[index],
           active.some(entry => entry.mark.type === markdownSchema.marks.highlight && entry.edges[0] === '=='))); break;
       case 'hard_break': parts.push('<br>'); break;
       case 'image': parts.push(image(child, table)); break;
@@ -199,7 +202,7 @@ function inline(node: Node, table = false): string {
         // source 同理。这两种情况改用 `\(...\)`，公式节点不丢
         const following = nodes[index + 1];
         const dollarRejected = open === '$' && (/^\s|\s$/.test(source)
-          || (following?.isText && following.marks.length === 0 && /^\d/.test(following.text!)));
+          || (following?.isText && following.marks.length === 0 && /^\d/.test(following.textContent)));
         const delimiter = dollarRejected ? '\\(' : open;
         parts.push(inCell(delimiter + source + mathClose(delimiter)));
         break;
@@ -232,7 +235,7 @@ function fenced(text: string, info: string, char: string, minimum: number): stri
 
 function writeTable(node: Node): string {
   const rows = children(node).map(children);
-  const header = rows[0]!;
+  const header = rows[0];
   const output = (row: Node[]) => `| ${row.map(cell => {
     if (cell.attrs.colspan !== 1 || cell.attrs.rowspan !== 1 || cell.childCount !== 1 || cell.firstChild?.type !== markdownSchema.nodes.paragraph) {
       throw new Error('Markdown tables require single-paragraph cells without spans');
@@ -276,7 +279,7 @@ function blockGap(previous: Node, node: Node, separator: string): string {
 function siblingBlocks(nodes: readonly Node[], separator = '\n\n', root = false): string {
   return nodes.map((node, index) => {
     const previous = nodes[index - 1];
-    return (index ? blockGap(previous!, node, separator) : '') + block(node, previous, separator, root && index === 0);
+    return (index ? blockGap(previous, node, separator) : '') + block(node, previous, separator, root && index === 0);
   }).join('');
 }
 
@@ -361,7 +364,7 @@ function block(node: Node, previous?: Node, separator = '\n\n', first = false): 
       const [first, ...rest] = children(node);
       const summary = first?.type === markdownSchema.nodes.details_summary;
       const content = siblingBlocks(summary ? rest : children(node));
-      return `<details${node.attrs.open ? ' open' : ''}>\n${summary ? `<summary>${inline(first!)}</summary>\n` : ''}${content ? `${content}\n` : ''}</details>`;
+      return `<details${node.attrs.open ? ' open' : ''}>\n${summary ? `<summary>${inline(first)}</summary>\n` : ''}${content ? `${content}\n` : ''}</details>`;
     }
     case 'html_align': {
       const tag = ['center', 'div', 'p'].includes(node.attrs.tag) ? String(node.attrs.tag) : 'div';

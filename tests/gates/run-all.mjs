@@ -72,7 +72,7 @@ if (!fs.existsSync(EXE)) {
   process.exit(1);
 }
 const corpusFor = def => !corpusArg && def.defaultCorpus ? path.join(RUN_DIR, 'corpus', def.defaultCorpus) : corpus;
-const releaseLock = await acquireGateLock(`gate set: ${gateIds.join(',')}`);
+await acquireGateLock(`gate set: ${gateIds.join(',')}`);
 process.env.ZIEDIT_GATE_LOCK_HELD = '1';
 /** 每项门禁从空会话开始。上一道门禁若带着标签结束，会话文件里留有旧标签：下一道启动时先恢复它们，
  *  共用的 reloadApp 见「已有标签」立刻重载，早于本次启动文档入会话——门禁会在错误的文档上跑完并给出结论。

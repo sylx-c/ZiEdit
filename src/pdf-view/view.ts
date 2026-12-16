@@ -47,8 +47,8 @@ export class PdfView {
     // 旧页流已销毁：右轨先释放，重载后按新文档重新占有，避免旧选页小地图跨文档残留。
     if (hadPager) this.onRailChange?.();
     const generation = ++this.generation;
-    const controller = this.controller = new AbortController();
-    const wrap = this.wrap = document.createElement('div');
+    const controller = new AbortController(); this.controller = controller;
+    const wrap = document.createElement('div'); this.wrap = wrap;
     wrap.className = 'pdf-view';
     const status = document.createElement('div'); status.className = 'pdf-loading';
     status.setAttribute('role', 'status'); status.textContent = t('pdf.loading'); wrap.append(status);
@@ -71,7 +71,7 @@ export class PdfView {
       this.pager = new PdfPager(scroll, opened.doc, controller.signal);
       // Keep the find bar out of the scroll area: pages stay the only scrollable content,
       // and the page-number input keeps its place ahead of the find box in tab order.
-      const findHost = this.findHost = document.createElement('div'); findHost.className = 'pdf-find-host';
+      const findHost = document.createElement('div'); this.findHost = findHost; findHost.className = 'pdf-find-host';
       this.find = new PdfFindController(findHost, opened.doc, this.pager);
       // The outline is auxiliary: a slow or malformed outline must never delay the first page.
       void loadPdfOutline(opened.doc).then(nodes => {
@@ -102,7 +102,7 @@ export class PdfView {
           return;
         }
         const delta: Record<string, number> = { ArrowDown: 40, ArrowUp: -40, PageDown: scroll.clientHeight, PageUp: -scroll.clientHeight };
-        if (event.key in delta) { event.preventDefault(); scroll.scrollTop += delta[event.key]!; }
+        if (event.key in delta) { event.preventDefault(); scroll.scrollTop += delta[event.key]; }
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
           event.preventDefault(); scroll.scrollLeft += event.key === 'ArrowLeft' ? -40 : 40;
         }
@@ -130,7 +130,7 @@ export class PdfView {
   pageRailAdapter(): PageRailAdapter | null {
     const pager = this.pager;
     if (!pager || this.destroyed || pager.measuredPages === 0) return null;
-    return this.pageRail ??= {
+    this.pageRail ??= {
       kind: 'pages',
       pageCount: () => this.pager?.documentProxy.numPages ?? 0,
       currentPage: () => this.pager?.pageNumber ?? 1,
@@ -145,7 +145,7 @@ export class PdfView {
       thumbnailVersion: () => this.pager?.pageSizeAt(1)?.rotation ?? 0,
       jumpToPage: (page: number) => { void this.jumpTo(page); },
       renderThumbnail: (page, canvas, signal) => this.pager?.renderThumbnail(page, canvas, signal) ?? Promise.resolve(),
-    };
+    }; return this.pageRail;
   }
   async whenTextLayerReady(id: number) { return await this.pager?.whenTextLayerReady(id) ?? null; }
   /** Shell-facing navigation; the sidebar consumes rows without reaching into pdf.js. */
@@ -186,16 +186,17 @@ export class PdfView {
     this.dprMedia.addEventListener('change', this.dprChanged);
   }
   private buildInfo(total: number): void {
+    if (!this.wrap || !this.controller || !this.findHost) return;
     const generation = this.generation;
     const info = document.createElement('div'); info.className = 'pdf-info';
     this.percentage = this.button(t('pdf.fit'), 'fit', () => this.toggleFitMode());
-    const input = this.pageInput = document.createElement('input'); input.type = 'number'; input.min = '1'; input.max = String(total); input.value = '1';
+    const input = document.createElement('input'); this.pageInput = input; input.type = 'number'; input.min = '1'; input.max = String(total); input.value = '1';
     input.title = t('pdf.pageJump'); input.setAttribute('aria-label', t('pdf.pageJump'));
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter') void this.pager?.jumpTo(Number(input.value)).catch(() => {
         if (this.current(generation)) this.showError(t('pdf.loadFail'));
       });
-    }, { signal: this.controller!.signal });
+    }, { signal: this.controller.signal });
     this.pageTotal = document.createElement('span'); this.pageTotal.textContent = `/ ${total}`;
     const control = (label: string, symbol: string, action: string, callback: () => void) => {
       const button = this.button(label, action, callback); button.textContent = symbol; return button;
@@ -207,7 +208,7 @@ export class PdfView {
     if (shouldWarnPages(total)) {
       const warning = document.createElement('span'); warning.className = 'pdf-warning'; warning.textContent = t('pdf.manyPages'); info.append(warning);
     }
-    this.wrap!.append(this.findHost!, info); this.updateInfo();
+    this.wrap.append(this.findHost, info); this.updateInfo();
   }
   private updateInfo(): void {
     if (!this.pager || !this.percentage || !this.pageInput) return;
@@ -217,9 +218,10 @@ export class PdfView {
   }
   private current(generation: number): boolean { return !this.destroyed && this.generation === generation; }
   private button(text: string, action: string, callback: () => void): HTMLButtonElement {
+    if (!this.controller) throw new Error('PDF controls require a mounted view');
     const button = document.createElement('button'); button.type = 'button'; button.textContent = text;
     button.title = text; button.setAttribute('aria-label', text); button.dataset.action = action;
-    button.addEventListener('click', callback, { signal: this.controller!.signal }); return button;
+    button.addEventListener('click', callback, { signal: this.controller.signal }); return button;
   }
   private showError(reason: string, encrypted = false): void {
     const generation = this.generation;
@@ -236,7 +238,7 @@ export class PdfView {
       this.button(t('pdf.openSystem'), 'system', () => {
         void openWithDefault(this.path).catch(() => { if (this.current(generation)) title.textContent = t('pdf.systemFail'); });
       }));
-    this.wrap!.replaceChildren(box);
+    this.wrap?.replaceChildren(box);
   }
   private showGuard(size: number): void {
     const generation = this.generation;
@@ -249,7 +251,7 @@ export class PdfView {
     fallback.title = t('pdf.tooLargeForText');
     box.append(title, description, fallback, note, this.button(t('pdf.openSystem'), 'system', () => {
       void openWithDefault(this.path).catch(() => { if (this.current(generation)) description.textContent = t('pdf.systemFail'); });
-    })); this.wrap!.replaceChildren(box);
+    })); this.wrap?.replaceChildren(box);
   }
   private release(): void {
     this.dprMedia?.removeEventListener('change', this.dprChanged); this.dprMedia = undefined;

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 // T007 [US1] 幻灯片视图行为测试。挂真实 PptxView（src/pptx-view/view.ts，由实现代理按契约创建），
 // 模拟 IPC pptxSlides / pptxMedia。视图模块尚未落地时，本文件应因缺模块而失败，而不是语法错误。
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const ipc = vi.hoisted(() => ({
@@ -14,7 +16,7 @@ vi.mock('../src/common/ipc', () => ({
 }));
 
 import { PptxView } from '../src/pptx-view/view';
-import appCss from '../src/styles.css?raw';
+const appCss = readGlobalStyles();
 
 const PATH = 'C:\\decks\\brief.pptx';
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -167,7 +169,7 @@ async function mountView(opts?: {
   const view = new PptxView(host, PATH, { flash, onFallback });
   await view.mount();
   pinLayout(host);
-  FakeObserver.instances.forEach(observer => observer.flush());
+  FakeObserver.instances.forEach(observer => { observer.flush(); });
   await Promise.resolve();
   return { host, view, flash, onFallback };
 }
@@ -238,7 +240,7 @@ describe('T007 幻灯片卡片 DOM 钩子', () => {
       '第 3 页',
       '第 4 页 · 附录 已隐藏',
     ]);
-    expect(outline[3]!.name.endsWith('已隐藏')).toBe(true);
+    expect(outline[3].name.endsWith('已隐藏')).toBe(true);
     view.destroy();
   });
 });
@@ -265,7 +267,7 @@ describe('T007 备注折叠跨翻页保持', () => {
     const next = host.querySelector('.pptx-pager button:last-of-type') as HTMLButtonElement;
     next.click();
     expect(card(host, 4).classList.contains('is-current')).toBe(true);
-    expect(card(host, 4).querySelector('.pptx-notes')!.classList.contains('collapsed')).toBe(true);
+    expect(required(card(host, 4).querySelector('.pptx-notes')).classList.contains('collapsed')).toBe(true);
     expect(notes().classList.contains('collapsed')).toBe(true);
     view.destroy();
   });
@@ -283,7 +285,7 @@ describe('T007 缩放 0.5–2.0 步长 0.1', () => {
     const transform = (host.querySelector('.pptx-cards') as HTMLElement | null)?.style.transform ?? '';
     const scale = /scale\(([\d.]+)\)/.exec(transform);
     expect(scale, '缩放应写到 data-zoom、--pptx-zoom 或 style.transform').not.toBeNull();
-    return Number(scale![1]);
+    return Number(required(scale)[1]);
   }
 
   it('默认 1，Ctrl+滚轮按 0.1 步进并钳在 0.5–2.0', async () => {
@@ -326,7 +328,7 @@ describe('T007 大纲定位与翻页键盘', () => {
 
   it('翻页控件可键盘聚焦并触发', async () => {
     const { host, view } = await mountView();
-    const pager = host.querySelector('.pptx-pager')!;
+    const pager = required(host.querySelector('.pptx-pager'));
     const controls = [...pager.querySelectorAll<HTMLElement>('button, [role="button"], input')];
     expect(controls.length).toBeGreaterThan(0);
     for (const control of controls) {
@@ -441,7 +443,7 @@ describe('T007 查找命中高亮', () => {
     await vi.waitFor(() => expect(host.querySelectorAll('.pptx-find-hit').length).toBeGreaterThanOrEqual(2));
     const marks = [...host.querySelectorAll('.pptx-find-hit')];
     expect(marks.map(mark => mark.textContent)).toEqual(['讲', '讲']);
-    const notes = host.querySelector('.pptx-notes p')!;
+    const notes = required(host.querySelector('.pptx-notes p'));
     expect(notes.textContent).toBe('先讲背景，再讲数字。');
     view.destroy();
   });
@@ -451,7 +453,7 @@ describe('T007 查找命中高亮', () => {
     (view as unknown as { paintFind(needle: string, opts: Record<string, boolean>): void }).paintFind('讲*', { caseSensitive: false, wholeWord: false, regex: true });
     const marks = [...host.querySelectorAll('.pptx-find-hit')];
     expect(marks.map(mark => mark.textContent)).toEqual(['讲', '讲']);
-    expect(host.querySelector('.pptx-notes p')!.textContent).toBe('先讲背景，再讲数字。');
+    expect(required(host.querySelector('.pptx-notes p')).textContent).toBe('先讲背景，再讲数字。');
     // 非法正则不高亮，也不抛出
     (view as unknown as { paintFind(needle: string, opts: Record<string, boolean>): void }).paintFind('(', { caseSensitive: false, wholeWord: false, regex: true });
     expect(host.querySelectorAll('.pptx-find-hit')).toHaveLength(0);
@@ -518,8 +520,8 @@ describe('幻灯片卡片阴影', () => {
     style.textContent = appCss;
     document.head.append(style);
     try {
-      const rules = [...style.sheet!.cssRules];
-      const base = rules.filter((rule): rule is CSSStyleRule => (rule as CSSStyleRule).selectorText === '.pptx-card').at(-1)!;
+      const rules = [...required(style.sheet).cssRules];
+      const base = required(rules.filter((rule): rule is CSSStyleRule => (rule as CSSStyleRule).selectorText === '.pptx-card').at(-1));
       expect(base.style.getPropertyValue('box-shadow')).toBe('var(--shadow-sm)');
       const grouped = rules.filter((rule): rule is CSSGroupingRule => 'cssRules' in rule);
       const lifted = grouped.flatMap(group => Array.from(group.cssRules, rule => rule as CSSStyleRule)).filter(rule => rule.selectorText === '.pptx-card');

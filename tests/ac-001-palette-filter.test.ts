@@ -4,7 +4,8 @@
 // `d.label.toLowerCase().includes(q)` 匹配——中文用户输「主题」结果为空（key 是 'act.theme'），
 // 只有碰巧含内部子串（theme/act/md…）才能命中（harness 实测：输入「主题」45 项 → 0 项）。
 import { describe, expect, it, afterEach } from 'vitest';
-import { ActionRegistry, openPalette } from '../src/shell/chrome';
+import { ActionRegistry } from '../src/shell/chrome';
+import { openPalette } from '../src/shell/palette-theme';
 
 function regWith(): ActionRegistry {
   const reg = new ActionRegistry();

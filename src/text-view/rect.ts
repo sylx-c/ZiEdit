@@ -83,7 +83,7 @@ export function rectOfCursors(ranges: readonly RangePos[], doc: RectDoc): RectSp
   for (const r of rs) {
     const l = doc.lineAt(r.from);
     if (r.from < l.from || r.to > l.to || r.to < r.from) return null;
-    if (lines.length && l.number <= lines[lines.length - 1]!) return null; // 同一行两个 range 不是列
+    if (lines.length && l.number <= lines[lines.length - 1]) return null; // 同一行两个 range 不是列
     lines.push(l.number);
     if (r.to > r.from) {
       colStart = Math.min(colStart, visualColOf(l.text, r.from - l.from));
@@ -96,8 +96,8 @@ export function rectOfCursors(ranges: readonly RangePos[], doc: RectDoc): RectSp
     if (caret < 0) return null;
     colStart = colEnd = caret;
   } else if (colEnd <= colStart) return null;
-  const contiguous = lines.every((n, i) => i === 0 || n === lines[i - 1]! + 1);
-  return { fromLine: lines[0]!, toLine: lines[lines.length - 1]!, colStart, colEnd, ...(contiguous ? {} : { lines }) };
+  const contiguous = lines.every((n, i) => i === 0 || n === lines[i - 1] + 1);
+  return { fromLine: lines[0], toLine: lines[lines.length - 1], colStart, colEnd, ...(contiguous ? {} : { lines }) };
 }
 
 /** 矩形逐行文本：按视觉列窗口切出，短行补空格到 colEnd（与列粘贴的补齐对称）。 */
@@ -182,11 +182,11 @@ export function docOfLines(lines: string[]): RectDoc {
     let hi = offs.length - 1;
     while (lo < hi) {
       const mid = (lo + hi + 1) >> 1;
-      if (offs[mid]! <= p) lo = mid;
+      if (offs[mid] <= p) lo = mid;
       else hi = mid - 1;
     }
-    const from = offs[lo]!;
-    return { number: lo + 1, from, to: from + lines[lo]!.length, text: lines[lo]! };
+    const from = offs[lo];
+    return { number: lo + 1, from, to: from + lines[lo].length, text: lines[lo] };
   };
   return { lineAt };
 }
@@ -225,7 +225,7 @@ export function rectSelectionCleared(preserve: boolean, dragging: boolean): bool
 // ── 视觉列（CJK 占 2 格，矩形按视觉格对齐） ──
 
 /** 独立成簇时不占格的字符：双向控制、零宽空格与连接符、变体选择符、词连接符、BOM。 */
-const ZERO_WIDTH = /[\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFE00-\uFE0F\uFEFF\u{e0100}-\u{e01ef}]/u;
+const ZERO_WIDTH = /[\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/u;
 
 /**
  * 字符的视觉宽度（CJK / 全角 = 2，Tab 推进到 4 的倍数，独立成簇的零宽字符 = 0，其余 1）。
@@ -235,10 +235,12 @@ const clusterWidthCache = new Map<string, number>();
 function charW(ch: string | undefined, col = 0): number {
   if (!ch) return 0;
   if (ch === '\t') return 4 - col % 4;
-  if (ch.length === 1 && ZERO_WIDTH.test(ch)) return 0;
+  const first = ch.codePointAt(0) ?? 0;
+  if (ch.length === 1 && (ZERO_WIDTH.test(ch) || (first >= 0xfe00 && first <= 0xfe0f))) return 0;
+  if (ch.length === 2 && first >= 0xe0100 && first <= 0xe01ef) return 0;
   const hit = clusterWidthCache.get(ch);
   if (hit !== undefined) return hit;
-  const c = ch.codePointAt(0) ?? 0;
+  const c = first;
   // CJK 统一表意 / 扩展 / 兼容、全角标点、假名、谚文与竖排标点形式（东亚区块按 2 格）
   const wide = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(ch)
     || (c >= 0x1100 && (c <= 0x115f || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) || (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe10 && c <= 0xfe19) || (c >= 0xfe30 && c <= 0xfe6f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x20000 && c <= 0x3fffd)));
@@ -456,7 +458,7 @@ export function columnPasteChanges(
   const perRow = overwrite && !!plan.rect.cursorCols;
   const targetLine = (i: number): number => {
     if (!overwrite) return firstLine + i;
-    return i < rectRows.length ? rectRows[i]! : (rectRows[rectRows.length - 1] ?? firstLine) + (i - rectRows.length + 1);
+    return i < rectRows.length ? rectRows[i] : (rectRows[rectRows.length - 1] ?? firstLine) + (i - rectRows.length + 1);
   };
   const targetEnd = parts.length ? targetLine(parts.length - 1) : firstLine - 1; // 块驱动的目标末行
   const inDoc = Math.min(targetEnd, ctx.totalLines);   // 文档内可落的末行
@@ -464,9 +466,9 @@ export function columnPasteChanges(
   const widths: number[] = [];                         // 逐块行粘贴内容视觉宽（列光标右缘用）
   for (let i = 0; i < parts.length && targetLine(i) <= inDoc; i++) {
     const line = ctx.lineAt(targetLine(i));
-    const part = parts[i]!;
+    const part = parts[i];
     // 逐行光标列（零宽矩形，索引随矩形行 i < rectRows.length）；缺省或矩形外的延伸行共用 colStart
-    const cs = perRow && i < rectRows.length ? plan.rect.cursorCols![i]! : colStart;
+    const cs = perRow && i < rectRows.length ? plan.rect.cursorCols?.[i] ?? colStart : colStart;
     const ce = perRow ? cs : colEnd;
     widths.push(visualWidth(part, cs));
     const w = visualWidth(line.text);
@@ -491,7 +493,7 @@ export function columnPasteChanges(
     const extraFrom = parts.findIndex((_, i) => targetLine(i) > inDoc);
     const placed = extraFrom < 0 ? parts.length : extraFrom;
     tailSegs = parts.slice(placed).map(p => '\n' + ' '.repeat(colStart) + p);
-    for (let i = placed; i < parts.length; i++) widths.push(visualWidth(parts[i]!, colStart));
+    for (let i = placed; i < parts.length; i++) widths.push(visualWidth(parts[i], colStart));
     changes.push({ from: ctx.docLength, to: ctx.docLength, insert: tailSegs.join('') });
   }
   // 列光标恢复：按变更偏移换算新文档坐标，逐行落在该行粘贴内容末尾
@@ -513,7 +515,7 @@ export function columnPasteChanges(
   const cursorCols = widths.map(w => colStart + w);
   const rightCol = cursorCols[0] ?? colStart;
   const targetRows = parts.map((_, i) => targetLine(i));
-  const contiguous = targetRows.every((n, i) => i === 0 || n === targetRows[i - 1]! + 1);
+  const contiguous = targetRows.every((n, i) => i === 0 || n === targetRows[i - 1] + 1);
   return {
     changes, selection,
     rectAfter: {
@@ -556,7 +558,7 @@ export function rectNumberChanges(rect: RectSpan, getLine: (n: number) => RectLi
     const line = getLine(n);
     const a = charAtVisualCol(line.text, rect.colStart), b = charAtVisualCol(line.text, rect.colEnd);
     for (const m of line.text.matchAll(/[+-]?\d+(?:\.\d+)?/g)) {
-      const at = m.index!;
+      const at = m.index;
       if (at < a || at + m[0].length > b) continue;
       const [integer, fraction = ''] = m[0].replace(/^[+-]/, '').split('.');
       const scale = 10n ** BigInt(fraction.length);

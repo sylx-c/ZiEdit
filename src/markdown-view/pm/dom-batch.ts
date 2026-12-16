@@ -42,7 +42,7 @@ export function createDomBatcher(enabled: boolean, windowMs = DOM_BATCH_WINDOW_M
   let cursor = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const step = (): boolean => {
-    const task = pending[cursor++]!;
+    const task = pending[cursor++];
     try { task(); } catch (error) { reportAsync(error); }
     return cursor < pending.length;
   };
@@ -79,7 +79,11 @@ export function createDomBatcher(enabled: boolean, windowMs = DOM_BATCH_WINDOW_M
 
 const immediate = createDomBatcher(false);
 let large: DomBatcher | undefined;
-const batcherFor = (enabled: boolean): DomBatcher => enabled ? (large ??= createDomBatcher(true)) : immediate;
+const batcherFor = (enabled: boolean): DomBatcher => {
+  if (!enabled) return immediate;
+  large ??= createDomBatcher(true);
+  return large;
+};
 
 /** 是否值得合并：按 PM 文档的内容大小判断。 */
 export function shouldBatchDomWrites(doc: { content: { size: number } }): boolean {

@@ -31,9 +31,9 @@ export class PdfTextLayer {
     const { TextLayer } = await import('pdfjs-dist/legacy/build/pdf.mjs');
     if (this.cancelled) return null;
     const { element } = this;
-    const layer = this.layer = new TextLayer({
+    const layer = new TextLayer({
       textContentSource: page.streamTextContent(), container: element, viewport,
-    });
+    }); this.layer = layer;
     const sideways = viewport.rotation % 180 !== 0;
     // PDF.js lays out text in unrotated coordinates. Use exact CSS pixels and
     // rotate the unrounded box as a unit, matching the page/canvas rectangle.
@@ -46,7 +46,7 @@ export class PdfTextLayer {
   }
 
   async refreshDpr(viewport: Viewport): Promise<void> {
-    if (await this.ready && !this.cancelled) this.layer!.update({ viewport });
+    if (await this.ready && !this.cancelled) this.layer?.update({ viewport });
   }
 
   cancel(): void {

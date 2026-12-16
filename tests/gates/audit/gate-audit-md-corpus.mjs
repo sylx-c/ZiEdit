@@ -149,7 +149,7 @@ function judge(sample) {
   const { name, disk, source, preview, previewDom, renders, firstPass, lazyBefore, wysiwyg, wysiwygDom, typed, roundTrip, link, expected } = sample;
   const same = (markdown, label) => { if (isMixed(name) ? markdown !== disk : markdown.replace(/\s+/g, ' ') !== disk.replace(/\s+/g, ' ')) problems.push(`${label}写出的 Markdown 与磁盘不一致`); };
   if (source === null || source !== disk) problems.push('源码形态文本与磁盘不一致');
-  if (!preview || preview.mode !== 'md') problems.push('没有读到渲染预览内核');
+  if (preview?.mode !== 'md') problems.push('没有读到渲染预览内核');
   else {
     if (preview.editable !== false) problems.push('渲染预览可编辑');
     same(preview.markdown, '渲染预览');
@@ -166,7 +166,7 @@ function judge(sample) {
     if (previewDom.pipes.length) problems.push(`表格外出现管道符行：${previewDom.pipes[0]}`);
     if (isMixed(name) && !previewDom.text.includes(`卷末校验 S-${nn(name)}-EOF`)) problems.push('文末锚句不在页面文本里');
   }
-  if (!renders || !renders.length) { if (expected.counts.math_block + expected.counts.mermaid_block) problems.push('没有读到渲染块'); }
+  if (!renders?.length) { if (expected.counts.math_block + expected.counts.mermaid_block) problems.push('没有读到渲染块'); }
   else {
     // 延迟渲染只对初次读取时在视口外的渲染块有要求（全部在首屏的短样本不适用；旧记录没有视口标记的按适用算）
     const lazyOutside = (firstPass ?? renders).filter(item => item.inView !== true).length;
@@ -177,7 +177,7 @@ function judge(sample) {
     if (isMixed(name)) problems.push(...mathProblems(name, renders));
     if (!renders.some(item => item.kind === 'mermaid' && item.state === 'ready') && expected.counts.mermaid_block) problems.push('Mermaid 图没有渲染');
   }
-  if (!wysiwyg || wysiwyg.mode !== 'wysiwyg') problems.push('没有读到即时渲染内核');
+  if (wysiwyg?.mode !== 'wysiwyg') problems.push('没有读到即时渲染内核');
   else {
     if (wysiwyg.editable !== true) problems.push('即时渲染不可编辑');
     if (!preview || JSON.stringify(wysiwyg.counts) !== JSON.stringify(preview.counts)) problems.push('即时渲染与渲染预览的结构计数不一致');
@@ -187,7 +187,7 @@ function judge(sample) {
   if (roundTrip !== disk) problems.push('三形态往返后源码文本变了');
   if (isMixed(name)) {
     if (!link || link.url !== `https://example.org/archives/${Number(nn(name))}`) problems.push('外链点击没有交到系统浏览器入口');
-    if (link && link.moved) problems.push('点击外链后应用内发生了导航');
+    if (link?.moved) problems.push('点击外链后应用内发生了导航');
   }
   return problems;
 }

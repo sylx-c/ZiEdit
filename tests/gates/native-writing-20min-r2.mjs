@@ -84,7 +84,7 @@ const insert = async (text) => { for (const ch of text) await key(ch); };
 const t0 = Date.now();
 let sentence = 0;
 let lastMem = 0;
-let baseLen = await evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.length');
+const baseLen = await evaluate('document.querySelector(".cm-content").cmTile.view.state.doc.length');
 while (Date.now() - t0 < DURATION_MS) {
   sentence++;
   if (sentence % 10 === 1) await evaluate(`(() => { const v = document.querySelector('.cm-content').cmTile.view; v.focus(); return 1; })()`).catch(() => {});

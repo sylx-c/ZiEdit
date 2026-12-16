@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 // 008 右轨归属的壳层行为用例（从 US1 起，逐个故事往下追加）。
 // 右轨宿主的同步按 rAF 合并；这里把 requestAnimationFrame 换成可手动放帧的替身，不用假定时器。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { ShellEditOptions } from './shell-behavior-harness';
+type KernelDouble = { mode: string; dirty: boolean; editable: boolean; getMarkdown(): string; destroy(): void; setMode(mode: string): void; setReadOnly(value: boolean): void };
+type RailKernel = KernelDouble & { emitUpdate(): void };
 
 const pm = vi.hoisted(() => ({
   MarkdownSurface: vi.fn(),
-  surface: null as null | Record<string, any>,
+  surface: null as null | { kernel: RailKernel; onScroll: null | (() => void); scrollToSourceLine(): void },
   /** 渲染面滚动容器的几何替身 */
   scroll: { top: 0, height: 2000, viewport: 600 },
 }));
@@ -13,7 +18,7 @@ const pm = vi.hoisted(() => ({
 vi.mock('../src/markdown-view/pm/view', () => ({
   /** 与 ac-018-modes 相同的最小内核替身；渲染面替身额外实现右轨协议（RailParticipant.railAdapter），
    *  内核替身暴露 emitUpdate 作为「事务提交」的测试入口（US2）。 */
-  createMarkdownKernel: vi.fn((options: { mode: string; inheritedDirty?: boolean; readOnly?: boolean; onUpdate?: (kernel: any) => void }) => {
+  createMarkdownKernel: vi.fn((options: { mode: string; inheritedDirty?: boolean; readOnly?: boolean; onUpdate?: (kernel: RailKernel) => void }) => {
     const kernel = {
       dirty: options.inheritedDirty === true, mode: options.mode, revision: 0,
       editable: options.mode === 'wysiwyg' && options.readOnly !== true,
@@ -34,7 +39,7 @@ import { Minimap } from '../src/text-view/minimap';
 
 const frames: FrameRequestCallback[] = [];
 /** 放一帧：执行宿主排队的一次同步 */
-function flushFrames(): void { while (frames.length) frames.shift()!(0); }
+function flushFrames(): void { while (frames.length) required(frames.shift())(0); }
 
 /** 本文件的场景从 Markdown 的源码编辑面出发逐一切换三种形态：已有 Markdown 文件出厂默认进渲染预览，
  *  这里按用户可选的偏好把默认形态设为源码（迁移标记一并给出，启动迁移不会改动它）。 */
@@ -52,7 +57,7 @@ beforeEach(() => {
   pm.surface = null;
   pm.scroll.top = 0; pm.scroll.height = 2000; pm.scroll.viewport = 600;
   pm.MarkdownSurface.mockReset();
-  pm.MarkdownSurface.mockImplementation(function (_host: HTMLElement, path: string, kernel: any) {
+  pm.MarkdownSurface.mockImplementation(function MarkdownSurfaceDouble(_host: HTMLElement, path: string, kernel: RailKernel) {
     const adapter = {
       scrollTop: () => pm.scroll.top,
       scrollHeight: () => pm.scroll.height,
@@ -85,7 +90,7 @@ async function openMarkdown(): Promise<void> {
   shell.cli(['C:\\doc.md']);
   await settle();
 }
-const rail = (): HTMLElement => document.getElementById('editorRail')!;
+const rail = (): HTMLElement => required(document.getElementById('editorRail'));
 /** 连续多次微任务落定：快速连切形态后的重放挂载链比单次 settle 长 */
 async function settleDeep(): Promise<void> { for (let i = 0; i < 4; i++) await settle(); }
 
@@ -107,8 +112,8 @@ describe('US1 渲染预览占有右轨', () => {
     shell.actions.run('view.mdPreview');
     await settle(); flushFrames();
     const sync = vi.spyOn(Minimap.prototype, 'sync');
-    pm.surface!.onScroll();
-    pm.surface!.onScroll();
+    required(required(pm.surface).onScroll)();
+    required(required(pm.surface).onScroll)();
     expect(sync).not.toHaveBeenCalled();
     expect(frames).toHaveLength(1);
     flushFrames();
@@ -119,14 +124,14 @@ describe('US1 渲染预览占有右轨', () => {
     await openMarkdown();
     shell.actions.run('view.mdPreview');
     await settle(); flushFrames();
-    const track = rail().querySelector<HTMLElement>('.vscroll')!;
+    const track = required(rail().querySelector<HTMLElement>('.vscroll'));
     Object.defineProperty(track, 'clientHeight', { value: 600, configurable: true });
     pm.scroll.height = 400; pm.scroll.viewport = 600;
-    pm.surface!.onScroll(); flushFrames();
-    const thumb = track.querySelector<HTMLElement>('.vs-thumb')!;
+    required(required(pm.surface).onScroll)(); flushFrames();
+    const thumb = required(track.querySelector<HTMLElement>('.vs-thumb'));
     expect(thumb.style.display).toBe('none');
     // 视口框仍铺满整列地图（表示全文都在视野里），只有滑块不显示
-    expect(track.parentElement!.querySelector<HTMLElement>('.mm-viewport')!.style.display).toBe('');
+    expect(required(required(track.parentElement).querySelector<HTMLElement>('.mm-viewport')).style.display).toBe('');
   });
 
   it('切到源码后渲染面的滚动条与缩略图节点全部移除，右轨归源码编辑面', async () => {
@@ -137,7 +142,7 @@ describe('US1 渲染预览占有右轨', () => {
     expect(previewTrack).not.toBeNull();
     shell.actions.run('view.mdSource');
     await settle();
-    expect(previewTrack!.isConnected).toBe(false);
+    expect(required(previewTrack).isConnected).toBe(false);
     expect(rail().querySelectorAll('.vscroll')).toHaveLength(1);
     expect(rail().querySelectorAll('.minimap')).toHaveLength(1);
     expect(shell.getRailOwner()).toEqual({ kind: 'source', path: 'C:\\doc.md' });
@@ -161,7 +166,7 @@ describe('US2 即时渲染里边写边用右轨', () => {
     shell.actions.run('view.mdWysiwyg');
     await settle(); flushFrames();
     const sync = vi.spyOn(Minimap.prototype, 'sync');
-    const kernel = pm.surface!.kernel;
+    const kernel = required(pm.surface).kernel;
     kernel.emitUpdate(); kernel.emitUpdate(); kernel.emitUpdate();
     expect(sync).not.toHaveBeenCalled();
     expect(frames).toHaveLength(1);
@@ -173,13 +178,13 @@ describe('US2 即时渲染里边写边用右轨', () => {
     await openMarkdown();
     shell.actions.run('view.mdPreview');
     await settle();
-    const staleKernel = pm.surface!.kernel;
+    const staleKernel = required(pm.surface).kernel;
     // 第二个 Markdown 文件切到渲染预览：当前渲染面换了内核，旧内核仍属于未关闭的标签
     shell.cli(['C:\\two.md']);
     await settle();
     shell.actions.run('view.mdPreview');
     await settle(); flushFrames();
-    expect(pm.surface!.kernel).not.toBe(staleKernel);
+    expect(required(pm.surface).kernel).not.toBe(staleKernel);
     expect(shell.getRailOwner()).toEqual({ kind: 'pm', path: 'C:\\two.md' });
     const sync = vi.spyOn(Minimap.prototype, 'sync');
     staleKernel.emitUpdate();
@@ -209,9 +214,9 @@ describe('US2 即时渲染里边写边用右轨', () => {
     await openMarkdown();
     shell.actions.run('view.mdPreview');
     await settle(); flushFrames();
-    const first = pm.surface!;
+    const first = required(pm.surface);
     pm.scroll.top = 800;
-    first.onScroll(); flushFrames();
+    required(first.onScroll)(); flushFrames();
     expect(first.scrollToSourceLine).not.toHaveBeenCalled();
     shell.cli(['C:\\other.md']);
     await settle();
@@ -221,14 +226,14 @@ describe('US2 即时渲染里边写边用右轨', () => {
     expect(shell.getRailOwner()).toEqual({ kind: 'pm', path: 'C:\\doc.md' });
     // 位置恢复在挂载后按锚点行异步落位（路由里轮询等待视图就绪）
     await new Promise(resolve => setTimeout(resolve, 260));
-    expect(pm.surface!.scrollToSourceLine).toHaveBeenCalledWith(41); // 800 / 20 + 1
+    expect(required(pm.surface).scrollToSourceLine).toHaveBeenCalledWith(41); // 800 / 20 + 1
   });
 });
 
 describe('US3 缩略图开关在所有文本类形态下一致生效', () => {
-  const mapOf = (): HTMLElement => rail().querySelector<HTMLElement>('.minimap')!;
-  const resizeOf = (): HTMLElement => rail().querySelector<HTMLElement>('.mm-resize')!;
-  const trackOf = (): HTMLElement => rail().querySelector<HTMLElement>('.vscroll')!;
+  const mapOf = (): HTMLElement => required(rail().querySelector<HTMLElement>('.minimap'));
+  const resizeOf = (): HTMLElement => required(rail().querySelector<HTMLElement>('.mm-resize'));
+  const trackOf = (): HTMLElement => required(rail().querySelector<HTMLElement>('.vscroll'));
 
   it('关闭缩略图：源码、渲染预览、即时渲染下地图与分隔条都收起，滚动条保留（真值表第一行）', async () => {
     await openMarkdown();
@@ -276,10 +281,10 @@ describe('US3 缩略图开关在所有文本类形态下一致生效', () => {
     await settle(); flushFrames();
     expect(mapOf().style.display).toBe('none');
     expect(trackOf().style.display).toBe('');
-    expect(shell.actions.get('view.minimap')!.checked?.()).toBe(true);
+    expect(required(shell.actions.get('view.minimap')).checked?.()).toBe(true);
     // 内容溢出后地图恢复显示
     pm.scroll.height = 2000;
-    pm.surface!.onScroll(); flushFrames();
+    required(required(pm.surface).onScroll)(); flushFrames();
     expect(mapOf().style.display).toBe('');
   });
 
@@ -311,7 +316,7 @@ describe('US4 切换形态、标签与视图时右轨始终属于当前视图', 
     shell.deferReady = true;
     await openMarkdown();
     const late = shell.edit;
-    const lateReady = shell.pendingReady.shift()!;
+    const lateReady = required(shell.pendingReady.shift());
     shell.deferReady = false;
     shell.cli(['C:\\two.md']);
     await settle();
@@ -330,9 +335,11 @@ describe('US4 切换形态、标签与视图时右轨始终属于当前视图', 
     shell.actions.run('view.mdPreview');
     shell.actions.run('view.mdSource');
     shell.actions.run('view.mdWysiwyg');
-    await settleDeep(); flushFrames();
-    expect(shell.getMode()).toBe('wysiwyg');
-    expect(shell.getRailOwner()).toEqual({ kind: 'pm', path: 'C:\\doc.md' });
+    await vi.waitFor(() => {
+      flushFrames();
+      expect(shell.getMode()).toBe('wysiwyg');
+      expect(shell.getRailOwner()).toEqual({ kind: 'pm', path: 'C:\\doc.md' });
+    });
     expect(rail().querySelectorAll('.vscroll')).toHaveLength(1);
     expect(rail().querySelectorAll('.minimap')).toHaveLength(1);
     expect(document.querySelectorAll('.vscroll')).toHaveLength(1);
@@ -357,9 +364,9 @@ describe('US5 新增文本类视图只实现一个方法就自动获得右轨', 
   it('换一个只实现 railAdapter() 与最小生命周期的源码编辑面替身，不改动任何壳层代码，右轨自动归它（FR-019、FR-020）', async () => {
     class MinimalEditView {
       filePath: string | null;
-      opts: any;
+      opts: ShellEditOptions;
       destroyed = false;
-      constructor(_host: unknown, opts: any) { this.filePath = opts.path; this.opts = opts; queueMicrotask(() => opts.onReady?.()); }
+      constructor(_host: unknown, opts: ShellEditOptions) { this.filePath = opts.path; this.opts = opts; queueMicrotask(() => opts.onReady?.()); }
       // 唯一与右轨有关的代码：提供数据
       railAdapter() {
         if (this.destroyed) return null;

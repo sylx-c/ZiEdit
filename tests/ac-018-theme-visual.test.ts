@@ -1,4 +1,6 @@
 // US4 T042/T044：同源 .md-prose 排版与六主题令牌回归。
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { shellSource } from './shell-sources';
@@ -17,11 +19,11 @@ describe('Markdown reading themes', () => {
   });
 
   it.each(['paper', 'warm', 'classic', 'graphite', 'black', 'pine'])('theme %s provides the shared reading tokens', theme => {
-    const css = readFileSync('src/styles.css', 'utf8');
+    const css = readGlobalStyles();
     const match = new RegExp(`\\.th-${theme}\\s*\\{([\\s\\S]*?)\\n\\}`).exec(css);
     expect(match, theme).not.toBeNull();
     for (const token of ['--bg:', '--fg:', '--muted:', '--border:', '--accent:', '--surface-2:']) {
-      expect(match![1], `${theme} ${token}`).toContain(token);
+      expect(required(match)[1], `${theme} ${token}`).toContain(token);
     }
   });
 
@@ -31,19 +33,19 @@ describe('Markdown reading themes', () => {
   // 排进第 1 行（0px），#viewarea 高度塌成 0——jsdom 与只看 textContent/offsetParent 的门禁项全看不出来。
   // 锁住：编辑器列必须纵向流，且不得引用未赋值的网格行变量。
   it('editor column keeps a vertical flow (a zero-height view area cannot be caught by jsdom)', () => {
-    const css = readFileSync('src/styles.css', 'utf8');
+    const css = readGlobalStyles();
     const rule = /\.editor-col\{([^}]*)\}/.exec(css);
     expect(rule, '.editor-col rule missing').not.toBeNull();
-    expect(rule![1]).toContain('flex-direction:column');
-    expect(rule![1]).not.toContain('grid-template-rows');
+    expect(required(rule)[1]).toContain('flex-direction:column');
+    expect(required(rule)[1]).not.toContain('grid-template-rows');
     // 注释里会提到这个变量名（说明来历），按「剥掉注释后的声明/引用」判定
     const declarations = css.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(declarations).not.toContain('--ruler-h');
     // 视口行必须是纵向流里可伸展的那一块
     const body = /\.editor-body\{([^}]*)\}/.exec(css);
     expect(body, '.editor-body rule missing').not.toBeNull();
-    expect(body![1]).toContain('flex:1');
-    expect(body![1]).toContain('display:flex');
+    expect(required(body)[1]).toContain('flex:1');
+    expect(required(body)[1]).toContain('display:flex');
   });
   // 回归锁（2026-11-26 真机核对 R6）：宽表格必须自己横向滚动，不得把主滚动容器撑宽。
   // 修前是 display:table + max-width:100%——display:table 不受 max-width 约束；.tableWrapper 规则从基线起
@@ -53,16 +55,16 @@ describe('Markdown reading themes', () => {
     const css = readFileSync('src/markdown-view/pm/styles.css', 'utf8');
     const rule = /\.md-prose table\{([^}]*)\}/.exec(css);
     expect(rule, '.md-prose table rule missing').not.toBeNull();
-    expect(rule![1]).toContain('display:block');
-    expect(rule![1]).toContain('overflow-x:auto');
+    expect(required(rule)[1]).toContain('display:block');
+    expect(required(rule)[1]).toContain('overflow-x:auto');
     // 主滚动容器隐藏原生滚动条的前提：它不该出现横向溢出
     const scroll = /\.md-pm-scroll\{[^}]*\}/.exec(css)?.[0] ?? '';
     expect(scroll).toContain('scrollbar-width:none');
   });
   it('exposes the three reading widths and font scale without renderer-specific colors', () => {
     // 壳层拆分（006 T070）：阅读宽度令牌由 app.ts 界面偏好注入，PM 正文字号令牌由 action-registry 的字号动作同步。
-    expect(shellSource('app')).toContain("'--md-prose-max'");
-    expect(shellSource('action-registry')).toContain("'--md-fs-pm'");
+    expect(shellSource('workbench-state')).toContain("'--md-prose-max'");
+    expect(shellSource('actions/view-appearance-actions')).toContain("'--md-fs-pm'");
     const css = readFileSync('src/markdown-view/pm/styles.css', 'utf8');
     expect(css).not.toMatch(/\.md-prose[^\n]*#(?:[0-9a-f]{3,8})\b/i);
   });
@@ -81,7 +83,7 @@ describe('Markdown reading themes', () => {
   it('008：三档阅读宽度恢复自适应口径，正文栏按外宽（含内边距）限宽（data-model.md §5）', () => {
     // 008 FR-021/022（所有者补充需求）：006 把三档写死成固定像素，窗口越宽两边空隙越大；
     // 恢复原版本登记的「阅读栏自适应限宽」口径——标准档随窗口宽度在 860–1200px 之间变化。
-    const app = shellSource('app');
+    const app = shellSource('workbench-state');
     const apply = app.slice(app.indexOf('function applyUiPreferences'), app.indexOf('const applySavedTheme'));
     expect(apply).toContain("'--md-prose-max'");
     expect(apply).toContain('min(800px, 100%)');
@@ -89,7 +91,7 @@ describe('Markdown reading themes', () => {
     expect(apply).toContain('min(1400px, 100%)');
     expect(apply).not.toMatch(/\b(640|1040)px\b/);
     // 盒模型：--md-prose-max 表示正文栏的外宽，100% 一支才不会连同内边距一起溢出（V8）
-    const prose = readFileSync('src/markdown-view/pm/styles.css', 'utf8').match(/\.md-prose\{([^}]*)\}/)![1]!;
+    const prose = required(required(readFileSync('src/markdown-view/pm/styles.css', 'utf8').match(/\.md-prose\{([^}]*)\}/))[1]);
     expect(prose).toContain('box-sizing:border-box');
   });
 

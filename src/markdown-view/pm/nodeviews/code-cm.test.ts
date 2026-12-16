@@ -2,6 +2,7 @@
 // 代码块 CM 子实例的输入法隔离：CJK 组字期间不向宿主 PM 逐字母上行文本替换事务，
 // compositionend（含保护窗口）后一次性提交整组；组字期间上下方向键选词不跳出代码块。
 // 驱动方式与仓库既有组字用例同口径：contentDOM 上派发 CompositionEvent，CM 事务带 input.type.compose。
+import { required } from '../../../../tests/required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorView as CodeMirrorView } from '@codemirror/view';
 import { mountCodeEditor, type CodeEditorHooks, type CodeEditorUpdate } from './code-cm';
@@ -12,7 +13,7 @@ Range.prototype.getBoundingClientRect = () => new DOMRect() as DOMRect;
 
 const handles: { destroy(): void }[] = [];
 afterEach(() => {
-  handles.splice(0).forEach(handle => handle.destroy());
+  handles.splice(0).forEach(handle => { handle.destroy(); });
   document.body.replaceChildren();
   vi.useRealTimers();
 });
@@ -31,7 +32,7 @@ function fixture(code = 'const a = 1;') {
   const handle = mountCodeEditor(host, code, hooks);
   handle.setEditable(true);
   handles.push(handle);
-  const cm = CodeMirrorView.findFromDOM(host.querySelector('.cm-content') as HTMLElement)!;
+  const cm = required(CodeMirrorView.findFromDOM(host.querySelector('.cm-content') as HTMLElement));
   return { host, updates, hooks, handle, cm };
 }
 
@@ -68,7 +69,7 @@ describe('代码块 CM 子实例：输入法组字隔离', () => {
     const docUpdates = updates.filter(update => update.docChanged);
     expect(docUpdates).toHaveLength(1);
     // 整组相对组字起点文档：在 8 处插入「你好呀」
-    expect(docUpdates[0]!.changes).toEqual([{ fromA: 8, toA: 8, fromB: 8, toB: 11, inserted: '你好呀' }]);
+    expect(docUpdates[0].changes).toEqual([{ fromA: 8, toA: 8, fromB: 8, toB: 11, inserted: '你好呀' }]);
     expect(handleDoc(cm)).toBe('let x = 你好呀;');
   });
 
@@ -155,7 +156,7 @@ describe('代码块 CM 子实例：输入法组字隔离', () => {
     cm.dispatch({ changes: { from: 1, insert: 'c' }, userEvent: 'input.type' });
     const docUpdates = updates.filter(update => update.docChanged);
     expect(docUpdates).toHaveLength(1);
-    expect(docUpdates[0]!.changes).toEqual([{ fromA: 1, toA: 1, fromB: 1, toB: 2, inserted: 'c' }]);
+    expect(docUpdates[0].changes).toEqual([{ fromA: 1, toA: 1, fromB: 1, toB: 2, inserted: 'c' }]);
   });
 });
 

@@ -226,12 +226,20 @@ export async function acquireGateLock(label, { waitMs = 0 } = {}) {
 }
 
 /** 本门禁 exe 启动的应用及其 WebView2 子进程（含进程树总工作集 MB）。按可执行文件路径匹配，绝不波及用户日常安装的 ZiEdit。 */
-async function gateProcessTree() {
+async function gateProcessTree(lowerPriority = false) {
   if (process.platform !== 'win32') return { ids: [], workingSetMB: 0 };
-  const script = `$all = Get-CimInstance Win32_Process -Filter "Name='ziedit.exe' OR Name='msedgewebview2.exe'"
+  // 两次独立快照（启动时、首导航后）均在取样进程内降优先级。保留对后生子进程的复查，
+  // 避免再启动一个 PowerShell，也缩短取得 PID 到实际设置之间的间隔。
+  const lower = lowerPriority ? `
+    foreach ($id in $ids) {
+      try { [System.Diagnostics.Process]::GetProcessById($id).PriorityClass = '${HOST_GUARD.priorityClass}' }
+      catch { if (Get-Process -Id $id -ErrorAction SilentlyContinue) { throw } }
+    }` : '';
+  const script = `$ErrorActionPreference = 'Stop'
+    $all = Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId,ExecutablePath,WorkingSetSize -Filter "Name='ziedit.exe' OR Name='msedgewebview2.exe'"
     $ids = New-Object 'System.Collections.Generic.HashSet[int]'
     foreach ($p in $all) { if ($p.ExecutablePath -eq '${EXE.replaceAll("'", "''")}') { [void]$ids.Add([int]$p.ProcessId) } }
-    do { $added = 0; foreach ($p in $all) { if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $added++ } } } while ($added -gt 0)
+    do { $added = 0; foreach ($p in $all) { if ($ids.Contains([int]$p.ParentProcessId) -and $ids.Add([int]$p.ProcessId)) { $added++ } } } while ($added -gt 0)${lower}
     $ws = 0; foreach ($p in $all) { if ($ids.Contains([int]$p.ProcessId)) { $ws += [int64]$p.WorkingSetSize } }
     "$([math]::Round($ws / 1048576))|$(@($ids) -join ',')"`;
   try {
@@ -241,18 +249,14 @@ async function gateProcessTree() {
       workingSetMB: Number(wsPart) || 0,
       ids: idsPart.split(',').filter(Boolean).map(Number),
     };
-  } catch { return { ids: [], workingSetMB: 0 }; }
+  } catch (error) {
+    if (lowerPriority) throw error;
+    console.warn('gate process sample failed', String(error));
+    return { ids: [], workingSetMB: 0 };
+  }
 }
 async function gateProcessIds() {
   return (await gateProcessTree()).ids;
-}
-async function setProcessPriority(ids, priorityClass = HOST_GUARD.priorityClass) {
-  if (process.platform !== 'win32' || !ids.length) return 0;
-  const script = `$n = 0; foreach ($id in @(${ids.join(',')})) { try { [System.Diagnostics.Process]::GetProcessById($id).PriorityClass = '${priorityClass}'; $n++ } catch {} }; $n`;
-  try {
-    const { stdout } = await run('powershell', ['-NoProfile', '-Command', script], { windowsHide: true, timeout: 30000 });
-    return Number(stdout.trim()) || 0;
-  } catch { return 0; }
 }
 async function killProcesses(ids) {
   if (!ids.length) return;
@@ -290,7 +294,7 @@ let hostAbort = null;
 let hostWatchdog = null;
 // 主机负载：门禁应用低于正常优先级，机器上别的程序一忙它就被让路，帧节律与响应计时随之失真（实测同一语料
 // p95 85ms → 244ms，重跑即恢复）。每 2 秒采一次全机 CPU 忙碌比例，写进结果供判别；它不参与裁决。
-let hostCpu = { idle: 0, total: 0, maxBusy: 0, samples: 0 };
+const hostCpu = { idle: 0, total: 0, maxBusy: 0, samples: 0 };
 function sampleHostCpu() {
   const cores = os.cpus();
   if (!cores?.length) return;
@@ -328,7 +332,7 @@ async function enterHostGuard() {
     }
     await sleep(2000);
   }
-  await setProcessPriority(await gateProcessIds());
+  await gateProcessTree(true);
   if (!hostWatchdog) {
     let hostBreaches = 0, treeBreaches = 0, checkingTree = false;
     // 连续两次采样越界才终止：优先拦截被测进程树自身内存失控（maxGateTreeMB），宿主机只守极低水位（abortFreeMemoryMB）。
@@ -365,18 +369,19 @@ export async function waitTargets(timeoutMs) {
   await enterHostGuard();
   const t0 = Date.now();
   while (Date.now() - t0 < timeoutMs) {
+    let page;
     try {
       const list = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
       // 只认已经离开初始空白页的 page：WebView 刚创建时目标是 about:blank，应用的首个导航尚未发生。
       // 此刻各门禁紧接着发的 Page.reload 等于重载空白页，页面会永远停在 about:blank，随后表现为
       // mount timeout 或单次 Runtime.evaluate 超时（冷矩阵 navigation 样本与剖析轮实证）。
-      const page = list.find(t => t.type === 'page' && t.url && !/^about:/i.test(t.url));
-      if (page) {
-        // WebView2 的浏览器/渲染进程此时都已就位：尚未内置降级的旧构建也在这里补降一次。
-        await setProcessPriority(await gateProcessIds());
-        return page;
-      }
-    } catch {}
+      page = list.find(t => t.type === 'page' && t.url && !/^about:/i.test(t.url));
+    } catch { /* 调试端口尚未提供目标列表。 */ }
+    if (page) {
+      // WebView2 的浏览器与渲染进程此时都已就位，重新枚举后补降一次。
+      await gateProcessTree(true);
+      return page;
+    }
     await new Promise(r => setTimeout(r, 100));
   }
   throw new Error('CDP target timeout');
@@ -555,13 +560,15 @@ window.__rafStop = () => { window.__raf.running = false; window.__raf.generation
 export const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** 只调整本门禁启动的原生窗口，固定 GPU 样本视口，并返回原始窗口尺寸。 */
-export async function setNativeWindowSize(pid, width, height) {
+export async function setNativeWindowSize(pid, width, height, { alignTopLeft = false } = {}) {
   if (![pid,width,height].every(Number.isSafeInteger) || pid <= 0 || width < 300 || height < 200) throw new Error('Invalid gate window bounds');
+  // 保持 Z 序且不激活。仅拖选量具将隔离窗口放到主屏左上角，其余量具维持原位置。
+  const flags = 0x04 | 0x10 | (alignTopLeft ? 0 : 0x02);
   const result = await run('powershell', ['-NoProfile','-Command', `
     Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class MdGateWindow{[StructLayout(LayoutKind.Sequential)]public struct Rect{public int Left,Top,Right,Bottom;}[DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out Rect r);[DllImport("user32.dll")]public static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int hgt,uint flags);}';
     $taskWindow=(Get-Process -Id ${pid}).MainWindowHandle;$taskRect=New-Object MdGateWindow+Rect;
     if($taskWindow -eq 0 -or -not [MdGateWindow]::GetWindowRect($taskWindow,[ref]$taskRect)){throw 'Native gate window not found'};
-    if(-not [MdGateWindow]::SetWindowPos($taskWindow,[IntPtr]::Zero,0,0,${width},${height},22)){throw 'Native gate resize failed'};
+    if(-not [MdGateWindow]::SetWindowPos($taskWindow,[IntPtr]::Zero,0,0,${width},${height},${flags})){throw 'Native gate resize failed'};
     @{width=$taskRect.Right-$taskRect.Left;height=$taskRect.Bottom-$taskRect.Top}|ConvertTo-Json -Compress;
   `], { windowsHide:true });
   return JSON.parse(result.stdout.trim());
@@ -626,7 +633,8 @@ export function createMouseDrag(cdp) {
     async move(to) {
       if (!active) throw new Error('Cannot move a non-active drag');
       point = to;
-      await send('mouseMoved', 'none', 1);
+      // WebView2 需要同时收到按住的主键和按键位图，才能在非编辑文本上延伸原生选区。
+      await send('mouseMoved', 'left', 1);
     },
     release,
     async cancel() {

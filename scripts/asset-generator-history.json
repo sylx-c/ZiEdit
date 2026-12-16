@@ -1,0 +1,60 @@
+{
+  "scripts/verify-asset-provenance.mjs": {
+    "review": "Alias validation keeps the same character set. Status counts are accumulated in place. Receipt verification is separate from generation.",
+    "originalSha256": "092686aa513b5f1f17b93b70ab1d786e6997268d3f35be69943ee1479f00f70c",
+    "currentSha256": "38acf1fb5e7d801cf87b9f0c25eb0682412c2625adb60f713947cec744598fb4",
+    "changes": [
+      {
+        "before": "",
+        "after": "import { verifyGenerator } from './asset-generator-history.mjs';\n"
+      },
+      {
+        "before": "    assert(typeof alias === 'string' && /^[A-Za-z0-9_+\\-]+$/.test(alias), `Invalid alias: ${alias}`);\n",
+        "after": "    assert(typeof alias === 'string' && /^[A-Za-z0-9_+-]+$/.test(alias), `Invalid alias: ${alias}`);\n"
+      },
+      {
+        "before": "",
+        "after": "  const manifestPath = directory + 'manifest.json';\n  const generator = args.has('--write') ? record(scriptPath)\n    : verifyGenerator(scriptPath, read(scriptPath), json(manifestPath).generator);\n"
+      },
+      {
+        "before": "    policy: record(directory + 'alias-policy.json'), generator: record(scriptPath),\n",
+        "after": "    policy: record(directory + 'alias-policy.json'), generator,\n"
+      },
+      {
+        "before": "    summary: entries.reduce((counts, entry) => ({ ...counts, [entry.status]: (counts[entry.status] ?? 0) + 1 }), {}),\n",
+        "after": "    summary: entries.reduce((counts, entry) => {\n      counts[entry.status] = (counts[entry.status] ?? 0) + 1;\n      return counts;\n    }, {}),\n"
+      },
+      {
+        "before": "  const manifestText = stringify(manifest);\n  const manifestPath = directory + 'manifest.json';\n",
+        "after": "  const manifestText = stringify(manifest);\n"
+      }
+    ]
+  },
+  "scripts/capture-website-assets.mjs": {
+    "review": "UNC matching keeps the same character set. Validation callbacks no longer return unused values. The asset array retains its original identity. Capture and publication are unchanged.",
+    "originalSha256": "502c5d1353823754429c3b36419d98f9013f6bbdcc98d9157514e9cb478b961c",
+    "currentSha256": "11fcf3b8fe71eac151757601770988453b5629c4f62813848b2f6d11ab452834",
+    "changes": [
+      {
+        "before": "",
+        "after": "import { verifyGenerator } from './asset-generator-history.mjs';\n"
+      },
+      {
+        "before": "  text = text.replace(/\\\\\\\\[^\\\\\\/\\s]+[\\\\\\/][^\\s]*/g, '<removed-absolute-path>');\n",
+        "after": "  text = text.replace(/\\\\\\\\[^\\\\/\\s]+[\\\\/][^\\s]*/g, '<removed-absolute-path>');\n"
+      },
+      {
+        "before": "  if (Array.isArray(value)) { value.forEach((item, index) => assertPublicSafe(item, where + '[' + index + ']')); return value; }\n",
+        "after": "  if (Array.isArray(value)) { value.forEach((item, index) => { assertPublicSafe(item, where + '[' + index + ']'); }); return value; }\n"
+      },
+      {
+        "before": "  let loadedAssets = [];\n",
+        "after": "  const loadedAssets = [];\n"
+      },
+      {
+        "before": "    assert.equal(record(abs('scripts/capture-website-assets.mjs')).sha256, report.script.sha256, `Capture script changed since ${file}; recapture or explicitly audit the difference`);\n",
+        "after": "    const script = 'scripts/capture-website-assets.mjs';\n    const { name, ...generator } = report.script;\n    assert.equal(name, path.basename(script));\n    verifyGenerator(script, read(script), generator);\n"
+      }
+    ]
+  }
+}

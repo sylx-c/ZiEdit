@@ -155,7 +155,7 @@ pub fn scan_offsets(
     }
     if len == 0 {
         offsets.clear();
-    } else if *offsets.last().unwrap() >= len {
+    } else if offsets.last().is_some_and(|&last| last >= len) {
         offsets.pop();
     }
     Ok(offsets)
@@ -959,6 +959,19 @@ mod tests {
             encoding_name: Some(encoding.into()),
             max_matches: None,
         }
+    }
+
+    #[test]
+    fn scan_offsets_excludes_empty_file_and_trailing_record_boundary() {
+        let dir = temp_dir("offsets");
+        let path = dir.join("lines.csv");
+        for (input, expected) in [("", vec![]), ("x\r\n", vec![0]), ("x\r\ny", vec![0, 3])] {
+            std::fs::write(&path, input).unwrap();
+            let mut file = File::open(&path).unwrap();
+            let offsets = scan_offsets(&mut file, input.len() as u64, "UTF-8", ',').unwrap();
+            assert_eq!(offsets, expected);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

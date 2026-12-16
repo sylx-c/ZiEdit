@@ -1,7 +1,9 @@
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+const css = readGlobalStyles();
 
 function block(selector: string): string {
   const at = css.indexOf(selector);
@@ -12,13 +14,13 @@ function block(selector: string): string {
 function token(source: string, name: string): string {
   const match = source.match(new RegExp(`${name}:([^;]+)`));
   expect(match, `${name} in theme`).toBeTruthy();
-  return match![1].trim();
+  return required(match)[1].trim();
 }
 
 function oklch(value: string): [number, number, number, number] {
   const match = value.match(/oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+))?/);
   expect(match, value).toBeTruthy();
-  return [Number(match![1]), Number(match![2]), Number(match![3]), match![4] == null ? 1 : Number(match![4])];
+  return [Number(required(match)[1]), Number(required(match)[2]), Number(required(match)[3]), required(match)[4] == null ? 1 : Number(required(match)[4])];
 }
 
 function toRgb(value: string, paper = 'oklch(1 0 0)'): [number, number, number] {

@@ -84,7 +84,8 @@ export function domainsForProductPath(relPath) {
   if (
     /^src\/(pdf-view|csv-view|docx-rich|pptx-view|prose-view|image-view|compare-view)\//.test(p)
     || /^src-tauri\/src\/(ooxml|kind_detect|compare)\//.test(p)
-    || ['src-tauri/src/commands/compare.rs', 'src-tauri/src/commands/csv.rs', 'src-tauri/src/file_engine/csv_edit.rs', 'src-tauri/src/file_engine/image_clipboard.rs'].includes(p)
+    || p.startsWith('src-tauri/src/commands/compare/')
+    || ['src-tauri/src/commands/csv.rs', 'src-tauri/src/file_engine/csv_edit.rs', 'src-tauri/src/file_engine/image_clipboard.rs'].includes(p)
     || p.startsWith('public/pdfjs-assets/')
   ) return ['formats'];
   if (

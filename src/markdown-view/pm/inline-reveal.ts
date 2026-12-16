@@ -82,22 +82,22 @@ function popMark(marks: Mark[], name: string): boolean {
 /** 把一段行内 Markdown 源码解析成行内节点片段；解析失败或出现行内节点之外的内容时返回 null（调用方退回纯文本）。 */
 export function parseInlineMarkdown(text: string, schema: Schema = markdownSchema): Fragment | null {
   const children = parser().parseInline(text, {})[0]?.children;
-  if (!children || !children.length) return null;
+  if (!children?.length) return null;
   const nodes: ProseMirrorNode[] = [];
   const marks: Mark[] = [];
   const active = (): readonly Mark[] => marks.reduce<readonly Mark[]>((set, mark) => mark.addToSet(set), Mark.none as readonly Mark[]);
   for (const token of children) {
     const open = OPEN_MARKS[token.type];
-    if (open) { marks.push(schema.marks[open]!.create()); continue; }
+    if (open) { marks.push(schema.marks[open].create()); continue; }
     if (token.type.endsWith('_close') && popMark(marks, token.type === 'link_close' ? 'link' : OPEN_MARKS[token.type.replace(/_close$/, '_open')] ?? '')) continue;
     switch (token.type) {
       case 'text': case 'text_special':
         if (token.content) nodes.push(schema.text(token.content, active()));
         continue;
       case 'softbreak': nodes.push(schema.text('\n', active())); continue;
-      case 'hardbreak': nodes.push(schema.nodes.hard_break!.create(null, null, active())); continue;
+      case 'hardbreak': nodes.push(schema.nodes.hard_break.create(null, null, active())); continue;
       case 'code_inline': {
-        const code = schema.marks.code!.create();
+        const code = schema.marks.code.create();
         if (token.content) nodes.push(schema.text(token.content, code.addToSet(active())));
         continue;
       }
@@ -105,20 +105,20 @@ export function parseInlineMarkdown(text: string, schema: Schema = markdownSchem
         const href = token.attrGet('href') ?? '';
         if (!parser().validateLink(String(href))) return null;
         const title = token.attrGet('title');
-        marks.push(schema.marks.link!.create({ href: String(href), title: title == null ? null : String(title) }));
+        marks.push(schema.marks.link.create({ href: String(href), title: title == null ? null : String(title) }));
         continue;
       }
-      case 'image': nodes.push(schema.nodes.image!.create({ src: token.attrGet('src') ?? '', alt: token.content, title: token.attrGet('title') }, null, active())); continue;
+      case 'image': nodes.push(schema.nodes.image.create({ src: token.attrGet('src') ?? '', alt: token.content, title: token.attrGet('title') }, null, active())); continue;
       case 'html_inline': {
         const raw = token.content.trim();
         const tag = /^<(\/?)([a-z][\w-]*)\s*>$/i.exec(raw);
         if (tag) {
-          const name = tag[2]!.toLowerCase();
+          const name = tag[2].toLowerCase();
           // 无属性的 <a> 没有地址不写回；</a> 闭合 writer 以 HTML 写出的链接
           if (name === 'a') { if (tag[1] && popMark(marks, 'link')) continue; return null; }
           if (!HTML_MARKS[name]) return null;
-          if (tag[1]) { if (!popMark(marks, HTML_MARKS[name]!)) return null; }
-          else marks.push(schema.marks[HTML_MARKS[name]!]!.create());
+          if (tag[1]) { if (!popMark(marks, HTML_MARKS[name])) return null; }
+          else marks.push(schema.marks[HTML_MARKS[name]].create());
           continue;
         }
         // writer 对含圆括号 / 空白 / & 的地址以 <a href> 写出：按主解析器同口径读回
@@ -127,7 +127,7 @@ export function parseInlineMarkdown(text: string, schema: Schema = markdownSchem
           for (const key of anchor.keys()) if (key !== 'href' && key !== 'title') return null;
           const href = anchor.get('href') ?? '';
           if (!anchor.has('href') || !parser().validateLink(href) || marks.some(mark => mark.type === schema.marks.link)) return null;
-          marks.push(schema.marks.link!.create({ href, title: anchor.get('title') ?? null }));
+          marks.push(schema.marks.link.create({ href, title: anchor.get('title') ?? null }));
           continue;
         }
         if (/^<\/a\s*>$/i.test(raw)) { if (!popMark(marks, 'link')) return null; continue; }
@@ -148,7 +148,7 @@ export function parseInlineMarkdown(text: string, schema: Schema = markdownSchem
 function maskLiterals(text: string): string {
   let out = '';
   for (let i = 0; i < text.length;) {
-    const ch = text[i]!;
+    const ch = text[i];
     if (ch === '\\') { out += '  '; i += 2; continue; }
     if (ch === '`') {
       let run = 1;
@@ -172,7 +172,7 @@ function maskLiterals(text: string): string {
     if (ch === ']' && text[i + 1] === '(') {
       let depth = 0, at = i + 1;
       for (; at < text.length; at++) {
-        const next = text[at]!;
+        const next = text[at];
         if (next === '\\') { at++; continue; }
         if (next === '(') depth++;
         else if (next === ')' && --depth === 0) break;
@@ -349,7 +349,7 @@ export function collapseTransaction(state: EditorState, expandAfter = false, has
 function touchesSpan(tr: Transaction, active: ActiveInlineSpan): boolean {
   let from = active.from, to = active.to;
   for (const map of tr.mapping.maps) {
-    map.forEach((oldStart, oldEnd) => { if (oldEnd > from && oldStart < to) return void (from = Number.POSITIVE_INFINITY); });
+    map.forEach((oldStart, oldEnd) => { if (oldEnd > from && oldStart < to) from = Number.POSITIVE_INFINITY; });
     if (!Number.isFinite(from)) return true;
     from = map.map(from, 1);
     to = map.map(to, -1);
@@ -476,7 +476,7 @@ export function inlineRevealPlugin(): Plugin {
         return collapse;
       }
       // 只响应「移动光标」的事务：打字（含输入规则转换）、切换待输入标记（Mod+B / I）后光标停在片段末尾，不立刻展开回源码
-      const trigger = transactions[transactions.length - 1]!;
+      const trigger = transactions[transactions.length - 1];
       if (!editable || !trigger.selectionSet || trigger.docChanged) return null;
       const span = spanAtCursor(newState);
       if (!span) return null;

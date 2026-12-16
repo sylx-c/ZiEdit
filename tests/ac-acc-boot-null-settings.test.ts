@@ -3,6 +3,7 @@
 // 时启动序列不得崩溃，tabbar/工具栏照常渲染。
 // 验收缺陷 D2 回归：render() 编辑分支必须兜底 currentEncoding 失败（文件被删后的
 // 会话恢复/标签切换曾产生未处理 Promise 拒绝"无法确定原编码"）。
+import { required } from './required';
 import { expect, it, vi } from 'vitest';
 import { shell, startShell, settle } from './shell-behavior-harness';
 import { EditorState } from '@codemirror/state';
@@ -38,7 +39,7 @@ it('settingsLoad 返回非对象（历史坏文件：整份被写成字符串 / 
 
 it('render 编辑分支兜底 currentEncoding 失败（D2 回归）', () => {
   // 挂载分支随 006 T068 归 view-router：编辑面挂载在读取编码失败时兜底 UTF-8。
-  expect(shellSource('view-router')).toMatch(withOptionalCtx("currentEncoding(tab.path).catch(() => 'UTF-8')"));
+  expect(shellSource('adapters/text-markdown-adapters')).toMatch(withOptionalCtx("ctx.docs.currentEncoding(tab.path).catch(() => 'UTF-8')"));
 });
 
 it('非 Markdown 文本切标签：切回复用暂存的同一编辑面（不重挂、不重读）', async () => {
@@ -84,12 +85,12 @@ it('非 Markdown 文本切标签后向重挂编辑面恢复选区与滚动（暂
 
 it('重载/切码哨兵换挂不得把旧缓冲写回恢复挂起（D3+F1 回归）', () => {
   // 换挂决策（maybeRenderView）随 006 T068 归 view-router
-  const router = shellSource('view-router');
+  const router = shellSource('view-parking');
   // 哨兵分支（reload=丢弃重读；enc=按新编码重读，F1 同语义）必须先于缓冲保留钩子，
   // 且不调用 saveDirtyIfAny/writeSnapshot——否则旧解码缓冲复活，切码表面生效实则未换码。
-  const m = router.match(/if \(ctx\.currentViewKey\.startsWith\('\\u0000reload'\) \|\| ctx\.currentViewKey\.startsWith\('\\u0000enc'\)\) \{\s*([\s\S]*?)\s*\} else if/);
+  const m = router.match(/if \(ctx\.state\.currentViewKey\.startsWith\('\\u0000reload'\) \|\| ctx\.state\.currentViewKey\.startsWith\('\\u0000enc'\)\) \{\s*([\s\S]*?)\s*\} else if/);
   expect(m).toBeTruthy();
-  expect(m![1]).toContain('recoveryPending.delete');
-  expect(m![1]).not.toContain('saveDirtyIfAny');
-  expect(m![1]).not.toContain('writeSnapshot');
+  expect(required(m)[1]).toContain('ctx.docs.store.recovery.delete');
+  expect(required(m)[1]).not.toContain('saveDirtyIfAny');
+  expect(required(m)[1]).not.toContain('writeSnapshot');
 });

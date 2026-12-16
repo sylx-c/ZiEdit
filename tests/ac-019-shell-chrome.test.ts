@@ -4,6 +4,8 @@
 // 三段：① index.html 的真实骨架 × 真实构建器（initTitlebar / buildMenubar）；
 //      ② 壳层启动夹具（历史配置兼容、外观菜单、设置面板、保存失败反馈、焦点与选区）；
 //      ③ 设置写入的串行落盘（ipc）。
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,16 +17,16 @@ import type { TitlebarState } from '../src/shell/titlebar';
 
 const read = (rel: string): string => readFileSync(path.resolve(rel), 'utf8');
 const INDEX_HTML = read('index.html');
-const HTML_TAG = /<html\b[^>]*>/.exec(INDEX_HTML)![0]!;
+const HTML_TAG = required(required(/<html\b[^>]*>/.exec(INDEX_HTML))[0]);
 /** index.html 的 body（不含入口脚本）：直接装载真实骨架，不另造一份结构 */
-const INDEX_BODY = /<body\b[^>]*>([\s\S]*?)<script\b/.exec(INDEX_HTML)![1]!;
+const INDEX_BODY = required(required(/<body\b[^>]*>([\s\S]*?)<script\b/.exec(INDEX_HTML))[1]);
 const REFINEMENT_CSS = read('src/shell/workbench-refinement.css');
-const BASE_CSS = read('src/styles.css');
+const BASE_CSS = readGlobalStyles();
 const LAYOUT_ATTR = 'data-header-layout';
 const DRAG_ATTR = 'data-tauri-drag-region';
 const root = (): HTMLElement => document.documentElement;
 /** styles.css 的单条规则正文（如 .titlebar-text{...}） */
-const baseRule = (selector: string): string => new RegExp('\\' + selector + '\\{([^}]*)\\}').exec(BASE_CSS)![1]!;
+const baseRule = (selector: string): string => required(required(new RegExp('\\' + selector + '\\{([^}]*)\\}').exec(BASE_CSS))[1]);
 const rect = (top: number, bottom: number, left = 12, right = 60): DOMRect =>
   ({ top, bottom, left, right, width: right - left, height: bottom - top, x: left, y: top, toJSON() {} }) as DOMRect;
 afterEach(() => {
@@ -45,7 +47,7 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
   let ctl: ReturnType<typeof chrome.buildMenubar> | null = null;
   const mount = (): HTMLElement => {
     document.body.innerHTML = INDEX_BODY;
-    return document.getElementById('menubar')!;
+    return required(document.getElementById('menubar'));
   };
   beforeAll(async () => { chrome = await vi.importActual<typeof import('../src/shell/chrome')>('../src/shell/chrome'); });
   afterEach(() => { ctl?.dispose(); ctl = null; });
@@ -54,7 +56,7 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
     expect(HTML_TAG).not.toMatch(/data-header-layout/);
     expect(INDEX_BODY).not.toMatch(/class="menubar"/);
     const menubar = mount();
-    const bar = menubar.parentElement!;
+    const bar = required(menubar.parentElement);
     expect(bar.classList.contains('titlebar')).toBe(true);
     expect([...bar.children].map(el => el.id || el.className)).toEqual(['titlebar-icon', 'menubar', 'titleText', 'win-controls']);
     expect(bar.nextElementSibling?.id).toBe('toolbar');
@@ -73,8 +75,8 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
 
   it('拖动区只在标题栏空白：标题栏 / 品牌 / 标题 / 菜单栏容器带拖拽属性；菜单项与窗口按钮不带，内层不接收指针事件', () => {
     const menubar = mount();
-    const bar = menubar.parentElement!;
-    for (const el of [bar, bar.querySelector('.titlebar-icon')!, document.getElementById('titleText')!]) {
+    const bar = required(menubar.parentElement);
+    for (const el of [bar, required(bar.querySelector('.titlebar-icon')), required(document.getElementById('titleText'))]) {
       expect(el.hasAttribute(DRAG_ATTR), el.className || el.id).toBe(true);
     }
     expect(menubar.hasAttribute(DRAG_ATTR)).toBe(true);
@@ -93,9 +95,9 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
   });
 
   const state = (displayName: string | null, dirty = false, fullPath: string | null = null): TitlebarState => ({ displayName, dirty, fullPath });
-  const titleText = (): string => document.getElementById('titleText')!.textContent ?? '';
+  const titleText = (): string => required(document.getElementById('titleText')).textContent ?? '';
   const titleParts = (): { brand: string | null; doc: string | null } => {
-    const title = document.getElementById('titleText')!;
+    const title = required(document.getElementById('titleText'));
     return { brand: title.querySelector(':scope > b')?.textContent ?? null, doc: title.querySelector('.titlebar-doc')?.textContent ?? null };
   };
 
@@ -106,7 +108,7 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
     expect(titleText()).toBe('');
     expect(baseRule('.titlebar-text')).toMatch(/text-align:\s*center/);
     // 拖拽属性只在容器上；标题内层不接收指针事件（双击最大化照常落到容器）
-    const title = document.getElementById('titleText')!;
+    const title = required(document.getElementById('titleText'));
     expect(title.hasAttribute(DRAG_ATTR)).toBe(true);
     expect([...title.querySelectorAll('*')].some(el => el.hasAttribute(DRAG_ATTR))).toBe(false);
     expect(document.title).toBe('ZiEdit — 笔记.md');
@@ -114,7 +116,7 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
 
   it('旧页面缓存在标题区留下的文字（早期双行布局的「应用名 — 文档名」）在初始化时清空，不设悬停路径', () => {
     mount();
-    const title = document.getElementById('titleText')!;
+    const title = required(document.getElementById('titleText'));
     const brand = document.createElement('b');
     brand.textContent = 'ZiEdit';
     title.append(brand, ' — 旧笔记.md');
@@ -131,7 +133,7 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
     mount();
     let current = state(name, false, `C:\\docs\\${name}`);
     chrome.initTitlebar(() => current);
-    const title = document.getElementById('titleText')!;
+    const title = required(document.getElementById('titleText'));
     expect(titleText()).toBe('');
     expect(title.title).toBe('');
     expect(title.querySelectorAll('tag, script')).toHaveLength(0);
@@ -159,7 +161,7 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
     mount();
     chrome.initTitlebar(() => state(null));
     expect(titleParts()).toEqual({ brand: null, doc: null });
-    expect(document.getElementById('titleText')!.title).toBe('');
+    expect(required(document.getElementById('titleText')).title).toBe('');
     expect(document.title).toBe('ZiEdit');
   });
 
@@ -173,8 +175,8 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
   it('窗口控制贴齐右上角：标题栏右内边距为 0，关闭键是最右一个节点', () => {
     expect(baseRule('.titlebar')).toMatch(/padding:0 0 0 12px/);
     mount();
-    const controls = document.querySelector<HTMLElement>('.win-controls')!;
-    expect(controls.parentElement!.lastElementChild).toBe(controls);
+    const controls = required(document.querySelector<HTMLElement>('.win-controls'));
+    expect(required(controls.parentElement).lastElementChild).toBe(controls);
     expect([...controls.children].map(el => el.id)).toEqual(['winMin', 'winMax', 'winClose']);
   });
 
@@ -193,7 +195,7 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
   it('窗口控件与分隔条的提示取自 i18n，并随语言切换更新', () => {
     mount();
     chrome.initTitlebar(() => state(null));
-    const of = (id: string): string | null => document.getElementById(id)!.getAttribute('title');
+    const of = (id: string): string | null => required(document.getElementById(id)).getAttribute('title');
     expect([of('winMin'), of('winMax'), of('winClose'), of('sbResize')]).toEqual([t('win.min'), t('win.max'), t('win.close'), t('win.dragResize')]);
     setLang('en-US');
     chrome.refreshTitlebar();
@@ -204,17 +206,17 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
     const menubar = mount();
     ctl = chrome.buildMenubar(menubar, MENUS, new chrome.ActionRegistry());
     const view = menubar.children[3] as HTMLElement;
-    const dropdown = view.querySelector<HTMLElement>(':scope > .menu-dropdown')!;
+    const dropdown = required(view.querySelector<HTMLElement>(':scope > .menu-dropdown'));
     view.getBoundingClientRect = () => rect(0, 32);
     view.click();
     expect(view.getAttribute('aria-expanded')).toBe('true');
     expect(dropdown.style.position).toBe('fixed');
     expect(dropdown.style.top).toBe('35px');
     expect(dropdown.style.left).toBe('12px');
-    const appearance = dropdown.querySelector<HTMLElement>('.menu-action.has-sub')!;
+    const appearance = required(dropdown.querySelector<HTMLElement>('.menu-action.has-sub'));
     appearance.getBoundingClientRect = () => rect(70, 98, 16, 248);
     appearance.dispatchEvent(new MouseEvent('mouseenter'));
-    expect(appearance.querySelector<HTMLElement>(':scope > .menu-dropdown.sub')!.style.left).toBe('244px');
+    expect(required(appearance.querySelector<HTMLElement>(':scope > .menu-dropdown.sub')).style.left).toBe('244px');
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(view.getAttribute('aria-expanded')).toBe('false');
   });
@@ -226,7 +228,7 @@ describe('头部骨架：一行放下品牌、菜单与窗口控件', () => {
       const items = [...menubar.querySelectorAll<HTMLElement>('.menu-item')];
       expect(items.map(el => el.getAttribute('aria-keyshortcuts'))).toEqual(['Alt+F', 'Alt+E', 'Alt+S', 'Alt+V', 'Alt+T', 'Alt+H']);
       expect(items.map(el => el.title)).toEqual(items.map(el => el.getAttribute('aria-keyshortcuts')));
-      expect(items[3]!.getAttribute('aria-label')).toBe(t('menu.viewF'));
+      expect(items[3].getAttribute('aria-label')).toBe(t('menu.viewF'));
     };
     expectMnemonics();
     setLang('en-US'); // 英文标签不带括号助记符，仍须回退到固定助记键
@@ -249,29 +251,29 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
   const openMenubarMenu = (label: string): HTMLElement => {
     const item = [...document.querySelectorAll<HTMLElement>('#menubar .menu-item')].find(el => el.getAttribute('aria-label') === label);
     expect(item, `菜单栏缺少「${label}」`).toBeTruthy();
-    item!.click();
-    return item!;
+    required(item).click();
+    return required(item);
   };
   const menubarSub = (item: HTMLElement, label: string): HTMLElement => {
     const parent = [...item.querySelectorAll<HTMLElement>('.menu-action.has-sub')].find(el => el.querySelector('.ma-label')?.textContent === label);
     expect(parent, `菜单缺少子菜单「${label}」`).toBeTruthy();
-    parent!.dispatchEvent(new MouseEvent('mouseenter'));
-    return parent!.querySelector<HTMLElement>(':scope > .menu-dropdown.sub')!;
+    required(parent).dispatchEvent(new MouseEvent('mouseenter'));
+    return required(required(parent).querySelector<HTMLElement>(':scope > .menu-dropdown.sub'));
   };
   const control = (sub: HTMLElement, id: string): HTMLElement => {
     const el = sub.querySelector<HTMLElement>(`.menu-action[data-action="${id}"]`);
     expect(el, `子菜单缺少控件「${id}」`).toBeTruthy();
-    return el!;
+    return required(el);
   };
   const openAppearance = (): HTMLElement => menubarSub(openMenubarMenu(t('menu.viewF')), t('menu.appearance'));
   /** 夹具的文件树替身缺少 setShowAllFiles（真实 FileTree 有）；设置面板的保存回调会经过它，补上空实现。 */
   const settingsMask = (): HTMLElement => {
     if (shell.tree && typeof shell.tree.setShowAllFiles !== 'function') shell.tree.setShowAllFiles = async () => {};
-    return document.querySelector<HTMLElement>('.settings-mask')!;
+    return required(document.querySelector<HTMLElement>('.settings-mask'));
   };
   const saveSettings = (): void => {
     const mask = settingsMask();
-    mask.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    required(mask.querySelector<HTMLButtonElement>('button[type=submit]')).click();
   };
   /** 历史配置：早期版本的双行标题栏与四项视觉开关（已下线），外加几项仍然有效的偏好——含列标尺与列标线的设置。 */
   const LEGACY = {
@@ -296,6 +298,7 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     // 任何一次落盘（启动迁移或用户保存）都不把旧字段写回磁盘
     vi.mocked(settingsSave).mockClear();
     shell.runAction('tools.settings');
+    await vi.waitFor(() => expect(document.querySelector('.settings-mask')).toBeTruthy());
     const mask = settingsMask();
     saveSettings();
     expect(savedPayloads().length).toBeGreaterThan(0);
@@ -315,14 +318,14 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
 
   it('外观子菜单仍是二级：主题之后是字号与字体，没有头部布局单选，无三级级联', async () => {
     const { buildMenus } = await import('../src/shell/app');
-    const viewMenu = buildMenus(() => []).find(m => m.label === 'menu.viewF')!;
-    const appearance = viewMenu.entries().find(e => e.label === 'menu.appearance')!;
-    expect(appearance.children!().map(c => c.action)).toEqual([
+    const viewMenu = required(buildMenus(() => []).find(m => m.label === 'menu.viewF'));
+    const appearance = required(viewMenu.entries().find(e => e.label === 'menu.appearance'));
+    expect(required(appearance.children)().map(c => c.action)).toEqual([
       'view.theme',
       'view.zoomIn', 'view.zoomOut', 'view.zoomReset',
       'tools.importFont', 'tools.fontReset',
     ]);
-    expect(appearance.children!().some(c => c.children)).toBe(false);
+    expect(required(appearance.children)().some(c => c.children)).toBe(false);
   });
 
   it('「视图 → 外观」同类动作并成一行：主题 / 字号 / 字体三组（标签列对齐），字号不平铺三行', () => {
@@ -331,8 +334,8 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     expect(groups.map(g => g.querySelector('.ma-group-label')?.textContent)).toEqual([
       t('menu.groupTheme'), t('menu.groupFontSize'), t('menu.groupFont'),
     ]);
-    expect(groups[0]!.querySelector<HTMLElement>('.menu-action')?.dataset.action).toBe('view.theme');
-    expect([...groups[1]!.querySelectorAll<HTMLElement>('.menu-action')].map(el => el.dataset.action))
+    expect(groups[0].querySelector<HTMLElement>('.menu-action')?.dataset.action).toBe('view.theme');
+    expect([...groups[1].querySelectorAll<HTMLElement>('.menu-action')].map(el => el.dataset.action))
       .toEqual(['view.zoomOut', 'view.zoomReset', 'view.zoomIn']);
     // 三项都只在组行里（主题也是「组名 + 更换按钮」的一行），标签列与另外两行对齐
     expect([...sub.children].filter(el => el.classList.contains('menu-action'))).toHaveLength(0);
@@ -343,20 +346,21 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     }
     // 组内控件不显示快捷键列；出厂字号下重置置灰
     expect(sub.querySelectorAll('.menu-group .ma-shortcut')).toHaveLength(0);
-    expect(control(groups[1]!, 'view.zoomReset').getAttribute('aria-disabled')).toBe('true');
+    expect(control(groups[1], 'view.zoomReset').getAttribute('aria-disabled')).toBe('true');
   });
 
   it('设置面板：不再有已下线的开关；主题下拉框读同一份设置，保存后立即生效并写盘；与菜单入口读数一致', async () => {
     vi.mocked(settingsLoad).mockResolvedValue({ theme: 'black', docxPaper: 'white' } as never);
     await startShell();
     shell.runAction('tools.settings');
+    await vi.waitFor(() => expect(document.querySelector('.settings-mask')).toBeTruthy());
     const mask = settingsMask();
     for (const name of ['headerLayout', 'uiDensity', 'sidebarTabs', 'tintedToolbarIcons', 'mdTableHeaderDark', 'docxPaper']) {
       expect(mask.querySelector(`[name="${name}"]`), `设置面板不应再有 ${name}`).toBeNull();
     }
     expect(mask.querySelector('[name="columnMarkers"]')).toBeNull(); // 列标线输入框已精简移除，内置默认 80,120 配合视图菜单开关
     expect(mask.textContent).not.toContain(t('set.docxPaper')); // Word 纸张只在 DOCX 视图活动态的上下文里切换
-    const select = mask.querySelector<HTMLSelectElement>('select[name="theme"]')!;
+    const select = required(mask.querySelector<HTMLSelectElement>('select[name="theme"]'));
     expect(select.value).toBe('black');
     expect(select.labels?.[0]?.textContent).toBe(t('set.theme'));
     select.value = 'graphite';
@@ -367,14 +371,16 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     expect(root().classList.contains('th-graphite')).toBe(true);
     expect(savedPayloads().at(-1)).toMatchObject({ theme: 'graphite', docxPaper: 'white' });
     shell.runAction('tools.settings');
-    expect(document.querySelector<HTMLSelectElement>('select[name="theme"]')!.value).toBe('graphite');
+    await vi.waitFor(() => expect(document.querySelector('select[name="theme"]')).toBeTruthy());
+    expect(required(document.querySelector<HTMLSelectElement>('select[name="theme"]')).value).toBe('graphite');
   });
 
   it('保存失败显式提示：界面已切换、内存设置已更新，状态栏给出带错误码的提示；之后的保存不受影响', async () => {
     vi.mocked(settingsSave).mockRejectedValueOnce(new Error('EACCES'));
     shell.runAction('tools.settings');
+    await vi.waitFor(() => expect(document.querySelector('.settings-mask')).toBeTruthy());
     const mask = settingsMask();
-    mask.querySelector<HTMLSelectElement>('select[name="theme"]')!.value = 'pine';
+    required(mask.querySelector<HTMLSelectElement>('select[name="theme"]')).value = 'pine';
     saveSettings();
     await settle();
     expect(mask.isConnected).toBe(false);
@@ -383,14 +389,15 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     expect(shell.flash).toHaveBeenCalledWith(tf('err.settingsSaveFail', 'EACCES'));
     expect(tf('err.settingsSaveFail', 'EACCES')).toMatch(/^\[E1011\] /);
     shell.runAction('tools.settings');
-    settingsMask().querySelector<HTMLSelectElement>('select[name="theme"]')!.value = 'paper';
+    await vi.waitFor(() => expect(document.querySelector('.settings-mask')).toBeTruthy());
+    required(settingsMask().querySelector<HTMLSelectElement>('select[name="theme"]')).value = 'paper';
     saveSettings();
     await settle();
     expect(shell.getSettings().theme).toBe('paper');
     expect(savedPayloads().at(-1)).toMatchObject({ theme: 'paper' });
   });
 
-  it('焦点：设置面板关闭后归还焦点；从菜单发起的操作收起菜单时同样归还', () => {
+  it('焦点：设置面板关闭后归还焦点；从菜单发起的操作收起菜单时同样归还', async () => {
     const cm = document.createElement('div');
     cm.className = 'cm-content';
     cm.setAttribute('contenteditable', 'true');
@@ -399,25 +406,25 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     const editor = document.createElement('div');
     editor.className = 'cm-editor';
     editor.appendChild(cm);
-    const viewarea = document.getElementById('viewarea')!;
+    const viewarea = required(document.getElementById('viewarea'));
     viewarea.appendChild(editor);
     cm.focus();
     const range = document.createRange();
-    range.setStart(cm.firstChild!, 6);
-    range.setEnd(cm.firstChild!, 11);
+    range.setStart(required(cm.firstChild), 6);
+    range.setEnd(required(cm.firstChild), 11);
     /** jsdom 的 Selection.toString() 不返回选中文本：直接读选区里的 Range */
     const selectedText = (): string => {
-      const selection = window.getSelection()!;
+      const selection = required(window.getSelection());
       return selection.rangeCount ? String(selection.getRangeAt(0)) : '';
     };
-    const selection = window.getSelection()!;
+    const selection = required(window.getSelection());
     selection.removeAllRanges();
     selection.addRange(range);
     expect(selectedText()).toBe('world');
 
     // 从键盘打开菜单（Alt+V）再收起：关闭菜单时把焦点还给编辑区
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', code: 'KeyV', altKey: true, bubbles: true, cancelable: true }));
-    const viewItem = document.querySelector<HTMLElement>('#menubar .menu-item[aria-expanded="true"]')!;
+    const viewItem = required(document.querySelector<HTMLElement>('#menubar .menu-item[aria-expanded="true"]'));
     expect(viewItem.getAttribute('aria-label')).toBe(t('menu.viewF'));
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     expect(viewItem.getAttribute('aria-expanded')).toBe('false');
@@ -425,8 +432,9 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
 
     // 设置面板：保存即关闭并归还焦点，编辑区节点原样
     shell.runAction('tools.settings');
+    await vi.waitFor(() => expect(document.querySelector('.settings-mask')).toBeTruthy());
     const mask = settingsMask();
-    mask.querySelector<HTMLSelectElement>('select[name="theme"]')!.value = 'graphite';
+    required(mask.querySelector<HTMLSelectElement>('select[name="theme"]')).value = 'graphite';
     saveSettings();
     expect(document.activeElement).toBe(cm);
     expect(cm.parentElement).toBe(editor);
@@ -438,8 +446,8 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     shell.cli(['C:\\a\\config.json', 'C:\\b\\config.json']);
     await settle();
     expect(tabNames()).toEqual(['config.json (a)', 'config.json (b)']);
-    const source = vi.mocked(initTitlebar).mock.calls.at(-1)![0] as () => TitlebarState;
-    const active = (): string => document.querySelector('.tab.active .tab-name')!.textContent ?? '';
+    const source = required(vi.mocked(initTitlebar).mock.calls.at(-1))[0] as () => TitlebarState;
+    const active = (): string => required(document.querySelector('.tab.active .tab-name')).textContent ?? '';
     expect(active()).toBe('config.json (b)');
     expect(source()).toEqual({ displayName: 'config.json (b)', dirty: false, fullPath: 'C:\\b\\config.json' });
     vi.mocked(refreshTitlebar).mockClear();
@@ -451,11 +459,11 @@ describe('壳层：历史配置兼容、「视图 → 外观」与设置面板',
     await settle();
     expect(source()).toEqual({ displayName: 'config.json (b)', dirty: false, fullPath: 'C:\\b\\config.json' });
     // 切到第一个标签：标题数据跟着活动标签走
-    document.querySelectorAll<HTMLElement>('.tab')[0]!.click();
+    document.querySelectorAll<HTMLElement>('.tab')[0].click();
     await settle();
     expect(source()).toEqual({ displayName: 'config.json (a)', dirty: false, fullPath: 'C:\\a\\config.json' });
     // 改名：标题跟着新文件名走，同名消歧随之解除
-    document.querySelectorAll<HTMLElement>('.tab')[1]!.click();
+    document.querySelectorAll<HTMLElement>('.tab')[1].click();
     await settle();
     expect(source()?.displayName).toBe('config.json (b)');
     shell.store.renamePath('C:\\b\\config.json', 'C:\\b\\renamed.json');
@@ -483,17 +491,17 @@ describe('ipc：设置快速连切按序落盘，失败不阻塞后续', () => {
     expect(shell.invoke).not.toHaveBeenCalled(); // 同步阶段不发 IPC
     await flush();
     expect(shell.invoke).toHaveBeenCalledTimes(1);
-    pending.shift()!(null); // 第一次落盘完成，第二次才发出
+    required(pending.shift())(null); // 第一次落盘完成，第二次才发出
     await flush();
     expect(shell.invoke).toHaveBeenCalledTimes(2);
-    pending.shift()!(null);
+    required(pending.shift())(null);
     await flush();
     expect(shell.invoke).toHaveBeenCalledTimes(3);
     for (const done of pending.splice(0)) done(null);
     await Promise.all(writes);
     expect(shell.invoke.mock.calls.map(call => call[0])).toEqual(['settings_save', 'settings_save', 'settings_save']);
     expect(shell.invoke.mock.calls.map(call => (call[1] as { settings: Record<string, unknown> }).settings.theme)).toEqual(['black', 'graphite', 'black']);
-    expect(shell.invoke.mock.calls[2]![1]).toEqual({ settings: { theme: 'black', cmpLayout: 'unified' } });
+    expect(shell.invoke.mock.calls[2][1]).toEqual({ settings: { theme: 'black', cmpLayout: 'unified' } });
   });
 
   it('一次失败向调用方返回错误，后续写入照常排队', async () => {

@@ -35,7 +35,7 @@ it('设置面板保存后的统一出口会重新应用界面偏好（保存后�
   expect(widthOf()).toBe('min(800px, 100%)');
   // 启动与设置面板保存都经过 applySavedTheme：它必须重新调用 applyUiPreferences
   const { shellSource } = await import('./shell-sources');
-  expect(shellSource('app')).toMatch(/const applySavedTheme = \(s: Settings\) => \{[^}]*applyUiPreferences\(s\)/);
+  expect(shellSource('workbench-state')).toMatch(/const applySavedTheme = \(s: Settings\) => \{[^}]*applyUiPreferences\(s\)/);
 });
 
 // ---- SC-007：三种窗口宽度下的正文栏宽度（取值口径，纯算术；实测像素与两侧留白相等属真机核对）----
@@ -58,8 +58,8 @@ function evaluate(expr: string, { viewport, available }: Ctx): number {
   const inner = expr.trim().replace(/^(min|clamp)\((.*)\)$/, '$2');
   const args = inner.split(',').map(term);
   if (/^min\(/.test(expr.trim())) return Math.min(...args);
-  if (/^clamp\(/.test(expr.trim())) return Math.min(args[2]!, Math.max(args[0]!, args[1]!));
-  return args[0]!;
+  if (/^clamp\(/.test(expr.trim())) return Math.min(args[2], Math.max(args[0], args[1]));
+  return args[0];
 }
 const SIDEBAR = 232; // 侧栏默认宽度（tests/ac-blue-ink-visual 锁定 .sidebar width:232px）
 const contentWidth = (expr: string, viewport: number): number =>

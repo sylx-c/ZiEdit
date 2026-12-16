@@ -120,7 +120,7 @@ export class RichDocxView implements PageRailParticipant {
     if (this.destroyed) return;
     this.release();
     const generation = ++this.generation;
-    const controller = (this.controller = new AbortController());
+    const controller = new AbortController(); this.controller = controller;
     const wrap = document.createElement('div');
     wrap.className = 'docx-rich';
     const status = document.createElement('div');
@@ -706,9 +706,8 @@ function normalizeCssForSanitize(css: string): string {
 
 function stripCssFunction(css: string, nameRe: RegExp): string {
   let out = css;
-  let match: RegExpExecArray | null;
   const re = new RegExp(nameRe.source, 'gi');
-  while ((match = re.exec(out)) !== null) {
+  for (let match = re.exec(out); match; match = re.exec(out)) {
     const start = match.index;
     let depth = 0;
     let end = start + match[0].length;
@@ -824,7 +823,7 @@ function parseInlineColor(value: string): [number, number, number, number] | nul
   const v = value.trim().toLowerCase();
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/.exec(v);
   if (hex) {
-    const h = hex[1]!;
+    const h = hex[1];
     const s = h.length === 3 ? [...h].map(c => c + c).join('') : h;
     return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16), 1];
   }

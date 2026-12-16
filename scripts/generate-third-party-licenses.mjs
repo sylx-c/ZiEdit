@@ -27,7 +27,7 @@ const cargoChecksums = new Map([...fs.readFileSync(path.join(root, 'src-tauri/Ca
 const supplementFor = record => supplements.find(item => item.ecosystem === record.ecosystem && item.name === record.name && item.version === record.version);
 function supplement(record, id) {
   const evidence = supplementFor(record);
-  if (!evidence || evidence.evidenceStatus !== 'UPSTREAM_TEXT_COLLECTED' || evidence.review.length) return false;
+  if (evidence?.evidenceStatus !== 'UPSTREAM_TEXT_COLLECTED' || evidence.review.length) return false;
   if (record.ecosystem === 'npm' && evidence.archive?.sourceIntegrity !== record.source.integrity) throw new Error(`Supplement archive integrity differs from lock: ${record.name}`);
   if (record.ecosystem === 'cargo' && evidence.archive?.sourceArchiveSHA256 !== cargoChecksums.get(`${record.name}@${record.version}`)) throw new Error(`Supplement archive checksum differs from Cargo.lock: ${record.name}`);
   for (const item of [...evidence.documents, ...evidence.provenanceDocuments]) {

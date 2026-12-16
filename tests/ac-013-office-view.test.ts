@@ -11,12 +11,12 @@ import { shellSource, withOptionalCtx } from './shell-sources';
 const read = (rel: string): string => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
 
 // 壳层拆分（006 T068–T070）后：视图挂载归 view-router，动作定义归 action-registry；路由裁决（modeOf）仍在 app.ts。
-const routerSrc = shellSource('view-router');
-const actionsSrc = shellSource('action-registry');
+const routerSrc = shellSource('adapters/compare-table-adapters');
+const actionsSrc = shellSource('actions/toolbar-actions');
 
 describe('ac-013 批 2：Excel 显示值查看与公式开关', () => {
   const tableSrc = read('src/csv-view/table.ts');
-  const appSrc = shellSource('app');
+  const appSrc = shellSource('workbench-state');
   const ipcSrc = read('src/common/ipc.ts');
   const ooxmlRs = read('src-tauri/src/commands/ooxml.rs');
 
@@ -102,9 +102,9 @@ describe('ac-013 批 2：Excel 显示值查看与公式开关', () => {
     expect(richSrc).toContain("await import('docx-preview')");
     expect(richSrc).toContain('zassetUrl(this.path)');
     expect(richSrc).toContain('onFallbackToText');
-    expect(routerSrc).toContain("tab.route === 'rich'");
-    expect(routerSrc).toMatch(/setRoute\(path, 'text'\)/);
-    expect(actionsSrc).toMatch(withOptionalCtx("isWordOoxmlPath(t.path)) store.setRoute(t.path, 'rich', { lock: true })"));
+    expect(shellSource('view-router')).toContain("tab.route === 'rich'");
+    expect(shellSource('adapters/document-media-adapters')).toMatch(/setRoute\(path, 'text'\)/);
+    expect(shellSource('actions/view-appearance-actions')).toMatch(withOptionalCtx("isWordOoxmlPath(t.path)) ctx.state.store.setRoute(t.path, 'rich', { lock: true })"));
     expect(stateSrc).toContain("t.route === 'rich'");
     expect(capsSrc).toContain('rich: { ...COMMON, minimap: true }'); // 富预览是分页文档：右侧选页小地图开启
     for (const k of ['docxRich.loading', 'docxRich.fallback', 'docxRich.tooLarge', 'docxRich.timeout', 'docxRich.scope', 'act.richDocx']) {

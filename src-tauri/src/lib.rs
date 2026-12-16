@@ -1,5 +1,6 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 pub mod app_log;
+mod cli_preload;
 mod commands;
 pub mod compare;
 pub mod dir_watch;
@@ -13,11 +14,15 @@ pub mod paths;
 mod search_ignore;
 pub mod store;
 pub mod vault;
+mod webview_idle;
 mod zasset;
 
 use commands::text::TextRegistry;
 use error::ZiEditError;
 use tauri::{Emitter, Manager};
+
+/// 同一数据目录的主窗和离线打印窗必须使用完全一致的参数。
+pub(crate) const WEBVIEW2_BASE_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-domain-reliability --no-pings";
 
 fn allowed_navigation(url: &tauri::Url) -> bool {
     if url.as_str() == "about:blank" {
@@ -200,13 +205,21 @@ fn open_with_default(path: String) -> Result<(), ZiEditError> {
 }
 
 /// 冷启动 CLI 文件拉取：前端监听就绪后取走 pending（一次性，取后清空）。
-/// 返回绝对路径（含 `path:line[:col]` 尾缀）。
+/// 旧调用者仍取绝对路径。新调用者可在首次交接时一并取走已经预读完成的小文档。
 #[tauri::command]
-fn cli_take_pending(pending: tauri::State<'_, std::sync::Mutex<CliPending>>) -> Vec<String> {
-    pending
+async fn cli_take_pending(app: tauri::AppHandle, preview: Option<bool>) -> cli_preload::CliFiles {
+    use cli_preload::CliFiles;
+    let files = app
+        .state::<std::sync::Mutex<CliPending>>()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .take_open()
+        .take_open();
+    if preview == Some(true)
+        && let Some(document) = cli_preload::preview(&app, &files).await
+    {
+        return CliFiles::Markdown(Box::new(document));
+    }
+    CliFiles::Paths(files)
 }
 
 /// 冷启动 CLI 显式传入但无法打开的参数（一次性，取后清空）：原始参数原样，前端据此提示。
@@ -259,8 +272,15 @@ fn force_foreground(w: &tauri::WebviewWindow) {
 
 fn show_main(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
+        let restoring = matches!(w.is_visible(), Ok(false)) || matches!(w.is_minimized(), Ok(true));
+        #[cfg(windows)]
+        webview_idle::update(&w, webview_idle::Event::Show);
+        show_window(&w);
         let _ = w.unminimize();
+        // 还原宿主窗口未必改变页面自身的焦点或可见性，显式通知活动文档补检。
+        if restoring && let Err(error) = w.emit("ziedit://window-restored", ()) {
+            log::warn!("window restore notification failed: {error}");
+        }
         #[cfg(target_os = "windows")]
         force_foreground(&w);
         #[cfg(not(target_os = "windows"))]
@@ -340,8 +360,21 @@ fn tray_host_available() -> bool {
     true
 }
 
-/// 前端未按时报告首屏就绪时，主窗最晚在这个时间后无条件显示。
+/// 只救援从未成功显示过的主窗，避免把用户主动收进托盘的窗口再次弹出。
 const STARTUP_REVEAL_FALLBACK_MS: u64 = 5_000;
+
+#[derive(Default)]
+struct StartupShown(std::sync::atomic::AtomicBool);
+
+fn show_window(w: &tauri::WebviewWindow) {
+    match w.show() {
+        Ok(()) => w
+            .state::<StartupShown>()
+            .0
+            .store(true, std::sync::atomic::Ordering::Relaxed),
+        Err(error) => log::warn!("main window show failed: {error}"),
+    }
+}
 
 /// 主窗隐藏期间的 WebView 底色：取已保存皮肤的外壳色（`styles.css` 各皮肤块的 `--chrome`），
 /// 首帧与随后画出的窗口边框同一观感、不闪色差。六套皮肤的外壳色各不相同，逐套精确匹配；
@@ -368,7 +401,7 @@ fn startup_background(app: &tauri::AppHandle) -> tauri::webview::Color {
 #[tauri::command]
 fn window_ready(app: tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
+        show_window(&w);
         let _ = w.set_focus();
     }
 }
@@ -478,12 +511,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(TextRegistry::default())
+        .manage(cli_preload::CliPreloadCache::default())
         .manage(commands::csv::CsvRegistry::default())
         .manage(commands::ooxml::OoxmlRegistry::default())
         .manage(compare::snapshot::SnapshotRegistry::default())
         .manage(dir_watch::DirWatchState::default())
         .manage(export::pdf::PrintState::default())
         .manage(TrayState::default())
+        .manage(StartupShown::default())
         .invoke_handler(tauri::generate_handler![
             commands::read_dir,
             commands::watch_dirs,
@@ -558,6 +593,7 @@ pub fn run() {
             commands::misc::settings_save,
             tray_set_language,
             window_ready,
+            webview_idle::webview_set_idle_busy,
             tray_available,
             commands::compare::compare_open,
             commands::compare::compare_detail,
@@ -642,8 +678,8 @@ pub fn run() {
             .visible(false)
             .background_color(startup_background(app.handle()))
             // 桌面软件的宿主收紧（各平台都生效的那一部分）：不弹自动填充、不接管缩放热键与捏合缩放
-            //（字号走应用内的缩放）、不加载浏览器扩展。这里不调用 additional_browser_args：
-            // 它会整体替换 WebView2 的启动参数，隔离门禁构建靠替换这一处注入远程调试端口。
+            //（字号走应用内的缩放）、不加载浏览器扩展。
+            .additional_browser_args(WEBVIEW2_BASE_BROWSER_ARGS)
             .general_autofill_enabled(false)
             .zoom_hotkeys_enabled(false)
             .browser_extensions_enabled(false)
@@ -676,12 +712,40 @@ pub fn run() {
                     std::thread::sleep(std::time::Duration::from_millis(
                         STARTUP_REVEAL_FALLBACK_MS,
                     ));
-                    if let Some(w) = handle.get_webview_window("main")
-                        && !w.is_visible().unwrap_or(true)
-                    {
-                        let _ = w.show();
-                    }
+                    let app = handle.clone();
+                    let _ = handle.run_on_main_thread(move || {
+                        if !app
+                            .state::<StartupShown>()
+                            .0
+                            .load(std::sync::atomic::Ordering::Relaxed)
+                            && let Some(w) = app.get_webview_window("main")
+                            && matches!(w.is_visible(), Ok(false))
+                        {
+                            show_window(&w);
+                        }
+                    });
                 });
+            }
+            // 命令行打开：ZiEdit <file...>，支持 `path:line[:col]` 尾缀（前端解析行号）。
+            // 相对路径以当前进程 cwd 为基准绝对化；不存在 / 受拒设备路径的参数进 missing（前端提示）。
+            // 不能在 setup 内即 emit——webview 页面 JS 未执行、前端监听
+            // 未注册，Tauri 事件对未注册监听直接丢弃，冷启动文件静默丢失（真机实测；
+            // 单实例二次转发路径因前端已就绪而正常）。故采用**拉取式握手**：暂存 pending，前端
+            // onCliOpen 注册完成后 invoke cli_take_pending 拉取（首次拉取即标记就绪）；单实例转发在就绪前同样入队。
+            let (args, unparsable) = split_cli_args(std::env::args_os().skip(1));
+            let mut cli = resolve_cli_args(args, &cli_base_cwd(None));
+            cli.missing.extend(unparsable);
+            log::debug!(
+                "[ZiEdit] cli cold-start open={} missing={}",
+                cli.open.len(),
+                cli.missing.len()
+            );
+            app.state::<cli_preload::CliPreloadCache>()
+                .start(cli.open.clone());
+            if !cli.open.is_empty() || !cli.missing.is_empty() {
+                *app.state::<std::sync::Mutex<CliPending>>()
+                    .lock()
+                    .map_err(|e| e.to_string())? = CliPending::from(cli);
             }
             wb.build()?;
             // 防御性修复（本机 100% 缩放下原生 HWND 与 DOM 布局均随最大化
@@ -697,6 +761,14 @@ pub fn run() {
                     // 主窗销毁即释放目录监听（退出流程未必会再走到 RunEvent::Exit）
                     if let tauri::WindowEvent::Destroyed = e {
                         dir_watch::stop_all();
+                    }
+                    #[cfg(windows)]
+                    if matches!(
+                        e,
+                        tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)
+                    ) {
+                        // 隐藏控制器时也可能收到焦点变化，只有显式显示请求才可提前唤醒。
+                        webview_idle::update(&w2, webview_idle::Event::WindowChanged);
                     }
                     // 上面的尺寸纠正只针对 WebView2：Linux / macOS 的 webview 由各自的容器自然布局，
                     // 手动钉边界会与容器的布局时序互相覆盖。
@@ -750,25 +822,6 @@ pub fn run() {
             };
             if tray_ready && let Some(state) = app.try_state::<TrayState>() {
                 state.0.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-            // 命令行打开：ZiEdit <file...>，支持 `path:line[:col]` 尾缀（前端解析行号）。
-            // 相对路径以当前进程 cwd 为基准绝对化；不存在 / 受拒设备路径的参数进 missing（前端提示）。
-            // 不能在 setup 内即 emit——webview 页面 JS 未执行、前端监听
-            // 未注册，Tauri 事件对未注册监听直接丢弃，冷启动文件静默丢失（真机实测；
-            // 单实例二次转发路径因前端已就绪而正常）。故采用**拉取式握手**：暂存 pending，前端
-            // onCliOpen 注册完成后 invoke cli_take_pending 拉取（首次拉取即标记就绪）；单实例转发在就绪前同样入队。
-            let (args, unparsable) = split_cli_args(std::env::args_os().skip(1));
-            let mut cli = resolve_cli_args(args, &cli_base_cwd(None));
-            cli.missing.extend(unparsable);
-            log::debug!(
-                "[ZiEdit] cli cold-start open={} missing={}",
-                cli.open.len(),
-                cli.missing.len()
-            );
-            if !cli.open.is_empty() || !cli.missing.is_empty() {
-                *app.state::<std::sync::Mutex<CliPending>>()
-                    .lock()
-                    .map_err(|e| e.to_string())? = CliPending::from(cli);
             }
             Ok(())
         })

@@ -11,7 +11,7 @@ function editor(doc = 'alpha bravo charlie\nsecond line\nthird line\nfourth line
   views.push(v);
   return v;
 }
-afterEach(() => { views.splice(0).forEach(v => v.destroy()); document.body.replaceChildren(); });
+afterEach(() => { views.splice(0).forEach(v => { v.destroy(); }); document.body.replaceChildren(); });
 
 describe('自由选字与列选区键盘交互', () => {
   it.each([false, true])('列模式/Alt 拖选同一行保留所选文字（columnMode=%s）', columnMode => {

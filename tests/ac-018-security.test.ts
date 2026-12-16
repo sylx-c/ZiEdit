@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // US4 T040/T041/T044：原文 HTML 白名单、raw 保真、XSS 零执行与远程图片 CSP/开关。
+import { required } from './required';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { EditorState } from 'prosemirror-state';
@@ -12,7 +13,7 @@ import { safeHtmlColorStyle } from '../src/markdown-view/pm/html-policy';
 import { sanitizePastedHtml } from '../src/markdown-view/pm/clipboard';
 
 const views: EditorView[] = [];
-afterEach(() => { views.splice(0).forEach(view => view.destroy()); document.body.replaceChildren(); });
+afterEach(() => { views.splice(0).forEach(view => { view.destroy(); }); document.body.replaceChildren(); });
 function mount(source: string) {
   const host = document.createElement('div'); document.body.append(host);
   const view = new EditorView(host, { state: EditorState.create({ doc: parseMarkdown(source), schema: markdownSchema }) });
@@ -84,7 +85,7 @@ describe('remote image exception', () => {
       editable: () => true,
     });
     views.push(view);
-    const image = () => view.dom.querySelector<HTMLImageElement>('.md-image')!;
+    const image = () => required(view.dom.querySelector<HTMLImageElement>('.md-image'));
     expect(image().getAttribute('src')).toBe('https://example.test/a.png');
     expect(image().referrerPolicy).toBe('no-referrer');
     allowed = false; view.updateState(view.state);

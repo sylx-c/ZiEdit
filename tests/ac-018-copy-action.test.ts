@@ -24,7 +24,9 @@ function setup(currentMarkdown: { path: string; copySelectionText: () => string 
     activeTab: () => tab, currentView: null, currentMarkdown, settings: { readOnlyMode: false }, activity: { current: null },
     tabLock: new Set<string>(), modeLock: new Map(), fileSizes: new Map(), modeOf: () => 'md', withEdit: vi.fn(),
   };
-  const ctx = new Proxy(given, { get: (target, key) => (key in target ? target[key as string] : anything()) }) as unknown as ActionRegistryCtx;
+  const ctx = new Proxy({
+    ...given, state: given, chrome: given, docs: { store: { sizes: given.fileSizes } },
+  } as Record<string, unknown>, { get: (target, key) => (key in target ? target[key as string] : anything()) }) as unknown as ActionRegistryCtx;
   return createActionRegistry(ctx).reg;
 }
 

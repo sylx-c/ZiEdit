@@ -58,7 +58,7 @@ export function safeClipboardUrl(raw: string | null | undefined, kind: 'link' | 
   if (!raw) return null;
   const url = raw.trim();
   if (!url) return null;
-  if (/^(?:javascript|vbscript|livescript|mocha|data:text\/|file:|blob:|about:|chrome:|resource:|ms-|shell:)/i.test(url.replace(/[\s\u0000-\u001f]/g, ''))) return null;
+  if (/^(?:javascript|vbscript|livescript|mocha|data:text\/|file:|blob:|about:|chrome:|resource:|ms-|shell:)/i.test(url.replace(/\s/g, '').split('').filter(ch => ch.charCodeAt(0) >= 32).join(''))) return null;
   if (/^data:/i.test(url)) {
     return kind === 'image' && /^data:image\/(?:png|jpe?g|gif|webp|bmp);base64,[a-z0-9+/=\s]+$/i.test(url) ? url : null;
   }
@@ -305,7 +305,7 @@ function wrapMarks(html: string, marks: readonly ProseMirrorNode['marks'][number
     if (open) pairs.push([open, MARK_CLOSE[mark.type.name] ?? '']);
   }
   let out = html;
-  for (let i = pairs.length - 1; i >= 0; i--) out = pairs[i]![0] + out + pairs[i]![1];
+  for (let i = pairs.length - 1; i >= 0; i--) out = pairs[i][0] + out + pairs[i][1];
   return out;
 }
 
@@ -322,7 +322,7 @@ export function serializeFragmentToSafeHtml(fragment: Fragment, _schema: Schema)
       return;
     }
     const attrs = node.attrs as Record<string, unknown>;
-    const children = (): void => node.forEach(child => render(child));
+    const children = (): void => node.forEach(child => { render(child); });
     const block = (tag: string, attributes = '', inner?: [string, string]): void => {
       out.push(`<${tag}${attributes}>`);
       if (inner) out.push(`<${inner[0]}${inner[1]}>`);
@@ -382,7 +382,7 @@ export function serializeFragmentToSafeHtml(fragment: Fragment, _schema: Schema)
         else block('div');
     }
   };
-  fragment.forEach(node => render(node));
+  fragment.forEach(node => { render(node); });
   return out.join('');
 }
 

@@ -166,7 +166,7 @@ try {
   // 现判据：三批中 p95 最小的一批 p95 < 6ms 且 max < 12ms，且全程没有 ≥50ms 的长任务。
   check('writer 热态（三批取 p95 最小的一批）p95 < 6ms 且 max < 12ms、无 ≥50ms 长任务（100×1024 字节混合语料；预算经所有者授权由 max<5ms 放宽）', best.p95 < 6 && best.max < 12 && out.metrics.writer.longTasks === 0, { best, batches: batchStats });
   // parse(serialize(doc)) 语义等价：把输出另开为标签，用应用自己的解析器比对文档结构
-  const before = await cdp.evaluate(`(() => { window.__capKernel = ${SURFACE}.kernel; return 1; })()`);
+  await cdp.evaluate(`(() => { window.__capKernel = ${SURFACE}.kernel; return 1; })()`);
   await open(roundTripFile);
   await ensureMode(cdp, '渲染预览', 'md');
   await waitFor(cdp, `!!(${SURFACE})?.kernel?.view && ${SURFACE}.kernel !== window.__capKernel`, 180000);
@@ -215,7 +215,7 @@ try {
   await cdp.evaluate(`(() => { window.__cap.typingStart = performance.now(); return 1; })()`);
   const keystrokes = [];
   for (let i = 0; i < 20; i++) {
-    const sendAt = await cdp.evaluate(`(() => { window.__cap.sendAt = performance.now(); return window.__cap.sendAt; })()`);
+    await cdp.evaluate(`(() => { window.__cap.sendAt = performance.now(); return window.__cap.sendAt; })()`);
     await cdp.send('Input.insertText', { text: String(i % 10) });
     await waitFor(cdp, `${SURFACE}.kernel.revs.length >= ${i + 1}`, 10000);
     keystrokes.push(await cdp.evaluate(`(() => { const r = ${SURFACE}.kernel.revs[${i}]; return r - window.__cap.sendAt; })()`));

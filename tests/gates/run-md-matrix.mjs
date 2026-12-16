@@ -40,7 +40,7 @@ const runPerf = mode === 'perf' || mode === 'all';
 const runFunctional = mode === 'functional' || mode === 'all';
 
 // 主机保护：矩阵全程独占本机串行锁（子门禁经环境变量直接放行），每个子门禁受墙钟上限约束。
-const releaseLock = await acquireGateLock('markdown matrix');
+await acquireGateLock('markdown matrix');
 process.env.ZIEDIT_GATE_LOCK_HELD = '1';
 const WALL_CLOCK_MS = Number(process.env.ZIEDIT_GATE_TIMEOUT_MS ?? 20 * 60000);
 /** 子门禁之间的回收间隔：让前一个应用的 WebView2 子进程树退出、GPU 缓存回收，下一个子门禁在干净环境里起跑（依据见 run() 末尾的实测）。 */
@@ -87,7 +87,7 @@ const currentExeSha256 = crypto.createHash('sha256').update(fs.readFileSync(EXE)
 
 fs.mkdirSync(output, { recursive: true });
 const matrixFile = path.join(output, 'matrix.json');
-let priorResultsByKey = new Map();
+const priorResultsByKey = new Map();
 let priorResults = [];
 let priorWebviewEnv = null;
 if (resume && fs.existsSync(matrixFile)) {

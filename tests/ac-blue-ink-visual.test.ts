@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs';
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { afterEach, describe, expect, it } from 'vitest';
-import { ActionRegistry, applyTheme, normalizeTheme, openPalette, openThemeDialog } from '../src/shell/chrome';
+import { ActionRegistry, applyTheme, normalizeTheme } from '../src/shell/chrome';
+import { openPalette, openThemeDialog } from '../src/shell/palette-theme';
 
-const css = readFileSync('src/styles.css', 'utf8');
+const css = readGlobalStyles();
 const rule = (selector: string): string => css.match(new RegExp('(?:^|\\n)' + selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]+)\\}'))?.[1] ?? '';
 
 describe('工作台美术细节 · 保留原布局与六主题', () => {
@@ -52,7 +54,7 @@ describe('工作台美术细节 · 保留原布局与六主题', () => {
   it('六主题卡为 radio 组，方向键同步选中、焦点和主题回调', () => {
     let picked = '';
     openThemeDialog('paper', key => { picked = key; });
-    const grid = document.querySelector('.theme-grid')!;
+    const grid = required(document.querySelector('.theme-grid'));
     const cards = [...document.querySelectorAll<HTMLElement>('.theme-card')];
     expect(grid.getAttribute('role')).toBe('radiogroup');
     expect(rule('.theme-dialog.ov-box')).toContain('width:640px');
@@ -104,9 +106,9 @@ describe('工作台美术细节 · 保留原布局与六主题', () => {
     const reg = new ActionRegistry();
     reg.add({ id: 'view.theme', label: 'theme.title', group: 'view', run: () => undefined });
     openPalette(reg);
-    const input = document.querySelector<HTMLInputElement>('.cmd-input')!;
-    const list = document.querySelector('.cmd-list')!;
-    const option = document.querySelector('.cmd-item')!;
+    const input = required(document.querySelector<HTMLInputElement>('.cmd-input'));
+    const list = required(document.querySelector('.cmd-list'));
+    const option = required(document.querySelector('.cmd-item'));
     expect(document.querySelector('.cmd-palette')?.getAttribute('role')).toBe('dialog');
     expect(input.getAttribute('role')).toBe('combobox');
     expect(input.getAttribute('aria-controls')).toBe(list.id);

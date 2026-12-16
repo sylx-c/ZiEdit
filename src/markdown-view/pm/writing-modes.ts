@@ -82,12 +82,12 @@ function caretRect(view: EditorView): DOMRect | null {
     return view.dom.contains(active) ? active.getBoundingClientRect() : null;
   }
   const selection = document.getSelection();
-  if (!selection || !selection.rangeCount || !view.dom.contains(selection.focusNode)) return null;
+  if (!selection?.rangeCount || !view.dom.contains(selection.focusNode)) return null;
   const range = selection.getRangeAt(0).cloneRange();
   range.setEnd(selection.focusNode ?? range.endContainer, selection.focusOffset);
   range.collapse(false);
   const rects = range.getClientRects();
-  const rect = rects.length ? rects[rects.length - 1]! : range.getBoundingClientRect();
+  const rect = rects.length ? rects[rects.length - 1] : range.getBoundingClientRect();
   return rect && (rect.height || rect.width) ? rect : null;
 }
 
@@ -131,6 +131,23 @@ export function writingModesPlugin(): Plugin {
       let frame = 0;
       let resizeObserver: ResizeObserver | undefined;
       let observed: HTMLElement | null = null;
+      const readPaddingTop = (dom: HTMLElement): number => parseFloat(getComputedStyle(dom).paddingTop) || 0;
+      // 初挂时阅读面样式还未就位。仅切换留白或观察打字机视口变化时量取，避免整篇提前排版。
+      let lastPaddingTop: number | undefined;
+      const compensateOrigin = (current: EditorView): void => {
+        const nextPaddingTop = readPaddingTop(current.dom);
+        const delta = nextPaddingTop - (lastPaddingTop ?? nextPaddingTop);
+        lastPaddingTop = nextPaddingTop;
+        // 留白改变了内容坐标原点：优先交由激活中的窗口控制器同步，无窗口或未激活窗口时直接按差值平移滚动位置
+        const handled = windowHostOf(current)?.refreshOrigin?.() === true;
+        if (!handled && delta !== 0) {
+          const scroller = scrollerOf(current);
+          if (scroller) {
+            const limit = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+            scroller.scrollTop = Math.min(limit, Math.max(0, scroller.scrollTop + delta));
+          }
+        }
+      };
       view.dom.addEventListener('pointerdown', event => { if (event.button === 0) pointerActive = true; }, { signal });
       document.addEventListener('pointerup', () => { pointerActive = false; }, { capture: true, signal });
       document.addEventListener('pointercancel', () => { pointerActive = false; }, { capture: true, signal });
@@ -140,25 +157,33 @@ export function writingModesPlugin(): Plugin {
         if (observed) resizeObserver?.unobserve(observed);
         observed = null;
       };
+      const ensureObserving = (current: EditorView): void => {
+        if (observed) return;
+        const scroller = scrollerOf(current);
+        if (scroller && typeof ResizeObserver !== 'undefined') {
+          lastPaddingTop ??= readPaddingTop(current.dom);
+          resizeObserver ??= new ResizeObserver(() => { if (observed) compensateOrigin(current); });
+          resizeObserver.observe(scroller);
+          observed = scroller;
+        }
+      };
       const syncClasses = (current: EditorView): void => {
         // 两种状态只对可编辑形态生效
         const focus = focusModeEnabled(current.state) && current.editable;
         const typewriter = typewriterModeEnabled(current.state) && current.editable;
         current.dom.classList.toggle(FOCUS_MODE_CLASS, focus);
         const had = current.dom.classList.contains(TYPEWRITER_MODE_CLASS);
-        if (typewriter === had) return;
+        if (typewriter === had) {
+          if (typewriter) ensureObserving(current);
+          return;
+        }
+        lastPaddingTop = readPaddingTop(current.dom);
         current.dom.classList.toggle(TYPEWRITER_MODE_CLASS, typewriter);
-        // 留白改变了内容坐标的原点：窗口控制器据此平移滚动位置并重摆占位，眼前的块不动
-        windowHostOf(current)?.refreshOrigin?.();
+        compensateOrigin(current);
         if (typewriter) {
-          const scroller = scrollerOf(current);
-          if (scroller && typeof ResizeObserver !== 'undefined') {
-            // 留白按视口高度计：窗口尺寸一变原点就变，交给窗口控制器同步
-            resizeObserver ??= new ResizeObserver(() => windowHostOf(current)?.refreshOrigin?.());
-            resizeObserver.observe(scroller);
-            observed = scroller;
-          }
-          schedule();
+          ensureObserving(current);
+          // 仅编辑器已持焦点时才居中光标行，避免刚切入即时渲染时触发无焦点跳转
+          if (current.dom.contains(document.activeElement)) schedule();
         } else stopObserving();
       };
       const schedule = (): void => {

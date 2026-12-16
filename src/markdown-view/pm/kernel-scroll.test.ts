@@ -9,7 +9,7 @@ const schema = new Schema({
   nodes: { doc: { content: 'paragraph+' }, paragraph: { content: 'text*', toDOM: () => ['p', 0] }, text: {} },
 });
 const kernels: MarkdownKernel[] = [];
-afterEach(() => { kernels.splice(0).forEach(kernel => kernel.destroy()); document.body.replaceChildren(); vi.restoreAllMocks(); });
+afterEach(() => { kernels.splice(0).forEach(kernel => { kernel.destroy(); }); document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 function fixture() {
   const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('first')]), schema.node('paragraph', null, [schema.text('second')])]);

@@ -50,14 +50,16 @@ export function findAllIn(line: string, needle: string, opts: FindOptions, limit
     pos += ch.length;
   }
   const ned = opts.caseSensitive ? needle : needle.toLowerCase();
-  for (let i = 0; out.length < limit && (i = hay.indexOf(ned, i)) >= 0;) {
+  for (let i = 0; out.length < limit;) {
+      i = hay.indexOf(ned, i);
+      if (i < 0) break;
     const end = i + ned.length;
     if (!opts.wholeWord || (!wordBefore(hay, i) && !wordAt(hay, end))) {
-      const from = starts[i]!, to = ends[end - 1]!;
+      const from = starts[i], to = ends[end - 1];
       // 全字字面量的边界在折叠串上判定（与 Rust 一致）。
       out.push({ from, to, col: bounded ? 0 : colOf(from) });
     }
-    i += opts.wholeWord ? (hay.codePointAt(i)! > 0xffff ? 2 : 1) : ned.length;
+    i += opts.wholeWord ? ((hay.codePointAt(i) ?? 0) > 0xffff ? 2 : 1) : ned.length;
   }
   return out;
 }

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ZiEdit help component verification</title><link rel="stylesheet" href="/src/styles.css"></head>
-<body><div id="menubar" class="menubar"></div><div style="padding:24px;display:flex;gap:12px"><button id="shortcuts">快捷键参考</button><button id="guide">使用说明</button></div>
+<body><div id="menubar" class="menubar"></div><div style="padding:24px;display:flex;gap:12px"><button type="button" id="shortcuts">快捷键参考</button><button type="button" id="guide">使用说明</button></div>
 <script type="module">
 import { ActionRegistry, buildMenubar, applyTheme } from '/src/shell/chrome.ts';
 import { openShortcuts, openUserGuide } from '/src/shell/help.ts';

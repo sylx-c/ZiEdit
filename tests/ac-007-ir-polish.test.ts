@@ -5,12 +5,14 @@
 //   代码语言表（CM 语言包 + 随包 highlight.js Worker）；
 //   弹层定位单一实现（顶部锚点向下弹——修「标题 ▾ 只显示 H3/H4」）；
 //   新建文件格式下拉（dlgPromptWithFormat 返回 {name, format}——修「选 markdown 不进 markdown」）。
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { describe, expect, it } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CODE_LANGUAGES } from '../src/markdown-view/pm/nodeviews/code';
 import { placePopup, placeSubmenu } from '../src/common/popup';
-import { dlgPromptWithFormat } from '../src/shell/chrome';
+import { dlgPromptWithFormat } from '../src/shell/dialogs-forms';
 import { dict } from '../src/common/i18n';
 import { shellSection, shellSource } from './shell-sources';
 
@@ -23,18 +25,18 @@ function mockOffset(el: HTMLElement, top: number, height: number): void {
 describe('007 AC：形态正名（规则 1 v2.0；统一 PM 面）', () => {
   it('统一 PM 面 H5/H6 字号递减，保留明确字重和 H6 弱化色；旧 IR / 静态预览 / 分屏的样式规则已随管线退役', () => {
     const css = readFileSync(resolve(__dirname, '../src/markdown-view/pm/styles.css'), 'utf8');
-    const size = (level: number): number => parseFloat(new RegExp(`\\.md-prose h${level}\\{font-size:([\\d.]+)em`).exec(css)![1]!);
+    const size = (level: number): number => parseFloat(required(required(new RegExp(`\\.md-prose h${level}\\{font-size:([\\d.]+)em`).exec(css))[1]));
     expect(size(5)).toBeGreaterThan(size(6));
     expect(css).toMatch(/\.md-prose h6\{font-size:[\d.]+em;color:var\(--muted\)\}/);
     expect(css).toMatch(/\.md-prose :is\(h1,h2,h3,h4,h5,h6\)\{font-weight:600/);
-    const shell = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    const shell = readGlobalStyles();
     for (const gone of ['.md-ir', '.md-preview', '.md-col', '.md-split', '.mdir-']) expect(shell).not.toContain(gone);
     // hljs 着色类改挂统一 PM 面与源码编辑面（旧规则只认 .md-ir / .md-preview）
     expect(shell).toContain(':is(.md-prose,.cm-content) .hljs-keyword');
   });
   it('格式钮按 Markdown/只读状态判决，不依赖异步挂载视图实例', () => {
     // 动作定义随 006 T070 归 action-registry；「canFormatMarkdown → formatMarkdown」的模块内顺序保持。
-    const actions = shellSource('action-registry');
+    const actions = shellSource('actions/toolbar-actions');
     const predicate = shellSection(actions, 'const canFormatMarkdown =', 'const formatMarkdown =');
     // 010：判决读活动描述——Markdown 面在场、编辑提供者允许改写、中段列出格式组三者同时成立；
     // 不再直接认视图实例（渲染预览由提供者声明只读，挂载中由中段缺省为不可用）
@@ -49,7 +51,7 @@ describe('007 AC：形态正名（规则 1 v2.0；统一 PM 面）', () => {
       const d = dict(lang);
       for (const [key, value] of Object.entries(d)) {
         expect(/split/i.test(key), key).toBe(false);
-        expect(/分屏|split preview/i.test(value!), key).toBe(false);
+        expect(/分屏|split preview/i.test(value), key).toBe(false);
       }
       expect(d['act.mdSource']).toBeTruthy();
       expect(d['act.mdPreview']).toBeTruthy();
@@ -79,15 +81,17 @@ describe('007 AC：渲染单源与语言表（规则 16/2 v2.0；统一 PM 面�
     const specs: string[] = [];
     for (const name of readdirSync(dir)) {
       if (!name.endsWith('.ts') || name.endsWith('.test.ts')) continue;
-      for (const [, spec] of readFileSync(resolve(dir, name), 'utf8').matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g)) specs.push(spec!);
+      for (const [, spec] of readFileSync(resolve(dir, name), 'utf8').matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g)) specs.push(spec);
     }
     for (const name of readdirSync(resolve(dir, 'nodeviews'))) {
       if (!name.endsWith('.ts') || name.endsWith('.test.ts')) continue;
-      for (const [, spec] of readFileSync(resolve(dir, 'nodeviews', name), 'utf8').matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g)) specs.push(spec!);
+      for (const [, spec] of readFileSync(resolve(dir, 'nodeviews', name), 'utf8').matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g)) specs.push(spec);
     }
     expect(specs.length).toBeGreaterThan(0);
     for (const spec of specs) expect(spec).toMatch(/^(?:\.\.?\/|@codemirror\/lang-|prosemirror-)/);
-    expect(shellSource('view-router')).toContain("await import('../markdown-view/pm/view')");
+    const router = shellSource('adapters/text-markdown-adapters');
+    expect(router).toContain("const pmViewPromise = import('../../markdown-view/pm/view')");
+    expect(router).toContain("await Promise.all([pmViewPromise, encodingPromise, sourceTextPromise])");
   });
 });
 
@@ -154,7 +158,7 @@ describe('001 AC：新建文件格式下拉（规则 28 v2.1）', () => {
       { id: 'md', label: 'Markdown' },
     ], 'md');
     await new Promise(r => setTimeout(r, 20));
-    const input = document.querySelector('.ov-mask .dlg-input:not(select)') as HTMLInputElement;
+    const input = required(document.querySelector('.ov-mask .dlg-input:not(select)')) as HTMLInputElement;
     const sel = document.querySelector('.ov-mask select') as HTMLSelectElement;
     input.value = '笔记';
     sel.value = 'md';
@@ -164,7 +168,7 @@ describe('001 AC：新建文件格式下拉（规则 28 v2.1）', () => {
     expect(r).toEqual({ name: '笔记', format: 'md' });
     // 取消路径（调用方用 .then 链接返回值：取消必须落成 null，不能悬着）
     for (const cancel of [() => (document.querySelector('.ov-mask .dlg-btn:not(.primary)') as HTMLButtonElement).click(),
-      () => document.querySelector('.ov-mask .dlg-input:not(select)')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))]) {
+      () => required(document.querySelector('.ov-mask .dlg-input:not(select)')).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))]) {
       const again = dlgPromptWithFormat('新建文件', [{ id: 'md', label: 'Markdown' }], 'md');
       await new Promise(r => setTimeout(r, 20));
       cancel();

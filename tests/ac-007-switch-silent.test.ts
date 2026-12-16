@@ -7,10 +7,10 @@ import { ViewActivity } from '../src/shell/view-lifecycle';
 import { WYSIWYG_LIMIT } from '../src/common/mode';
 import { shellSection, shellSource, shellSources, withOptionalCtx } from './shell-sources';
 
-const app = shellSource('app');
+const app = shellSource('workbench-state');
 const fileOps = shellSource('file-ops');
 const menus = shellSource('shell-menus');
-const actions = shellSource('action-registry');
+const actions = shellSource('actions/view-appearance-actions');
 const section = shellSection;
 
 describe('AC-007 切换免打扰', () => {
@@ -34,29 +34,29 @@ describe('AC-007 切换免打扰', () => {
       expect(src).not.toMatch(/store\.(open|activate|setRoute)\s*=/);
     }
     expect(section(fileOps, 'openPath: async function openPath(', 'openFileIntoTab: async function openFileIntoTab('))
-      .toMatch(withOptionalCtx('await openFileIntoTab(path, line, opts)'));
-    expect(section(app, 'function newDraft(', 'const draftContent')).toContain('store.open(');
+      .toMatch(withOptionalCtx('await ctx.docs.openFileIntoTab(path, line, opts)'));
+    expect(section(shellSource('document-session-service'), 'function newDraft(', 'function captureDrafts(')).toContain('store.open(');
     expect(section(app, 'function setMode(', 'const activeTab')).not.toMatch(/confirm|discard|save\(/);
   });
 
   it('切走先保留 EditorBuffer 与脏标并写快照，关闭仍查 dirtyPaths', () => {
     // 换挂决策（maybeRenderView）随 006 T068 归 view-router：「先保留缓冲与脏标 → 写快照 → 销毁旧视图」的模块内顺序保持
-    const mount = section(shellSource('view-router'), 'function maybeRenderView(', 'function restoreSwitchAnchor(');
-    expect(mount).toMatch(withOptionalCtx('editorBuffers.set(path, { state: snapshotEditorBufferState(currentView.view.state), dirty, scrollTop, anchor,'));
-    expect(mount.indexOf('editorBuffers.set(')).toBeLessThan(mount.indexOf('destroyView()'));
-    expect(mount).toMatch(withOptionalCtx('if (dirty) writeSnapshot('));
+    const mount = section(shellSource('view-parking'), 'function maybeRenderView(', 'function restoreSwitchAnchor(');
+    expect(mount).toMatch(withOptionalCtx('ctx.docs.store.buffers.set(path, { state: snapshotEditorBufferState(ctx.state.currentView.view.state), dirty, scrollTop, anchor,'));
+    expect(mount.indexOf('ctx.docs.store.buffers.set(')).toBeLessThan(mount.indexOf('destroyView()'));
+    expect(mount).toMatch(withOptionalCtx('if (dirty) ctx.docs.writeSnapshot('));
     const close = section(fileOps, 'closeTabGuarded: async function closeTabGuarded(', 'saveTextAs: async function saveTextAs(');
-    expect(close).toContain('dirtyPaths.get(t0.path) === true');
+    expect(close).toContain('ctx.docs.store.dirty.get(t0.path) === true');
     expect(close).toContain("mk($t('common.cancel')");
     // 「保存并关闭」与自动保存关闭都必须等 saveDirtyTab 的结果，只有 ok 才真正关闭
-    expect(close).toMatch(/await ctx\.saveDirtyTab\(t0\.path\)/);
+    expect(close).toMatch(/await ctx\.docs\.saveDirtyTab\(t0\.path\)/);
     expect(close).toMatch(/closeActionFor\(true, true, ok\) === 'close' \? discardAndClose\(\) : false/);
-    expect(close).toMatch(/const ok = await ctx\.saveDirtyTab\(t0\.path\);\s+return ok \? discardAndClose\(\) : false;/);
+    expect(close).toMatch(/const ok = await ctx\.docs\.saveDirtyTab\(t0\.path\);\s+return ok \? discardAndClose\(\) : false;/);
     // 退出流的脏标签清单随 006 T068 归 lifecycle-guard
-    expect(shellSource('lifecycle-guard')).toMatch(/const dirtyTabList = \(\)(?:: [\w[\]]+)? => (?:ctx\.)?store\.tabs\.filter\(\(t(?:: [\w]+)?\) => (?:ctx\.)?dirtyPaths\.get\(t\.path\) === true\)/);
-    expect(shellSource('lifecycle-guard')).toMatch(withOptionalCtx('await saveDirtyTab(tab.path)'));
+    expect(shellSource('lifecycle-guard')).toMatch(/const dirtyTabList = \(\)(?:: [\w[\]]+)? => ctx\.state\.store\.tabs\.filter\(\(t(?:: [\w]+)?\) => ctx\.docs\.store\.dirty\.get\(t\.path\) === true\)/);
+    expect(shellSource('lifecycle-guard')).toMatch(withOptionalCtx('await ctx.docs.saveDirtyTab(tab.path)'));
     expect(section(fileOps, 'saveDirtyTab: async function saveDirtyTab(', 'promptRename: function promptRename('))
-      .toMatch(/if \(ctx\.editorBuffers\.has\(path\)\)\s+return ctx\.saveBufferedTab\(path\);/);
+      .toMatch(/if \(ctx\.docs\.store\.buffers\.has\(path\)\)\s+return ctx\.docs\.saveBufferedTab\(path\);/);
     expect(section(fileOps, 'saveBufferedTab: async function saveBufferedTab(', 'saveDirtyTab: async function saveDirtyTab(')).toContain('serializeBufferedSave(');
   });
 
@@ -68,16 +68,22 @@ describe('AC-007 切换免打扰', () => {
     // IR 挂载守卫、disabled 原因键三处 ?? 0 口径不一）。超限由挂载守卫（textOpen 复核 +
     // WYSIWYG_LIMIT）权威拦截；真实文件默认形态恒为渲染预览（preview 阶梯），IR 从不是默认，
     // 故乐观放行只影响手动切换、不改默认。未知体量乐观口径的纯函数回归锁在 mode.test.ts。
-    expect(section(app, 'const wysiwygEligible', 'const modeOf')).toContain('menuWysiwygEligible(tab.language, fileSizes.get(tab.path))');
+    expect(section(app, 'const wysiwygEligible', 'const modeOf')).toContain('menuWysiwygEligible(tab.language, workbench.docs.store.sizes.get(tab.path))');
     // 010：菜单改经动作注册表取可用性，4 MiB 闸由动作 view.mdWysiwyg 自己持有（下一行断言）
     expect(section(menus, 'function mdModeMenuItems(', 'lineBatchMenuItems: function')).toContain('ctx.reg.availability(action)');
-    expect(actions).toMatch(withOptionalCtx('enabled: () => isMdActive() && wysiwygEligible(activeTab()!)'));
+    expect(actions).toMatch(withOptionalCtx('enabled: () => isMdActive() && canRenderMarkdown()'));
+    expect(actions).toMatch(/const canRenderMarkdown = \(\) => \{\s*const tab = ctx\.state\.activeTab\(\);\s*return !!tab && ctx\.state\.wysiwygEligible\(tab\);/);
   });
 
-  it('打开与恢复真实 Markdown 均等待非递归目录授权后渲染', () => {
-    expect(section(fileOps, 'openFileIntoTab: async function openFileIntoTab(', 'closeTabGuarded: async function closeTabGuarded(')).toContain('await zassetAllow(dirOf(info.path))');
-    expect(section(app, 'function ensureFileMeta(', '// ---- 草稿标签')).toContain('await zassetAllow(dirOf(info.path))');
-    expect(section(app, 'function ensureFileMeta(', '// ---- 草稿标签')).toContain('if (activeTab()?.path === path) render()');
+  it('打开时并行申请目录授权，本地图片取得授权后才生成地址，恢复路径仍等待授权', () => {
+    const open = section(fileOps, 'openFileIntoTab: async function openFileIntoTab(', 'closeTabGuarded: async function closeTabGuarded(');
+    const grant = open.indexOf('void zassetAllow(dirOf(info.path))');
+    expect(grant).toBeGreaterThan(-1);
+    expect(grant).toBeLessThan(open.indexOf('textOpen(info.path)'));
+    expect(grant).toBeLessThan(open.indexOf('ctx.state.store.open('));
+    expect(shellSource('image-ingest')).toContain('zassetAllow(path).then(() => zassetUrl(path))');
+    expect(section(shellSource('document-session-service'), 'function ensureFileMeta(', '// ---- 草稿标签')).toContain('await zassetAllow(dirOf(info.path))');
+    expect(section(shellSource('document-session-service'), 'function ensureFileMeta(', '// ---- 草稿标签')).toContain('if (workbench.state.activeTab()?.path === path) workbench.chrome.render()');
   });
 });
 // 脏的 CSV 表格视图离开时暂存、切回时恢复：未保存的单元格修改只存在于视图实例里，销毁即丢（2026-11-24 审查发现）。
@@ -105,26 +111,26 @@ it('脏 CSV 表格经活动登记表暂存：park 不销毁、reactivate 换新�
   expect(calls).toEqual(['park', 'resume', 'release']);
   expect(activity.liveCount).toBe(0);
   // 壳层接线：暂存 / 恢复 / 关闭都走登记表，不再用移交标志决定销毁权
-  const router = shellSource('view-router');
+  const router = shellSource('view-parking');
   expect(router).not.toContain('csvParked');
-  expect(router).toContain('ctx.activity.park(entry);');
-  expect(router).toContain('ctx.activity.reactivate(p.activity, mountEpoch.value)');
-  expect(router).toContain('ctx.activity.release(p.activity);');
+  expect(router).toContain('ctx.state.activity.park(entry);');
+  expect(router).toContain('ctx.state.activity.reactivate(p.activity, mountEpoch.value)');
+  expect(router).toContain('ctx.state.activity.release(p.activity);');
 });
 
 // 006-r4 审查（壳层批次）的源码契约：都是只读审查里「无运行时失败路径」的可维护性项，用源码契约锁住不回漂。
 describe('006-r4 审查修复的壳层源码契约', () => {
   it('S01-3：withEdit 回参与 tabs 遍历参数不退化为 any（EditView 方法改名、TabState 属性拼错时类型检查要报得出来）', () => {
-    const src = shellSource('action-registry');
+    const src = shellSource('actions/file-edit-actions');
     expect(src).not.toMatch(/withEdit\(\(\w+: any\)/);
     expect(src).not.toMatch(/tabs\.(?:some|find|findIndex|filter|forEach)\(\(\w+: any\)/);
     // 对照：同一处写法确实还在（不是把调用删了换来的通过）
     expect(src).toMatch(/withEdit\(\(v\) => v\.cmUndo\(\)\)/);
-    expect(src).toMatch(/tabs\.some\(\(t\) => t\.path === path\)/);
+    expect(shellSource('external-change-controller')).toMatch(/tabs\.some\(\(t\) => t\.path === path\)/);
   });
 
   it('S02-2：maybeRenderView 不留只剩注释的空 if 块（条件式看着像漏了离开守卫）', () => {
-    expect(shellSource('view-router')).not.toMatch(/\{(?:\s|\/\*[\s\S]*?\*\/)*\}/);
+    expect(shellSource('view-parking')).not.toMatch(/\{(?:\s|\/\*[\s\S]*?\*\/)*\}/);
   });
 
   it('S02-7：标签键盘导航的目标下标不用嵌套三元', () => {

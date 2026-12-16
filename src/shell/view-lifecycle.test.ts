@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { ShellEditOptions } from '../../tests/shell-behavior-harness';
 import { ViewActivity, ViewHostRegistry, ViewParking } from './view-lifecycle';
 
 // ---- 真实路由集成用的替身：Word 富预览的挂载由用例决定何时完成 ----
@@ -171,8 +173,7 @@ describe('真实路由：迟到挂载与暂存恢复的所有权', () => {
   it('Word 标签挂载未完成时切走：迟到实例只释放一次，不提前接管壳层，也不波及新标签', async () => {
     await startWithRoutes();
     shell.cli(['C:\\doc.docx']);
-    await settle();
-    expect(rich.made).toHaveLength(1);
+    await vi.waitFor(() => expect(rich.made).toHaveLength(1));
     // 挂载尚未完成：未就绪的实例不是壳层的活动视图，Word 专属动作保持禁用
     expect(shell.actions.isEnabled('tbdocx.paper')).toBe(false);
     shell.cli(['C:\\note.txt']);
@@ -188,7 +189,7 @@ describe('真实路由：迟到挂载与暂存恢复的所有权', () => {
   it('Word 标签挂载完成后才成为活动视图：中段动作可用、左段不可用项说明只读，关闭释放一次', async () => {
     await startWithRoutes();
     shell.cli(['C:\\doc.docx']);
-    await settle();
+    await vi.waitFor(() => expect(rich.mounts).toHaveLength(1));
     rich.mounts[0]();
     await settle();
     expect(shell.actions.isEnabled('tbdocx.paper')).toBe(true);
@@ -202,8 +203,7 @@ describe('真实路由：迟到挂载与暂存恢复的所有权', () => {
   it('幻灯片标签挂载未完成时切走：不提前接管壳层，迟到实例只释放一次，也不波及新标签', async () => {
     await startWithRoutes();
     shell.cli(['C:\\deck.pptx']);
-    await settle();
-    expect(slides.made).toHaveLength(1);
+    await vi.waitFor(() => expect(slides.made).toHaveLength(1));
     expect(shell.actions.isEnabled('tbpptx.next')).toBe(false);
     shell.cli(['C:\\note.txt']);
     await settle();
@@ -219,9 +219,9 @@ describe('真实路由：迟到挂载与暂存恢复的所有权', () => {
     const doc = { length: 10 };
     const made: Array<{ filePath: string | null; destroy: ReturnType<typeof vi.fn> }> = [];
     shell.EditViewImpl = class {
-      filePath: string | null; opts: any; destroyed = false;
+      filePath: string | null; opts: ShellEditOptions; destroyed = false;
       view = { state: { doc }, scrollDOM: { scrollTop: 0 }, requestMeasure() {} };
-      constructor(_host: unknown, opts: any) { this.filePath = opts.path; this.opts = opts; made.push(this as unknown as (typeof made)[number]); }
+      constructor(_host: unknown, opts: ShellEditOptions) { this.filePath = opts.path; this.opts = opts; made.push(this); }
       destroy = vi.fn(() => { this.destroyed = true; });
       focus() {} setFontSize() {} setWrap() {} setReadOnly() {} setLanguage() {} goToLine() {}
       openFindBar() {} openReplace() {} captureScrollAnchor() {} restoreScrollAnchor() {}

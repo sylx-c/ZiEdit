@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from './required';
 import { describe, expect, it, vi } from 'vitest';
 import { Minimap } from '../src/text-view/minimap';
 
@@ -18,10 +19,10 @@ describe('minimap 极短文档', () => {
       scrollTo: () => {}, lineText: () => undefined,
     });
     Object.defineProperty(map.root, 'clientHeight', { value: 100 });
-    Object.defineProperty(parent.querySelector('.mm-bars')!, 'clientWidth', { value: 80 });
+    Object.defineProperty(required(parent.querySelector('.mm-bars')), 'clientWidth', { value: 80 });
     try {
       map.sync();
-      const canvas = parent.querySelector('canvas')!;
+      const canvas = required(parent.querySelector('canvas'));
       expect(canvas.height).toBe(80); expect(canvas.width).toBe(80); // 内高 = 轨高 100 − 顶部留白 10 − 底部留白 10
       expect(ctx.roundRect.mock.calls[0]?.[1]).toBe(0);
       expect(ctx.roundRect.mock.calls.at(-1)?.[1]).toBe(78);
@@ -35,6 +36,60 @@ describe('minimap 极短文档', () => {
     } finally {
       map.remove(); parent.remove(); document.documentElement.style.removeProperty('--accent');
       getContext.mockRestore(); vi.unstubAllGlobals();
+    }
+  });
+
+  it('首次上屏前先启用滚动条，首绘后只采样当前内容一次，移除时撤销待绘制工作', () => {
+    vi.useFakeTimers();
+    const paints: Array<() => void> = [];
+    const disconnect = vi.fn();
+    vi.stubGlobal('PerformanceObserver', class {
+      static supportedEntryTypes = ['paint'];
+      constructor(callback: () => void) { paints.push(callback); }
+      observe() {}
+      disconnect = disconnect;
+    });
+    vi.stubGlobal('performance', { getEntriesByType: () => [] });
+    vi.stubGlobal('CanvasRenderingContext2D', class {});
+    const ctx = { setTransform: vi.fn(), clearRect: vi.fn(), beginPath: vi.fn(), fill: vi.fn(), rect: vi.fn() };
+    const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const parent = document.createElement('div');
+    let version = 1;
+    const overview = vi.fn(() => [{ text: 'body' }]);
+    const create = () => {
+      const map = new Minimap(parent, {
+        surface: { element: parent, snapshot: () => ({ version, top: 200, height: 1000, viewport: 100 }),
+          scrollTo: () => {}, overview },
+        totalLines: () => 100, scrollTop: () => 200, scrollHeight: () => 1000, clientHeight: () => 100,
+        scrollTo: () => {}, lineText: () => undefined,
+      });
+      Object.defineProperty(map.root, 'clientHeight', { value: 100 });
+      map.sync();
+      return map;
+    };
+    try {
+      const map = create();
+      expect(parent.querySelector<HTMLElement>('.vs-thumb')?.style.height).toBeTruthy();
+      version++;
+      map.sync();
+      expect(overview).not.toHaveBeenCalled();
+      expect(ctx.setTransform).not.toHaveBeenCalled();
+      paints[0]();
+      expect(overview).toHaveBeenCalledExactlyOnceWith(expect.any(Number), expect.objectContaining({ version: 2 }));
+      expect(ctx.setTransform).toHaveBeenCalledOnce();
+      map.remove();
+      const removed = create();
+      removed.remove();
+      paints[1]();
+      vi.runOnlyPendingTimers();
+      expect(ctx.setTransform).toHaveBeenCalledOnce();
+      const fallback = create();
+      vi.runOnlyPendingTimers();
+      expect(ctx.setTransform).toHaveBeenCalledTimes(2);
+      expect(disconnect).toHaveBeenCalledTimes(3);
+      fallback.remove();
+    } finally {
+      context.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers();
     }
   });
 
@@ -52,8 +107,8 @@ describe('minimap 极短文档', () => {
     const observer = new MutationObserver(() => {});
     try {
       minimap.sync();
-      const bar = parent.querySelector<HTMLElement>('.mm-bar')!;
-      observer.observe(parent.querySelector('.mm-bars')!, { subtree: true, childList: true, attributes: true });
+      const bar = required(parent.querySelector<HTMLElement>('.mm-bar'));
+      observer.observe(required(parent.querySelector('.mm-bars')), { subtree: true, childList: true, attributes: true });
       length = 120; version++; minimap.sync();
       expect(parent.querySelector('.mm-bar')).toBe(bar);
       expect(bar.style.width).toBe('100%'); expect(bar.style.transform).toBe('scaleX(0.8)');
@@ -181,8 +236,8 @@ describe('minimap 极短文档', () => {
       // 真值表第一行：开关关 → 地图与分隔条收起，滚动条保留
       minimap.setVisible(false);
       expect(minimap.root.style.display).toBe('none');
-      expect(parent.querySelector<HTMLElement>('.mm-resize')!.style.display).toBe('none');
-      expect(parent.querySelector<HTMLElement>('.vscroll')!.style.display).toBe('');
+      expect(required(parent.querySelector<HTMLElement>('.mm-resize')).style.display).toBe('none');
+      expect(required(parent.querySelector<HTMLElement>('.vscroll')).style.display).toBe('');
       // 开关开、自动收起开、内容未溢出：仍收起（第三行）——开关不是手动覆盖
       minimap.setVisible(true);
       expect(minimap.root.style.display).toBe('none');
@@ -208,7 +263,7 @@ describe('minimap 极短文档', () => {
       lineText: () => 'text',
     });
     Object.defineProperty(minimap.root, 'clientHeight', { value: 600 });
-    const track = parent.querySelector<HTMLElement>('.vscroll')!;
+    const track = required(parent.querySelector<HTMLElement>('.vscroll'));
     Object.defineProperty(track, 'clientHeight', { value: 600 });
     try {
       minimap.setVisible(false);
@@ -222,7 +277,7 @@ describe('minimap 极短文档', () => {
       const height = 0.4 * inner;
       top = 300;
       minimap.sync();
-      const thumb = track.querySelector<HTMLElement>('.vs-thumb')!;
+      const thumb = required(track.querySelector<HTMLElement>('.vs-thumb'));
       expect(thumb.style.height).toBe(`${height}px`);
       expect(thumb.style.top).toBe(`${10 + Math.min(1, Math.max(0, top / (1000 - 400))) * (inner - height)}px`);
     } finally {
@@ -241,14 +296,14 @@ describe('minimap 极短文档', () => {
       lineText: () => 'text',
     });
     Object.defineProperty(minimap.root, 'clientHeight', { value: 600 });
-    const track = parent.querySelector<HTMLElement>('.vscroll')!;
+    const track = required(parent.querySelector<HTMLElement>('.vscroll'));
     Object.defineProperty(track, 'clientHeight', { value: 600 });
     try {
       minimap.setAutoHideShort(true);
       expect(minimap.root.style.display).toBe('none');
-      expect(parent.querySelector<HTMLElement>('.mm-resize')!.style.display).toBe('none');
+      expect(required(parent.querySelector<HTMLElement>('.mm-resize')).style.display).toBe('none');
       expect(track.style.display).toBe('');
-      const thumb = track.querySelector<HTMLElement>('.vs-thumb')!;
+      const thumb = required(track.querySelector<HTMLElement>('.vs-thumb'));
       // 没有可滚动的距离：不再画一根通高的滑块
       expect(thumb.style.display).toBe('none');
     } finally {
@@ -280,21 +335,21 @@ describe('minimap 极短文档', () => {
       scrollTo: () => {},
       lineText: () => 'text',
     });
-    const rail = instances.find(instance => instance.targets.includes(parent.querySelector('.vscroll')!));
+    const rail = instances.find(instance => instance.targets.includes(required(parent.querySelector('.vscroll'))));
     expect(rail).toBeDefined();
     const sync = vi.spyOn(minimap, 'sync');
     try {
-      rail!.callback([], {} as ResizeObserver);
-      rail!.callback([], {} as ResizeObserver);
+      required(rail).callback([], {} as ResizeObserver);
+      required(rail).callback([], {} as ResizeObserver);
       expect(sync).not.toHaveBeenCalled(); // 回调本身不同步
       expect(frames).toHaveLength(1); // 两次回调合并成一帧
-      frames.shift()!(0);
+      required(frames.shift())(0);
       expect(sync).toHaveBeenCalledTimes(1);
     } finally {
       minimap.remove();
       vi.unstubAllGlobals();
     }
-    expect(rail!.disconnect).toHaveBeenCalledTimes(1); // remove() 断开观察
+    expect(required(rail).disconnect).toHaveBeenCalledTimes(1); // remove() 断开观察
   });
 });
 
@@ -309,9 +364,9 @@ function rail({ sh, ch, railH, st = 0 }: RailOptions) {
     scrollTo: (y: number) => { state.st = Math.min(sh - ch, Math.max(0, y)); writes.push(state.st); },
     totalLines: () => 100, lineText: () => 'text',
   });
-  const track = parent.querySelector<HTMLElement>('.vscroll')!;
-  const thumb = track.querySelector<HTMLElement>('.vs-thumb')!;
-  const box = parent.querySelector<HTMLElement>('.mm-viewport')!;
+  const track = required(parent.querySelector<HTMLElement>('.vscroll'));
+  const thumb = required(track.querySelector<HTMLElement>('.vs-thumb'));
+  const box = required(parent.querySelector<HTMLElement>('.mm-viewport'));
   const size = { railH };
   const rect = (top: number, height: number) => ({ top, height, bottom: top + height, left: 0, right: 120, width: 120, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
   Object.defineProperty(track, 'clientHeight', { configurable: true, get: () => size.railH });
@@ -446,16 +501,16 @@ describe('右轨几何：滑块与视口框（独立几何预期）', () => {
       expect(r.writes).toEqual([]); // 按下当下不跳
       const steps: number[] = [];
       for (let frame = 0; frame < 12 && queue.length; frame++) {
-        now += 16; queue.shift()!(now);
-        steps.push(r.writes.at(-1)!);
+        now += 16; required(queue.shift())(now);
+        steps.push(required(r.writes.at(-1)));
         r.map.sync();
         expect(r.box.style.top).toBe(r.thumb.style.top);
       }
       expect(r.writes.at(-1)).toBeCloseTo(360, 6);
       expect(steps.length).toBe(10);
-      for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeGreaterThan(steps[i - 1]!);
+      for (let i = 1; i < steps.length; i++) expect(steps[i]).toBeGreaterThan(steps[i - 1]);
       r.track.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientY: 5 })); // 滑块上方
-      for (let frame = 0; frame < 12 && queue.length; frame++) { now += 16; queue.shift()!(now); }
+      for (let frame = 0; frame < 12 && queue.length; frame++) { now += 16; required(queue.shift())(now); }
       expect(r.writes.at(-1)).toBeCloseTo(0, 6);
     } finally { r.map.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
   });
@@ -471,10 +526,10 @@ describe('右轨几何：滑块与视口框（独立几何预期）', () => {
     try {
       aligned(r);
       expect(r.thumb.style.top).toBe('550px'); expect(r.thumb.style.height).toBe('40px');
-      const observer = observers.find(item => item.targets.includes(r.track))!;
+      const observer = required(observers.find(item => item.targets.includes(r.track)));
       r.resize(1000);
       observer.callback([], {} as ResizeObserver);
-      frames.shift()!(0);
+      required(frames.shift())(0);
       expect(r.thumb.style.top).toBe(r.box.style.top);
       expect(px(r.thumb.style.top)).toBeCloseTo(931.2, 6);
       expect(px(r.thumb.style.height)).toBeCloseTo(58.8, 6);

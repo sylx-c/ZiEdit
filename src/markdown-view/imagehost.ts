@@ -30,24 +30,6 @@ export const MIME_EXT: Record<string, string> = {
   'image/svg+xml': 'svg',
 };
 
-/** 扩展名 → MIME（右键本地图片引用上传：磁盘读字节无 File.type，按扩展名定 MIME）。
- *  与 MIME_EXT 同一份名单：BMP 不在名单内，按路径上传时即被拒绝。 */
-const EXT_MIME: Record<string, string> = {
-  png: 'image/png',
-  jpg: 'image/jpeg',
-  jpeg: 'image/jpeg',
-  gif: 'image/gif',
-  webp: 'image/webp',
-  svg: 'image/svg+xml',
-};
-
-/** 路径扩展名 → MIME；不支持的非图片扩展返回 null（触发③上传前拒绝） */
-export function mimeOfPath(p: string): string | null {
-  const base = p.split(/[\\/]/).pop() ?? '';
-  const m = /\.([a-z0-9]+)$/i.exec(base);
-  return m ? EXT_MIME[m[1]!.toLowerCase()] ?? null : null;
-}
-
 // ── 配置形状（settings.json 平铺键；访问凭据由后端加密保险库持有，不进前端配置） ──
 
 export interface ImageHostConfig {
@@ -86,15 +68,15 @@ export function imageHostConfigOf(s: Record<string, unknown>): { cfg: ImageHostC
 }
 
 // 自有图床地址判定与预设同源（纯逻辑模块，壳层可静态引用）；对外仍从本模块导出。
-import { publicBaseUrlProblem } from './s3-presets';
-export { isOwnedImageHostUrl } from './s3-presets';
+import { publicBaseUrlProblem } from './s3-url';
+export { isOwnedImageHostUrl } from './s3-url';
 
 // ── 对象键与公开 URL ──
 
 /** 源文件名 stem 净化：剥路径分隔符与空白，空则 'image'（{name} 默认） */
 export function sanitizeName(name: string | undefined): string {
   const stem = (name ?? '').split(/[\\/]/).pop() ?? '';
-  const bare = stem.replace(/\.[^.]*$/, '').trim().replace(/[/\\?%*:|"<>\u0000-\u001f]/g, '');
+  const bare = stem.replace(/\.[^.]*$/, '').trim().replace(/[/\\?%*:|"<>]/g, '').split('').filter(c => c.charCodeAt(0) >= 32).join('');
   return bare || 'image';
 }
 
@@ -149,19 +131,7 @@ export function imageMarkdown(alt: string, url: string): string {
   return `![${escapeAlt(alt)}](${url})`;
 }
 
-// ── 触发动作判决（单一函数 imageIngestPlan，三形态共用） ──
-
-export type IngestPlan = 'upload' | 'local' | 'ask' | 'none';
-
-/**
- * 触发①②（贴图/拖入）智能判决：未启用图床直接本地保存，启用后默认上传。
- * 显式 'upload'/'local' 直连；旧 'ask' 值保留兼容，行为并入智能，不再产生询问。
- * 触发③（右键改写）是显式上传意图，不经本判决。
- */
-export function imageIngestPlan(opts: { enabled: boolean; pasteAction?: 'auto' | 'ask' | 'upload' | 'local' }): IngestPlan {
-  if (!opts.enabled) return 'local';
-  return opts.pasteAction === 'local' ? 'local' : 'upload';
-}
+export { mimeOfPath, allItemsImages, clipboardImageOf, imageIngestPlan, type IngestPlan } from './image-input';
 
 /** 本地图片内容寻址命名，不使用剪贴板提供的文件名作为路径。 */
 export async function localImageName(bytes: Uint8Array, mime: string, _timestamp?: number): Promise<string> {
@@ -184,7 +154,7 @@ export class UploadError extends Error {
 export function errorCodeOf(err: unknown): string {
   const s = err instanceof Error ? err.message : String(err);
   const m = s.match(/^(E6\d{3})/);
-  return m ? m[1]! : 'E6004';
+  return m ? m[1] : 'E6004';
 }
 
 // ── 上传编排（去重 + ≤2 并发队列 + 幂等键） ──
@@ -407,25 +377,6 @@ export function resolveRemoteImages(
   }
 }
 
-// ── 粘贴/拖入源读取（触发①②） ──
-
-/** 剪贴板 DataTransfer 里的首张图片（image/* 非 文件路径文本）；无则 null */
-export function clipboardImageOf(dt: DataTransfer): File | null {
-  for (const item of Array.from(dt.items)) {
-    if (item.kind === 'file' && item.type.startsWith('image/')) {
-      const f = item.getAsFile();
-      if (f) return f;
-    }
-  }
-  return null;
-}
-
-/** DataTransfer 全为图片文件判定（拖入拦截口径：全图才拦，混合拖放走原打开逻辑） */
-export function allItemsImages(dt: DataTransfer): boolean {
-  const files = Array.from(dt.files);
-  return files.length > 0 && files.every(f => f.type.startsWith('image/'));
-}
-
 /** File → {bytes, mime, name}（ArrayBuffer 一次读入——上传物 ≤20MB 上限内） */
 export async function readImageFile(f: File): Promise<{ bytes: Uint8Array; mime: string; name: string }> {
   const buf = await f.arrayBuffer();
@@ -502,4 +453,23 @@ export function trackImageTarget(view: EditorView, from: number, to = from) {
       if (alive) view.dispatch({ effects: compartment.reconfigure([]) });
     },
   };
+}
+
+/** 源码编辑器光标下的本地图片引用，供右键上传使用。 */
+export function localImageRefAt(view: EditorView): { ref: string; from: number } | null {
+  const pos = view.state.selection.main.head;
+  const line = view.state.doc.lineAt(pos);
+  const lines = [line.number > 1 ? view.state.doc.line(line.number - 1) : null, line];
+  for (const l of lines) {
+    if (!l) continue;
+    for (const m of l.text.matchAll(/!\[[^\]]*\]\(\s*(<[^<>]*>|[^()\s]+)(?:\s+("[^"]*"|'[^']*'|\([^)]*\)))?\s*\)/g)) {
+      const urlRaw = m[1];
+      if (!urlRaw) continue;
+      const ref = urlRaw.startsWith('<') ? urlRaw.slice(1, -1) : urlRaw;
+      const urlFrom = l.from + m.index + m[0].indexOf(urlRaw, m[0].indexOf('](') + 2);
+      if (!ref || /^(https?:|data:|asset:|blob:|\/\/)/i.test(ref)) continue;
+      if (pos >= urlFrom && pos <= urlFrom + urlRaw.length) return { ref, from: urlFrom };
+    }
+  }
+  return null;
 }

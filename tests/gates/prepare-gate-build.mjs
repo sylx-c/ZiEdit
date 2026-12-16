@@ -26,7 +26,7 @@ const fastDev = process.argv.includes('--fast-dev');
 
 // 主机保护：隔离构建与门禁、测试共用一把串行锁；交互开发机上整条构建
 // 以“低于正常”优先级运行（编译器子进程继承），并行度留出两个逻辑核给桌面前台程序与远程桌面。CI 不限并行度。
-const releaseLock = await acquireGateLock('gate build', { waitMs: 30000 });
+await acquireGateLock('gate build', { waitMs: 30000 });
 const belowNormal = process.platform === 'win32' && os.constants.priority.PRIORITY_BELOW_NORMAL;
 const buildJobs = process.env.CI ? null : Math.max(1, os.availableParallelism() - 2);
 
@@ -148,7 +148,10 @@ const lib = path.join(native, 'src/lib.rs');
 let source = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8');
 const GATE_BROWSER_ARGS = '--remote-debugging-port=18430 --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion';
 if (!source.includes('.title("ZiEdit")')) throw new Error('Window title anchor missing');
-source = source.replace('.title("ZiEdit")', `.title("ZiEdit Gates").additional_browser_args(${JSON.stringify(GATE_BROWSER_ARGS)})`);
+source = source.replace('.title("ZiEdit")', '.title("ZiEdit Gates")');
+const browserArgs = /(const WEBVIEW2_BASE_BROWSER_ARGS:\s*&str\s*=\s*)"([^"]*)";/g;
+if (Array.from(source.matchAll(browserArgs)).length !== 1) throw new Error('Shared browser arguments anchor missing');
+source = source.replace(browserArgs, (_, prefix, base) => prefix + JSON.stringify(base + ' ' + GATE_BROWSER_ARGS) + ';');
 if (fastDev) {
   const navAnchor = 'if url.as_str() == "about:blank" {';
   if (!source.includes(navAnchor)) throw new Error('Navigation anchor missing');
@@ -189,15 +192,6 @@ writeFileIfChanged(pathsRs, pathsSource.replace(configAnchor, `${configAnchor}
         return Ok(root);
     }`));
 
-{
-  // 同一用户数据目录下的 WebView2 必须用同一组浏览器参数：主窗注入了远程调试参数，离线打印窗口也得带上同一组，
-  // 否则打印窗口创建报 0x8007139F（状态不对），导出链路在隔离壳里根本走不到打印那一步。
-  const pdfRs = path.join(native, 'src/export/pdf.rs');
-  const pdfSource = fs.readFileSync(path.join(root, 'src-tauri/src/export/pdf.rs'), 'utf8');
-  const exportAnchor = '.title("ZiEdit Export")';
-  if (!pdfSource.includes(exportAnchor)) throw new Error('Export window anchor missing');
-  writeFileIfChanged(pdfRs, pdfSource.replace(exportAnchor, `${exportAnchor}.additional_browser_args(${JSON.stringify(GATE_BROWSER_ARGS)})`));
-}
 
 if (fastDev) {
   // zasset 来源白名单是精确匹配：隔离壳的页面由 127.0.0.1 静态服务器托管，跨源取 PDF / 字体时带的 Origin 不在

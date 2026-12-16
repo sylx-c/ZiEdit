@@ -98,8 +98,7 @@ export function createRailHost(rail: HTMLElement | null, settings: RailHostSetti
     lease = { kind: 'minimap', participant, adapter, component: new Minimap(rail, adapter) };
     show(true);
     // 创建后立即按当前设置配置，不依赖后续同步才正确
-    lease.component.setAutoHideShort(current.autoHideShort);
-    lease.component.setVisible(current.minimapEnabled);
+    lease.component.setVisible(current.minimapEnabled, current.autoHideShort);
     sync();
   };
   const claimPages = (participant: object, adapter: PageRailAdapter): void => {
@@ -137,8 +136,7 @@ export function createRailHost(rail: HTMLElement | null, settings: RailHostSetti
       show(true);
       return;
     }
-    lease.component.setAutoHideShort(settings.autoHideShort);
-    lease.component.setVisible(settings.minimapEnabled);
+    lease.component.setVisible(settings.minimapEnabled, settings.autoHideShort);
   };
 
   show(false); // 未占有即隐藏

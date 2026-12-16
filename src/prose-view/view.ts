@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { DEFAULT_DOM_FIND_OPTIONS, DomTextSearch } from '../common/dom-text-search';
 import { errorText, t } from '../common/i18n';
 import { docxLines, fileStat, type FindOptions } from '../common/ipc';
+import { pollingPaused, TRAY_RESTORED } from '../common/webview-idle';
 import { summarizeLine } from '../common/rail-samples';
 import type { MinimapAbstractSample, MinimapAdapter, OverviewSample, RailScrollSurface, ScrollLayoutSnapshot } from '../common/rail-surface';
 import { FindBar, type FindRunResult } from '../text-view/findbar';
@@ -127,7 +128,7 @@ export class ProseView {
     this.applyFont();
     this.ensureFindBar();
     // 样式表把 .prose-view 设为滚动容器；scroll 事件不冒泡，监听必须挂在它上面才会触发
-    root.addEventListener('scroll', () => void this.onScroll(), { signal: this.events.signal });
+    root.addEventListener('scroll', () => void this.onScroll(), { passive: true, signal: this.events.signal });
     try {
       const stat = await fileStat(this.path);
       if (!this.current(generation)) return;
@@ -201,7 +202,7 @@ export class ProseView {
   /** 向右轨宿主提供数据的唯一方式：已销毁、未挂载或首窗尚未就绪（含回退到文本投影）时返回 null。 */
   railAdapter(): MinimapAdapter | null {
     if (this.destroyed || !this.root || !this.scroller || this.total <= 0) return null;
-    return (this.rail ??= this.createRailAdapter(this.root));
+    this.rail ??= this.createRailAdapter(this.root); return this.rail;
   }
 
   private createRailAdapter(root: HTMLElement): MinimapAdapter {
@@ -526,7 +527,7 @@ export class ProseView {
     this.needle = needle;
     const key = `${needle}\0${opts.caseSensitive}/${opts.wholeWord}/${opts.regex}`;
     if (!this.search || this.searchKey !== key) {
-      this.col.querySelectorAll('.prose-find-current').forEach(node => node.classList.remove('prose-find-current'));
+      this.col.querySelectorAll('.prose-find-current').forEach(node => { node.classList.remove('prose-find-current'); });
       this.search?.destroy();
       this.search = new DomTextSearch(this.col);
       this.search.find(needle, opts);
@@ -543,7 +544,7 @@ export class ProseView {
     const hostNode = node instanceof Element ? node : node?.parentElement;
     const located = hostNode?.closest('.prose-p')
       ?? this.paragraphContaining(needle, opts, dir);
-    this.col.querySelectorAll('.prose-find-current').forEach(item => item.classList.remove('prose-find-current'));
+    this.col.querySelectorAll('.prose-find-current').forEach(item => { item.classList.remove('prose-find-current'); });
     located?.classList.add('prose-find-current');
     if (!step && !located) return null;
     if (!step) {
@@ -567,12 +568,21 @@ export class ProseView {
       ?? ordered.find(node => matches(node.textContent ?? ''));
   }
 
+  private pollInFlight = false;
+
+  private readonly pollWhenVisible = () => {
+    void this.poll();
+  };
+
   private startPoll(): void {
-    this.pollTimer = window.setInterval(() => void this.poll(), POLL_MS);
+    this.pollTimer = window.setInterval(this.pollWhenVisible, POLL_MS);
+    document.addEventListener('visibilitychange', this.pollWhenVisible, { signal: this.events.signal });
+    document.addEventListener(TRAY_RESTORED, this.pollWhenVisible, { signal: this.events.signal });
   }
 
   private async poll(): Promise<void> {
-    if (this.destroyed) return;
+    if (this.destroyed || this.pollInFlight || pollingPaused()) return;
+    this.pollInFlight = true;
     try {
       const stat = await fileStat(this.path);
       this.pollError = undefined;
@@ -585,6 +595,8 @@ export class ProseView {
       if (message === this.pollError) return;
       this.pollError = message;
       this.opts.flash(message);
+    } finally {
+      this.pollInFlight = false;
     }
   }
 
@@ -612,6 +624,8 @@ export class ProseView {
   }
 
   private release(): void {
+    document.removeEventListener('visibilitychange', this.pollWhenVisible);
+    document.removeEventListener(TRAY_RESTORED, this.pollWhenVisible);
     if (this.pollTimer) window.clearInterval(this.pollTimer);
     this.pollTimer = 0;
     this.findBar?.hide();

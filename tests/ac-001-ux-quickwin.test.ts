@@ -2,18 +2,19 @@
 //   行高亮默认加深（六主题取值）｜--md-fs 废止（Markdown 正文脱离字号设置）｜
 //   IR 工具栏形态段移除｜会话恢复草稿序号续排｜opener open-path 权限移除。
 // 规格依据：001 规则 17/19/25/30/31 v2.5；007 规则 2/3/20 v0.14。
+import { readGlobalStyles } from './styles-source';
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { shellSource, shellSources } from './shell-sources';
 
 const read = (p: string): string => readFileSync(fileURLToPath(new URL(p, import.meta.url)), 'utf8');
-// 壳层拆分后各归其位：工具栏/菜单装配在 app.ts，动作定义在 action-registry（肯定断言指明模块）。
-const app = shellSource('app');
-const actions = shellSource('action-registry');
+// 各项动作与启动挂点按实际装配模块验证。
+const app = shellSource('document-session-service');
+const actions = shellSource('actions/view-appearance-actions');
 // 010：工具栏中段的清单收口到 view-capabilities（视图侧的活动描述与壳层回落共用同一份）
 const viewCaps = read('../src/shell/view-capabilities.ts');
-const css = read('../src/styles.css');
+const css = readGlobalStyles();
 const caps = read('../src-tauri/capabilities/default.json');
 // i18n 按语种拆包后：zh 文案在 i18n/zh-CN.ts，en 文案在 i18n/en-US.ts
 const i18nZh = read('../src/common/i18n/zh-CN.ts');
@@ -25,7 +26,7 @@ describe('001 v2.17：只读入口与使用模式（只读本标签化）', () =
     expect(actions).toContain("id: 'view.tabEdit'");
     expect(actions).toContain("id: 'view.tabLock'");
     expect(actions).toContain("id: 'view.readOnly'");
-    expect(app).toContain("{ action: 'view.readOnly' }");
+    expect(shellSource('menu-layout')).toContain("{ action: 'view.readOnly' }");
     // 010：执行落在活动实例的结构入口上（不再按具体视图类 instanceof），判决来源是活动描述的编辑提供者
     expect(actions).toContain("callMethod('setReadOnly', locked)");
     for (const src of shellSources()) expect(src).not.toContain("'view.hex'");
@@ -34,9 +35,9 @@ describe('001 v2.17：只读入口与使用模式（只读本标签化）', () =
     expect(i18nEn).toContain("'tb.readOnly': 'Read-only'");
   });
   it('目录拖放先确认，状态栏右键复用视图动作，提示保留4秒', () => {
-    expect(app).toContain("st.isDir && !await dlgConfirm($tf('msg.confirmDropFolder', p))");
-    expect(app).toContain("statusbar.addEventListener('contextmenu'");
-    expect(app).toContain("['view.invisible', 'view.minimap']");
+    expect(shellSource('global-events')).toContain("st.isDir && !await dlgConfirm($tf('msg.confirmDropFolder', p))");
+    expect(shellSource('chrome-service')).toContain("statusbar.addEventListener('contextmenu'");
+    expect(shellSource('chrome-service')).toContain("['view.invisible', 'view.minimap']");
     expect(read('../src/shell/dialogs.ts')).toContain('}, 4000)');
   });
 });
@@ -77,7 +78,7 @@ describe('会话恢复后草稿序号续排', () => {
   it('bumpDraftSeqFromStore 定义 + 启动恢复挂点（命名会话恢复已随命名会话移除）', () => {
     expect(app).toMatch(/function bumpDraftSeqFromStore\(\): void/);
     expect(app).toContain('const m = /^draft:\\/\\/(\\d+)$/.exec(t.path);'); // 按 draft://N 取历史最大
-    expect(app.match(/bumpDraftSeqFromStore\(\); \/\/ .*会话恢复后草稿序号/g)?.length).toBe(1);
+    expect(shellSource('boot-sequence').match(/bumpDraftSeqFromStore\(\); \/\/ .*会话恢复后草稿序号/g)?.length).toBe(1);
   });
 });
 
@@ -92,11 +93,11 @@ describe('001 规则 30 v2.5：外链交系统浏览器', () => {
 
 describe('007 规则 20 v2.1（2026-10 用户定稿）：--md-fs 令牌保持废止，统一 PM 面正文随 --md-fs-pm 派生', () => {
   it('旧字号令牌不复活；--md-fs-pm 由编辑区字号派生（缺省 15px），渲染预览与即时渲染共用同一令牌', () => {
-    expect(app).not.toContain("'--md-fs'");
+    expect(shellSource('actions/view-appearance-actions')).not.toContain("'--md-fs'");
     // 恒定正文令牌不恢复旧字号设置令牌（007 规则 16/20）。
     expect(css).not.toContain('var(--md-fs)');
-    expect(app).toContain('--md-fs-pm'); // applyFontSize/boot 注入派生字号
-    expect(app).not.toContain('--md-fs-user'); // 旧 IR / 静态预览的派生令牌已随管线退役
+    expect(shellSource('actions/view-appearance-actions')).toContain('--md-fs-pm'); // applyFontSize/boot 注入派生字号
+    expect(shellSource('actions/view-appearance-actions')).not.toContain('--md-fs-user'); // 旧 IR / 静态预览的派生令牌已随管线退役
     const pmCss = read('../src/markdown-view/pm/styles.css');
     expect(pmCss).toMatch(/\.md-prose\{[^}]*font-size:var\(--md-fs-pm,15px\)/);
   });

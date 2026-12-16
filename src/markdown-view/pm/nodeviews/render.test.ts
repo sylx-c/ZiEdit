@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
+import { required } from '../../../../tests/required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Schema } from 'prosemirror-model';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { RenderNodeView, renderNodeViewPlugin, startLazyRenders } from './render';
-import { type RenderBlock } from '../../render-model';
-import { type RenderContext, type RenderResult } from '../../render-service';
+import type { RenderBlock } from '../../render-model';
+import type { RenderContext, RenderResult } from '../../render-service';
 import { markUserScroll } from '../../../common/user-scroll';
 
 const schema = new Schema({ nodes: {
@@ -18,7 +19,7 @@ const schema = new Schema({ nodes: {
 } });
 const render = vi.fn(async (block: { kind: string; source: string }) => ({ html: `<svg data-source="${block.source}"></svg>` }));
 const views: EditorView[] = [];
-afterEach(() => { views.splice(0).forEach(view => view.destroy()); document.body.replaceChildren(); render.mockClear(); });
+afterEach(() => { views.splice(0).forEach(view => { view.destroy(); }); document.body.replaceChildren(); render.mockClear(); });
 function mount(node: ReturnType<typeof schema.node>, renderFn = render, container: HTMLElement = document.body) {
   const host = document.createElement('div'); container.append(host);
   const doc = schema.node('doc', null, [node]);
@@ -30,9 +31,9 @@ describe('render NodeViews', () => {
   it('renders math and maps textarea edits synchronously into PM', async () => {
     const { view } = mount(schema.node('math_block', { source: 'x^2', display: true }));
     await vi.waitFor(() => expect(render).toHaveBeenCalled());
-    const preview = view.dom.querySelector<HTMLElement>('.md-render-preview')!;
+    const preview = required(view.dom.querySelector<HTMLElement>('.md-render-preview'));
     preview.click();
-    const textarea = view.dom.querySelector<HTMLTextAreaElement>('.md-render-source')!;
+    const textarea = required(view.dom.querySelector<HTMLTextAreaElement>('.md-render-source'));
     expect(textarea.hidden).toBe(false);
     textarea.value = 'y^2'; textarea.dispatchEvent(new Event('input', { bubbles: true }));
     expect(view.state.doc.firstChild?.attrs.source).toBe('y^2');
@@ -47,7 +48,7 @@ describe('render NodeViews', () => {
     // Replace source, then destroy before the old delivery resolves.
     view.dispatch(view.state.tr.setNodeMarkup(0, undefined, { source: 'new', display: true }));
     // 断言落在销毁前取到的预览元素上：视图销毁后宿主本就是空的，查宿主永远为空、拦不住迟到结果
-    const preview = view.dom.querySelector<HTMLElement>('.md-render-preview')!;
+    const preview = required(view.dom.querySelector<HTMLElement>('.md-render-preview'));
     view.destroy(); host.remove(); resolve({ html: '<svg data-source="old"></svg>' });
     await Promise.resolve();
     expect(preview.querySelector('[data-source="old"]')).toBeNull();
@@ -58,15 +59,15 @@ describe('render NodeViews', () => {
     const { view } = mount(schema.node('mermaid_block', { source: 'graph TD; A-->B' }));
     view.setProps({ editable: () => false });
     await vi.waitFor(() => expect(render).toHaveBeenCalled());
-    view.dom.querySelector<HTMLElement>('.md-render-preview')!.click();
-    expect(view.dom.querySelector<HTMLTextAreaElement>('.md-render-source')!.hidden).toBe(true);
+    required(view.dom.querySelector<HTMLElement>('.md-render-preview')).click();
+    expect(required(view.dom.querySelector<HTMLTextAreaElement>('.md-render-source')).hidden).toBe(true);
   });
 
   it('图表源码编辑器里用输入法组字：组字期间不开排（事件被节点拦下，view.composing 不会置位），文档照旧同步更新，组合结束后补排一次', async () => {
     const { view } = mount(schema.node('mermaid_block', { source: 'graph TD; A-->B' }));
     await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
-    view.dom.querySelector<HTMLElement>('.md-render-preview')!.click();
-    const textarea = view.dom.querySelector<HTMLTextAreaElement>('.md-render-source')!;
+    required(view.dom.querySelector<HTMLElement>('.md-render-preview')).click();
+    const textarea = required(view.dom.querySelector<HTMLTextAreaElement>('.md-render-source'));
     expect(view.composing).toBe(false);
     textarea.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     textarea.value = 'graph TD; A-->C';
@@ -87,7 +88,7 @@ describe('render NodeViews', () => {
     const scroller = document.createElement('div'); scroller.className = 'md-pm-scroll'; document.body.append(scroller);
     const { view } = mount(schema.node('mermaid_block', { source: 'graph TD; A-->B' }), render, scroller);
     await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
-    const preview = () => view.dom.querySelector<HTMLElement>('.md-render-preview')!;
+    const preview = () => required(view.dom.querySelector<HTMLElement>('.md-render-preview'));
     const shown = () => preview().querySelector('svg')?.getAttribute('data-source') ?? '';
     // 读者刚滚过（滚轮 / 触摸 / 导航键 / 拖滚动条都会登记）：此刻改写源码，重排先不开排
     markUserScroll(scroller);
@@ -102,7 +103,7 @@ describe('render NodeViews', () => {
     // 正在编辑源码：实时预览不等滚动停手（输入本身不是滚动），只等编辑态自己的防抖（图表 250ms）
     markUserScroll(scroller);
     preview().click();
-    const textarea = view.dom.querySelector<HTMLTextAreaElement>('.md-render-source')!;
+    const textarea = required(view.dom.querySelector<HTMLTextAreaElement>('.md-render-source'));
     textarea.value = 'graph TD; A-->D'; textarea.dispatchEvent(new Event('input', { bubbles: true }));
     expect(view.state.doc.firstChild?.attrs.source).toBe('graph TD; A-->D'); // 源码同步进文档是即时的
     await new Promise(resolve => setTimeout(resolve, 150));
@@ -124,10 +125,10 @@ describe('render NodeViews', () => {
     };
     try {
       const { view } = mount(schema.node('mermaid_block', { source: 'graph TD; A-->B' }));
-      const node = view.dom.querySelector<HTMLElement>('.md-render-node')!;
+      const node = required(view.dom.querySelector<HTMLElement>('.md-render-node'));
       expect(node.classList.contains('md-render-node')).toBe(true);
       expect(observed).toEqual([node]);
-      expect(node.querySelector<HTMLElement>('.md-render-preview')!.dataset.renderState).toBe('pending');
+      expect(required(node.querySelector<HTMLElement>('.md-render-preview')).dataset.renderState).toBe('pending');
       expect(render).not.toHaveBeenCalled();
       // 留块时控制器传进来的是这一块的根元素
       expect(startLazyRenders(node)).toBe(1);
@@ -164,18 +165,18 @@ describe('跨块公式语义（与导出同一上下文）', () => {
       expect(mathCalls.map(call => call.block.source)).toEqual(['e = mc^2 \\label{eq-energy}', '\\eqref{eq-energy}']);
       // 同一世代只建一份上下文，两块共用：含 \\label / \\eqref 时走整批语义
       const [first, second] = mathCalls;
-      expect(first!.context).toBe(second!.context);
-      expect(first!.context.mathBatch).toBe(true);
+      expect(first.context).toBe(second.context);
+      expect(first.context.mathBatch).toBe(true);
       // 整批块表按文档顺序含两个公式块（\\eqref 与编号解析按这份顺序进行，与导出一致）
-      const resolved = first!.context.resolve().filter(block => block.kind === 'math');
+      const resolved = first.context.resolve().filter(block => block.kind === 'math');
       expect(resolved).toHaveLength(2);
-      expect(resolved[1]!.source).toBe('\\eqref{eq-energy}');
-      const digest = first!.context.mathDigest;
+      expect(resolved[1].source).toBe('\\eqref{eq-energy}');
+      const digest = first.context.mathDigest;
       // 任一同类块改动：上下文换代（摘要变化），另一块按新摘要重排
       seen.length = 0;
       view.dispatch(view.state.tr.setNodeMarkup(0, undefined, { source: 'e = mc^3 \\label{eq-energy}', display: true }));
       await vi.waitFor(() => expect(seen.some(call => call.block.source === '\\eqref{eq-energy}')));
-      expect(seen.find(call => call.block.source === '\\eqref{eq-energy}')!.context.mathDigest).not.toBe(digest);
+      expect(required(seen.find(call => call.block.source === '\\eqref{eq-energy}')).context.mathDigest).not.toBe(digest);
     } finally { view.destroy(); }
   });
 });

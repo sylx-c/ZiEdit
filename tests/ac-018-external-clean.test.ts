@@ -33,7 +33,7 @@ async function start() {
     await startShell();
   } finally {
     spy.mockRestore();
-    removeFocusListeners = () => listeners.forEach(listener => window.removeEventListener('focus', listener));
+    removeFocusListeners = () => listeners.forEach(listener => { window.removeEventListener('focus', listener); });
   }
   shell.cli([a]);
   await settle();

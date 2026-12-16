@@ -220,7 +220,7 @@ export class PageMinimap implements RailWidget {
   }
 
   private ratioOf(info: PageRailItem | undefined): number {
-    return info?.aspectRatio && Number.isFinite(info.aspectRatio) && info.aspectRatio > 0 ? info.aspectRatio : 0.707;
+    return info?.aspectRatio && Number.isFinite(info.aspectRatio) && info.aspectRatio > 0 ? info.aspectRatio : Math.SQRT1_2;
   }
 
   /** 缩略图的版式版本：视图报告的用户旋转等；视图不报告时恒为 0。 */
@@ -395,7 +395,7 @@ export class PageMinimap implements RailWidget {
       card.dataset.thumbVersion = version;
       card.classList.add('has-thumb');
       const ratio = Number(card.querySelector<HTMLElement>('.page-minimap-thumb')?.style.getPropertyValue('--page-ratio'));
-      this.remember(job.page, canvas, Number.isFinite(ratio) && ratio > 0 ? ratio : 0.707, version);
+      this.remember(job.page, canvas, Number.isFinite(ratio) && ratio > 0 ? ratio : Math.SQRT1_2, version);
     }).catch(() => { /* 取消或绘制失败：保留纸卡骨架 */ }).finally(() => {
       if (this.inflight === job) this.inflight = null;
       if (this.shown) this.schedulePump();

@@ -1,0 +1,419 @@
+/* ── View area（各视图宿主） ── */
+.view{flex:1;position:relative;overflow:hidden;background:var(--bg);user-select:text}
+/* 可暂存视图（源码编辑面/即时渲染面）的独立宿主：填满视图区；切标签时 hidden 整块隐藏、切回原样显示 */
+.view-host{position:relative;height:100%}
+.view-host[hidden]{display:none}
+.view-empty{color:var(--muted);padding:24px 8px}
+.view-placeholder{color:var(--muted);font-family:var(--mono)}
+.view-path{margin-bottom:8px;word-break:break-all}
+.view-kind{color:var(--accent)}
+
+/* ── 文本视图（虚拟滚动） ── */
+.tv-scroller{
+  position:absolute;inset:0;overflow:auto;outline:none;
+  font-family:var(--mono);
+  font-size:var(--tv-fs,12px);
+  scrollbar-width:none;
+  /* 横滚条贴底自绘（竖向滚动由右侧虚拟滚动条承担，原生竖条隐藏） */
+}
+/* 滚动条可见性关键(WebView2/Edge 156 实测):标准 scrollbar-width 一旦非 auto,
+ * ::-webkit-scrollbar 规则整体失效;且 156 已弃用 width:0 隐藏——唯一可靠的隐藏手段是
+ * scrollbar-width:none。竖向滚动均由右侧自绘 rail 承担的容器一律 none;webkit 规则
+ * 仅作旧引擎回退。横滚(软换行关/超长行)改走 Shift+滚轮与换行开关,原生横条一并隐藏。
+ * 嵌套滚动块(IR 表格块)无自绘条,恢复 auto 保留原生双向条。 */
+.tv-scroller::-webkit-scrollbar{width:0;height:10px}
+.tv-scroller::-webkit-scrollbar:vertical{width:0;display:none}
+.tv-scroller::-webkit-scrollbar-corner{background:transparent}
+.tv-scroller::-webkit-scrollbar-thumb:horizontal{
+  background:var(--scrollbar);border-radius:5px;
+  background-clip:padding-box;border:2px solid transparent;
+}
+.tv-scroller::-webkit-scrollbar-thumb:horizontal:hover{background:var(--scrollbar-hover)}
+/* 编辑面（CM）同策略：竖向滚动由右侧自绘 vscroll 承担，原生竖条隐藏（与查看面一致；
+ * 此前遗漏——溢出文档会同时出现原生竖条+自绘条双滚动条）。嵌套块（IR 表格块）无自绘条，恢复原生。 */
+.cm-scroller{scrollbar-width:none;font-family:inherit;line-height:1.6}
+.cm-scroller::-webkit-scrollbar{width:0;height:10px}
+.cm-scroller::-webkit-scrollbar:vertical{width:0;display:none}
+.cm-scroller::-webkit-scrollbar-corner{background:transparent}
+.cm-scroller::-webkit-scrollbar-thumb:horizontal{
+  background:var(--scrollbar);border-radius:5px;
+  background-clip:padding-box;border:2px solid transparent;
+}
+.cm-scroller::-webkit-scrollbar-thumb:horizontal:hover{background:var(--scrollbar-hover)}
+.tv-sizer{position:relative;min-height:100%}
+.tv-viewport{position:absolute;left:0;right:0;top:0;will-change:transform}
+.tv-row{display:flex;height:19.2px;line-height:19.2px;white-space:pre}
+.tv-long{background:var(--surface-2)}
+@supports (color: color-mix(in srgb, red, blue)){.tv-long{background:color-mix(in srgb,var(--surface-2) 45%,transparent)}}
+.tv-long-controls{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;padding:0 4px;color:var(--muted)}
+.tv-long-btn{width:18px;height:18px;padding:0;border:0;border-radius:3px;background:transparent;color:var(--muted);font:14px/18px var(--mono);cursor:pointer}
+.tv-long-btn:hover{background:var(--hover);color:var(--fg)}
+.tv-row.cur{background:var(--line-hl)}
+.tv-ln{
+  flex:none;
+  width:var(--gutter-w);
+  padding-right:9px;
+  text-align:right;
+  color:var(--muted);
+  background:var(--gutter-bg);
+  border-right:1px solid var(--border);
+  user-select:none;
+  font-variant-numeric:tabular-nums;
+}
+.tv-ln.cur{color:var(--accent);font-weight:600}
+.tv-tx{flex:1;padding-left:16px;color:var(--fg)}
+.tv-bar{
+  position:absolute;top:0;right:14px;z-index:5;
+  display:flex;gap:6px;align-items:center;
+  background:var(--surface);border:1px solid var(--border);border-top:none;
+  border-radius:0 0 9px 9px;padding:8px 10px;
+  box-shadow:var(--shadow-md);
+}
+.tv-bar-input{
+  width:210px;height:26px;background:var(--bg);color:var(--fg);
+  border:1px solid var(--border);border-radius:6px;padding:0 9px;outline:none;
+  font-size:12px;transition:border-color 0.12s,box-shadow 0.12s;
+}
+.tv-bar-input:focus{border-color:var(--accent);box-shadow:0 0 0 2.5px var(--accent-soft)}
+.tv-bar-cb{display:flex;gap:3px;align-items:center;font-size:12px;cursor:pointer}
+.tv-bar-hint{font-size:11px;color:var(--muted)}
+.tv-bar-count{font-size:11px;color:var(--muted);min-width:34px;text-align:center;font-variant-numeric:tabular-nums}
+.tv-bar button{
+  width:22px;height:22px;display:grid;place-items:center;
+  border:none;background:transparent;border-radius:5px;
+  color:var(--muted);cursor:pointer;
+}
+/* FindBar 行结构 + 替换行（查找/替换合并为一条栏） */
+.tv-bar:has(.fb-row){flex-direction:column;align-items:stretch}
+.fb-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.fb-chev{font-size:10px}
+.tv-bar .fb-btn{
+  width:auto;height:26px;padding:0 10px;font-size:12px;
+  border:0;border-radius:6px;
+  background:var(--hover);color:var(--fg);
+}
+.tv-bar .fb-btn:hover{background:var(--hover-strong)}
+/* seg 按钮图标取色——t-* 组只提供悬停色，静止时单色；仅 .ic 取色，文字保持中性；active 时图标随按钮强调色 */
+/* seg 按钮不带 .tinted，图标取色用的 --g1/--g2/--gw 在这里给静止值与悬停值（只设变量，不动文字与底色） */
+.seg .tb.seg-t{--g1:var(--muted);--g2:var(--faint);--gw:none}
+.seg .tb.seg-t:where(:not(:disabled):not(.disabled)):hover{--g1:var(--tint-1);--g2:var(--tint-2);--gw:var(--tint-wash)}
+.seg .tb.seg-t .ic{color:var(--g1)}
+.seg .tb.seg-t .ic .sec,.seg .tb.seg-t .ic .solid{stroke:var(--g2)}
+.seg .tb.active .ic{color:inherit}
+.seg .tb.active .ic .sec,.seg .tb.active .ic .solid{stroke:currentColor}
+/* IR 格式钮等瞬时动作的按压反馈（旧渲染器无格式态 API，不做 checked） */
+.tb:not(.seg):active{transform:translateY(1px);filter:brightness(.92)}
+/* ▸ 替换行折叠钮与 ↑/↓ 步进钮 */
+.fb-toggle{
+  width:20px;height:20px;padding:0;border:none;background:none;color:var(--muted);
+  cursor:pointer;display:inline-flex;align-items:center;justify-content:center;border-radius:4px;
+}
+.fb-toggle:hover{background:var(--hover);color:var(--fg)}
+.fb-toggle svg{transition:transform .12s ease}
+.fb-toggle.open svg{transform:rotate(90deg)}
+/* 步进钮与 26px 输入框同高；提高选择器特异性，避免 .tv-bar button 的 22px 通用尺寸覆盖。 */
+.tv-bar .fb-step{
+  width:26px;height:26px;flex:0 0 26px;padding:0;
+  border:1px solid var(--border);background:var(--bg);color:var(--muted);
+  cursor:pointer;border-radius:6px;font-size:13px;line-height:1;
+  display:inline-flex;align-items:center;justify-content:center;
+  transition:background .12s,color .12s,border-color .12s;
+}
+.tv-bar .fb-step + .fb-step{margin-left:-4px}
+.tv-bar .fb-step:hover{background:var(--hover);color:var(--fg);border-color:var(--border-strong)}
+.tv-bar .fb-step:active{background:var(--hover-strong)}
+/* 字号控件组（步进式 − 12 +） */
+.fs-ctl{display:flex;align-items:center;gap:2px;margin-right:6px}
+.font-pop{
+  position:fixed;z-index:80;min-width:192px;
+  background:var(--surface);color:var(--fg);
+  border:1px solid var(--border);border-radius:9px;
+  box-shadow:var(--shadow-md);padding:8px 10px;
+  display:flex;flex-direction:column;gap:8px;
+}
+.font-pop-row{display:flex;align-items:center;gap:6px}
+.font-pop-row>span:first-child{margin-right:auto;font-size:12px;color:var(--muted);white-space:nowrap}
+.font-pop-name{font-size:12px;color:var(--muted)}
+.fb-lab{font-size:12px;color:var(--muted);min-width:3.2em}
+.set-card{
+  display:flex;flex-direction:column;gap:8px;
+  padding:8px 10px 10px;border:1px solid var(--border);border-radius:11px;
+  background:var(--surface);
+}
+.set-card .set-grp{margin-top:0;border-bottom:none;padding-bottom:0}
+.set-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.set-row input:not([type="checkbox"]):not([type="color"]),
+.set-row select{
+  flex:1;min-width:140px;box-sizing:border-box;height:28px;
+  background:var(--bg);color:var(--fg);border:1px solid var(--border);
+  border-radius:6px;padding:3px 8px;outline:none;font-size:12px;
+}
+.set-row input[type="color"]{width:36px;height:28px;padding:2px;background:var(--bg);border:1px solid var(--border);border-radius:6px}
+.help-manual{max-height:60vh}
+.help-h{margin:8px 0 2px;font-size:13px;font-weight:650}
+.help-p{margin:0 0 8px;font-size:12.5px;line-height:1.55;color:var(--muted)}
+.fs-step{
+  width:20px;height:24px;display:grid;place-items:center;
+  border:1px solid var(--border);border-radius:5px;background:var(--surface);
+  color:var(--muted);cursor:pointer;font-size:12px;line-height:1;
+}
+.fs-step:hover{background:var(--hover);color:var(--fg)}
+.fs-input{
+  width:40px;height:24px;text-align:center;background:var(--bg);color:var(--fg);
+  border:1px solid var(--border);border-radius:5px;font-size:12px;outline:none;
+}
+.fs-input:focus{border-color:var(--accent)}
+.fs-input::-webkit-inner-spin-button{display:none}
+
+.tok-keyword{color:var(--tok-keyword)}
+.tok-string,.tok-string2{color:var(--tok-string)}
+.tok-number{color:var(--tok-number)}
+.tok-comment,.tok-lineComment,.tok-blockComment{color:var(--tok-comment)}
+.tok-atom,.tok-bool,.tok-null{color:var(--tok-atom)}
+.tok-variableName,.tok-variableName2{color:var(--tok-var)}
+.tok-definition,.tok-function{color:var(--tok-def)}
+.tok-typeName,.tok-className,.tok-namespace{color:var(--tok-type)}
+.tok-propertyName,.tok-labelName,.tok-attributeName{color:var(--tok-prop)}
+.tok-operator{color:var(--tok-op)}
+.tok-punctuation,.tok-bracket{color:var(--tok-punct)}
+.tok-meta,.tok-tagName{color:var(--tok-meta)}
+.tok-attributeValue{color:var(--tok-string)}
+.tok-heading{font-weight:bold}
+.tok-link{text-decoration:underline}
+.tok-emphasis{font-style:italic}
+.tok-strong{font-weight:bold}
+
+/* 查找命中三色（行弱底 + 命中词强色 + 当前命中第三色；编辑态 cm-searchMatch 同令牌） */
+.tv-row.hit{background:var(--find-hl);box-shadow:inset 3px 0 0 var(--find-hl)}
+@supports (color: color-mix(in srgb, red, blue)){.tv-row.hit{background:color-mix(in srgb, var(--find-hl) 32%, transparent);box-shadow:inset 3px 0 0 color-mix(in srgb, var(--find-hl) 55%, transparent)}}
+.tv-hit-c{background:var(--find-hl);border-radius:2px}
+.tv-hit-c.current{background:var(--find-hl-cur);font-weight:600;color:oklch(0.20 0.02 60)}
+[data-tone="dark"] .tv-hit-c.current{color:oklch(0.15 0.02 60)}
+
+/* 标题折叠手柄 */
+.tv-ln.foldable{cursor:pointer;color:var(--accent)}
+
+/* 不可见字符高亮（同底座） */
+.tv-invisible{
+  background:var(--c-amber-wash);border-bottom:1px dashed var(--c-amber);
+  cursor:help;
+}
+.tv-invisible.zw{background:var(--c-violet-wash);border-bottom-color:var(--c-violet)}
+
+/* 查看态矩形选区高亮（Alt+拖拽列复制） */
+.tv-rect{background:var(--accent-soft);border-radius:2px}
+/* 统一查找栏计数 */
+.fb-count{color:var(--muted);font-size:11px;white-space:nowrap}
+
+/* 外部修改提示格 */
+.st-cell.ext-mod{color:var(--c-amber);font-weight:600}
+/* 外部删除提示格与标签标记 */
+.st-cell.ext-del{color:var(--c-red);font-weight:600}
+.tab.tab-del .tab-name{text-decoration:line-through;opacity:.6}
+
+/* 离线代码高亮与编辑器共用主题令牌，IR 单独打开无需等待预览加载样式。
+   类名对齐 highlight.js；色彩与 CM classHighlighter 的 .tok-* 一一对应（预览 / 静态 / 聚焦编辑三态同源）。 */
+:is(.md-prose,.cm-content) .hljs-keyword,
+:is(.md-prose,.cm-content) .hljs-selector-tag,
+:is(.md-prose,.cm-content) .hljs-selector-pseudo,
+:is(.md-prose,.cm-content) .hljs-literal,
+:is(.md-prose,.cm-content) .hljs-doctag,
+:is(.md-prose,.cm-content) .hljs-variable.language_{color:var(--syn-kw)}
+:is(.md-prose,.cm-content) .hljs-string,
+:is(.md-prose,.cm-content) .hljs-regexp,
+:is(.md-prose,.cm-content) .hljs-addition,
+:is(.md-prose,.cm-content) .hljs-template-tag,
+:is(.md-prose,.cm-content) .hljs-char.escape_{color:var(--syn-str)}
+:is(.md-prose,.cm-content) .hljs-number,
+:is(.md-prose,.cm-content) .hljs-symbol,
+:is(.md-prose,.cm-content) .hljs-bullet{color:var(--syn-num)}
+:is(.md-prose,.cm-content) .hljs-comment,
+:is(.md-prose,.cm-content) .hljs-quote{color:var(--syn-cm)}
+:is(.md-prose,.cm-content) .hljs-function,
+:is(.md-prose,.cm-content) .hljs-title,
+:is(.md-prose,.cm-content) .hljs-section,
+:is(.md-prose,.cm-content) .hljs-built_in,
+:is(.md-prose,.cm-content) .hljs-name,
+:is(.md-prose,.cm-content) .hljs-meta{color:var(--syn-fn)}
+:is(.md-prose,.cm-content) .hljs-type,
+:is(.md-prose,.cm-content) .hljs-attr,
+:is(.md-prose,.cm-content) .hljs-attribute,
+:is(.md-prose,.cm-content) .hljs-variable,
+:is(.md-prose,.cm-content) .hljs-params,
+:is(.md-prose,.cm-content) .hljs-property,
+:is(.md-prose,.cm-content) .hljs-subst,
+:is(.md-prose,.cm-content) .hljs-selector-id,
+:is(.md-prose,.cm-content) .hljs-selector-class,
+:is(.md-prose,.cm-content) .hljs-selector-attr,
+:is(.md-prose,.cm-content) .hljs-template-variable{color:var(--syn-ty)}
+:is(.md-prose,.cm-content) .hljs-tag,
+:is(.md-prose,.cm-content) .hljs-operator{color:var(--fg)}
+:is(.md-prose,.cm-content) .hljs-punctuation{color:var(--muted)}
+:is(.md-prose,.cm-content) .hljs-deletion{color:var(--c-red)}
+:is(.md-prose,.cm-content) .hljs-link{text-decoration:underline}
+:is(.md-prose,.cm-content) .hljs-emphasis{font-style:italic}
+:is(.md-prose,.cm-content) .hljs-strong{font-weight:bold}
+
+/* CSV 表格 */
+.csv-bar{display:flex;gap:12px;align-items:center;height:36px;box-sizing:border-box;padding:0 10px;border-bottom:1px solid var(--border);background:var(--chrome);overflow:hidden}
+.csv-header-inner{display:flex;margin-left:48px;will-change:transform}
+.csv-corner{position:absolute;left:0;top:0;z-index:3;width:48px;height:24px;background:var(--surface-2);border-right:1px solid var(--border);border-bottom:2px solid var(--border-strong)}
+.csv-gutter{position:sticky;left:0;z-index:2;flex:none;width:48px;box-sizing:border-box;padding-right:6px;text-align:right;background:var(--surface-2);border-right:1px solid var(--border);color:var(--muted,var(--fg))}
+.csv-gutter::before{content:attr(data-no)}
+.csv-namebox{margin-left:auto;min-width:4.5em;padding:1px 8px;border:1px solid var(--border);border-radius:6px;text-align:center;font-variant-numeric:tabular-nums}
+.csv-cell.csv-num{text-align:right;font-variant-numeric:tabular-nums}
+.csv-cell.csv-formula{color:var(--syn-fn,var(--accent))}
+.csv-formula-sign{color:var(--accent);font-weight:600}
+.csv-tabs{position:absolute;left:0;right:0;bottom:0;z-index:4;display:flex;gap:2px;align-items:flex-end;height:30px;padding:0 6px;overflow-x:auto;background:var(--chrome);border-top:1px solid var(--border)}
+.csv-tab{max-width:160px;padding:4px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid transparent;border-bottom:none;background:transparent;color:var(--fg);cursor:pointer}
+.csv-tab.active{background:var(--surface);border-color:var(--border);font-weight:600}
+.csv-tab:focus-visible{outline:1px solid var(--accent)}
+.csv-bar button{
+  background:var(--surface);color:var(--fg);border:1px solid var(--border);
+  border-radius:5px;padding:2px 10px;cursor:pointer;font-size:12px;
+}
+.tv-bar button:disabled{opacity:0.35;cursor:default}
+.tv-bar button:hover{background:var(--hover);color:var(--fg)}
+.csv-bar button:hover{border-color:var(--accent)}
+.csv-wrap{position:absolute;inset:36px 0 0 0;display:flex;flex-direction:column}
+.csv-workbook .csv-wrap{bottom:30px}
+.csv-header{display:flex;background:var(--surface-2);border-bottom:2px solid var(--border-strong);font-weight:600}
+.csv-workbook .csv-header{overflow:hidden;position:relative;background:var(--surface-2);border-bottom:2px solid var(--border-strong);font-weight:600}
+/* xlsx 逻辑首记录（无列字母头的用户表头行）与 csv-header 同观感（designer S2） */
+.csv-row.csv-first{background:var(--surface-2);font-weight:600;border-bottom:1px solid var(--border-strong)}
+.csv-scroller{flex:1;overflow:auto;position:relative}
+.csv-row{display:flex;height:24px;line-height:24px;position:absolute;left:0;right:0;white-space:nowrap}
+.csv-row:nth-child(even){background:var(--hover)}
+.csv-cell{flex:none;width:var(--csv-cell-width,64px);padding:0 8px;overflow:hidden;text-overflow:ellipsis;border-right:1px solid var(--border);position:relative;box-sizing:border-box}
+.csv-cell.csv-selected{background:transparent;outline:1px solid var(--accent);outline-offset:-1px}
+@supports (color: color-mix(in srgb, red, blue)){.csv-cell.csv-selected{background:color-mix(in srgb,var(--accent) 18%,transparent)}}
+.csv-cell.csv-editing{overflow:visible;z-index:6}
+.csv-cell-editor{box-sizing:border-box;width:100%;height:100%;min-height:24px;padding:1px 5px;border:1px solid var(--accent);background:var(--bg);color:var(--fg);font:inherit;resize:vertical}
+.csv-col-grip{position:absolute;right:-3px;top:0;bottom:0;width:7px;cursor:col-resize;z-index:2;touch-action:none}
+.csv-col-grip:hover{background:var(--accent)}
+.csv-find{flex:none}
+
+/* ── 缩略图：编辑行 flex 兄弟 + 自绘滚动条 ── */
+.editor-row{flex:1;display:flex;min-height:0}
+/* 视口行：正文 + 右轨，从标尺整行（或冲突条）的下一行起算（右轨不上穿） */
+.editor-body{flex:1;display:flex;min-height:0;min-width:0}
+/* 静态轨容器：order 恒在 .view 之右（防回归保险）。
+   轨道与分隔条从上一行的下一行起算，不再负 margin 上穿：右轨落到列首，
+   功能件顶 inset 10 的呈现见 workbench-refinement.css；无标尺的视图带 .no-ruler。 */
+.editor-rail{
+  display:flex;flex-shrink:0;min-height:0;order:1;position:relative;
+  /* 双保险:视口层万一脱离文档流(历史 md-ir absolute 事故)时,
+     auto 左边距把轨钉在行末右侧,不再跌落到最左;正常流内无剩余空间,此边距不生效 */
+  margin-left:auto;
+}
+.minimap{
+  width:var(--mm-w);flex-shrink:0;position:relative;
+  background:var(--bg);
+  /* 标尺整行在轨道之上，轨道自标尺底线起算——顶部留白 10px（原 29 = 尺 19 + 留白 10 里的尺子行已不在轨道内） */
+  padding:10px 9px 10px;overflow:hidden;cursor:pointer;
+}
+/* 拖宽热区：静止隐形（与 --bg 同色），hover/拖拽 accent 亮起 */
+.mm-resize{
+  width:5px;flex-shrink:0;cursor:col-resize;background:var(--bg);
+  transition:background 0.15s;
+}
+.mm-resize:hover{background:var(--accent);opacity:0.18}
+.mm-resize.drag{background:var(--accent);opacity:0.4}
+.mm-bars{display:flex;flex-direction:column;justify-content:space-between;height:100%;gap:1px}
+.mm-canvas{display:block;width:100%;height:100%;min-width:0;min-height:0;flex:1}
+.mm-bar{display:block;position:relative;height:2px;flex-shrink:0;border-radius:1px;background:var(--muted);opacity:0.38}
+.mm-bar.k{background:var(--syn-kw);opacity:0.55}
+.mm-bar.s{background:var(--syn-str);opacity:0.55}
+/* 待取行（尚未取到的稀疏样本）比已知行更淡；空行是原位细点，二者不混同 */
+.mm-bar.mm-pending{opacity:.18}
+.mm-bar.mm-empty{opacity:.24;min-width:2px}
+/* 按文档结构排列：语法分段着色（tok-* 类随主题取 --syn-*，与编辑区同源） */
+.mm-seg{position:absolute;top:0;height:100%;border-radius:1px;opacity:0.55}
+/* 渲染类(md)结构淡染——mh=标题(主题色)/mc=围栏代码(注释色)/ml=列表(类型色) */
+.mm-seg.mh{background:var(--accent)}
+.mm-seg.mc{background:var(--syn-cm)}
+.mm-seg.ml{background:var(--syn-ty)}
+/* 渲染地图的整块色段只参与绘制，不随正文高度细化反复改宽、替换子节点。 */
+.mm-structure{transform-origin:left}
+.mm-structure.mh{--mm-ink:var(--accent)}
+.mm-structure.mc{--mm-ink:var(--syn-cm)}
+.mm-structure.ml{--mm-ink:var(--syn-ty)}
+.mm-structure.mh,.mm-structure.mc,.mm-structure.ml{
+  background-image:linear-gradient(to right,transparent var(--mm-left),var(--mm-ink) var(--mm-left),var(--mm-ink) var(--mm-right),transparent var(--mm-right));
+}
+@supports (color: color-mix(in srgb, red, blue)){.mm-structure.mh,.mm-structure.mc,.mm-structure.ml{background-image:linear-gradient(to right,transparent var(--mm-left), color-mix(in srgb,var(--mm-ink) 55%,transparent) var(--mm-left), color-mix(in srgb,var(--mm-ink) 55%,transparent) var(--mm-right),transparent var(--mm-right))}}
+.mm-seg.tok-keyword{background:var(--syn-kw)}
+.mm-seg.tok-string,.mm-seg.tok-string2{background:var(--syn-str)}
+.mm-seg.tok-comment{background:var(--syn-cm)}
+.mm-seg.tok-number{background:var(--syn-num)}
+.mm-seg.tok-typeName{background:var(--syn-ty)}
+.mm-seg.tok-function{background:var(--syn-fn)}
+.mm-seg.tok-variableName,.mm-seg.tok-propertyName,.mm-seg.tok-operator,
+.mm-seg.tok-punctuation,.mm-seg.tok-definition,.mm-seg.tok-meta{background:var(--fg)}
+/* 视口框：与外壳控件同一套语言——不铺实灰底，只留强调色细描边与极淡底色，圆角取 md */
+.mm-viewport{
+  position:absolute;left:6px;right:3px;top:10px;bottom:10px;
+  border:1px solid var(--accent);
+  background:transparent;
+  border-radius:var(--ui-radius-md);pointer-events:none;
+}
+@supports (color: color-mix(in srgb, red, blue)){.mm-viewport{border:1px solid color-mix(in srgb,var(--accent) 28%,transparent);background:color-mix(in srgb,var(--accent) 5%,transparent)}}
+.mm-viewport.live{border-color:var(--accent);background:transparent}
+@supports (color: color-mix(in srgb, red, blue)){.mm-viewport.live{border-color:color-mix(in srgb,var(--accent) 45%,transparent);background:color-mix(in srgb,var(--accent) 8%,transparent)}}
+/* 右轨滚动条：贴地图左缘的 4px 强调色细条，位置与长度同地图视口框逐帧对齐；槽本体只作点击/拖拽热区，
+   坐标系与地图一致（轨全高）。地图隐藏时细线落在正文右缘，滚动功能不受开关影响。 */
+.vscroll{
+  width:9px;position:absolute;left:5px;top:0;bottom:0;z-index:2;
+}
+/* 地图关闭后没有流内兄弟撑开右轨，让滚动条自身保留可命中的宽度。 */
+.vscroll.standalone{position:relative;left:auto;flex:none}
+.vs-thumb{
+  position:absolute;left:1px;width:4px;top:0;height:40px;border-radius:var(--ui-radius-sm);
+  background:var(--accent);opacity:.55;cursor:default;
+  transition:opacity .15s;
+}
+.vs-thumb:hover,.vs-thumb.drag{opacity:1}
+
+/* ── 分页文档选页小地图（PDF / Word 富预览 / 演示文稿） ──
+   固定槽高虚拟滚动：容器自身滚动，占位块承载页数 × 槽高，卡片绝对定位、只常驻可见窗口。
+   颜色一律取主题变量；分页形态关闭缩略图开关时整轨由宿主隐藏，主视口保留自身滚动条。 */
+.page-minimap{
+  width:112px;flex-shrink:0;position:relative;overflow-y:auto;overflow-x:hidden;
+  background:var(--bg);padding:6px 0;outline:none;scrollbar-width:thin;
+}
+.page-minimap:focus-visible{box-shadow:inset 0 0 0 2px var(--accent)}
+.page-minimap-spacer{position:relative;width:100%}
+.page-minimap-card{
+  position:absolute;left:6px;right:6px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;
+  padding:6px 5px 5px;
+  border:1px solid transparent;border-radius:var(--ui-radius-sm);
+  cursor:pointer;overflow:hidden;--thumb-max-h:102px;
+}
+.page-minimap-card.has-label{gap:2px;--thumb-max-h:88px}
+.page-minimap-card:hover{background:var(--hover)}
+.page-minimap-card.is-current{border-color:var(--accent);background:var(--accent-soft)}
+.page-minimap-card:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.page-minimap-thumb{
+  position:relative;flex:0 0 auto;
+  width:min(82px,calc(var(--thumb-max-h) * var(--page-ratio,0.707)));
+  max-width:100%;aspect-ratio:var(--page-ratio,0.707);
+  box-sizing:border-box;overflow:hidden;
+  border:1px solid var(--border);border-radius:2px;background:var(--surface-2);
+}
+.page-minimap-lines{
+  position:absolute;inset:5px;display:flex;flex-direction:column;gap:3px;
+  justify-content:flex-start;pointer-events:none;
+}
+.page-minimap-line{display:block;height:2px;border-radius:1px;background:var(--muted);opacity:.45}
+.page-minimap-canvas{display:none;width:100%;height:100%;object-fit:contain}
+.page-minimap-card.has-thumb .page-minimap-canvas{display:block}
+.page-minimap-card.has-thumb .page-minimap-lines{display:none}
+.page-minimap-no{
+  width:100%;text-align:center;font-size:11px;line-height:15px;color:var(--fg);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;
+}
+.page-minimap-label{
+  width:100%;text-align:center;font-size:10.5px;line-height:14px;color:var(--muted);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex-shrink:0;
+}

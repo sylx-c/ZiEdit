@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // 全量审计缺陷修复回归：状态栏编码格、Markdown 字数文案、源码编辑面列参考线。
+import { required } from './required';
 import { describe, expect, it, vi } from 'vitest';
 import { shell, startShell, settle } from './shell-behavior-harness';
 import { ENC_TARGETS, encodeConvertSave, openFile, type TabState } from '../src/common/ipc';
@@ -17,12 +18,12 @@ describe('状态栏编码格：任意可编辑文本视图都能切换编码', (
     await settle();
     await vi.waitFor(() => expect(shell.edit).not.toBeNull(), { timeout: 10000 });
     const before = shell.edit;
-    const enc = [...document.querySelectorAll<HTMLElement>('.st-cell')].find(el => el.getAttribute('aria-label') === t('st.tip.enc'))!;
+    const enc = required([...document.querySelectorAll<HTMLElement>('.st-cell')].find(el => el.getAttribute('aria-label') === t('st.tip.enc')));
     enc.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     const items = [...document.querySelectorAll<HTMLElement>('.ctx-menu div')].map(el => el.textContent ?? '');
     expect(items.length).toBeGreaterThanOrEqual(ENC_TARGETS.length);
     for (const e of ENC_TARGETS) expect(items.some(x => x.includes(e)), e).toBe(true);
-    [...document.querySelectorAll<HTMLElement>('.ctx-menu div')].find(el => el.textContent?.includes('GBK'))!.click();
+    required([...document.querySelectorAll<HTMLElement>('.ctx-menu div')].find(el => el.textContent?.includes('GBK'))).click();
     await settle();
     // 哨兵重挂：换了一个新的编辑面实例，并按新编码读取
     await vi.waitFor(() => expect(shell.edit).not.toBe(before));
@@ -31,7 +32,7 @@ describe('状态栏编码格：任意可编辑文本视图都能切换编码', (
 
   it('「转换编码另存」的目标下拉与编码表一致：含 UTF-32LE / UTF-32BE 两个四字节目标，另存时按所选目标名交给后端', async () => {
     const body = encodeConvertDialog({ path: 'C:\\notes\\a.txt', fromEnc: 'GBK', title: '转换编码另存', flash: vi.fn() });
-    const sel = body.querySelector<HTMLSelectElement>('select')!;
+    const sel = required(body.querySelector<HTMLSelectElement>('select'));
     const options = [...sel.options].map(o => o.value);
     expect(options).toEqual([...ENC_TARGETS]);
     expect(options).toEqual(expect.arrayContaining(['UTF-32LE', 'UTF-32BE']));
@@ -40,7 +41,7 @@ describe('状态栏编码格：任意可编辑文本视图都能切换编码', (
     shell.saveDialog.mockResolvedValueOnce('D:\\out\\a.utf32be');
     vi.mocked(encodeConvertSave).mockReset();
     vi.mocked(encodeConvertSave).mockResolvedValueOnce(12);
-    [...body.querySelectorAll('button')].find(b => b.textContent === t('cmp.saveAsNew'))!.click();
+    required([...body.querySelectorAll('button')].find(b => b.textContent === t('cmp.saveAsNew'))).click();
     await vi.waitFor(() => expect(encodeConvertSave).toHaveBeenCalledTimes(1));
     expect(vi.mocked(encodeConvertSave).mock.calls[0]).toEqual(['C:\\notes\\a.txt', 'D:\\out\\a.utf32be', 'UTF-32BE']);
   });
@@ -65,16 +66,20 @@ describe('Markdown 状态栏字数文案与实际统计维度一致', () => {
 
 describe('标签右键菜单与批量关闭', () => {
   const tab = (path: string): TabState => ({ path, route: 'text', language: null } as unknown as TabState);
-  function rig(closeTabGuarded: TabbarCtx['closeTabGuarded'], paths: string[]) {
+  function rig(closeTabGuarded: TabbarCtx['docs']['closeTabGuarded'], paths: string[]) {
     const store = new TabStore();
     for (const path of paths) store.open(tab(path));
     let items: CtxMenuItem[] = [];
     const ctx = {
-      closeTabGuarded, store,
+      state: { store },
+      docs: { closeTabGuarded, promptRename: () => {} },
+      chrome: {
       menu: (next: CtxMenuItem[]) => { items = next; return document.createElement('div'); },
-      promptRename: () => {}, openCompare: () => {}, openNlConvertDialog: () => {},
+
       pathMenuItems: (path: string) => [['COPY ' + path, () => {}]],
       tabbar: document.createElement('div'),
+      },
+      openCompare: () => {}, openNlConvertDialog: () => {},
     } as unknown as TabbarCtx;
     const bar = createTabbar(ctx);
     return {
@@ -107,7 +112,7 @@ describe('标签右键菜单与批量关闭', () => {
     expect(guarded).toHaveBeenCalledTimes(1);
     expect(guarded.mock.calls[0]).toEqual([2]);
     expect(resolvers).toHaveLength(1);
-    resolvers[0]!(false);
+    resolvers[0](false);
     await settle();
     expect(guarded).toHaveBeenCalledTimes(1);
     expect(r.store.tabs).toHaveLength(3);
@@ -116,7 +121,7 @@ describe('标签右键菜单与批量关闭', () => {
     r.click(t('ctx.closeAll'));
     for (let k = 0; k < 3; k++) {
       await vi.waitFor(() => expect(resolvers).toHaveLength(k + 2));
-      resolvers[k + 1]!(true);
+      resolvers[k + 1](true);
       await settle();
     }
     expect(guarded.mock.calls.map(call => call[0])).toEqual([2, 2, 1, 0]);

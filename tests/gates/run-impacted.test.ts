@@ -1,3 +1,4 @@
+import { required } from '../required';
 import { describe, expect, it } from 'vitest';
 import { chooseBuildAction, computeImpactPlan, isNativeBuildInput, nativeInputsChanged, NAV_FAST_ENV } from './run-impacted.mjs';
 
@@ -65,7 +66,7 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     expect(plan.buildMode).toBe('frontend-only');
     // 010：窗口改动牵动地图远跳，带上导航门取证段（每态每目标 3 次 + 一次替身自检），不拉完整 20 次
     expect(plan.nativeGates.map(g => g.id)).toEqual(['nav:rail', 'window-fast', 'window-editing', 'surfaces:dense-500k']);
-    const nav = plan.nativeGates.find(g => g.id === 'nav:rail')!;
+    const nav = required(plan.nativeGates.find(g => g.id === 'nav:rail'));
     expect(nav.env).toEqual({ ZIEDIT_NAV_ONLY: 'rail', ZIEDIT_NAV_REPEAT: '3', ZIEDIT_NAV_SELFCHECK: '2' });
   });
 
@@ -85,8 +86,9 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
 
   it('标尺模块、骨架与两份样式命中标尺定向门禁；被删除的门禁脚本不登记自检', () => {
     // 骨架、总样式、壳层精调样式与标尺模块：标尺与右轨交界的几何门禁（不牵动 20 分钟长稳写作）
-    for (const file of ['src/shell/ruler.ts', 'index.html', 'src/styles.css', 'src/shell/workbench-refinement.css']) {
+    for (const file of ['src/shell/ruler.ts', 'index.html', 'src/styles.css', 'src/styles/02-chrome-layout.css', 'src/shell/workbench-refinement.css']) {
       const plan = computeImpactPlan([file]);
+      if (file.startsWith('src/styles/')) expect(plan.vitestMode).toBe('full');
       expect(plan.nativeGates.map(g => g.id), file).toContain('ruler-rail');
       expect(plan.nativeGates.map(g => g.id), file).not.toContain('writing-20min');
       expect(plan.buildMode, file).toBe('frontend-only');
@@ -101,7 +103,7 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     const gate = computeImpactPlan(['tests/gates/gate-md-navigation.mjs'], { fileExists: () => true });
     expect(gate).toMatchObject({ buildMode: 'none', runVitest: false });
     expect(gate.nativeGates.map(g => g.id)).toEqual(['self:gate-md-navigation.mjs']);
-    expect(gate.nativeGates[0]!.args).toEqual(['corpus/navigation-headings.md']);
+    expect(gate.nativeGates[0].args).toEqual(['corpus/navigation-headings.md']);
     // 与标尺无关的壳层改动照旧只带位置保持门禁
     expect(computeImpactPlan(['src/shell/statusbar.ts']).nativeGates.map(g => g.id)).toEqual(['scroll-position']);
   });
@@ -123,7 +125,7 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     expect(lib.runVitest).toBe(true);
     expect(lib.buildMode).toBe('none');
     expect(lib.nativeGates.map(g => g.id)).toEqual(['smoke:navigation']);
-    expect(lib.nativeGates[0]!.script).toBe('gate-md-navigation.mjs');
+    expect(lib.nativeGates[0].script).toBe('gate-md-navigation.mjs');
     // 改坏共享量具要到下次有人跑门禁才暴露——单测盯着这些文件的静态契约必须跟着跑
     for (const file of ['tests/gates/run-md-matrix.mjs', 'tests/gates/run-impacted.mjs', 'tests/gates/prepare-gate-build.mjs', 'tests/gates/run-release-native.mjs']) {
       const plan = computeImpactPlan([file]);

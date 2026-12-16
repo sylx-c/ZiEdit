@@ -3,6 +3,7 @@
 // 修法：app.ts 仅留类型，运行期 cmScrollSurface 由 edit 懒模块就位时同步取用。
 // 构建图结论（本地取证）：首屏静态闭包仅 index/core/markdown-it。
 // 本锁防回漂：若有人把 scroll-surface 改回运行期 import，codemirror 重新进入首屏图，此测试红。
+import { required } from './required';
 import { expect, it } from 'vitest';
 import ts from 'typescript';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -29,7 +30,7 @@ it('ProseMirror 与 CodeMirror 均不进入首屏：PM 内核只经动态 import
   for (const src of shellSources()) {
     expect(src).not.toMatch(/^import\s+(?!\s*type\b)[^\n]*from\s+'(\.\.\/markdown-view\/pm|prosemirror-|@codemirror)/m);
   }
-  expect(shellSource('view-router')).toContain("await import('../markdown-view/pm/view')");
+  expect(shellSource('adapters/text-markdown-adapters')).toContain("import('../../markdown-view/pm/view')");
   // 内核模块自身不静态依赖 CodeMirror：两者是互斥的编辑内核。
   // 只拦真正携带 CM 的模块（@codemirror 包、edit.ts、scroll-surface.ts、minimap.ts）；
   // text-view/findbar.ts 是不依赖 CM 的纯 UI 控件，PM 查找复用它属于合理单向依赖。
@@ -75,8 +76,8 @@ it('视图模块不引用右轨容器、不自行挂接缩略图；渲染面不�
   const modules = readdirSync(new URL('../src/shell', import.meta.url)).filter(name => name.endsWith('.ts') && !name.endsWith('.test.ts'));
   const referencing = modules.filter(name => /editorRail|editor-rail/.test(shellSource(name)));
   // 只允许三个：app（骨架归一化）、rail-host（宿主）、ruler（只切换 no-ruler 类）
-  for (const name of referencing) expect(['app.ts', 'rail-host.ts', 'ruler.ts'], name).toContain(name);
-  expect(referencing).toEqual(expect.arrayContaining(['app.ts', 'ruler.ts']));
+  for (const name of referencing) expect(['app.ts', 'chrome-service.ts', 'rail-host.ts', 'ruler.ts'], name).toContain(name);
+  expect(referencing).toEqual(expect.arrayContaining(['app.ts', 'chrome-service.ts', 'ruler.ts']));
   expect(shellSource('app')).toContain("getElementById('editorRail')"); // 骨架归一化
   // ruler 只切换 no-ruler 类，不再写右轨容器的显隐
   const ruler = shellSource('ruler');
@@ -120,12 +121,12 @@ function staticImportSpecifiers(src: string): Array<{ spec: string; kind: string
   return out;
 }
 
-/** 相对说明符 → 仓库内 .ts 文件路径；解析不出（裸包名 / 非源码 / CSS 等资源）返回 null */
+/** 相对说明符 → 仓库内 .ts / .json 文件路径；解析不出（裸包名 / 非源码 / CSS 等资源）返回 null */
 function resolveLocal(fromFile: string, spec: string): string | null {
   if (!spec.startsWith('.')) return null;
-  let base = posix.normalize(posix.join(posix.dirname(fromFile), spec));
+  const base = posix.normalize(posix.join(posix.dirname(fromFile), spec));
   for (const candidate of [`${base}.ts`, `${base}/index.ts`, base]) {
-    if (existsSync(join(ROOT, candidate)) && candidate.endsWith('.ts')) return candidate;
+    if (existsSync(join(ROOT, candidate)) && (candidate.endsWith('.ts') || candidate.endsWith('.json'))) return candidate;
   }
   return null;
 }
@@ -133,25 +134,42 @@ function resolveLocal(fromFile: string, spec: string): string | null {
 /** 重依赖包黑名单：包名及其 `/` 子路径都算命中（项目实际使用 `pdfjs-dist/build/pdf.mjs` 这类子路径导入）。
  *  `@codemirror/`、`prosemirror-` 是前缀形态已覆盖子路径；markdown-it、pdfjs-dist、docx-preview 按
  *  「精确包名或其 `/` 子路径」匹配——`markdown-it-x` 这类无关包不得误伤。 */
-const BANNED_PACKAGES = /^(@codemirror\/|prosemirror-|markdown-it(?:\/|$)|pdfjs-dist(?:\/|$)|docx-preview(?:\/|$))/;
+const BANNED_PACKAGES = /^(@codemirror\/|prosemirror-|markdown-it(?:\/|$)|pdfjs-dist(?:\/|$)|docx-preview(?:\/|$)|@tauri-apps\/plugin-dialog(?:\/|$))/;
 const BANNED_FILES = [
   'src/markdown-view/export-ir.ts',
   'src/markdown-view/export-figures.ts',
+  'src/markdown-view/s3-presets.ts',
+  'src/markdown-view/unicode-emojis.json',
+  'src/markdown-view/render-service.ts',
+  'src/markdown-view/pm/window/block-window.ts',
   'src/pdf-view/view.ts',
+  'src/compare-view/layout.ts',
+  'src/compare-view/source.ts',
+  'src/file-tree/tree.ts',
+  'src/shell/settings.ts',
+  'src/shell/app-dialogs.ts',
+  'src/shell/help.ts',
+  'src/shell/snapshot-history.ts',
+  'src/shell/palette-theme.ts',
+  'src/shell/image-ingest.ts',
+  'src/shell/lifecycle-guard.ts',
+  'src/shell/dialogs-forms.ts',
+  'src/shell/export-ops.ts',
 ];
 
-it('首屏静态闭包（自 main.ts 递归）不含任何重依赖与语种词典', () => {
+function checkClosure(entry: string, bannedPackages: RegExp, bannedFiles: readonly string[]) {
   const violations: string[] = [];
-  const seen = new Set<string>(['src/main.ts']);
-  const queue = ['src/main.ts'];
+  const seen = new Set<string>([entry]);
+  const queue = [entry];
   while (queue.length > 0) {
-    const file = queue.pop()!;
+    const file = required(queue.pop());
+    if (!file.endsWith('.ts')) continue;
     const src = readFileSync(join(ROOT, file), 'utf8');
     for (const { spec } of staticImportSpecifiers(src)) {
-      if (BANNED_PACKAGES.test(spec)) violations.push(`${file} -> ${spec}`);
+      if (bannedPackages.test(spec)) violations.push(`${file} -> ${spec}`);
       const local = resolveLocal(file, spec);
       if (!local) continue;
-      if (BANNED_FILES.includes(local)) violations.push(`${file} -> ${local}`);
+      if (bannedFiles.includes(local)) violations.push(`${file} -> ${local}`);
       // 更严口径：任一语种词典进入闭包即失败（源契约只禁双份同入，见上文说明）
       if (local === 'src/common/i18n/zh-CN.ts' || local === 'src/common/i18n/en-US.ts') violations.push(`${file} -> ${local}`);
       if (!seen.has(local)) { seen.add(local); queue.push(local); }
@@ -159,6 +177,17 @@ it('首屏静态闭包（自 main.ts 递归）不含任何重依赖与语种词�
   }
   expect(seen.size, '闭包应已覆盖启动路径').toBeGreaterThan(5);
   expect(violations, violations.join('\n')).toEqual([]);
+}
+
+it('首屏静态闭包（自 main.ts 递归）不含任何重依赖、低频弹窗、compare-view 泄漏与语种词典', () => {
+  checkClosure('src/main.ts', BANNED_PACKAGES, BANNED_FILES);
+});
+
+it('常规 Markdown 的渲染面不会通过图片粘贴与拖放加载源码编辑器', () => {
+  checkClosure('src/markdown-view/pm/view.ts', /^@codemirror\//, [
+    'src/markdown-view/imagehost.ts', 'src/markdown-view/pm/window/block-window.ts',
+    'src/markdown-view/unicode-emojis.json', 'src/markdown-view/render-service.ts',
+  ]);
 });
 
 // 黑名单与本地解析的口径反例（防漏报回归）：匹配只认包名及其 `/` 子路径，形近包名不得误伤；

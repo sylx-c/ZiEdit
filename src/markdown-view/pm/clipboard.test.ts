@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 粘贴净化零外网预取：净化用的节点一律在 DOMParser 产出的惰性文档里创建（活动 document 上零 img 节点），
 // 且关闭远程图片时 http(s) 图片节点整体剥离。行为断言以文档结果 + Markdown 写回为证。
+import { required } from '../../../tests/required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
@@ -17,7 +18,7 @@ function clipboardData({ html = '', text = '', files = [] }: Partial<FakeData> =
 
 const views: EditorView[] = [];
 afterEach(() => {
-  views.splice(0).forEach(view => view.destroy());
+  views.splice(0).forEach(view => { view.destroy(); });
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -63,8 +64,8 @@ function spyImageCreation(): { count: () => number; remoteSrcs: () => string[] }
     return el;
   }) as typeof document.createElement);
   const proto = HTMLImageElement.prototype;
-  const descriptor = Object.getOwnPropertyDescriptor(proto, 'src')!;
-  const originalSet = descriptor.set!;
+  const descriptor = required(Object.getOwnPropertyDescriptor(proto, 'src'));
+  const originalSet = required(descriptor.set);
   vi.spyOn(proto, 'src', 'set').mockImplementation(function (this: HTMLImageElement, value: string) {
     srcs.push(String(value));
     originalSet.call(this, value);
@@ -92,7 +93,7 @@ describe('粘贴净化不在活动文档创建图片节点', () => {
     expect(clean.ownerDocument.defaultView).toBeNull();
     expect([...clean.querySelectorAll('img')].map(img => img.getAttribute('src')))
       .toEqual(['https://cdn.example.test/track.png', 'data:image/png;base64,iVBORw0KGgo=']);
-    expect(clean.querySelectorAll('img')[0]!.ownerDocument).toBe(clean.ownerDocument);
+    expect(clean.querySelectorAll('img')[0].ownerDocument).toBe(clean.ownerDocument);
   });
 
   it('sanitizePastedHtml 全程不在活动 document 创建任何元素（含容器/文本/段落）', () => {

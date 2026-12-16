@@ -7,6 +7,7 @@
 //    应用自己处理过的按键不重复接管；
 // ④ 宿主侧（Windows：WebView2 设置硬设）与前端兜底互为对照；权限清单覆盖富文本剪贴板写入。
 // 四层：守卫的单元契约 → 文本编辑菜单的单元契约 → 宿主侧的源码契约 → 经壳层启动的端到端。
+import { required } from './required';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,7 +55,7 @@ describe('右键兜底：未被消费的 contextmenu 100% 取消默认行为', (
     const targets = ['div', 'button', 'td', 'select', 'section'].map(name => document.createElement(name));
     const editable = mount(document.createElement('div')); editable.contentEditable = 'true'; targets.push(editable);
     const disabled = mount(input({ disabled: '' })); targets.push(disabled);
-    targets.filter(target => !target.isConnected).forEach(target => mount(target));
+    targets.filter(target => !target.isConnected).forEach(target => { mount(target); });
     for (const target of targets) {
       const event = fire(target, 'contextmenu');
       expect(event.defaultPrevented, `<${target.tagName.toLowerCase()}> 的右键不该漏出浏览器菜单`).toBe(true);
@@ -128,9 +129,9 @@ const click = (label: string): void => {
   const row = [...document.querySelectorAll<HTMLElement>('.ctx-menu > .ctx-action')]
     .find(candidate => candidate.querySelector('.ctx-label')?.textContent === label);
   expect(row, `菜单里应有「${label}」`).toBeTruthy();
-  row!.click();
+  required(row).click();
 };
-const closeMenus = (): void => { document.querySelectorAll('.ctx-menu').forEach(menu => menu.remove()); };
+const closeMenus = (): void => { document.querySelectorAll('.ctx-menu').forEach(menu => { menu.remove(); }); };
 
 describe('标准文本控件的应用内右键菜单', () => {
   let execCommand: ReturnType<typeof vi.fn>;
@@ -221,7 +222,7 @@ describe('标准文本控件的应用内右键菜单', () => {
     expect(field.value).toBe('hello there'); // 编辑命令不可用时退回直接改值
     expect(field.selectionStart).toBe(11);
     expect(typed).toHaveBeenCalledTimes(1);
-    expect(typed.mock.calls[0]![0].bubbles).toBe(true);
+    expect(typed.mock.calls[0][0].bubbles).toBe(true);
     vi.mocked(readClipboardText).mockResolvedValue('');
     openEditableInputMenu(field, 0, 0);
     click(t('act.paste'));
@@ -313,7 +314,7 @@ describe('浏览器快捷键兜底', () => {
   it('正式构建：开发者工具的组合键一并拦下；开发构建：保留给开发者', () => {
     disposers.push(installBrowserShortcutGuard({ allowDevShortcuts: false }));
     for (const [name, init] of DEVTOOLS) expect(press(init).defaultPrevented, `${name} 在正式构建里应被拦下`).toBe(true);
-    disposers.splice(0).forEach(dispose => dispose());
+    disposers.splice(0).forEach(dispose => { dispose(); });
     disposers.push(installBrowserShortcutGuard({ allowDevShortcuts: true }));
     for (const [name, init] of DEVTOOLS) expect(press(init).defaultPrevented, `${name} 在开发构建里应保留`).toBe(false);
   });
@@ -372,18 +373,26 @@ describe('宿主侧：WebView2 设置硬设与剪贴板权限（与前端兜底�
     expect(window).toContain('.browser_extensions_enabled(false)');
   });
 
-  it('门禁锚点原样保留：.title("ZiEdit") 字面量出现且只出现一次，不链式调用 additional_browser_args', () => {
+  it('主窗和离线打印窗共享浏览器参数，隔离构建仅扩展一次', () => {
     const host = read('../src-tauri/src/lib.rs');
+    const pdf = read('../src-tauri/src/export/pdf.rs');
+    const gate = read('./gates/prepare-gate-build.mjs');
     expect(host.match(/\.title\("ZiEdit"\)/g)).toHaveLength(1);
-    expect(host).not.toContain('.additional_browser_args(');
+    expect(host.match(/const WEBVIEW2_BASE_BROWSER_ARGS:/g)).toHaveLength(1);
+    expect(host).toMatch(/WEBVIEW2_BASE_BROWSER_ARGS: &str =\s*"--disable-background-networking --disable-component-update --disable-domain-reliability --no-pings"/);
+    expect(host.match(/\.additional_browser_args\([^)]+\)/g)).toEqual(['.additional_browser_args(WEBVIEW2_BASE_BROWSER_ARGS)']);
+    expect(pdf.match(/\.additional_browser_args\([^)]+\)/g)).toEqual(['.additional_browser_args(crate::WEBVIEW2_BASE_BROWSER_ARGS)']);
+    expect(gate).toContain('WEBVIEW2_BASE_BROWSER_ARGS');
+    expect(gate).toContain('GATE_BROWSER_ARGS');
+    expect(gate).not.toContain('.additional_browser_args(');
   });
 
   it('依赖只加在 Windows 目标下，版本与锁文件一致（零新增跨平台 crate）', () => {
     const cargo = read('../src-tauri/Cargo.toml');
-    const windowsDeps = cargo.split("[target.'cfg(windows)'.dependencies]")[1]!.split(/\n\[/)[0]!;
+    const windowsDeps = cargo.split("[target.'cfg(windows)'.dependencies]")[1].split(/\n\[/)[0];
     expect(windowsDeps).toContain('webview2-com = "0.39.1"');
     expect(windowsDeps).toContain('windows-core = "0.62.2"');
-    const general = cargo.split('[dependencies]')[1]!.split(/\n\[/)[0]!;
+    const general = cargo.split('[dependencies]')[1].split(/\n\[/)[0];
     expect(general).not.toContain('webview2-com');
     expect(general).not.toContain('windows-core');
     const lock = read('../src-tauri/Cargo.lock');

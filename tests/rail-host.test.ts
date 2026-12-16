@@ -2,13 +2,14 @@
 // 008 Foundational T005：右轨宿主的对账判定、销毁、设置、同步合并与空操作
 //（contracts/rail-host.md §4、§7；data-model.md §1 的对账判定表与不变量 I1–I5）。
 // 宿主的 sync 按 rAF 合并；这里把 requestAnimationFrame 换成可手动放帧的替身。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Minimap } from '../src/text-view/minimap';
 import { createRailHost, isRailParticipant, type RailHost } from '../src/shell/rail-host';
 import type { MinimapAdapter, RailParticipant } from '../src/common/rail-surface';
 
 const frames: FrameRequestCallback[] = [];
-const flush = (): void => { while (frames.length) frames.shift()!(0); };
+const flush = (): void => { while (frames.length) required(frames.shift())(0); };
 
 function adapter(): MinimapAdapter {
   return {
@@ -151,13 +152,24 @@ describe('租约与不变量', () => {
   it('configure 对当前租约生效，并被后续 claim 采用', () => {
     host.claim(participant(), adapter());
     host.configure({ minimapEnabled: false, autoHideShort: true });
-    expect(rail.querySelector<HTMLElement>('.minimap')!.style.display).toBe('none');
-    expect(rail.querySelector<HTMLElement>('.vscroll')!.style.display).toBe('');
+    expect(required(rail.querySelector<HTMLElement>('.minimap')).style.display).toBe('none');
+    expect(required(rail.querySelector<HTMLElement>('.vscroll')).style.display).toBe('');
     host.release();
     host.claim(participant(), adapter());
-    expect(rail.querySelector<HTMLElement>('.minimap')!.style.display).toBe('none'); // 新组件沿用设置
+    expect(required(rail.querySelector<HTMLElement>('.minimap')).style.display).toBe('none'); // 新组件沿用设置
     host.configure({ minimapEnabled: true, autoHideShort: false });
-    expect(rail.querySelector<HTMLElement>('.minimap')!.style.display).toBe('');
+    expect(required(rail.querySelector<HTMLElement>('.minimap')).style.display).toBe('');
+  });
+
+  it('首挂与配置变化均一次性应用显隐和短文档偏好，禁用时不会先画一遍地图', () => {
+    host.configure({ minimapEnabled: false, autoHideShort: true });
+    const sync = vi.spyOn(Minimap.prototype, 'sync');
+    host.claim(participant(), adapter());
+    expect(sync).toHaveBeenCalledOnce();
+    expect(rail.querySelector<HTMLElement>('.minimap')?.style.display).toBe('none');
+    host.configure({ minimapEnabled: true, autoHideShort: false });
+    expect(sync).toHaveBeenCalledTimes(2);
+    expect(rail.querySelector<HTMLElement>('.minimap')?.style.display).toBe('');
   });
 
   it('同一帧多次 sync 只同步一次', () => {
@@ -188,20 +200,20 @@ describe('缩略图宽度的记忆（FR-006）', () => {
     try {
       host.claim(participant(), adapter());
       // 松手时保存的是地图的实际宽度（offsetWidth）；jsdom 没有布局，用跟随内联宽度的替身（缺省 64）
-      Object.defineProperty(rail.querySelector('.minimap')!, 'offsetWidth', { get: () => 64, configurable: true });
-      const map = rail.querySelector<HTMLElement>('.minimap')!;
+      Object.defineProperty(required(rail.querySelector('.minimap')), 'offsetWidth', { get: () => 64, configurable: true });
+      const map = required(rail.querySelector<HTMLElement>('.minimap'));
       Object.defineProperty(map, 'offsetWidth', { get: () => Number.parseInt(map.style.width) || 64, configurable: true });
       // 起点 64，向左拖 64 像素 → 128
-      rail.querySelector<HTMLElement>('.mm-resize')!.dispatchEvent(new MouseEvent('mousedown', { clientX: 300, bubbles: true }));
+      required(rail.querySelector<HTMLElement>('.mm-resize')).dispatchEvent(new MouseEvent('mousedown', { clientX: 300, bubbles: true }));
       document.dispatchEvent(new MouseEvent('mousemove', { clientX: 236 }));
       document.dispatchEvent(new MouseEvent('mouseup'));
-      expect(rail.querySelector<HTMLElement>('.minimap')!.style.width).toBe('128px');
+      expect(required(rail.querySelector<HTMLElement>('.minimap')).style.width).toBe('128px');
       expect(localStorage.getItem('ZiEdit-mm-w')).toBe('128');
       host.release();
       host.claim(participant(), adapter());
-      expect(rail.querySelector<HTMLElement>('.minimap')!.style.width).toBe('128px');
-      rail.querySelector<HTMLElement>('.mm-resize')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-      expect(rail.querySelector<HTMLElement>('.minimap')!.style.width).toBe('');
+      expect(required(rail.querySelector<HTMLElement>('.minimap')).style.width).toBe('128px');
+      required(rail.querySelector<HTMLElement>('.mm-resize')).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      expect(required(rail.querySelector<HTMLElement>('.minimap')).style.width).toBe('');
       expect(localStorage.getItem('ZiEdit-mm-w')).toBe('');
     } finally {
       host.release();

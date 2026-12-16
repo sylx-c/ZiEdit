@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { required } from '../../tests/required';
+import { hasOwnKey } from '../common/has-own-key';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExportBlock, ExportInline, ExportMarks, MarkdownExportIr } from '../common/ipc';
 import {
@@ -89,12 +91,12 @@ describe('buildExportIr', () => {
       'details', 'paragraph', 'paragraph', 'paragraph',
     ]);
 
-    const heading = ofType('heading')[0]!;
+    const heading = ofType('heading')[0];
     expect(heading.level).toBe(1);
     expect(heading.anchor).toBe('title-one');
     expect(heading.inlines).toEqual([{ type: 'text', text: 'Title One' }]);
 
-    const rich = ofType('paragraph')[0]!;
+    const rich = ofType('paragraph')[0];
     expect(textMarks(rich.inlines, 'bold')).toEqual({ bold: true });
     expect(textMarks(rich.inlines, 'italic')).toEqual({ italic: true });
     expect(textMarks(rich.inlines, 'strike')).toEqual({ strike: true });
@@ -119,16 +121,16 @@ describe('buildExportIr', () => {
 
     const lists = ofType('list');
     expect(lists.map(list => [list.ordered, list.start])).toEqual([[false, 1], [true, 1], [false, 1]]);
-    expect(lists[0]!.items.map(item => item.checked)).toEqual([null, null]);
-    expect(lists[0]!.items[1]!.blocks.map(item => item.type)).toEqual(['paragraph', 'list']);
-    expect(lists[2]!.items.map(item => item.checked)).toEqual([true, false]);
+    expect(lists[0].items.map(item => item.checked)).toEqual([null, null]);
+    expect(lists[0].items[1].blocks.map(item => item.type)).toEqual(['paragraph', 'list']);
+    expect(lists[2].items.map(item => item.checked)).toEqual([true, false]);
 
     expect(ofType('codeBlock')[0]).toEqual({ type: 'codeBlock', lang: 'js', code: 'const a = 1;' });
 
-    const table = ofType('table')[0]!;
+    const table = ofType('table')[0];
     expect(table.rows.map(row => row.header)).toEqual([true, false]);
-    expect(table.rows[0]!.cells.map(cell => cell.align)).toEqual(['left', 'center', 'right']);
-    expect(table.rows[1]!.cells.map(cell => cell.align)).toEqual(['left', 'center', 'right']);
+    expect(table.rows[0].cells.map(cell => cell.align)).toEqual(['left', 'center', 'right']);
+    expect(table.rows[1].cells.map(cell => cell.align)).toEqual(['left', 'center', 'right']);
 
     expect(ofType('horizontalRule')[0]).toEqual({ type: 'horizontalRule' });
     expect(ofType('mathBlock')[0]).toEqual({
@@ -145,12 +147,12 @@ describe('buildExportIr', () => {
     });
     expect(ofType('imageBlock')[0]).toEqual({ type: 'imageBlock', src: 'images/a.png', alt: 'alt text' });
 
-    const details = ofType('details')[0]!;
+    const details = ofType('details')[0];
     expect(details.summary).toBe('More');
     expect(details.blocks).toMatchObject([{ type: 'paragraph', inlines: [{ type: 'text', text: 'Inside detail.' }] }]);
 
-    const noteParagraph = ofType('paragraph').find(paragraph =>
-      paragraph.inlines.some(item => item.type === 'footnoteRef'))!;
+    const noteParagraph = required(ofType('paragraph').find(paragraph =>
+      paragraph.inlines.some(item => item.type === 'footnoteRef')));
     expect(noteParagraph.inlines).toContainEqual({ type: 'image', src: 'icon.png', alt: 'icon' });
 
     expect(Object.keys(ir.footnotes)).toEqual(['n']);
@@ -173,8 +175,8 @@ describe('buildExportIr', () => {
       title: 'raw', docPath: null,
     });
     expect(ir.blocks.map(block => block.type)).toEqual(['paragraph', 'paragraph']);
-    const script = ir.blocks[0]!;
-    const inline = ir.blocks[1]!;
+    const script = ir.blocks[0];
+    const inline = ir.blocks[1];
     expect(script.type === 'paragraph' && script.inlines[0]).toEqual({ type: 'text', text: '<script>alert(1)</script>' });
     expect(inline.type === 'paragraph' && inline.inlines.every(item => item.type === 'text' && item.marks === undefined)).toBe(true);
     expect(JSON.stringify(ir)).not.toContain('"type":"raw');
@@ -238,7 +240,7 @@ describe('buildExportIr', () => {
 
   it('脚注标签与 Object.prototype 同名时仍按自身数组收集', async () => {
     const ir = await buildExportIr('ref[^constructor]\n\n[^constructor]: body', { title: 'proto', docPath: null });
-    expect(Object.prototype.hasOwnProperty.call(ir.footnotes, 'constructor')).toBe(true);
+    expect(hasOwnKey(ir.footnotes, 'constructor')).toBe(true);
     expect(ir.footnotes.constructor).toMatchObject([{ type: 'paragraph', inlines: [{ type: 'text', text: 'body' }] }]);
   });
 

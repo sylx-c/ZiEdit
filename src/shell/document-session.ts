@@ -1,3 +1,4 @@
+import type { CliMarkdownPreview } from '../common/ipc';
 import type { DiskBaseline, EditorBuffer, ExternalChangeState, MarkdownContentState } from '../common/editor-buffer';
 
 export interface RecoveryState {
@@ -6,6 +7,7 @@ export interface RecoveryState {
 }
 
 interface DocumentFields {
+  cliPreview: CliMarkdownPreview;
   buffer: EditorBuffer;
   content: MarkdownContentState;
   external: ExternalChangeState;
@@ -144,6 +146,28 @@ export class DocumentSessionStore {
   values(): IterableIterator<DocumentSession> { return this.sessions.values(); }
   isCurrent(session: DocumentSession): boolean { return this.get(session.path) === session; }
 
+  /** 打开标签时同步交接一次预读结果。挂载失败或没有消费时也不保留正文。 */
+  withCliPreview(preview: CliMarkdownPreview | undefined, open: () => void): void {
+    if (!preview) {
+      open();
+      return;
+    }
+    const session = this.ensure(preview.info.path);
+    session.fields.cliPreview = preview;
+    try {
+      open();
+    } finally {
+      delete session.fields.cliPreview;
+    }
+  }
+
+  takeCliPreview(session: DocumentSession): CliMarkdownPreview | undefined {
+    const preview = session.fields.cliPreview;
+    if (!preview) return;
+    delete session.fields.cliPreview;
+    if (this.isCurrent(session) && preview.info.path === session.path && preview.meta.path === session.path) return preview;
+  }
+
   /** Read the state needed by save, routing and chrome without exposing field mutation. */
   snapshot(path: string): DocumentStateSnapshot {
     const session = this.get(path);
@@ -233,12 +257,12 @@ export class DocumentSessionStore {
   }
   externalState(path: string): ExternalChangeState {
     const session = this.ensure(path);
-    return session.fields.external ??= {
+    session.fields.external ??= {
       loadedDiskBaseline: null,
       observedDiskStat: null,
       status: 'idle',
       inFlight: false,
-    };
+    }; return session.fields.external;
   }
   rename(from: string, to: string): void {
     if (from === to) return;

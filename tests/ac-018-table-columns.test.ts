@@ -1,5 +1,5 @@
+import { readGlobalStyles } from './styles-source';
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { INITIAL_COLUMN_MAX, INITIAL_COLUMN_MIN, TableColumnWidths } from '../src/csv-view/columns';
 
 describe('CSV column sizing', () => {
@@ -15,7 +15,7 @@ describe('CSV column sizing', () => {
   });
 
   it('uses per-column widths instead of the retired fixed 180px cell rule', () => {
-    const css = readFileSync('src/styles.css', 'utf8');
+    const css = readGlobalStyles();
     const rule = /\.csv-cell\{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(rule).toContain('width:var(--csv-cell-width,64px)');
     expect(rule).not.toContain('width:180px');

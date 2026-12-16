@@ -184,7 +184,7 @@ function splitSection(measure: SectionMeasure): PageShell[] {
   };
 
   for (const block of measure.blocks) {
-    if (block.rows && block.rows.nodes.length) {
+    if (block.rows?.nodes.length) {
       const { nodes, heights } = block.rows;
       const headerIndexes = nodes
         .map((node, index) => (node.getAttribute('data-docx-header') === '1' ? index : -1))

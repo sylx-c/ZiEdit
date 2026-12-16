@@ -72,9 +72,9 @@ export function navfxInstall(config, landedAddress) {
   const doc = view.state.doc;
   const win = surface.window ?? surface.kernel?.windowHost ?? null;
   const offsets = [];
-  doc.forEach((node, offset) => offsets.push(offset));
+  doc.forEach((_node, offset) => { offsets.push(offset); });
   const types = [];
-  doc.forEach(node => types.push(node.type.name));
+  doc.forEach(node => { types.push(node.type.name); });
   const locate = text => {
     let hit = null;
     doc.forEach((node, offset, index) => { if (!hit && node.textContent.includes(text)) hit = { index, pos: offset, type: node.type.name, text }; });
@@ -96,7 +96,7 @@ export function navfxInstall(config, landedAddress) {
     const node = view.nodeDOM(offsets[m.index]);
     return node && node.nodeType === 1 ? node : null;
   };
-  const isPh = el => !el || !el.isConnected || el.classList.contains('md-window-ph') || el.hidden === true;
+  const isPh = el => !el?.isConnected || el.classList.contains('md-window-ph') || el.hidden === true;
   const baseRect = () => scroller.getBoundingClientRect();
   const measure = (m, withText) => {
     const el = elOf(m);
@@ -110,7 +110,7 @@ export function navfxInstall(config, landedAddress) {
   const rawHeight = m => { const el = elOf(m); return isPh(el) ? 0 : +el.getBoundingClientRect().height.toFixed(1); };
   const spacerOverlap = () => {
     const base = baseRect();
-    const own = Array.isArray(win?.spacers) ? win.spacers.filter(el => el && el.isConnected) : [];
+    const own = Array.isArray(win?.spacers) ? win.spacers.filter(el => el?.isConnected) : [];
     const list = own.length ? own : view.dom.querySelectorAll('.md-window-spacer');
     let px = 0;
     for (const el of list) {
@@ -129,7 +129,7 @@ export function navfxInstall(config, landedAddress) {
     const preview = mathEl?.querySelector('.md-render-preview') ?? null;
     return {
       img: rawHeight(late.image), math: rawHeight(late.math),
-      loaded: img && img.complete && img.naturalWidth > 0 ? 1 : 0,
+      loaded: img?.complete && img.naturalWidth > 0 ? 1 : 0,
       mathState: isPh(mathEl) ? 'hidden' : preview ? (preview.dataset.renderState ?? '') : 'plain',
     };
   };
@@ -189,7 +189,7 @@ export function navfxInstall(config, landedAddress) {
   (document.body ?? document.documentElement).appendChild(probe);
   const tick = ts => {
     if (!running) return;
-    if (cur && cur.armed && !cur.sampled) gaps.push(cur.ft);
+    if (cur?.armed && !cur.sampled) gaps.push(cur.ft);
     frame++;
     cur = { f: frame, ft: +Number(ts).toFixed(1), sampled: false, armed: !!buf.armedAt, pre: buf.armedAt ? { st: scroller.scrollTop, gen: win ? win.generation ?? null : null } : null };
     probe.style.height = frame % 2 ? '1px' : '2px';
@@ -275,7 +275,7 @@ export function navfxInstall(config, landedAddress) {
      */
     point(key) {
       const t = track();
-      if (!t || !t.visible) return { ok: false, reason: 'minimap-hidden' };
+      if (!t?.visible) return { ok: false, reason: 'minimap-hidden' };
       const m = marks[key];
       if (!m) return { ok: false, reason: 'marker-missing:' + key };
       // 末端没有「点到的地址」：先清掉上一跳留下的 landed，否则首帧核对会拿着中段那段文字去文末找（判成落空）
@@ -355,14 +355,14 @@ export function navfxInstall(config, landedAddress) {
 export function navfxDouble(kind, on) {
   const surface = window.__zieditTest?.getMarkdownSurface?.();
   if (!surface) return { ok: false, reason: 'no-surface' };
-  const store = (window.__navfxDouble ??= {});
+  window.__navfxDouble ??= {}; const store = window.__navfxDouble;
   const later = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
   if (on) {
     if (kind === 'swap') {
       const win = surface.window ?? surface.kernel?.windowHost ?? null;
       if (!win || typeof win.apply !== 'function') return { ok: false, reason: 'no-window-controller' };
       if (store.apply) return { ok: true, kind, already: true };
-      const hadOwn = Object.prototype.hasOwnProperty.call(win, 'apply');
+      const hadOwn = Object.hasOwn(win, 'apply');
       const original = win.apply;
       store.apply = { win, hadOwn, original, deferred: 0 };
       win.apply = function (ranges) { store.apply.deferred++; later(() => original.call(this, ranges)); };
@@ -373,7 +373,7 @@ export function navfxDouble(kind, on) {
       if (!scroller) return { ok: false, reason: 'no-scroller' };
       if (store.scrollTop) return { ok: true, kind, already: true };
       const desc = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop');
-      const hadOwn = Object.prototype.hasOwnProperty.call(scroller, 'scrollTop');
+      const hadOwn = Object.hasOwn(scroller, 'scrollTop');
       store.scrollTop = { scroller, hadOwn, desc, own: hadOwn ? Object.getOwnPropertyDescriptor(scroller, 'scrollTop') : null, deferred: 0 };
       Object.defineProperty(scroller, 'scrollTop', { configurable: true, enumerable: desc.enumerable,
         get() { return desc.get.call(this); },
@@ -399,7 +399,7 @@ export function navfxDouble(kind, on) {
 /** 让地址含 match 的图片在 delayMs 之后才真正开始加载（晚到出图的条件）。on = false 恢复。 */
 export function navfxLateImage(match, delayMs, on) {
   const proto = HTMLImageElement.prototype;
-  const store = (window.__navfxLate ??= {});
+  window.__navfxLate ??= {}; const store = window.__navfxLate;
   if (on) {
     if (store.on) return { ok: true, already: true };
     store.desc = Object.getOwnPropertyDescriptor(proto, 'src');
@@ -572,7 +572,7 @@ function driftOf(frames, from, to, key) {
   let ref = null, maxAbs = 0, lost = 0, lastTop = null;
   for (const f of win) {
     const m = f[key];
-    if (!m || m.p !== 1) { lost++; continue; }
+    if (m?.p !== 1) { lost++; continue; }
     if (ref === null) ref = m.top;
     lastTop = m.top;
     maxAbs = Math.max(maxAbs, Math.abs(m.top - ref));

@@ -4,7 +4,7 @@
 // 线程起不来 / 崩了 / 超时 / 请求不合法时回落主线程并计数。主线程路径（render-service 的 renderMathOnMainThread）
 // 是唯一的回落实现，线程只是快路径——任何情况下公式都能出来。
 // 安全：线程回的 SVG 先规范化、再与主线程直出走同一条清洗（cleanRenderHtml）才进 DOM；线程只加载随包资源（入口里写死）。
-import { type MathItem, type MeasurementTable, type MetricsSnapshot } from './measurements';
+import type { MathItem, MeasurementTable, MetricsSnapshot } from './measurements';
 import { normalizeMathSvg } from './normalize';
 import { definesState } from './priming';
 
@@ -97,7 +97,7 @@ export class MathWorkerClient {
   async render(items: readonly MathItem[], deliver?: Deliver, reset = true): Promise<MathResult[]> {
     const results: MathResult[] = new Array(items.length);
     if (!items.length) return results;
-    let snapshot = await this.options.measurements.snapshot();
+    const snapshot = await this.options.measurements.snapshot();
     const hits: Array<{ index: number; key: string; result: MathResult }> = [], misses: number[] = [];
     for (const [index, item] of items.entries()) {
       const key = cacheKey(item, snapshot.version);
@@ -136,11 +136,11 @@ export class MathWorkerClient {
         const lead = replay ? todo.slice(0, base) : [];
         const order = [...lead, ...chunk];
         const skip = lead.length + from;
-        const outcome = await this.request(order.map(index => items[index]!), snapshot, replay || (reset && base === 0), skip, seeds, (at, result) => {
+        const outcome = await this.request(order.map(index => items[index]), snapshot, replay || (reset && base === 0), skip, seeds, (at, result) => {
           const index = order[at];
           if (index === undefined) return; // 应答里的序号越界：当它没到
           results[index] = result;
-          this.remember(cacheKey(items[index]!, snapshot.version), result);
+          this.remember(cacheKey(items[index], snapshot.version), result);
           deliver?.(index, result);
         });
         if (outcome.kind === 'fallback') {
@@ -189,7 +189,7 @@ export class MathWorkerClient {
         if (this.stats.initMs === null) this.fail('MATH_WORKER_NOT_READY');
       }, (this.options.timeoutMs ?? TIMEOUT_BASE_MS) + TIMEOUT_PER_ITEM_MS * (items.length + (reset ? seeds.length : 0)));
       this.jobs.set(id, { timer, onItem, settle });
-      this.note(`→ #${id} ${items.length - skip} item${reset ? ' reset' : ''}${reset && seeds.length ? ` seeds ${seeds.length}` : ''}${skip ? ` skip ${skip}` : ''}: ${items[skip]!.source.slice(0, 40)}`);
+      this.note(`→ #${id} ${items.length - skip} item${reset ? ' reset' : ''}${reset && seeds.length ? ` seeds ${seeds.length}` : ''}${skip ? ` skip ${skip}` : ''}: ${items[skip].source.slice(0, 40)}`);
       try { worker.postMessage({ id, items, metrics: snapshot, reset, skip, ...(reset && seeds.length ? { seeds } : {}) }); }
       catch (error) { this.fail(error instanceof Error ? error.message : String(error)); settle({ kind: 'fallback' }); }
     });

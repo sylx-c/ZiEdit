@@ -3,6 +3,7 @@
 // 标题 DOM 只有语义 h1..h6（无装饰性包装）；标题序列化后再解析仍是同样的大纲输入。
 // jsdom 不加载外部 CSS，装饰断言按仓库既有口径落在 pm/styles.css 规则文本与 PM DOM 上。
 // @vitest-environment jsdom
+import { readGlobalStyles } from './styles-source';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,7 +16,7 @@ import { markdownHeadings } from '../src/markdown-view/pm/navigation';
 
 const css = readFileSync(resolve(__dirname, '../src/markdown-view/pm/styles.css'), 'utf8');
 const views: EditorView[] = [];
-afterEach(() => { views.splice(0).forEach(view => view.destroy()); document.body.replaceChildren(); });
+afterEach(() => { views.splice(0).forEach(view => { view.destroy(); }); document.body.replaceChildren(); });
 
 /** 典型标题语料（承接旧 HEADING_CASES 的常用子集）：ATX 六级、Setext、引用/列表内标题、含链接与行内代码的标题、同名标题。 */
 const HEADING_CASES: Array<{ name: string; doc: string; expected: Array<{ level: number; text: string }> }> = [
@@ -53,7 +54,7 @@ describe('统一 PM 面标题无错误装饰（004 FR-005/FR-006）', () => {
   });
 
   it('旧 IR / 静态预览的标题装饰规则（留白栏井号、闪示动画）已随管线退役', () => {
-    const shell = readFileSync(resolve(__dirname, '../src/styles.css'), 'utf8');
+    const shell = readGlobalStyles();
     for (const gone of ['mdir-h', 'mdir-marks-on', 'mdir-flash-kf', '--mdir-head-gutter']) expect(shell).not.toContain(gone);
   });
 });

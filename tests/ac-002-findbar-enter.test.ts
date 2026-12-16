@@ -15,11 +15,10 @@ function enterStatements(handlerVar: string): string[] {
   const re = new RegExp(`${handlerVar}\\.addEventListener\\('keydown', e => \\{([\\s\\S]*?)\\}\\);`);
   const m = re.exec(src);
   if (!m) return [];
-  const body = m[1]!;
+  const body = m[1];
   const out: string[] = [];
   const reEnter = /if \(e\.key === 'Enter'\)/g;
-  let mm: RegExpExecArray | null;
-  while ((mm = reEnter.exec(body))) {
+  for (let mm = reEnter.exec(body); mm; mm = reEnter.exec(body)) {
     const end = body.indexOf(';', mm.index);
     if (end > 0) out.push(body.slice(mm.index, end + 1));
   }

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from '../../tests/required';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const queue = vi.hoisted(() => ({ jobs: new Map<number, () => void>(), serial: 0 }));
@@ -114,7 +115,8 @@ it('滚动中回到一张出过图的图表：缓存直出不让路（立即呈�
   });
   const service = await import('./render-service');
   const { markdownSchema } = await import('./pm/schema');
-  const { renderNodeViewPlugin } = await import('./pm/nodeviews/render');
+  const { renderNodeViewPlugin, ensureRenderService } = await import('./pm/nodeviews/render');
+  await ensureRenderService();
   const { markUserScroll } = await import('../common/user-scroll');
   const { EditorState } = await import('prosemirror-state');
   const { EditorView } = await import('prosemirror-view');
@@ -137,7 +139,7 @@ it('滚动中回到一张出过图的图表：缓存直出不让路（立即呈�
   const view = new EditorView(host, { state: EditorState.create({ doc, plugins: [renderNodeViewPlugin()] }) });
   try {
     for (let i = 0; i < 4; i++) await releaseFrame();
-    const preview = (index: number): HTMLElement => view.dom.querySelectorAll<HTMLElement>('.md-render-preview')[index]!;
+    const preview = (index: number): HTMLElement => view.dom.querySelectorAll<HTMLElement>('.md-render-preview')[index];
     expect(preview(0).dataset.renderState).toBe('ready');
     expect(preview(0).querySelector('svg')).not.toBeNull();
     expect(preview(1).dataset.renderState).toBe('pending');
@@ -166,7 +168,8 @@ it('整篇呈现一个本该窗口化的文档：缓存命中的结果不在挂�
   } as unknown as typeof IntersectionObserver;
   const service = await import('./render-service');
   const { markdownSchema } = await import('./pm/schema');
-  const { renderNodeViewPlugin } = await import('./pm/nodeviews/render');
+  const { renderNodeViewPlugin, ensureRenderService } = await import('./pm/nodeviews/render');
+  await ensureRenderService();
   const { windowStatePlugin } = await import('./pm/window/window-plugin');
   const { EditorState } = await import('prosemirror-state');
   const { EditorView } = await import('prosemirror-view');
@@ -188,15 +191,15 @@ it('整篇呈现一个本该窗口化的文档：缓存命中的结果不在挂�
     // 真机上 dense 语料一关窗口，上千条缓存命中的公式同时直出，渲染进程 0.6 → 1.2GB：整篇呈现下命中缓存也等接近视口
     const whole = mount('full');
     for (let i = 0; i < 4; i++) await releaseFrame();
-    const pending = whole.dom.querySelector<HTMLElement>('.md-render-preview')!;
+    const pending = required(whole.dom.querySelector<HTMLElement>('.md-render-preview'));
     expect(pending.dataset.renderState).toBe('pending');
     expect(pending.querySelector('svg')).toBeNull();
     expect(pending.style.minHeight).not.toBe(''); // 预留成图高度：读者眼前的版面不塌
-    const node = whole.dom.querySelector('.md-render-node')!;
+    const node = required(whole.dom.querySelector('.md-render-node'));
     expect(observed.has(node)).toBe(true);
     expect(typeset).toHaveBeenCalledTimes(1);
     // 接近视口：命中缓存，直接出图、不再排版
-    callback!([{ target: node, isIntersecting: true }]);
+    required(callback)([{ target: node, isIntersecting: true }]);
     for (let i = 0; i < 4; i++) await releaseFrame();
     expect(pending.dataset.renderState).toBe('ready');
     expect(pending.querySelector('svg')).not.toBeNull();
@@ -204,7 +207,7 @@ it('整篇呈现一个本该窗口化的文档：缓存命中的结果不在挂�
     // 窗口化呈现：页面里只有视口附近的块，命中缓存照旧直出
     const windowed = mount('window');
     for (let i = 0; i < 4; i++) await releaseFrame();
-    expect(windowed.dom.querySelector<HTMLElement>('.md-render-preview')!.dataset.renderState).toBe('ready');
+    expect(required(windowed.dom.querySelector<HTMLElement>('.md-render-preview')).dataset.renderState).toBe('ready');
     whole.destroy(); windowed.destroy();
   } finally { globalThis.IntersectionObserver = undefined as unknown as typeof IntersectionObserver; }
 });

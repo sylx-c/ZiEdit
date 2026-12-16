@@ -68,6 +68,7 @@ export class DuoPanel {
   private hitTimer: ReturnType<typeof setTimeout> | undefined;
   /** 定位意图序号：每次定位在第一次等待前取号，等待后核验——连点两个目标、定位途中切表或关闭时，较早的定位不再落命中 */
   private locateSeq = 0;
+  private scrollAbort: AbortController | null = null;
   /** 各侧最近渲染的可视窗口 [首行, 末行]：缓存逐出以它为中心 */
   private viewA: [number, number] = [1, 1];
   private viewB: [number, number] = [1, 1];
@@ -86,6 +87,8 @@ export class DuoPanel {
     clearTimeout(this.hitTimer);
     this.hitTimer = undefined;
     this.hit = null;
+    this.scrollAbort?.abort();
+    this.scrollAbort = null;
     this.duoPanel?.remove();
     this.duoPanel = null;
     this.duoSheet = null;
@@ -131,7 +134,7 @@ export class DuoPanel {
         if (driver && driver !== from) return; // 非驱动侧事件（程序化回声/钳制回推）不反推
         if (Math.abs(to.scrollTop - from.scrollTop) >= 1) to.scrollTop = from.scrollTop;
         if (Math.abs(to.scrollLeft - from.scrollLeft) >= 1) to.scrollLeft = from.scrollLeft;
-      });
+      }, { passive: true });
     };
     link(left.scroller, right.scroller);
     link(right.scroller, left.scroller);
@@ -205,7 +208,7 @@ export class DuoPanel {
     // 标题栏刷新 sheet 名
     const headEl = panel.querySelector('.cmp-duo-head');
     if (headEl) {
-      headEl.querySelectorAll('.cmp-duo-sheet').forEach(el => el.remove());
+      headEl.querySelectorAll('.cmp-duo-sheet').forEach(el => { el.remove(); });
       const names = [...new Set([...(wa?.sheets ?? []), ...(wb?.sheets ?? [])].map(s => s.name))];
       for (const name of names) {
         const count = this.deps.diffIndex().get(name)?.size ?? 0;
@@ -217,11 +220,14 @@ export class DuoPanel {
     }
     const sides = panel.querySelectorAll<HTMLDivElement>('.cmp-duo-side');
     if (sides.length !== 2) return;
-    const left = sides[0]!, right = sides[1]!;
+    const left = sides[0], right = sides[1];
     const scrollers = [left.querySelector('.cmp-duo-scroll') as HTMLDivElement, right.querySelector('.cmp-duo-scroll') as HTMLDivElement];
     scrollers.forEach(s => { s.scrollTop = 0; });
     const onScroll = (): void => this.duoRender(gen);
-    scrollers.forEach(s => { s.onscroll = onScroll; });
+    this.scrollAbort?.abort();
+    const abort = new AbortController();
+    this.scrollAbort = abort;
+    scrollers.forEach(s => { s.addEventListener('scroll', onScroll, { passive: true, signal: abort.signal }); });
     // 首屏窗口取数（不能固定预取前 200 行且永不补取——第 201 行起
     // 恒空白、清单定位到 200 行外两侧全空；改按可视窗口滚动补取）
     await Promise.all([
@@ -301,7 +307,7 @@ export class DuoPanel {
     const sides = panel.querySelectorAll<HTMLDivElement>('.cmp-duo-side');
     if (sides.length !== 2) return;
     const sheetDiffs = this.deps.diffIndex().get(this.duoSheet ?? '');
-    for (const [i, sideEl] of [sides[0]!, sides[1]!].entries()) {
+    for (const [i, sideEl] of [sides[0], sides[1]].entries()) {
       const cache = i === 0 ? this.cacheA : this.cacheB;
       const total = i === 0 ? this.duoTotalA : this.duoTotalB;
       const scroller = sideEl.querySelector('.cmp-duo-scroll') as HTMLDivElement;
@@ -379,7 +385,7 @@ export class DuoPanel {
     clearTimeout(this.hitTimer);
     this.hitTimer = setTimeout(() => {
       this.hit = null;
-      panel.querySelectorAll('.cmp-duo-cell-hit').forEach(cell => cell.classList.remove('cmp-duo-cell-hit'));
+      panel.querySelectorAll('.cmp-duo-cell-hit').forEach(cell => { cell.classList.remove('cmp-duo-cell-hit'); });
     }, 1200);
   }
 }

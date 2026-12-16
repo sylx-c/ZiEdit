@@ -1,5 +1,6 @@
 // 语法高亮：Lezer 解析器按可视窗口解析 + classHighlighter 着色
 // 查看路径不建全量编辑器（性能红线），窗口级解析（~100 行/次，毫秒级）。
+import { hasOwnKey } from '../common/has-own-key';
 import { classHighlighter, highlightTree } from '@lezer/highlight';
 import type { Parser } from '@lezer/common';
 import { t } from '../common/i18n';
@@ -35,7 +36,7 @@ export function getParser(language: string): Parser | null {
 }
 
 export function hasHighlightParser(language: string): boolean {
-  return Object.prototype.hasOwnProperty.call(parserLoaders, language);
+  return hasOwnKey(parserLoaders, language);
 }
 
 /** 按需加载并缓存一种语言的解析器；同语言并发请求共享一次加载。 */
@@ -163,14 +164,13 @@ const LOG_LEVEL: Array<[RegExp, string]> = [
 export function logLineSpans(line: string): Span[] {
   const spans: Span[] = [];
   const m = line.match(LOG_TS);
-  if (m && m[0].trim()) {
+  if (m?.[0].trim()) {
     const lead = m[1].length;
     spans.push({ from: lead, to: lead + (m[0].length - m[1].length), cls: 'tok-number' });
   }
   for (const [re, cls] of LOG_LEVEL) {
     re.lastIndex = 0;
-    let hit: RegExpExecArray | null;
-    while ((hit = re.exec(line))) {
+    for (let hit = re.exec(line); hit; hit = re.exec(line)) {
       spans.push({ from: hit.index, to: hit.index + hit[0].length, cls });
       if (hit.index === re.lastIndex) re.lastIndex++;
     }

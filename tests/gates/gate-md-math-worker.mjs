@@ -159,7 +159,11 @@ async function runParity() {
     check('规范化后的字符串一致（辅助诊断：不一致的逐条列出）', stringDiffs.length === 0, { count: stringDiffs.length, items: stringDiffs });
     out.mathParity = { themes: Object.keys(THEMES), formulas: workerFormulas.length, captures: parity.length, identical: parity.filter(item => item.identical).length,
       statsWorker: statsOn, worker: workerFormulas.map(item => ({ index: item.index, latex: item.latex, display: item.display, state: item.state, error: item.error })), parity };
-    out.checks.find(item => item.name.startsWith('公式由线程排出')) && (out.mathParity.initMs = statsOn?.initMs, out.mathParity.busyMs = statsOn?.busyMs, out.mathParity.maxMs = statsOn?.maxMs);
+    if (out.checks.find(item => item.name.startsWith('公式由线程排出'))) {
+      out.mathParity.initMs = statsOn?.initMs;
+      out.mathParity.busyMs = statsOn?.busyMs;
+      out.mathParity.maxMs = statsOn?.maxMs;
+    }
     // 即时渲染：插入一条新公式，重排后再与主线程比
     await switchMdMode(cdp, '即时渲染');
     await waitFor(cdp, `${SURFACE}?.kernel?.editable === true`, 60000);
@@ -209,8 +213,8 @@ async function runDense() {
     const stats = await cdp.evaluate(`${SURFACE}.mathStats()`);
     const rendered = await cdp.evaluate(`[...document.querySelectorAll('.md-pm-scroll .md-render-node[data-render-kind="math"]')].filter(target => target.dataset.renderState === 'ready').length`);
     check('mixed-100k：公式密集语料滚过几屏后线程统计——回落 0 条、每条平均耗时与最大耗时记录在案', !!stats && stats.fallbacks === 0 && stats.items > 0,
-      { ...stats, rendered, averageMs: stats && stats.items ? Math.round(stats.busyMs / stats.items * 100) / 100 : null });
-    out.mathParity = { ...(out.mathParity ?? {}), dense: { stats, rendered, averageMs: stats && stats.items ? Math.round(stats.busyMs / stats.items * 100) / 100 : null } };
+      { ...stats, rendered, averageMs: stats?.items ? Math.round(stats.busyMs / stats.items * 100) / 100 : null });
+    out.mathParity = { ...(out.mathParity ?? {}), dense: { stats, rendered, averageMs: stats?.items ? Math.round(stats.busyMs / stats.items * 100) / 100 : null } };
     const errors = await cdp.evaluate('window.__gate.errors');
     check('mixed-100k.md：无原生脚本错误', errors.length === 0, errors);
   } finally { stopWatchdog(); cdp.close(); await killChild(child); }

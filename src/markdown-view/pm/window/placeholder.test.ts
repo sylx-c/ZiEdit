@@ -128,7 +128,7 @@ describe('载入入口（contracts/responsive-surface.md §4「辅助工具读�
     const activate = vi.fn();
     const button = setLoadControl(row, 'before', '载入前面的内容', activate);
     expect(button.closest('td')).toBe(row.firstElementChild);
-    row.append = row.append; // 占位要进文档才能聚焦
+    // 占位要进文档才能聚焦
     document.body.append(row);
     button.focus();
     expect(activate).toHaveBeenCalledTimes(1);

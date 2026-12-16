@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import os from "node:os";
 import process from "node:process";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import tauriConf from "./src-tauri/tauri.conf.json" with { type: "json" };
 import { syncPdfjsAssets } from "./scripts/sync-pdfjs-assets.mjs";
 import { syncMathFont } from "./scripts/sync-math-font.mjs";
@@ -22,9 +22,34 @@ function gitSha(): string {
 
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  // (2026-10-29 ac-011) dev/build 均从同源 public 目录供应 PDF 解码资产。
-  // Vitest 单元测试不打包离线资产，跳过重复同步与字体许可子进程扫描（许可门禁由独立脚本与构建流程把关）。
-  plugins: [licenseBuildInventory(process.cwd()), codeMirrorParserBudget(), { name: 'sync-offline-assets', buildStart() { if (process.env.VITEST) return; syncPdfjsAssets(); syncMathFont(); execSync('node scripts/verify-font-licenses.mjs', { stdio: 'inherit' }); if (process.env.ZIEDIT_CHANNEL === 'release') execSync('node scripts/verify-license-compliance.mjs', { stdio: 'inherit' }); } }],
+  // 生产构建同步离线资产并执行字体/许可门禁（dev 模式跳过阻塞扫描；build-verified 已预检时去重）。
+  plugins: [
+    licenseBuildInventory(process.cwd()),
+    codeMirrorParserBudget(),
+    {
+      // PDF 资源由本地依赖生成，干净检出后开发服务器也需要这份离线数据。
+      name: 'dev-pdf-assets',
+      apply: 'serve',
+      buildStart() {
+        if (!process.env.VITEST) syncPdfjsAssets();
+      },
+    },
+    {
+      name: 'sync-offline-assets',
+      apply: 'build',
+      buildStart() {
+        if (process.env.VITEST) return;
+        syncPdfjsAssets();
+        syncMathFont();
+        if (process.env.ZIEDIT_PREFLIGHT_VERIFIED !== '1') {
+          execFileSync(process.execPath, ['scripts/verify-font-licenses.mjs'], { stdio: 'inherit' });
+          if (process.env.ZIEDIT_CHANNEL === 'release') {
+            execFileSync(process.execPath, ['scripts/verify-license-compliance.mjs'], { stdio: 'inherit' });
+          }
+        }
+      },
+    },
+  ],
   // 开发态也经过同一预算补丁，不能由依赖预打包绕开 transform。
   optimizeDeps: {
     entries: ['index.html'],
@@ -92,24 +117,19 @@ export default defineConfig(() => ({
   worker: { format: 'es' as const },
   build: {
     // 代码分割：把大体积第三方依赖拆为独立 chunk，避免单 chunk 超阈值警告、改善缓存与首屏
-    // 注意：本项目 Vite 8 底层为 rolldown，manualChunks 须为函数形式
     // 解析器语言包由 highlight.ts / edit.ts 按需动态导入；不要把 lang-* 强行合并到
     // 常驻 codemirror chunk，否则任一种语言首次着色都会下载全部语法包。
     // @lezer 同理：common/lr/highlight 是编辑器核心依赖（随 codemirror chunk 常驻），
     // 其余 11 个是各语言的解析器数据（真正的大头），必须跟随 lang-* 的动态导入分块。
     rollupOptions: {
       output: {
-        manualChunks(id: string) {
-          if (id.includes('node_modules/@codemirror/lang-')) return undefined;
-          // ProseMirror 子包聚合：内核拆得很碎，放任自动拆块会碎片化成一堆小 chunk，
-          // 聚合成单块既改善缓存也便于首屏预算核算（PM 整体只在渲染面动态入口出现）
-          if (id.includes('node_modules/prosemirror')) return 'prosemirror';
-          const lezer = /node_modules\/@lezer\/([^/]+)/.exec(id);
-          if (lezer && !['common', 'lr', 'highlight'].includes(lezer[1]!)) return undefined;
-          if (id.includes('node_modules/@codemirror') || id.includes('node_modules/@lezer')) {
-            return 'codemirror';
-          }
-          return undefined;
+        codeSplitting: {
+          groups: [
+            // 两套内核共用的键名表单独分包，避免渲染面通过键盘映射加载整个源码编辑器。
+            { name: 'keyname', test: /node_modules[\\/]w3c-keyname[\\/]/, priority: 1 },
+            { name: 'prosemirror', test: /node_modules[\\/]prosemirror-/ },
+            { name: 'codemirror', test: /node_modules[\\/](?:@codemirror[\\/](?!lang-)|@lezer[\\/](?:common|lr|highlight)[\\/])/ },
+          ],
         },
       },
     },

@@ -10,7 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { EXE, RUN_DIR, waitTargets, connectCDP, waitFor, waitMounted, dismissOverlay, killChild, killTree, pressKey, sleep, acquireGateLock } from '../gate-lib.mjs';
+import { EXE, RUN_DIR, waitTargets, connectCDP, waitFor, dismissOverlay, killChild, killTree, pressKey, sleep, acquireGateLock } from '../gate-lib.mjs';
 
 const runPs = promisify(execFile);
 /** 清理本切片遗留的隔离壳实例：只按隔离构建的 exe 路径匹配，不波及用户安装的 ZiEdit。
@@ -113,7 +113,7 @@ async function launch({ configRoot, profile, args = [], env = {} }) {
 const bodyText = cdp => cdp.evaluate(`document.body.innerText`);
 const focusEditor = cdp => cdp.evaluate(`(()=>{const e=[...document.querySelectorAll('.cm-content')].find(e=>e.offsetParent!==null);if(!e||!e.cmTile)return false;e.cmTile.view.focus();e.cmTile.view.dispatch({selection:{anchor:e.cmTile.view.state.doc.length}});return true})()`);
 const editorDoc = cdp => cdp.evaluate(`[...document.querySelectorAll('.cm-content')].find(e=>e.offsetParent!==null)?.cmTile?.view?.state?.doc?.toString() ?? null`);
-const closeCdp = async (app, rep) => { try { await app.cdp.close(); } catch {} };
+
 
 /** 打开文件 → 聚焦 → 追加标记 → Ctrl+S（或按 needSave 跳过）。返回启动与编辑后的句柄。 */
 async function openAndDirty(cdp, marker) {
@@ -183,7 +183,7 @@ scenarios.conflict = async function conflict(rep) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '-config', { recursive: true, force: true }); fs.rmSync(dir + '-profile', { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, 'seed');
   const originalHash = sha256(file);
-  let app = await launch({ configRoot: cfg, profile: prof, args: [file] });
+  const app = await launch({ configRoot: cfg, profile: prof, args: [file] });
   await openAndDirty(app.cdp, '-mine');
   fs.appendFileSync(file, '-external'); // 外部改写
   const externalHash = sha256(file);
@@ -208,7 +208,7 @@ scenarios.conflictdenied = async function conflictdenied(rep) {
   const file = path.join(dir, 'denied.txt');
   fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '-config', { recursive: true, force: true }); fs.rmSync(dir + '-profile', { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, 'seed');
-  let app = await launch({ configRoot: cfg, profile: prof, args: [file] });
+  const app = await launch({ configRoot: cfg, profile: prof, args: [file] });
   await openAndDirty(app.cdp, '-mine');
   fs.appendFileSync(file, '-external');
   const injected = await runPs('icacls', [file, '/deny', `${process.env.USERNAME}:(RD)`], { timeout: 15000 }).then(() => true, e => String(e));
@@ -230,9 +230,9 @@ scenarios.deleted = async function deleted(rep) {
   const file = path.join(dir, 'gone.txt'), saveAs = path.join(dir, 'rescued.txt');
   fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '-config', { recursive: true, force: true }); fs.rmSync(dir + '-profile', { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, 'seed');
-  let app = await launch({ configRoot: cfg, profile: prof, args: [file] });
+  const app = await launch({ configRoot: cfg, profile: prof, args: [file] });
   await openAndDirty(app.cdp, '-mine');
-  fs.rmSync(file); const oldHash = null;
+  fs.rmSync(file);
   await sleep(4500); // 2s 轮询 + 余量
   const text = await bodyText(app.cdp);
   check(rep, '提示文件已删除', text.includes('文件已删除或不在原位置'));
@@ -257,7 +257,7 @@ scenarios.denydir = async function denydir(rep) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '-config', { recursive: true, force: true }); fs.rmSync(dir + '-profile', { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, 'seed');
   const originalHash = sha256(file);
-  let app = await launch({ configRoot: cfg, profile: prof, args: [file] });
+  const app = await launch({ configRoot: cfg, profile: prof, args: [file] });
   await openAndDirty(app.cdp, '-mine');
   await runPs('icacls', [dir, '/deny', `${process.env.USERNAME}:(WD,AD)`], { timeout: 15000 });
   await focusEditor(app.cdp); await ctrlS(app.cdp); await sleep(1500);
@@ -281,7 +281,7 @@ scenarios.readonly = async function readonly(rep) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '-config', { recursive: true, force: true }); fs.rmSync(dir + '-profile', { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, 'seed');
   const originalHash = sha256(file);
-  let app = await launch({ configRoot: cfg, profile: prof, args: [file] });
+  const app = await launch({ configRoot: cfg, profile: prof, args: [file] });
   await openAndDirty(app.cdp, '-mine');
   await runPs('attrib', ['+R', file], { timeout: 15000 });
   await focusEditor(app.cdp); await ctrlS(app.cdp); await sleep(1500);
@@ -304,7 +304,7 @@ scenarios.lock = async function lock(rep) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(dir + '-config', { recursive: true, force: true }); fs.rmSync(dir + '-profile', { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, 'seed');
   const originalHash = sha256(file);
-  let app = await launch({ configRoot: cfg, profile: prof, args: [file] });
+  const app = await launch({ configRoot: cfg, profile: prof, args: [file] });
   await openAndDirty(app.cdp, '-mine');
   // 独占句柄就绪握手：PowerShell 冷启动可能比两秒还慢，句柄没占上就按 Ctrl+S 会「保存成功」。
   // 等它自己报 READY（并再探一次确实独占）才继续

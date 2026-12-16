@@ -1,6 +1,8 @@
 // 表格视觉契约：六套主题的默认柔和表头与 opt-in 深色表头对比度、全宽 tbody 布局与令牌化取色。
 // 颜色换算在测试内自包含，不新增依赖：OKLCH → sRGB 按 CSS Color 4 的参考公式；
 // color-mix(in srgb, …) 在 sRGB 分量上线性插值；对比度按 WCAG 相对亮度。
+import { required } from './required';
+import { readGlobalStyles } from './styles-source';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
@@ -19,7 +21,7 @@ function oklchToSrgb(L: number, C: number, hue: number): Rgb {
     -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
   ];
   return linear.map(value => {
-    const encoded = value <= 0.0031308 ? 12.92 * value : 1.055 * Math.pow(value, 1 / 2.4) - 0.055;
+    const encoded = value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
     return Math.min(1, Math.max(0, encoded));
   }) as Rgb;
 }
@@ -46,14 +48,14 @@ const contrast = (first: Rgb, second: Rgb): number => {
 const token = (css: string, name: string): string => {
   const match = new RegExp(`${name}:\\s*([^;}\\n]+)`).exec(css);
   if (!match) throw new Error(`Missing token ${name}`);
-  return match[1]!.trim();
+  return match[1].trim();
 };
 
 /** 主题块（.th-<name>{ … }）内的全部声明 */
 const themeBlock = (css: string, theme: string): string => {
   const match = new RegExp(`\\.th-${theme}\\s*\\{([\\s\\S]*?)\\n\\}`).exec(css);
   if (!match) throw new Error(`Missing theme block ${theme}`);
-  return match[1]!;
+  return match[1];
 };
 
 const oklch = (value: string): Rgb => {
@@ -63,7 +65,7 @@ const oklch = (value: string): Rgb => {
 };
 
 const THEMES = ['paper', 'warm', 'classic', 'graphite', 'black', 'pine'] as const;
-const styles = (): string => readFileSync('src/styles.css', 'utf8');
+const styles = (): string => readGlobalStyles();
 const pmStyles = (): string => readFileSync('src/markdown-view/pm/styles.css', 'utf8');
 
 describe('换算口径自检', () => {
@@ -94,12 +96,12 @@ describe('六套主题的表格语义令牌', () => {
 describe('表格全宽布局与默认柔和表头', () => {
   it('table 自身横向滚动，tbody 以表格布局铺满正文栏', () => {
     const pm = pmStyles();
-    const table = /\.md-prose table\{([^}]*)\}/.exec(pm)![1]!;
+    const table = required(required(/\.md-prose table\{([^}]*)\}/.exec(pm))[1]);
     expect(table).toContain('display:block');
     expect(table).toContain('width:100%');
     expect(table).toContain('max-width:100%');
     expect(table).toContain('overflow-x:auto');
-    const tbody = /\.md-prose table > tbody\{([^}]*)\}/.exec(pm)![1]!;
+    const tbody = required(required(/\.md-prose table > tbody\{([^}]*)\}/.exec(pm))[1]);
     expect(tbody).toContain('display:table');
     expect(tbody).toContain('width:100%');
     expect(tbody).toContain('border-collapse:collapse');

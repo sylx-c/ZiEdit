@@ -425,7 +425,7 @@ async function runRound(roundIdx) {
     const dispatchErrors = [...segMap.values()].filter(s => s.error);
     if (dispatchErrors.length > 0) reasons.push(`PM dispatch errors × ${dispatchErrors.length}: ${dispatchErrors[0].error}`);
     if (!rec.result.inputLanded) reasons.push('input not landed');
-    if (!sequence || !sequence.ordered || sequence.count < sentence) reasons.push(`sequence broken: ${JSON.stringify(sequence)} / typed ${sentence}`);
+    if (!sequence?.ordered || sequence.count < sentence) reasons.push(`sequence broken: ${JSON.stringify(sequence)} / typed ${sentence}`);
     if (sentence >= 2 && rec.result.markerSurfaces.list < 1) reasons.push('list markers did not land in a PM list');
     if (sentence >= 3 && rec.result.markerSurfaces.fence < 1) reasons.push('fence markers did not land in a PM code_block');
     if (sentence >= 4 && rec.result.markerSurfaces.table < 1) reasons.push('table markers did not land in a PM table');

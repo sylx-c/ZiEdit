@@ -12,7 +12,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { EXE, PORT, RUN_DIR, clickXY, connectCDP, reloadApp, dismissOverlay, killChild, pressKey,
+import { EXE, PORT, RUN_DIR, connectCDP, reloadApp, dismissOverlay, killChild, pressKey,
   readDisplayEnvironment, sleep, switchMdMode, waitFor, waitTargets, INIT_OBSERVERS } from './gate-lib.mjs';
 
 const output = path.resolve(process.argv[2] ?? path.join(RUN_DIR, 'results/md-window-editing.json'));

@@ -3,7 +3,7 @@
 // 请求按块发、逐条交付且经规范化与清洗、同键并发只发一次、线程报缺就补量再发、超时只影响这一块、线程崩了回落主线程。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MathWorkerClient, type MathItem, type MathResult, type MathWorkerOptions } from './math-worker-client';
-import { MeasurementTable, type MetricsSnapshot } from './measurements';
+import type { MeasurementTable, MetricsSnapshot } from './measurements';
 // 线程入口求值时就要有 importScripts 与 postMessage：全局在下方 vi.hoisted 里先备好，这里的静态导入只负责触发求值
 import './math-worker';
 
@@ -41,7 +41,7 @@ function setup(options: { snapshot?: MetricsSnapshot; texts?: Record<string, num
     measurements, fallback, sanitize: options.sanitize ?? (html => html.replace(/<script[\s\S]*?<\/script>/g, '')),
     createWorker: () => new FakeWorker() as unknown as Worker, ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
   } as MathWorkerOptions);
-  return { client, measurements, fallback, worker: (): FakeWorker => FakeWorker.instances[0]! };
+  return { client, measurements, fallback, worker: (): FakeWorker => FakeWorker.instances[0] };
 }
 
 /** 线程入口用的假 MathJax：\st 宏展开出未知文字（走线程的量宽钩子），\label 登记进文档状态，未 reset 就重复登记时产出 merror。 */
@@ -90,7 +90,7 @@ describe('公式线程客户端', () => {
     const task = client.render([item('a+b'), item('\\int_0^1 x', true)], index => delivered.push(index));
     await flush();
     expect(worker().posted).toHaveLength(1);
-    const request = worker().posted[0]!;
+    const request = worker().posted[0];
     expect(request.reset).toBe(true);
     expect(request.items).toEqual([item('a+b'), item('\\int_0^1 x', true)]);
     expect((request.metrics as MetricsSnapshot).version).toBe(1);
@@ -103,8 +103,8 @@ describe('公式线程客户端', () => {
     const results = await task;
     // 逐条到达即交付：先到的先交付（线程按排完的顺序回）
     expect(delivered).toEqual([1, 0]);
-    expect(results[0]!.html).toBe('<mjx-container class="MathJax"><svg><g data-mml-node="math"><path d=""></path></g></svg></mjx-container>');
-    expect(results[1]!.html).toBe('<mjx-container display="true" jax="SVG"><svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"></path></svg></mjx-container>');
+    expect(results[0].html).toBe('<mjx-container class="MathJax"><svg><g data-mml-node="math"><path d=""></path></g></svg></mjx-container>');
+    expect(results[1].html).toBe('<mjx-container display="true" jax="SVG"><svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"></path></svg></mjx-container>');
     expect(client.statistics()).toMatchObject({ initMs: 7, requests: 1, items: 2, needsMeasure: 0, fallbacks: 0, busyMs: 5, maxMs: 3 });
   });
 
@@ -115,7 +115,7 @@ describe('公式线程客户端', () => {
     await flush();
     expect(FakeWorker.instances).toHaveLength(1);
     expect(worker().posted).toHaveLength(1);
-    const id = worker().posted[0]!.id;
+    const id = worker().posted[0].id;
     worker().reply({ id, status: 'item', index: 0, svg: '<mjx-container><svg/></mjx-container>' });
     worker().reply({ id, status: 'done' });
     const [a, b] = await Promise.all([first, second]);
@@ -130,9 +130,9 @@ describe('公式线程客户端', () => {
     const changed = client.render([item('x^2')]);
     await flush();
     expect(worker().posted).toHaveLength(2);
-    expect(worker().posted[1]!.metrics).toMatchObject({ version: 2 });
-    worker().reply({ id: worker().posted[1]!.id, status: 'item', index: 0, svg: '<mjx-container><svg/></mjx-container>' });
-    worker().reply({ id: worker().posted[1]!.id, status: 'done' });
+    expect(worker().posted[1].metrics).toMatchObject({ version: 2 });
+    worker().reply({ id: worker().posted[1].id, status: 'item', index: 0, svg: '<mjx-container><svg/></mjx-container>' });
+    worker().reply({ id: worker().posted[1].id, status: 'done' });
     await changed;
   });
 
@@ -141,14 +141,14 @@ describe('公式线程客户端', () => {
     const delivered: number[] = [];
     const task = client.render([item('a'), item('\\text{速度}'), item('b')], index => delivered.push(index));
     await flush();
-    const first = worker().posted[0]!;
+    const first = worker().posted[0];
     expect(first.skip).toBe(0);
     worker().reply({ id: first.id, status: 'item', index: 0, svg: '<mjx-container><svg/></mjx-container>' });
     worker().reply({ id: first.id, status: 'needs-measure', index: 1, texts: [{ text: '速度', variant: 'normal' }] });
     await flush(); await flush();
     expect(measurements.learn).toHaveBeenCalledWith([{ text: '速度', variant: 'normal' }]);
     expect(worker().posted).toHaveLength(2);
-    const second = worker().posted[1]!;
+    const second = worker().posted[1];
     // 缺文字的那一条已被线程排过一遍：文档状态要从头重建，不能原地续排
     expect(second.reset).toBe(true);
     expect(second.skip).toBe(1);
@@ -171,18 +171,18 @@ describe('公式线程客户端', () => {
     const task = client.render(items);
     await flush();
     expect(worker().posted).toHaveLength(1);
-    const first = worker().posted[0]!;
+    const first = worker().posted[0];
     for (let index = 0; index < 8; index++) worker().reply({ id: first.id, status: 'item', index, svg: '<mjx-container><svg/></mjx-container>' });
     worker().reply({ id: first.id, status: 'done' });
     await flush();
-    const second = worker().posted[1]!;
+    const second = worker().posted[1];
     expect(second.reset).toBe(false);
     expect(second.skip).toBe(0);
     expect((second.items as MathItem[]).map(item => item.source)).toEqual(['f8', 'f9']);
     worker().reply({ id: second.id, status: 'item', index: 0, svg: '<mjx-container><svg/></mjx-container>' });
     worker().reply({ id: second.id, status: 'needs-measure', index: 1, texts: [{ text: '末', variant: 'normal' }] });
     await flush(); await flush();
-    const replay = worker().posted[2]!;
+    const replay = worker().posted[2];
     expect(replay.reset).toBe(true);
     expect(replay.skip).toBe(9);
     expect((replay.items as MathItem[]).map(item => item.source)).toEqual(items.map(item => item.source));
@@ -205,7 +205,7 @@ describe('公式线程客户端', () => {
     expect(posted).toHaveLength(2);
     expect(posted[0]).toMatchObject({ reset: true, skip: 0 });
     expect(posted[1]).toMatchObject({ reset: true, skip: 1 });
-    expect((posted[1]!.items as MathItem[]).map(item => item.source)).toEqual(['a', '\\st \\label{eq:a}', 'b']);
+    expect((posted[1].items as MathItem[]).map(item => item.source)).toEqual(['a', '\\st \\label{eq:a}', 'b']);
     expect(fake.state.resets).toBe(2);
     expect(results.map(result => result.error ?? 'ok')).toEqual(['ok', 'ok', 'ok']);
   });
@@ -216,11 +216,11 @@ describe('公式线程客户端', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const task = client.render([item('slow')]);
     await flush();
-    const id = worker().posted[0]!.id;
+    const id = worker().posted[0].id;
     worker().reply({ id: 0, status: 'ready', initMs: 7 }); // 线程是活的，只是这一批慢
     await vi.advanceTimersByTimeAsync(2_200);
     const results = await task;
-    expect(results[0]!.html).toBe('<main>slow</main>');
+    expect(results[0].html).toBe('<main>slow</main>');
     expect(fallback).toHaveBeenCalledTimes(1);
     expect(worker().terminated).toBe(false);
     expect(client.available).toBe(true);
@@ -238,14 +238,14 @@ describe('公式线程客户端', () => {
     const first = client.render([item('dead')]);
     await flush();
     await vi.advanceTimersByTimeAsync(2_200);
-    expect((await first)[0]!.html).toBe('<main>dead</main>');
+    expect((await first)[0].html).toBe('<main>dead</main>');
     expect(client.available).toBe(false);
     expect(worker().terminated).toBe(true);
     expect(client.statistics()).toMatchObject({ initMs: null, fallbacks: 1, fallbackItems: 1, lastError: 'MATH_WORKER_NOT_READY' });
     // 修前：线程既不 ready 也不 fatal，之后每个请求都要再等满一个超时才回落
     const later = client.render([item('later')]);
     await flush();
-    expect((await later)[0]!.html).toBe('<main>later</main>');
+    expect((await later)[0].html).toBe('<main>later</main>');
     expect(FakeWorker.instances).toHaveLength(1);
     expect(fallback).toHaveBeenCalledTimes(2);
     warn.mockRestore();
@@ -258,12 +258,12 @@ describe('公式线程客户端', () => {
     await flush();
     // 线程自己起不来：以 id 0 报致命错误，等待中的请求一并回落
     worker().reply({ id: 0, status: 'fatal', error: 'MathJax 起不来' });
-    expect((await task)[0]!.html).toBe('<main>x</main>');
+    expect((await task)[0].html).toBe('<main>x</main>');
     expect(client.available).toBe(false);
     expect(worker().terminated).toBe(true);
     expect(client.statistics().lastError).toBe('MathJax 起不来');
     const later = await client.render([item('y')]);
-    expect(later[0]!.html).toBe('<main>y</main>');
+    expect(later[0].html).toBe('<main>y</main>');
     expect(FakeWorker.instances).toHaveLength(1);
     expect(fallback).toHaveBeenCalledTimes(2);
     warn.mockRestore();
@@ -282,8 +282,8 @@ describe('公式线程客户端', () => {
     const again = client.render([item('x')]);
     await flush();
     expect(FakeWorker.instances).toHaveLength(2);
-    worker().reply({ id: FakeWorker.instances[1]!.posted[0]!.id, status: 'item', index: 0, svg: '<mjx-container><svg/></mjx-container>' });
-    worker().reply({ id: FakeWorker.instances[1]!.posted[0]!.id, status: 'done' });
+    worker().reply({ id: FakeWorker.instances[1].posted[0].id, status: 'item', index: 0, svg: '<mjx-container><svg/></mjx-container>' });
+    worker().reply({ id: FakeWorker.instances[1].posted[0].id, status: 'done' });
     await again;
     warn.mockRestore();
   });
@@ -293,16 +293,16 @@ describe('公式线程客户端', () => {
     const items = Array.from({ length: 11 }, (_, index) => item(`f_{${index}}`));
     const task = client.render(items);
     await flush();
-    expect(worker().posted[0]!.items).toHaveLength(8);
-    expect(worker().posted[0]!.reset).toBe(true);
-    for (let index = 0; index < 8; index++) worker().reply({ id: worker().posted[0]!.id, status: 'item', index, svg: '<mjx-container><svg/></mjx-container>' });
-    worker().reply({ id: worker().posted[0]!.id, status: 'done' });
+    expect(worker().posted[0].items).toHaveLength(8);
+    expect(worker().posted[0].reset).toBe(true);
+    for (let index = 0; index < 8; index++) worker().reply({ id: worker().posted[0].id, status: 'item', index, svg: '<mjx-container><svg/></mjx-container>' });
+    worker().reply({ id: worker().posted[0].id, status: 'done' });
     await flush();
     expect(worker().posted).toHaveLength(2);
-    expect(worker().posted[1]!.items).toHaveLength(3);
-    expect(worker().posted[1]!.reset).toBe(false);
-    for (let index = 0; index < 3; index++) worker().reply({ id: worker().posted[1]!.id, status: 'item', index, svg: '<mjx-container><svg/></mjx-container>' });
-    worker().reply({ id: worker().posted[1]!.id, status: 'done' });
+    expect(worker().posted[1].items).toHaveLength(3);
+    expect(worker().posted[1].reset).toBe(false);
+    for (let index = 0; index < 3; index++) worker().reply({ id: worker().posted[1].id, status: 'item', index, svg: '<mjx-container><svg/></mjx-container>' });
+    worker().reply({ id: worker().posted[1].id, status: 'done' });
     // 逐项断言第二块的三条结果都送达：稀疏数组上的 every() 会跳过空洞，漏送也判真
     expect((await task).map(result => result?.html !== undefined)).toEqual(Array(11).fill(true));
   });
@@ -315,7 +315,7 @@ describe('公式线程客户端', () => {
     };
     const first = client.render([item('a'), item('b'), item('c')]);
     await flush();
-    answer(worker().posted[0]!, 'first');
+    answer(worker().posted[0], 'first');
     await first;
     // 再排 [a, b2, c]：a、c 命中、b2 没有。修前只把 [b2] 带着 reset 发出去——编号 / 引用 / 宏从这一条从头算，
     // 与整批语义不符；错误结果还会同时进客户端键与批次键
@@ -323,7 +323,7 @@ describe('公式线程客户端', () => {
     const second = client.render([item('a'), item('b2'), item('c')], index => delivered.push(index));
     await flush();
     expect(worker().posted).toHaveLength(2);
-    const request = worker().posted[1]!;
+    const request = worker().posted[1];
     expect(request.reset).toBe(true);
     expect(request.items).toEqual([item('a'), item('b2'), item('c')]);
     expect(delivered).toEqual([]); // 不先从缓存交付 a、c

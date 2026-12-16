@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import {
-  EXE, RUN_DIR, REPO_ROOT, acquireGateLock, connectCDP, waitTargets, reloadApp, waitFor, dismissOverlay, killChild, sleep, pressKey,
+  EXE, RUN_DIR, REPO_ROOT, acquireGateLock, connectCDP, waitTargets, waitFor, dismissOverlay, killChild, sleep, pressKey,
 } from '../gate-lib.mjs';
 
 const SELF_TEST = process.argv.includes('--self-test');
@@ -245,9 +245,9 @@ async function openFile(file, type, profile, waitExpr) {
 /** 收集一个上下文的全部入口快照。 */
 async function snapshotContext(label) {
   const phase = { context: label, toolbar: [], menus: [], statusbar: [], paletteRows: 0, disabledReasonFailures: [], consistencyFailures: [] };
-  phase.toolbar = await evaluate(TOOLBAR_ENUM).catch(e => (err(label + ' toolbar: ' + e.message), []));
-  phase.menus = await evaluate(MENUS_ENUM).catch(e => (err(label + ' menus: ' + e.message), []));
-  phase.statusbar = await evaluate(STATUSBAR_ENUM).catch(e => (err(label + ' statusbar: ' + e.message), []));
+  phase.toolbar = await evaluate(TOOLBAR_ENUM).catch(e => { err(label + ' toolbar: ' + e.message); return []; });
+  phase.menus = await evaluate(MENUS_ENUM).catch(e => { err(label + ' menus: ' + e.message); return []; });
+  phase.statusbar = await evaluate(STATUSBAR_ENUM).catch(e => { err(label + ' statusbar: ' + e.message); return []; });
   // 右键菜单：真实右键点击可视编辑/阅读区中央，枚举弹出项后 Esc 收起
   try {
     const pt = await evaluate(`(() => { const el = [...document.querySelectorAll('.cm-content,.md-prose,.tv-tx,.csv-cell')].find(e => e.offsetParent !== null); if (!el) return null; const r = el.getBoundingClientRect(); return { x: Math.min(r.left + r.width / 2, innerWidth - 30), y: Math.min(r.top + 60, innerHeight - 30) }; })()`);
@@ -597,7 +597,7 @@ async function disabledShortcutProbes(label, probes) {
     const after = await sig();
     const v = signatureVerdict(before, after, false);
     const entry = { context: label, action: p.id, ...v };
-    (report.shortcutProbes ??= []).push(entry);
+    report.shortcutProbes ??= []; report.shortcutProbes.push(entry);
     console.log(`${v.pass ? 'PASS' : 'FAIL'} disabled-shortcut ${label}/${p.id} changed=${v.changed}`);
   }
   save();

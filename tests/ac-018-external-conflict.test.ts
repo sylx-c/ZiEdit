@@ -1,39 +1,46 @@
 // @vitest-environment jsdom
 // US2 T026/T028/T030：脏标签遇外部修改——冲突条三动作矩阵
 //（contracts/workbench.md §2、data-model.md §4/§5）。底线：内存编辑绝不被静默覆盖。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const cmp = vi.hoisted(() => ({ views: [] as Array<Record<string, any>> }));
+import type { CompareSource } from '../src/compare-view/source';
+type KernelDouble = { mode: string; dirty: boolean; editable: boolean; getMarkdown(): string; destroy(): void; setMode(mode: string): void; setReadOnly(value: boolean): void };
+type KernelOptions = { mode: string; source: string; inheritedDirty?: boolean; onUpdate(kernel: KernelDouble): void };
+type ConflictTable = { path: string; dirty: boolean; destroyed: boolean; onDirtyChange?: () => void };
+
+const cmp = vi.hoisted(() => ({ views: [] as Array<{ b: string; source: CompareSource; destroyed: boolean; destroy(): void }> }));
 
 vi.mock('../src/compare-view/view', () => ({
   /** 对比视图替身：只记录数据源与销毁（快照会话经 source.dispose 释放）；渲染归 008 系列测试。
    *  setLayout / setWrap 是真实类的公开方法，挂载分支挂上后会立即调用——替身必须带上，
    *  否则挂载链在那里抛出未处理异常，视图不会被登记为当前视图，后面的断言全是空跑。 */
   CompareView: class {
-    constructor(_host: unknown, public a: string, public b: string, public opts: unknown, public _formula: boolean, public _extended: boolean, public source: any) {
-      cmp.views.push(this as unknown as Record<string, any>);
+    constructor(_host: unknown, public a: string, public b: string, public opts: unknown, public _formula: boolean, public _extended: boolean, public source: CompareSource) {
+      cmp.views.push(this);
     }
-    destroy() { this.source.dispose(); }
+    destroyed = false;
+    destroy() { this.destroyed = true; this.source.dispose(); }
     setFontSize() {} setLayout() {} setWrap() {} diffCount() { return 0; } stepDiff() {}
   },
 }));
 
 const pm = vi.hoisted(() => ({
-  kernelOptions: null as null | Record<string, any>,
-  kernel: null as null | Record<string, any>,
+  kernelOptions: null as null | KernelOptions,
+  kernel: null as null | KernelDouble,
   text: 'hello',
 }));
 
 vi.mock('../src/markdown-view/pm/view', () => ({
   /** 内核替身：只承载脏标与取文本（真实行为由 kernel.test.ts 覆盖）。 */
-  createMarkdownKernel: vi.fn((options: { onUpdate?(kernel: unknown): void; mode?: string }) => {
+  createMarkdownKernel: vi.fn((options: KernelOptions) => {
     const kernel = {
       dirty: false, mode: options.mode, revision: 0, editable: options.mode === 'wysiwyg',
       getMarkdown: () => pm.text,
       destroy: vi.fn(), setMode: vi.fn(), setReadOnly: vi.fn(),
     };
     pm.kernel = kernel;
-    pm.kernelOptions = options as Record<string, any>;
+    pm.kernelOptions = options;
     return kernel;
   }),
   MarkdownSurface: class {
@@ -53,7 +60,7 @@ vi.mock('../src/markdown-view/pm/view', () => ({
   },
 }));
 
-const csv = vi.hoisted(() => ({ views: [] as Array<Record<string, any>> }));
+const csv = vi.hoisted(() => ({ views: [] as Array<ConflictTable> }));
 
 vi.mock('../src/csv-view/table', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/csv-view/table')>();
@@ -89,7 +96,7 @@ const focus = () => window.dispatchEvent(new Event('focus'));
 let removeFocusListeners: (() => void) | undefined;
 
 const bar = (): HTMLElement | null => document.querySelector<HTMLElement>('#conflictSlot .conflict-bar');
-const button = (cls: string): HTMLButtonElement => bar()!.querySelector<HTMLButtonElement>(`.${cls}`)!;
+const button = (cls: string): HTMLButtonElement => required(required(bar()).querySelector<HTMLButtonElement>(`.${cls}`));
 const extModCell = (): HTMLElement | undefined =>
   [...document.querySelectorAll<HTMLElement>('.st-cell')].find(el => el.classList.contains('ext-mod'));
 
@@ -127,7 +134,7 @@ async function start(...paths: string[]) {
     await startShell();
   } finally {
     spy.mockRestore();
-    removeFocusListeners = () => listeners.forEach(listener => window.removeEventListener('focus', listener));
+    removeFocusListeners = () => listeners.forEach(listener => { window.removeEventListener('focus', listener); });
   }
   shell.cli(paths);
   await settle();
@@ -152,7 +159,7 @@ async function conflicting() {
 describe('冲突条：出现与不覆盖', () => {
   it('脏标签遇外部修改：编辑器顶部出现非模态冲突条，内存内容与已读基线原样保留', async () => {
     const view = await conflicting();
-    const first = bar()!;
+    const first = required(bar());
     expect(first.dataset.conflictPath).toBe(a);
     expect(first.getAttribute('role')).toBe('status');
     expect(first.textContent).toContain(t('conflict.title'));
@@ -196,8 +203,8 @@ describe('冲突条：出现与不覆盖', () => {
     await settle();
     expect(bar()).not.toBeNull();
     vi.mocked(textReadAll).mockClear(); // 冲突条展示前的可读性探测不计入后续断言
-    expect([...bar()!.querySelectorAll('button')].map(b => b.textContent)).toEqual([t('conflict.keep')]);
-    expect(bar()!.querySelector('.conflict-note')?.textContent).toBe(t('conflict.diskUnreadable'));
+    expect([...required(bar()).querySelectorAll('button')].map(b => b.textContent)).toEqual([t('conflict.keep')]);
+    expect(required(bar()).querySelector('.conflict-note')?.textContent).toBe(t('conflict.diskUnreadable'));
     // 「保留当前编辑」仍按原语义工作：内存、脏标与已读基线原样保留
     button('conflict-keep').click();
     await settle();
@@ -259,7 +266,7 @@ describe('冲突条：出现与不覆盖', () => {
     await settle();
     expect(bar()).not.toBeNull();
     vi.mocked(textReadAll).mockClear(); // 冲突条展示前的可读性探测不计入后续断言
-    expect(bar()!.dataset.conflictPath).toBe(a);
+    expect(required(bar()).dataset.conflictPath).toBe(a);
     expect(textReadAll).not.toHaveBeenCalledWith(a, 'UTF-8');
   });
 });
@@ -289,7 +296,7 @@ describe('冲突条：「保留当前编辑」', () => {
 
   it('状态栏提示格的「忽略」与冲突条同一条路径', async () => {
     await conflicting();
-    extModCell()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    required(extModCell()).dispatchEvent(new MouseEvent('click', { bubbles: true }));
     clickText('.ctx-menu > div', t('msg.fileChangedIgnore'));
     await settle();
     expect(bar()).toBeNull();
@@ -381,7 +388,7 @@ describe('冲突条：「重新加载磁盘版」', () => {
 
   it('状态栏提示格的「重新加载」同样先保快照（两条入口一个口径）', async () => {
     await conflicting();
-    extModCell()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    required(extModCell()).dispatchEvent(new MouseEvent('click', { bubbles: true }));
     clickText('.ctx-menu > div', t('msg.fileChangedReload'));
     await settle();
     expect(recoverySnapshot).toHaveBeenCalledOnce();
@@ -401,11 +408,11 @@ describe('冲突条：「重新加载磁盘版」', () => {
     await start(doc);
     shell.actions.run('view.mdWysiwyg');
     await settle();
-    const kernel = pm.kernel!;
-    expect(shell.getMarkdownSurface()!.kernel).toBe(kernel);
+    const kernel = required(pm.kernel);
+    expect(required(shell.getMarkdownSurface()).kernel).toBe(kernel);
     pm.text = '# edited in place';
     kernel.dirty = true;
-    pm.kernelOptions!.onUpdate(kernel); // 文档变更 → 脏
+    required(pm.kernelOptions).onUpdate(kernel); // 文档变更 → 脏
     shell.actions.run(switchAction);
     await settle();
     vi.mocked(fileStat).mockResolvedValue(changed);
@@ -426,9 +433,9 @@ describe('冲突条：「重新加载磁盘版」', () => {
     // 内核销毁重建：源是磁盘文本，不带脏
     expect(kernel.destroy).toHaveBeenCalled();
     expect(pm.kernel).not.toBe(kernel);
-    expect(shell.getMarkdownSurface()!.kernel).toBe(pm.kernel);
-    expect(pm.kernelOptions!.source).toBe('# rewritten outside');
-    expect(pm.kernelOptions!.inheritedDirty).toBe(false);
+    expect(required(shell.getMarkdownSurface()).kernel).toBe(pm.kernel);
+    expect(required(pm.kernelOptions).source).toBe('# rewritten outside');
+    expect(required(pm.kernelOptions).inheritedDirty).toBe(false);
     expect(bar()).toBeNull();
     expect(extModCell()).toBeUndefined();
     expect(document.querySelector('.tab-dot')).toBeNull();
@@ -437,7 +444,7 @@ describe('冲突条：「重新加载磁盘版」', () => {
     await vi.advanceTimersByTimeAsync(4000);
     await settle();
     expect(bar()).toBeNull();
-    expect(shell.getMarkdownSurface()!.kernel).toBe(pm.kernel);
+    expect(required(shell.getMarkdownSurface()).kernel).toBe(pm.kernel);
   });
 });
 
@@ -463,11 +470,11 @@ describe('冲突条：CSV 表格的未保存修改', () => {
     expect(shell.store.active()?.path).toBe(table);
   }
   /** 表格态改了格子（未保存）→ 外部改写 → 冲突条就位。 */
-  async function conflictingTable(): Promise<Record<string, any>> {
+  async function conflictingTable(): Promise<ConflictTable> {
     await startTable();
-    const view = csv.views.at(-1)!;
+    const view = required(csv.views.at(-1));
     view.dirty = true;
-    view.onDirtyChange!(); // 单元格提交 → 标签脏
+    required(view.onDirtyChange)(); // 单元格提交 → 标签脏
     await settle();
     expect(document.querySelector('.tab-dot')).not.toBeNull();
     vi.mocked(fileStat).mockResolvedValue(changed);
@@ -503,9 +510,9 @@ describe('冲突条：CSV 表格的未保存修改', () => {
     shell.edit.view = { state: { doc: { toString: () => 'a,b\nold,old\n' } }, scrollDOM: { scrollTop: 0 } } as unknown as ShellEditDouble['view'];
     shell.actions.run('tbcsv.table');
     await settleUntil(() => csv.views.length > 1);
-    const view = csv.views.at(-1)!;
+    const view = required(csv.views.at(-1));
     view.dirty = true;
-    view.onDirtyChange!();
+    required(view.onDirtyChange)();
     await settle();
     vi.mocked(fileStat).mockResolvedValue(changed);
     focus();
@@ -537,7 +544,7 @@ describe('冲突条：CSV 表格的未保存修改', () => {
 
   it('状态栏提示格的「重载（丢弃修改）」同样先保快照：保不住同样中止', async () => {
     const view = await conflictingTable();
-    extModCell()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    required(extModCell()).dispatchEvent(new MouseEvent('click', { bubbles: true }));
     clickText('.ctx-menu > div', t('msg.fileChangedReload'));
     await settle();
     expect(shell.flash).toHaveBeenCalledWith(t('conflict.tableReloadBlocked'));
@@ -557,7 +564,7 @@ describe('冲突条：CSV 表格的未保存修改', () => {
     expect(textReadAll).toHaveBeenCalledExactlyOnceWith(table, 'UTF-8');
     expect(view.destroyed).toBe(true);
     expect(csv.views.at(-1)).not.toBe(view);
-    expect(csv.views.at(-1)!.dirty).toBe(false);
+    expect(required(csv.views.at(-1)).dirty).toBe(false);
     expect(bar()).toBeNull();
     expect(extModCell()).toBeUndefined();
     expect(document.querySelector('.tab-dot')).toBeNull();
@@ -576,7 +583,7 @@ describe('冲突条：「对比差异」', () => {
     // 伪标签不是磁盘文件：不得进 text_open / 路径动作
     expect(isRealFilePath(pseudo)).toBe(false);
     expect(isVirtualTab(pseudo)).toBe(true);
-    expect(cmp.views).toHaveLength(1);
+    await vi.waitFor(() => expect(cmp.views).toHaveLength(1));
     const source = cmp.views[0].source;
     expect(cmp.views[0].b).toBe(a);
     expect(source.canJump).toBe(false);
@@ -595,12 +602,14 @@ describe('冲突条：「对比差异」', () => {
     expect(compareSnapshotOpen).toHaveBeenCalledWith(view.getContent(), a, { aLabel: t('cmp.currentEdit'), bLabel: t('cmp.diskSnapshot') });
     expect(source.metaA).toMatchObject({ path: '', label: t('cmp.currentEdit') });
     expect(source.metaB).toMatchObject({ path: a, label: t('cmp.diskSnapshot') });
-    // 文件标签仍在，切回后冲突条原样挂回
+    expect(cmp.views[0].destroyed).toBe(false);
+    // 文件标签仍在，切回后冲突条原样挂回。离场释放快照，重复销毁也只能关闭一次。
     shell.store.activate(0);
     await settle();
     expect(bar()).not.toBeNull();
     vi.mocked(textReadAll).mockClear(); // 冲突条展示前的可读性探测不计入后续断言
-    expect(cmp.views[0].destroyed).not.toBe(true);
+    expect(cmp.views[0].destroyed).toBe(true);
+    expect(compareSnapshotClose).toHaveBeenCalledExactlyOnceWith('s1');
     void cmp.views[0].destroy();
     expect(compareSnapshotClose).toHaveBeenCalledExactlyOnceWith('s1');
   });
@@ -609,7 +618,7 @@ describe('冲突条：「对比差异」', () => {
     await conflicting();
     button('conflict-compare').click();
     await settle();
-    const pseudo = shell.store.active()!.path;
+    const pseudo = required(shell.store.active()).path;
     expect(shell.store.session().tabs.some(tab => tab.path === pseudo)).toBe(false);
     shell.store.close(shell.store.tabs.findIndex(tab => tab.path === pseudo));
     await settle();
@@ -625,10 +634,10 @@ describe('冲突条：「对比差异」', () => {
     await start(doc);
     shell.actions.run('view.mdWysiwyg');
     await settle();
-    const kernel = pm.kernel!;
+    const kernel = required(pm.kernel);
     pm.text = '# edited in place';
     kernel.dirty = true;
-    pm.kernelOptions!.onUpdate(kernel); // 文档变更 → 脏
+    required(pm.kernelOptions).onUpdate(kernel); // 文档变更 → 脏
     await settle();
     vi.mocked(fileStat).mockResolvedValue(changed);
     focus();

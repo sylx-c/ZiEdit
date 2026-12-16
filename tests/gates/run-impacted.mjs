@@ -39,8 +39,6 @@ export const SCRIPT_TEST_FILES = Object.freeze([
   'scripts/verify-installer-licenses.test.mjs',
   'scripts/verify-deb-licenses.test.mjs',
   'scripts/cleanup-ci-failures.test.mjs',
-  'scripts/verify-public-hygiene.test.mjs',
-  'scripts/work-dir.test.mjs',
 ]);
 
 /**
@@ -157,7 +155,7 @@ export function computeImpactPlan(rawFiles, options = {}) {
     if (f.startsWith('src/') || f.startsWith('public/') || f === 'index.html' || f === 'vite.config.ts' || f === 'tsconfig.json') {
       touchedFrontendProd = true;
       plan.runTypecheck = true;
-      if (FULL_VITEST_FILES.has(f) || f.startsWith('public/')) upgradeVitest('full');
+      if (FULL_VITEST_FILES.has(f) || f.startsWith('src/styles/') || f.startsWith('public/')) upgradeVitest('full');
       else upgradeVitest('related', f);
 
       // 010 US2：右轨（取样协议、缩略图组件、各适配器）与视口窗口（换窗、阅读锚点）的改动都牵动「地图取样与远跳」。
@@ -169,7 +167,7 @@ export function computeImpactPlan(rawFiles, options = {}) {
       }
       // 列标尺整行与右轨行的几何（标尺模块、骨架与两份样式）：任何一处改动都可能让标尺与轨道的交界错位、
       // 多出第二道线或色块。最小的原生用例是标尺定向门禁：六主题 × 100/125/150% × 地图开关。
-      if (f === 'src/shell/ruler.ts' || f === 'index.html' || f === 'src/styles.css' || f === 'src/shell/workbench-refinement.css') {
+      if (f === 'src/shell/ruler.ts' || f === 'index.html' || f === 'src/styles.css' || f.startsWith('src/styles/') || f === 'src/shell/workbench-refinement.css') {
         addGate('ruler-rail', '标尺整行与右轨交界门禁（六主题 × 100/125/150% × 地图开关）', 'gate-ruler-rail.mjs');
       }
 

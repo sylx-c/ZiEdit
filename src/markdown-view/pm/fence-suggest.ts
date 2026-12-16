@@ -282,7 +282,7 @@ function createFenceSuggestController(view: EditorView): FenceSuggestController 
 
       if (event.key === 'Tab') {
         if (!options.length) return false;
-        const entry = options[activeIndex >= 0 ? activeIndex : 0];
+        const entry = options[Math.max(activeIndex, 0)];
         return entry ? accept(entry) : false;
       }
 

@@ -242,7 +242,7 @@ describe('relativeToRoot', () => {
     expect(relativeToRoot('e:\\work\\editor', 'E:\\work\\editor\\a.txt'))
       .toEqual(['a.txt']);
   });
-  it('UNC 根（\\\server\share）按 Windows 规则：反斜杠分隔、不区分大小写', () => {
+  it('UNC 根（\\servershare）按 Windows 规则：反斜杠分隔、不区分大小写', () => {
     expect(relativeToRoot('\\\\srv\\share\\p', '\\\\srv\\share\\p\\a.txt')).toEqual(['a.txt']);
     expect(relativeToRoot('\\\\SRV\\Share\\P', '\\\\srv\\share\\p\\sub\\b.txt')).toEqual(['sub', 'b.txt']);
     expect(relativeToRoot('\\\\srv\\share\\p', '\\\\srv\\other\\p\\a.txt')).toBeNull();

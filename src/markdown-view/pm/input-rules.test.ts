@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { required } from '../../../tests/required';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { history, redo, undo } from 'prosemirror-history';
 import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state';
@@ -13,7 +14,7 @@ Range.prototype.getBoundingClientRect = () => new DOMRect() as DOMRect;
 
 const views: EditorView[] = [];
 afterEach(() => {
-  views.splice(0).forEach(view => view.destroy());
+  views.splice(0).forEach(view => { view.destroy(); });
   document.body.replaceChildren();
   vi.useRealTimers();
 });
@@ -44,7 +45,7 @@ function key(view: EditorView, key: string, flags?: KeyboardEventInit) {
   return event.defaultPrevented;
 }
 
-const top = (view: EditorView) => view.state.doc.firstChild!;
+const top = (view: EditorView) => required(view.state.doc.firstChild);
 const cursor = (view: EditorView) => view.state.selection.$from;
 const select = (view: EditorView, from: number, to = from) =>
   view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
@@ -69,8 +70,8 @@ describe('Markdown input rules', () => {
     type(view, input);
     expect(top(view).type.name).toBe(list);
     expect(top(view).attrs.markup).toBe(markup);
-    expect(top(view).firstChild!.type.name).toBe(item);
-    if (item === 'task_item') expect(top(view).firstChild!.attrs.checked).toBe(/x/i.test(input));
+    expect(required(top(view).firstChild).type.name).toBe(item);
+    if (item === 'task_item') expect(required(top(view).firstChild).attrs.checked).toBe(/x/i.test(input));
     type(view, '内容');
     expect(top(view).textContent).toBe('内容');
   });
@@ -126,7 +127,7 @@ describe('Markdown input rules', () => {
     const view = editor();
     type(view, '| **甲** | 乙\\|丙 |');
     expect(key(view, 'Enter')).toBe(true);
-    const header = top(view).firstChild!;
+    const header = required(top(view).firstChild);
     expect(header.child(0).textContent).toBe('甲');
     expect(header.child(0).firstChild?.firstChild?.marks[0]?.type).toBe(schema.marks.strong);
     expect(header.child(1).textContent).toBe('乙|丙');
@@ -148,7 +149,7 @@ describe('Markdown input rules', () => {
     // 版本号插件的键是 markdownInputPlugins() 内部新建的，按键名前缀找到插件后读它的状态
     const version = (view: EditorView): number =>
       // Plugin 的 key 在类型上是内部属性：按运行时形状读键名（不改变被测行为）
-      view.state.plugins.find(plugin => String((plugin as unknown as { key?: string }).key ?? '').startsWith('markdownInputVersion$'))!.getState(view.state) as number;
+      required(view.state.plugins.find(plugin => String((plugin as unknown as { key?: string }).key ?? '').startsWith('markdownInputVersion$'))).getState(view.state) as number;
     const composed = editor('**文*');
     composed.dom.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
     type(composed, '*');
@@ -290,7 +291,7 @@ describe('块级规则的空格兼容（真机 U+00A0 回归）', () => {
   ])('输入 %s（含普通空格或 U+00A0）产生 %s', (input, expected) => {
     const view = editor();
     type(view, input);
-    expect(view.state.doc.firstChild!.type.name).toBe(expected);
+    expect(required(view.state.doc.firstChild).type.name).toBe(expected);
   });
 });
 
@@ -401,7 +402,7 @@ describe('块级生命周期：容器块 / 原子块 / 表格的逃逸与可撤�
     expect(types(view)).toEqual(['paragraph']);
     expect(view.state.selection.head).toBe(1);
     type(view, '可继续');
-    expect(view.state.doc.firstChild!.textContent).toBe('可继续');
+    expect(required(view.state.doc.firstChild).textContent).toBe('可继续');
     const readonly = build([hr(), p('b')], 0, false);
     readonly.dispatch(readonly.state.tr.setSelection(NodeSelection.create(readonly.state.doc, 0)));
     expect(key(readonly, 'Backspace')).toBe(false);

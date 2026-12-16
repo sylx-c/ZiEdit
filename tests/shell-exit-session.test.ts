@@ -2,6 +2,7 @@
 // S06-3（006-r4 审查）：退出时会话写失败不得把用户锁在窗口里。修前 saveSession 一 reject 就不 destroy——
 // 用户只能强杀进程（下次启动还被当成异常退出），状态栏只闪一条原始错误串，而 recoveryClear 已抢先发出。
 // 修后：会话写结算 → （失败则弹确认：仍要退出 / 留下）→ 清崩溃恢复快照 → destroy。
+import { required } from './required';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -42,7 +43,7 @@ let ctx: LifecycleGuardCtx;
 /** 关闭按钮行为默认直接退出（绕开「退出还是托盘」选择框），直接走 exitNow。 */
 async function boot(blockSessionWrite = false, closeBehavior: 'exit' | 'tray' = 'exit', settle = false): Promise<void> {
   (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
-  ctx = {
+  const session = {
     activeTab: () => null, blockSessionWrite: blockSessionWrite, captureDrafts: (s: SessionState) => s, currentViewKey: '',
     dirtyPaths: { get: () => undefined, delete: vi.fn(), clear: vi.fn() },
     editorBuffers: { delete: vi.fn() }, modeMap: new Map(), newDraft: vi.fn(), openPath: vi.fn(),
@@ -50,11 +51,18 @@ async function boot(blockSessionWrite = false, closeBehavior: 'exit' | 'tray' = 
     saveDirtyTab: vi.fn(async () => true), saveTimer: undefined,
     settings: { closeBehavior }, settingsSave: vi.fn(),
     store: { tabs: [], session: () => ({ tabs: [], activeIndex: 0 }) },
+  };
+  ctx = {
+    state: { ...session, saveSettings: session.settingsSave },
+    docs: {
+      ...session,
+      store: { dirty: session.dirtyPaths, buffers: session.editorBuffers, recovery: session.recoveryPending },
+    },
   } as unknown as LifecycleGuardCtx;
   await createLifecycleGuard(ctx).installCloseGuard();
   if (settle) await flush(); // 托盘可用性是启动时异步问的：需要时等它落定再点关闭
   const preventDefault = vi.fn();
-  mocks.closeHandler!({ preventDefault });
+  required(mocks.closeHandler)({ preventDefault });
   expect(preventDefault).toHaveBeenCalledOnce(); // 判决统一在守卫内，销毁只走 exitNow
 }
 
@@ -112,7 +120,7 @@ it('会话写失败：选「取消」→ 留在应用，不清快照、不退出
   expect(mocks.destroy).not.toHaveBeenCalled();
   // 再点一次关闭：重新尝试写会话，这次成功照常退出
   mocks.saveSession.mockResolvedValue(undefined);
-  mocks.closeHandler!({ preventDefault: vi.fn() });
+  required(mocks.closeHandler)({ preventDefault: vi.fn() });
   await flush();
   expect(mocks.saveSession).toHaveBeenCalledTimes(2);
   expect(mocks.destroy).toHaveBeenCalledOnce();

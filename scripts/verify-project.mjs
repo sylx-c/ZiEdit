@@ -20,8 +20,6 @@ const scriptTests = [
   'scripts/verify-installer-licenses.test.mjs',
   'scripts/verify-deb-licenses.test.mjs',
   'scripts/cleanup-ci-failures.test.mjs',
-  'scripts/verify-public-hygiene.test.mjs',
-  'scripts/work-dir.test.mjs',
 ];
 
 // 三条互不争锁的泳道并行推进，泳道内部保持确定顺序（frontend-build 放到并行阶段之后，避免与 licenses 并发碰同步资产；

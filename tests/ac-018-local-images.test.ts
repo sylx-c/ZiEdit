@@ -3,6 +3,7 @@
 // resolveLocalImages 换成壳层 image-ingest.resolvePmImageDisplay + PM 图片 NodeView）。
 // 不变量：相对路径以文档目录为基点解析并经精确授权（zassetAllow）后才使用 asset 协议；远程 / data 图原样；
 // 禁止 UNC 跨共享访问；草稿没有基点目录——相对图不处理，盘符绝对路径仍授权；授权失败不设置 src 并给出失败状态。
+import { required } from './required';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { zassetAllow } from '../src/common/ipc';
 
@@ -20,13 +21,13 @@ import { joinRelPath, localImagePath } from '../src/markdown-view/local-image';
 import type { TabState } from '../src/common/ipc';
 import { t } from '../src/common/i18n';
 
-const ingest = createImageIngest({ settings: {} } as unknown as ImageIngestCtx);
+const ingest = createImageIngest({ state: { settings: {} } } as unknown as ImageIngestCtx);
 const doc: TabState = { path: 'C:\\docs\\dir\\doc.md', route: 'text', language: 'Markdown' } as TabState;
 const draft: TabState = { path: 'draft://x', route: 'text', language: 'Markdown' } as TabState;
 const views: EditorView[] = [];
 
 beforeEach(() => { vi.mocked(zassetAllow).mockReset().mockResolvedValue(null); });
-afterEach(() => { views.splice(0).forEach(view => view.destroy()); document.body.replaceChildren(); });
+afterEach(() => { views.splice(0).forEach(view => { view.destroy(); }); document.body.replaceChildren(); });
 
 describe('AC joinRelPath（相对引用解析基点）', () => {
   it('./ 前缀与反斜杠基点；上级目录按实际目标归一', () => {
@@ -117,15 +118,15 @@ describe('PM 图片 NodeView 的失败状态', () => {
 
   it('解析为 null 或授权拒绝：不设置 src，状态格提示加载失败；解析成功才赋 src', async () => {
     const none = mount(() => null);
-    expect(none.dom.querySelector<HTMLImageElement>('.md-image')!.hasAttribute('src')).toBe(false);
+    expect(required(none.dom.querySelector<HTMLImageElement>('.md-image')).hasAttribute('src')).toBe(false);
     expect(none.dom.textContent).toContain(t('md.image.loadFailed'));
     const rejected = mount(() => Promise.reject(new Error('not found')));
     await flush();
-    expect(rejected.dom.querySelector<HTMLImageElement>('.md-image')!.hasAttribute('src')).toBe(false);
+    expect(required(rejected.dom.querySelector<HTMLImageElement>('.md-image')).hasAttribute('src')).toBe(false);
     expect(rejected.dom.textContent).toContain(t('md.image.loadFailed'));
     const ok = mount(() => Promise.resolve('http://zasset.localhost/a.png'));
     await flush();
-    expect(ok.dom.querySelector<HTMLImageElement>('.md-image')!.getAttribute('src')).toBe('http://zasset.localhost/a.png');
+    expect(required(ok.dom.querySelector<HTMLImageElement>('.md-image')).getAttribute('src')).toBe('http://zasset.localhost/a.png');
     expect(ok.dom.textContent).not.toContain(t('md.image.loadFailed'));
   });
 });

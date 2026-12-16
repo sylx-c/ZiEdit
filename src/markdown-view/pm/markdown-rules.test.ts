@@ -2,13 +2,14 @@
 // 行内规则的往返回归：高亮不得跨「==」合并相邻两处；表情别名只认自有属性。
 // 块级公式开标记的回归：带正文却未闭合的开标记行是普通文本，不把后面的内容吞成 raw_block。
 // details 块的回归：单行写法 <details><summary>…</summary>内容</details> 按多行写法同样产出语义节点。
+import { required } from '../../../tests/required';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createMarkdownKernel } from './view';
 import { parseMarkdown } from './markdown-parser';
 import { serializeMarkdown } from './markdown-writer';
 
 const kernels: Array<{ destroy(): void }> = [];
-afterEach(() => { kernels.splice(0).forEach(kernel => kernel.destroy()); document.body.replaceChildren(); });
+afterEach(() => { kernels.splice(0).forEach(kernel => { kernel.destroy(); }); document.body.replaceChildren(); });
 
 /** 解析再写回（不经挂载，只看解析与 writer） */
 function roundTrip(source: string): { text: string; marks: string[] } {
@@ -48,7 +49,7 @@ describe('行内规则往返', () => {
 describe('未闭合的公式开标记', () => {
   const blockTypes = (source: string): string[] => {
     const types: string[] = [];
-    parseMarkdown(source).forEach(node => types.push(node.type.name));
+    parseMarkdown(source).forEach(node => { types.push(node.type.name); });
     return types;
   };
   /** 文档里是否有指定类型的节点，或带指定标记的文本 */
@@ -69,10 +70,10 @@ describe('未闭合的公式开标记', () => {
 
   it('\\[…\\] 同行闭合按行内公式处理，与行内规则口径一致；写回逐字节不变', () => {
     const source = '\\[1\\] Smith 等\n\n后续正文';
-    const paragraph = parseMarkdown(source).firstChild!;
+    const paragraph = required(parseMarkdown(source).firstChild);
     expect(paragraph.childCount).toBe(2);
-    expect(paragraph.firstChild!.type.name).toBe('math_inline');
-    expect(paragraph.firstChild!.attrs.source).toBe('1');
+    expect(required(paragraph.firstChild).type.name).toBe('math_inline');
+    expect(required(paragraph.firstChild).attrs.source).toBe('1');
     expect(serializeMarkdown(parseMarkdown(source))).toBe(source);
   });
 
@@ -101,7 +102,7 @@ describe('未闭合的公式开标记', () => {
     for (const source of ['$$\n  open', '\\[\n  open', '\\begin{align}\n  open']) {
       const doc = parseMarkdown(source);
       expect(blockTypes(source)).toEqual(['raw_block']);
-      expect(doc.firstChild!.textContent).toBe(source);
+      expect(required(doc.firstChild).textContent).toBe(source);
     }
   });
 });
@@ -133,8 +134,8 @@ describe('details 块的写法', () => {
   });
 
   it('open 属性保留；summary 与开标记同行、正文占后续行；多行写法与修前一致', () => {
-    expect(parseMarkdown('<details open><summary>详情</summary>内容</details>').firstChild!.attrs.open).toBe(true);
-    expect(parseMarkdown('<details><summary>详情</summary>内容</details>').firstChild!.attrs.open).toBe(false);
+    expect(required(parseMarkdown('<details open><summary>详情</summary>内容</details>').firstChild).attrs.open).toBe(true);
+    expect(required(parseMarkdown('<details><summary>详情</summary>内容</details>').firstChild).attrs.open).toBe(false);
     expect(outline('<details><summary>详情</summary>\n正文 **粗体**\n\n- 项\n</details>'))
       .toEqual(['details', 'details_summary', '"详情"', 'paragraph', '"正文 "', '"粗体":strong', 'bullet_list', 'list_item', 'paragraph', '"项"']);
     expect(outline('<details open>\n<summary>Summary</summary>\nBody\n</details>'))
@@ -156,8 +157,8 @@ describe('details 块的写法', () => {
       '<details><summary>S</summary>x</details> tail', '<details class="x"><summary>S</summary>y</details>',
     ]) {
       const doc = parseMarkdown(source);
-      expect(doc.firstChild!.type.name, source).toBe('raw_block');
-      expect(doc.firstChild!.textContent, source).toBe(source);
+      expect(required(doc.firstChild).type.name, source).toBe('raw_block');
+      expect(required(doc.firstChild).textContent, source).toBe(source);
       expect(serializeMarkdown(doc)).toBe(source);
     }
     expect(outline('See <details><summary>x</summary>y</details> below'))
