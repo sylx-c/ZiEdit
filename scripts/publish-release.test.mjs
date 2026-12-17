@@ -29,6 +29,8 @@ function candidateFixture() {
         verdict: true, displayChanged: false, webviewEnvironment: { scale: 1, gpu: "GPU" },
         results: Array.from({ length: isFunc ? MARKDOWN_FUNCTIONAL_COUNT : MARKDOWN_PERF_FULL_COUNT }, () => ({ verdict: true })),
       },
+      // 远程图片门禁的信封必须恰好是这一道门禁且 PASS（验收另有一条 detail 规则）
+      ...(kind === "remote-images" ? { summary: { verdict: true, gates: [{ id: "remote-images", verdict: true, exitCode: 0 }] } } : {}),
       days: ["2026-01-01", "2026-01-02"].map(date => ({ date, minutes: 60, tester: "Tester", notes: "editing", blockers: 0 })) };
     const file = path.join(root, kind + ".json");
     writeJson(file, report);

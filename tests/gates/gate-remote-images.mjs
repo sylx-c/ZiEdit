@@ -5,7 +5,10 @@
 //     同文档「即时渲染 → 渲染预览」往返不出现第二次提示。
 //  2. 打开第二份并确认：settings.json 里 mdAllowRemoteImages === true；图片按真实策略进入加载（<img> 带 src、发出请求）。
 //  3. 经真实设置面板显式关闭后，打开此前从未打开过的第三份：提示恢复（恰好一个、点名该文档）。
-// 用法：ZIEDIT_GATE_RUN_DIR=<run目录> node tests/gates/gate-remote-images.mjs
+// 用法：node tests/gates/gate-remote-images.mjs [<report.json>]
+//   不带参数：报告与截图写 <run目录>/results/remote-images-<时间戳>/（只改了本脚本时 run-impacted 的试跑走这条）；
+//   带参数：run-all.mjs 的调用约定——第一个位置参数是报告路径，报告写那里，截图写它同级的 remote-images/ 子目录，
+//   这样 run-release-native 的证据信封能把报告与截图一并做散列绑定（发版证据类型 remote-images）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -22,8 +25,12 @@ const FILES = [1, 2, 3].map(n => {
 const stamp = Date.now();
 const profileDir = path.join(RUN_DIR, 'profiles', `remote-images-${stamp}`);
 const configRoot = path.join(RUN_DIR, 'profiles', `remote-images-config-${stamp}`);
-const outDir = path.join(RUN_DIR, 'results', `remote-images-${stamp}`);
+const [reportArg] = process.argv.slice(2);
+const outDir = reportArg ? path.join(path.dirname(path.resolve(reportArg)), 'remote-images') : path.join(RUN_DIR, 'results', `remote-images-${stamp}`);
+const reportPath = reportArg ? path.resolve(reportArg) : path.join(outDir, 'report.json');
 fs.mkdirSync(outDir, { recursive: true });
+// 报告里引用的路径一律相对报告文件所在目录（证据目录整体被搬动时仍可解析）
+const shotRelative = file => path.relative(path.dirname(reportPath), file).split(path.sep).join('/');
 const env = { ...process.env, WEBVIEW2_USER_DATA_FOLDER: profileDir, ZIEDIT_GATE_CONFIG_ROOT: configRoot };
 
 // 页面侧只读探针：提示框按文案认（标题「允许加载远程图片？」/ 正文点名文档），按钮按真实 DOM 取几何后用 CDP 原生点击
@@ -45,7 +52,7 @@ const screenshot = async (cdp, name) => {
   const png = await cdp.send('Page.captureScreenshot', { format: 'png' });
   const file = path.join(outDir, name);
   fs.writeFileSync(file, Buffer.from(png.data, 'base64'));
-  return path.relative(RUN_DIR, file);
+  return shotRelative(file);
 };
 /** 观察窗：期间持续采样提示数与图片 src（抓瞬态），窗内对 tracker 的网络请求一律记下 */
 const observe = async (cdp, ms) => {
@@ -181,6 +188,6 @@ try {
   report.verdict = report.checks.every(c => c.pass);
 } catch (e) { report.error = String(e); console.error(e); }
 finally { await cdp?.close(); await killChild(child); }
-fs.writeFileSync(path.join(outDir, 'report.json'), JSON.stringify(report, null, 2));
-console.log(JSON.stringify({ verdict: report.verdict, checks: report.checks.map(c => [c.name, c.pass]), output: path.relative(RUN_DIR, path.join(outDir, 'report.json')) }));
+fs.writeFileSync(reportPath, JSON.stringify(report, null, 2));
+console.log(JSON.stringify({ verdict: report.verdict, checks: report.checks.map(c => [c.name, c.pass]), output: path.relative(RUN_DIR, reportPath) }));
 if (!report.verdict) process.exit(1);

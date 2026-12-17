@@ -157,6 +157,11 @@ export function computeImpactPlan(rawFiles, options = {}) {
       plan.runTypecheck = true;
       if (FULL_VITEST_FILES.has(f) || f.startsWith('src/styles/') || f.startsWith('public/')) upgradeVitest('full');
       else upgradeVitest('related', f);
+      // 远程图片策略（默认拒绝 + 每文档一次提示）横跨渲染内核与外壳：图片节点、粘贴净化、远程地址判定、挂载适配器、
+      // 提示器与设置复选框任一处改动，都带上真实界面门禁（约 1 分钟），与下面的常规门禁叠加而不是替代。
+      if (/^src\/(shell\/adapters\/(remote-image-prompt|text-markdown-adapters)\.ts|shell\/settings\.ts|markdown-view\/(local-image\.ts|pm\/clipboard\.ts|pm\/nodeviews\/image\.ts))$/.test(f)) {
+        addGate('remote-images', '远程图片默认拒绝与提示门禁', 'run-all.mjs', ['remote-images']);
+      }
 
       // 010 US2：右轨（取样协议、缩略图组件、各适配器）与视口窗口（换窗、阅读锚点）的改动都牵动「地图取样与远跳」。
       // 最小的原生用例是导航门的取证段：两态 × 两目标各 3 次 + 每个目标一次替身自检（完整 20 次留给故事收口与发版矩阵）。

@@ -11,15 +11,17 @@ export function sameWebviewEnvironment(a, b) {
   return true;
 }
 
-/** 补丁版（patch，如 1.0.x）必过项：8 份核心语料冷/热 + 单轮功能门禁 + 3 分钟写作冒烟（或 20 分钟写作证据）。 */
+/** 补丁版（patch，如 1.0.x）必过项：8 份核心语料冷/热 + 单轮功能门禁 + 3 分钟写作冒烟（或 20 分钟写作证据）
+ *  + 远程图片默认拒绝与提示的真实界面门禁。 */
 export const RELEASE_CHECKS_PATCH = Object.freeze([
-  'engineering', 'data-safety', 'formats', 'resources', 'writing-smoke',
+  'engineering', 'data-safety', 'formats', 'resources', 'remote-images', 'writing-smoke',
   'markdown-cold', 'markdown-warm', 'markdown-functional', 'installed-package', 'windows-ci', 'trial-two-days',
 ]);
 
-/** 次版本/大版本（major，如 1.x.0 或显式指定）必过项：18 份全量语料冷/热 + 单轮功能门禁 + 完整 20 分钟耐力写作。 */
+/** 次版本/大版本（major，如 1.x.0 或显式指定）必过项：18 份全量语料冷/热 + 单轮功能门禁 + 完整 20 分钟耐力写作
+ *  + 远程图片默认拒绝与提示的真实界面门禁。 */
 export const RELEASE_CHECKS_MAJOR = Object.freeze([
-  'engineering', 'data-safety', 'formats', 'resources', 'writing-20min',
+  'engineering', 'data-safety', 'formats', 'resources', 'remote-images', 'writing-20min',
   'markdown-cold', 'markdown-warm', 'markdown-functional', 'installed-package', 'windows-ci', 'trial-two-days',
 ]);
 
@@ -36,6 +38,8 @@ export const CHECK_DOMAINS = Object.freeze({
   formats: ['formats', 'shell'],
   resources: ['markdown', 'formats', 'shell'],
   'data-safety': ['recovery', 'shell'],
+  // 远程图片策略在渲染内核（图片节点、粘贴净化、远程地址判定）与外壳（挂载适配器、提示器、设置）两侧
+  'remote-images': ['markdown', 'shell'],
   'writing-smoke': ['markdown', 'recovery', 'shell'],
   'writing-20min': ['markdown', 'recovery', 'shell'],
   engineering: null,
@@ -116,6 +120,12 @@ export function releaseAcceptance(root, manifest, records = {}, options = {}) {
             && report.matrix.results.every(item => item.verdict === true)
             && report.matrix.verdict === true
             && !!report.matrix.webviewEnvironment;
+        }
+        // 远程图片门禁经 run-all 汇总：信封必须恰好由这一道门禁构成且它自己判 PASS、退出码 0（别的门禁冒名不算）
+        if (id === 'remote-images') {
+          const gates = report.summary?.gates;
+          detail = report.summary?.verdict === true && Array.isArray(gates) && gates.length === 1
+            && gates[0].id === 'remote-images' && gates[0].verdict === true && gates[0].exitCode === 0;
         }
         if (id === 'writing-smoke') detail = report.durationMs >= WRITING_SMOKE_MIN_MS;
         if (id === 'writing-20min') detail = report.durationMs >= WRITING_FULL_MIN_MS;

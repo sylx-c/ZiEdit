@@ -27,6 +27,8 @@ const GATE_DEFS = {
   'release-formats': { script: 'gate-release-behavior.mjs', out: 'release-formats.json', corpus: false },
   'release-resources': { script: 'gate-release-behavior.mjs', out: 'release-resources.json', corpus: false, args: ['--resources'] },
   'recovery': { script: 'gate-recovery.mjs', out: 'recovery.json', corpus: false },
+  // 远程图片默认拒绝 + 每文档一次提示：真实界面门禁（隔离配置，经单实例转交打开第二 / 第三份文档），报告里 checks[] 逐项 pass
+  'remote-images': { script: 'gate-remote-images.mjs', out: 'remote-images.json', corpus: false },
   'office-smoke': { script: 'gate-office-smoke.mjs', out: 'office-smoke.json', corpus: false },
   // md-editing：run-release-native 的 data-safety 集合仍点名
   // 本门禁，移除定义会使发布验收以「未知门禁」exit 1 中断。主语料自建；巨表语料

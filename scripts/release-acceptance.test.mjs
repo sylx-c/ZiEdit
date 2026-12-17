@@ -46,6 +46,8 @@ function buildRecords(root, manifest, source, tier = 'patch') {
           results: Array.from({ length: MARKDOWN_FUNCTIONAL_COUNT }, () => ({ verdict: true })),
         },
       } : {}),
+      // 远程图片门禁经 run-all 汇总：信封里的 summary 必须恰好是这一道门禁且 PASS
+      ...(kind === 'remote-images' ? { summary: { verdict: true, gates: [{ id: 'remote-images', verdict: true, exitCode: 0 }] } } : {}),
       days: [{ date: '2026-01-01', minutes: 10, tester: 'Tester', notes: 'editing, Markdown, formats', blockers: 0 }],
     };
     const file = path.join(root, kind + '.json');
@@ -172,12 +174,14 @@ test('按模块域复用证据：改 Markdown 只作废 Markdown 相关项，for
     assert.equal(afterMdFix.checks.formats.reused, true);
     assert.equal(afterMdFix.checks['data-safety'].status, 'passed');
     assert.equal(afterMdFix.checks['data-safety'].reused, true);
+    assert.equal(afterMdFix.checks['remote-images'].status, 'failed'); // 策略横跨 markdown 与 shell：改 Markdown 即作废
+    assert.equal(afterMdFix.checks['remote-images'].reused, undefined);
 
     // 场景 B：仅修改版本号/许可（metadata 域变更）→ 全部业务原生验收继续有效，只需重跑工程/装包/CI/试用
     const sMeta = makeSource('3', { markdown: 'm1', formats: 'f1', recovery: 'r1', shell: 's1', metadata: 'meta2' });
     const mMeta = { ...m1, version: '1.0.3', sourceBefore: sMeta, sourceAfter: sMeta };
     const afterMeta = releaseAcceptance(root, mMeta, records);
-    for (const id of ['markdown-cold', 'markdown-warm', 'markdown-functional', 'formats', 'resources', 'data-safety', 'writing-smoke']) {
+    for (const id of ['markdown-cold', 'markdown-warm', 'markdown-functional', 'formats', 'resources', 'data-safety', 'writing-smoke', 'remote-images']) {
       assert.equal(afterMeta.checks[id].status, 'passed', `${id} 应跨 metadata 复用`);
       assert.equal(afterMeta.checks[id].reused, true);
     }
@@ -185,6 +189,31 @@ test('按模块域复用证据：改 Markdown 只作废 Markdown 相关项，for
       assert.equal(afterMeta.checks[id].status, 'failed', `${id} 必须严格绑定当前候选`);
     }
   } finally { fs.rmSync(root, { recursive: true }); }
+});
+
+test('remote-images 证据：信封必须恰好由这一道门禁构成且它自己判 PASS、退出码 0；缺 summary、别的门禁冒名或门禁失败都拒绝', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ziedit-remote-images-evidence-'));
+  try {
+    fs.writeFileSync(path.join(root, 'setup.exe'), 'installer');
+    fs.writeFileSync(path.join(root, 'native.json'), 'observations');
+    const source = makeSource('v1', { markdown: 'm1', formats: 'f1', recovery: 'r1', shell: 's1', metadata: 'meta1' });
+    const manifest = {
+      version: '1.0.2', status: 'candidate', channel: 'release', platform: 'win32',
+      sourceBefore: source, sourceAfter: source, artifacts: [fileEvidence(root, path.join(root, 'setup.exe'))],
+    };
+    const records = buildRecords(root, manifest, source, 'patch');
+    assert.equal(releaseAcceptance(root, manifest, records).checks['remote-images'].status, 'passed');
+    const file = path.join(root, 'remote-images.json');
+    const original = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const withSummary = summary => { writeJson(file, { ...original, summary }); records['remote-images'] = fileEvidence(root, file); return releaseAcceptance(root, manifest, records).checks['remote-images']; };
+    const { summary, ...withoutSummary } = original;
+    writeJson(file, withoutSummary); records['remote-images'] = fileEvidence(root, file);
+    assert.equal(releaseAcceptance(root, manifest, records).checks['remote-images'].status, 'failed', '缺 summary 的信封不算证据');
+    assert.equal(withSummary({ verdict: true, gates: [{ id: 'recovery', verdict: true, exitCode: 0 }] }).status, 'failed', '别的门禁冒名');
+    assert.equal(withSummary({ verdict: false, gates: [{ id: 'remote-images', verdict: false, exitCode: 1 }] }).status, 'failed', '门禁自己判失败');
+    assert.equal(withSummary({ verdict: true, gates: [{ id: 'remote-images', verdict: true, exitCode: 0 }, { id: 'remote-images', verdict: true, exitCode: 0 }] }).status, 'failed', '信封里不止一道门禁');
+    assert.equal(withSummary(summary).status, 'passed');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test('WebView 客户区微小的窗口边框抖动（如 2px）不误判为环境变化，GPU 或缩放变化仍严格拦截', () => {

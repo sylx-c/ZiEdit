@@ -1,6 +1,6 @@
 // 运行一次正式发布验收并绑定产品源码、隔离构建、实际 EXE、环境及所有报告文件。
 // 支持 --resume 断点补跑失败子项，支持 --full-corpus 在大版本跑全量 18 份语料：
-//   node tests/gates/run-release-native.mjs <markdown-cold|markdown-warm|markdown-functional|writing-smoke|writing-20min|data-safety|formats|resources> <outDir> [--resume] [--full-corpus]
+//   node tests/gates/run-release-native.mjs <markdown-cold|markdown-warm|markdown-functional|writing-smoke|writing-20min|data-safety|formats|resources|remote-images> <outDir> [--resume] [--full-corpus]
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -20,7 +20,8 @@ const [kind, outputArg] = positional;
 //   markdown-cold / markdown-warm：仅跑冷/热性能语料（默认 8 份核心边界，--full-corpus 跑 18 份）；
 //   markdown-functional：单轮运行 9 项与缓存无关的功能/窗口/一致性/公式门禁，不随冷热翻倍；
 //   data-safety：聚焦崩溃恢复与持久化安全（不再重复跑已在 markdown-functional 中的编辑/导航）；
-//   writing-smoke（3 分钟补丁冒烟）与 writing-20min（20 分钟大版本耐力压测）。
+//   writing-smoke（3 分钟补丁冒烟）与 writing-20min（20 分钟大版本耐力压测）；
+//   remote-images：远程图片默认拒绝 + 每文档一次提示的真实界面门禁（补丁与大版本都必过）。
 const definitions = {
   'markdown-cold': ['run-md-matrix.mjs', '--mode', 'perf'],
   'markdown-warm': ['run-md-matrix.mjs', '--mode', 'perf'],
@@ -30,6 +31,7 @@ const definitions = {
   'data-safety': ['run-all.mjs', 'recovery'],
   formats: ['run-all.mjs', 'release-formats'],
   resources: ['run-all.mjs', 'release-resources'],
+  'remote-images': ['run-all.mjs', 'remote-images'],
 };
 if (!definitions[kind]) throw new Error('Unknown release check: ' + kind);
 const output = path.resolve(outputArg ?? path.join(RUN_DIR, kind));

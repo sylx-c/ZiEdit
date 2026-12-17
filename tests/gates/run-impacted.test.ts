@@ -42,6 +42,22 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     expect(license).toMatchObject({ runLicenseCheck: true, buildMode: 'none', nativeGates: [] });
   });
 
+  it('远程图片策略的六个文件任一改动都带上真实界面门禁（与常规门禁叠加）；只改门禁脚本本身则只试跑它', () => {
+    for (const file of [
+      'src/shell/adapters/remote-image-prompt.ts', 'src/shell/adapters/text-markdown-adapters.ts', 'src/shell/settings.ts',
+      'src/markdown-view/local-image.ts', 'src/markdown-view/pm/clipboard.ts', 'src/markdown-view/pm/nodeviews/image.ts',
+    ]) {
+      const plan = computeImpactPlan([file]);
+      expect(plan.nativeGates.map(g => g.id), file).toContain('remote-images');
+      const gate = required(plan.nativeGates.find(g => g.id === 'remote-images'));
+      expect([gate.script, gate.args]).toEqual(['run-all.mjs', ['remote-images']]);
+    }
+    // 叠加而不是替代：内核文件照旧带常规的 Markdown 门禁
+    expect(computeImpactPlan(['src/markdown-view/pm/nodeviews/image.ts']).nativeGates.map(g => g.id)).toEqual(expect.arrayContaining(['remote-images', 'md-editing', 'md-navigation']));
+    expect(computeImpactPlan(['src/markdown-view/pm/nodeviews/code.ts']).nativeGates.map(g => g.id)).not.toContain('remote-images');
+    expect(computeImpactPlan(['tests/gates/gate-remote-images.mjs'])).toMatchObject({ buildMode: 'none', nativeGates: [expect.objectContaining({ id: 'self:gate-remote-images.mjs', script: 'gate-remote-images.mjs' })] });
+  });
+
   it('仅修改门禁脚本本身时 0 秒重编产品，只试跑被修改的那一个门禁', () => {
     const plan = computeImpactPlan(['tests/gates/gate-md-window-editing.mjs']);
     expect(plan.buildMode).toBe('none');
