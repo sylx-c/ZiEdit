@@ -30,11 +30,17 @@ export abstract class WindowSpacers extends WindowMeasurement {
    * 选区两端所在的顶层块（去重）：选区跨窗口时两端必须留在页面里，否则浏览器会丢掉落在占位上的那一端。
    * 即时渲染里持有光标的块（空选区）同样钉住：页面选区落不进占位——按需视图的追加事务刚把它呈现出来，
    * 随后的对齐不能又把它换出去（真机 / jsdom 实测：程序化落点后微任务里块又成了占位）。
+   * 渲染预览里读者点出的光标也一样：占位不进布局，页面选区留在上面会在下一次选区变化时被浏览器挪到窗口边缘，
+   * 随后的 Shift+点击就从窗口边缘起选而不是从点过的那一段起选。没点过正文（页面选区不在编辑器里）时不钉。
    */
   protected pinnedIndexes(): number[] {
     const selection = this.view.state.selection, doc = this.doc;
     if (!doc) return [];
-    if (selection.empty) return this.view.editable ? [topBlockIndexAt(doc, selection.head)] : [];
+    if (selection.empty) {
+      if (this.view.editable) return [topBlockIndexAt(doc, selection.head)];
+      const page = this.view.dom.ownerDocument.getSelection();
+      return page && this.view.dom.contains(page.anchorNode) ? [topBlockIndexAt(doc, selection.head)] : [];
+    }
     return [...new Set([selection.anchor, selection.head].map(pos => topBlockIndexAt(doc, pos)))];
   }
 

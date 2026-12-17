@@ -752,6 +752,27 @@ describe('比例导航：模型地址同步落位', () => {
     } finally { setWindowEditingEnabled(false); }
   });
 
+  it('渲染预览里读者点出的光标：滚远后它所在的块照旧留在页面里（Shift+点击的起点不被挪到窗口边缘）；页面选区不在编辑器里时不钉', async () => {
+    const { surface, view, scrollToRatio, ratioTo, rail } = await openRail('md');
+    expect(view.editable).toBe(false);
+    const doc = view.state.doc;
+    let at = 0;
+    for (let i = 0; i < 5; i++) at += doc.child(i).nodeSize + 1;
+    const page = view.dom.ownerDocument.getSelection()!;
+    page.collapse(childrenOf(view)[5]!.firstChild!, 0);
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, at + 1)));
+    const index = tableIndexAt(surface, rail.snapshot().height * 0.75);
+    scrollToRatio(ratioTo(index), rail.snapshot());
+    await flush();
+    expect(isOffWindow(childrenOf(view)[5]!)).toBe(false);
+    // 没点过正文（页面选区不在编辑器里）：空选区不钉块，滚远后照常换成占位
+    page.collapse(document.body, 0);
+    const farther = tableIndexAt(surface, rail.snapshot().height * 0.9);
+    scrollToRatio(ratioTo(farther), rail.snapshot());
+    await flush();
+    expect(isOffWindow(childrenOf(view)[5]!)).toBe(true);
+  });
+
   it('输入法组字期间不被打断：组字中的比例跳转不换窗、不挪视口，组字结束后再落位', async () => {
     setWindowEditingEnabled(true);
     try {

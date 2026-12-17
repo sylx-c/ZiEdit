@@ -52,7 +52,11 @@ async function typeFind(cdp, selector, text) {
 }
 async function clickElement(cdp, expression, shiftKey = false) {
   await cdp.evaluate(`(() => { const el=${expression}; if(!el)throw new Error('scroll target missing'); el.scrollIntoView({block:'center',inline:'nearest'}); })()`);
-  await sleep(60);
+  // 窗口化渲染下滚动与布局异步落定（32 Hz 一帧 31 ms）：固定等 60 ms 时目标中心可能仍在视口之外，点击落空。
+  // 等到中心进入视口且命中测试落在目标上再取点。
+  const inside = `(() => { const el=${expression}; if(!el)return false; const r=el.getBoundingClientRect(); const x=r.left+r.width/2,y=r.top+r.height/2;
+    if (x<0||y<0||x>innerWidth||y>innerHeight) return false; const hit=document.elementFromPoint(x,y); return !!hit&&(hit===el||el.contains(hit)); })()`;
+  await waitFor(cdp, inside, 30000);
   const point = await cdp.evaluate(`(() => { const el=${expression}; if(!el)return null; const r=el.getBoundingClientRect(); return {x:r.left+r.width/2,y:r.top+r.height/2}; })()`);
   if (!point) throw new Error('click target missing: ' + expression);
   await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1, modifiers: shiftKey ? 8 : 0 });
