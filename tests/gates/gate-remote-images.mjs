@@ -74,6 +74,13 @@ const readSetting = key => {
   }
   return undefined;
 };
+/** 等设置真正落盘：界面状态先变，settings.json 的写入在其后几十毫秒内完成——按值轮询，不靠读一次定结论 */
+const waitSetting = async (key, expected, ms = 8000) => {
+  for (const end = Date.now() + ms; ; await sleep(100)) {
+    const value = readSetting(key);
+    if (value === expected || Date.now() > end) return value;
+  }
+};
 const openInRunningInstance = async (cdp, file) => {
   // 同一隔离环境下再起一个进程：单实例插件把文档转交给已在运行的实例（等同用户双击第二个文件）
   const other = spawn(EXE, [file], { stdio: 'ignore', windowsHide: true, env });
@@ -146,8 +153,9 @@ try {
   await waitFor(cdp, `window.__zieditTest?.getSettings?.()?.mdAllowRemoteImages === true`, 10000);
   await waitFor(cdp, `(${IMAGES_EXPR}).some(i => i.hasSrc)`, 15000);
   const allowedImages = await cdp.evaluate(IMAGES_EXPR);
-  check('confirm-enables-and-persists', readSetting('mdAllowRemoteImages') === true && allowedImages.some(i => i.hasSrc && i.src === TRACKER) && requests.includes(TRACKER),
-    { persisted: readSetting('mdAllowRemoteImages'), images: allowedImages, requests: [...new Set(requests)] });
+  const persistedTrue = await waitSetting('mdAllowRemoteImages', true);
+  check('confirm-enables-and-persists', persistedTrue === true && allowedImages.some(i => i.hasSrc && i.src === TRACKER) && requests.includes(TRACKER),
+    { persisted: persistedTrue, images: allowedImages, requests: [...new Set(requests)] });
   report.shots.allowed = await screenshot(cdp, '04-allowed.png');
   // 允许后同一文档往返切模式：不再提示（已允许）
   await switchMdMode(cdp, '即时渲染');
@@ -170,7 +178,8 @@ try {
   await clickXY(cdp, save.x, save.y);
   await waitFor(cdp, `!document.querySelector('.ov-mask.settings-mask')`, 10000);
   await waitFor(cdp, `window.__zieditTest?.getSettings?.()?.mdAllowRemoteImages === false`, 10000);
-  check('explicit-disable-persists', readSetting('mdAllowRemoteImages') === false, { persisted: readSetting('mdAllowRemoteImages') });
+  const persistedFalse = await waitSetting('mdAllowRemoteImages', false);
+  check('explicit-disable-persists', persistedFalse === false, { persisted: persistedFalse });
 
   // 从未打开过的第三份：提示恢复；此前记录的 tracker 请求数为基线，这一阶段不得新增
   const beforeThird = requests.length;
