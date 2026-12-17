@@ -15,15 +15,20 @@ const bridge = vi.hoisted(() => ({
   kernels: [] as Array<{ dirty: boolean }>,
 }));
 
-/** 流式查看面替身（US1 T007 的 >10 MiB 用例会挂到它；真实窗口化由 ac-002 / ac-005 覆盖） */
-const stream = vi.hoisted(() => ({ views: [] as Array<{ path: string }> }));
+/** 流式查看面替身（US1 T007 的 >10 MiB 用例会挂到它；真实窗口化由 ac-002 / ac-005 覆盖）。
+ *  mountError 非空时 mount() 拒绝——挂载失败回滚用例据此注入。 */
+const stream = vi.hoisted(() => ({
+  views: [] as Array<{ path: string; host: HTMLElement; destroyed: boolean }>,
+  mountError: null as unknown,
+}));
 vi.mock('../src/text-view/view', () => ({
   TextView: class {
     opts: unknown;
     path: string;
+    host: HTMLElement;
     destroyed = false;
-    constructor(_host: HTMLElement, path: string, opts: unknown) { this.path = path; this.opts = opts; stream.views.push(this); }
-    async mount() {} destroy() { this.destroyed = true; }
+    constructor(host: HTMLElement, path: string, opts: unknown) { this.host = host; this.path = path; this.opts = opts; stream.views.push(this); }
+    async mount() { if (stream.mountError) throw stream.mountError; } destroy() { this.destroyed = true; }
     setInvisibleVisible() {} setHighlightLanguage() {} setFontSize() {} setLineNumbersVisible() {}
     goToLine() {} openFindBar() {} openGotoBar() {} findStep() {} toggleFollow() {} hasRectSelection() { return false; }
     prevBookmark() {} nextBookmark() {} captureScrollAnchor() {} restoreScrollAnchor() {} railAdapter() { return null; }
@@ -38,6 +43,8 @@ vi.mock('../src/markdown-view/pm/view', () => ({
       mode: options.mode,
       revision: 0,
       editable: options.mode === 'wysiwyg' && options.readOnly !== true,
+      /** 空文档替身：壳层挂载后扫描远程图片提示时访问 kernel.state.doc */
+      state: { doc: { descendants() {} } },
       /** 正文替身：初值为挂载源文本；用例经 replace() 模拟用户在 PM 面内改稿（脏稿切换用例） */
       text: typeof options.source === 'string' ? options.source : 'hello',
       getMarkdown: () => kernel.text,
@@ -80,6 +87,7 @@ beforeEach(() => {
   bridge.surface = null;
   bridge.kernels.length = 0;
   stream.views.length = 0;
+  stream.mountError = null;
   bridge.heads = [];
   bridge.anchorLine = undefined;
   bridge.currentHeading = -1;
@@ -460,6 +468,16 @@ it('体量边界：11 MiB 进入流式查看——「编辑」禁用并说明 ac
   expect(need(contextButton('view.tabEdit', true), '两态分段按钮 view.tabEdit').getAttribute('aria-disabled')).toBe('true');
   expect(shell.actions.isEnabled('view.mdPreview')).toBe(false);
   expect(shell.actions.isEnabled('view.mdWysiwyg')).toBe(false);
+});
+
+it('流式查看面挂载失败：实例销毁、活动登记清空、宿主摘除并提示打开失败', async () => {
+  stream.mountError = new Error('stream mount boom');
+  await openSizedMarkdown(11 * MiB);
+  expect(stream.views).toHaveLength(1);
+  expect(stream.views[0].destroyed).toBe(true);
+  expect(stream.views[0].host.isConnected).toBe(false);
+  expect(shell.activity?.liveCount).toBe(0);
+  expect(shell.flash).toHaveBeenCalledWith(expect.stringContaining('stream mount boom'));
 });
 
 it('脏稿切换：即时渲染里的新内容与脏标 → 点「源码」切源码，源码面收到该 Markdown 为 initialDoc 且 startDirty', async () => {

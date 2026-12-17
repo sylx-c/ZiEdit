@@ -71,10 +71,11 @@ describe('image NodeView', () => {
     expect(resolved).toEqual(['E:/docs/e.png']);
     expect(required(windowed.dom.querySelector<HTMLElement>('[data-image-node]')).dataset.loading).toBe('true');
   });
-  it('blocks dangerous and disallowed remote URLs', () => {
+  it('拦截危险地址；远程图片缺省拒绝，只有显式允许才加载', () => {
     const bad = mount({ src: 'javascript:alert(1)', alt: '' }); expect(bad.dom.querySelector('.md-image')?.getAttribute('src')).toBeNull();
-    const remote = mount({ src: 'https://example.test/a.png', alt: '' }); expect(remote.dom.querySelector('.md-image')?.getAttribute('src')).toBe('https://example.test/a.png');
+    const denied = mount({ src: 'https://example.test/a.png', alt: '' }); expect(denied.dom.querySelector('.md-image')?.getAttribute('src')).toBeNull();
     const blocked = mount({ src: 'https://example.test/a.png', alt: '' }, true, { allowRemoteImages: false }); expect(blocked.dom.querySelector('.md-image')?.getAttribute('src')).toBeNull();
+    const remote = mount({ src: 'https://example.test/a.png', alt: '' }, true, { allowRemoteImages: true }); expect(remote.dom.querySelector('.md-image')?.getAttribute('src')).toBe('https://example.test/a.png');
   });
   it('关闭远程图片：协议相对 / 反斜杠变体 / 夹换行的网络地址同样拦下，不交给加载；UNC 与盘符路径照常交给解析器', () => {
     // 这些写法在页面里都解析成 http(s)://host/x，只看 ^https? 会漏（修前落到「原样加载」那条路）

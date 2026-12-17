@@ -113,7 +113,8 @@ describe('Markdown 全面审计缺陷与体验回归', () => {
       },
     });
     try {
-      await new Promise(resolve => setTimeout(resolve, 40));
+      // 等三处公式都取得全文渲染上下文，再核对宏、编号与展示模式。
+      await vi.waitFor(() => expect(seenContexts.filter(entry => entry.kind === 'math').length).toBeGreaterThanOrEqual(3));
       const mathCalls = seenContexts.filter(entry => entry.kind === 'math');
       expect(mathCalls.length).toBeGreaterThanOrEqual(3);
       for (const call of mathCalls) {

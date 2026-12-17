@@ -195,6 +195,7 @@ beforeEach(() => {
 afterEach(() => {
   document.body.replaceChildren();
   vi.clearAllMocks();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -475,7 +476,9 @@ describe('T007 加载、取消与失败回退', () => {
     cancel.click();
     expect(host.querySelector('.pptx-loading, .pptx-card')).toBeNull();
     view.destroy();
-    await Promise.race([mounting.catch(() => {}), new Promise(resolve => setTimeout(resolve, 30))]);
+    vi.useFakeTimers();
+    // 保留原 30ms 观察窗：取消并销毁后不得再补建任何卡片。
+    await vi.advanceTimersByTimeAsync(30);
     expect(host.querySelector('.pptx-card')).toBeNull();
     expect(host.querySelector('.pptx-card-title, .pptx-table, .pptx-img')).toBeNull();
     expect(host.textContent ?? '').not.toContain('开场');

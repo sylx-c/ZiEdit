@@ -510,6 +510,8 @@ vi.mock('../src/markdown-view/pm/view', () => ({
   createMarkdownKernel: vi.fn((options: { mode: string }) => ({
     dirty: false, mode: options.mode, revision: 0, editable: options.mode === 'wysiwyg', getMarkdown: () => '# 标题\n\n正文',
     destroy: vi.fn(), unmount: vi.fn(), setMode: vi.fn(), setReadOnly: vi.fn(),
+    /** 空文档替身：壳层挂载后扫描远程图片提示时访问 kernel.state.doc */
+    state: { doc: { descendants() {} } },
   })),
   MarkdownSurface: vi.fn(function MarkdownSurfaceDouble(_host: HTMLElement, path: string, kernel: KernelDouble) {
     const surface = {

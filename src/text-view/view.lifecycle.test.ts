@@ -10,7 +10,14 @@ const ipc = vi.hoisted(() => ({
 }));
 vi.mock('../common/ipc', () => ipc);
 
+import { errorText, t, tf } from '../common/i18n';
 import { TextView } from './view';
+
+const requiredScroller = (view: TextView): HTMLElement => {
+  const el = view.scrollEl;
+  if (!(el instanceof HTMLElement)) throw new Error('scroller not built');
+  return el;
+};
 
 /** 可外部了结的承诺（lib ES2020 没有 Promise.withResolvers） */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
@@ -41,6 +48,36 @@ describe('mount 期间销毁', () => {
     await mounting;
     expect(unlisten).toHaveBeenCalledTimes(1);
     // 销毁后重卸载不重复（unlisten 已置空）
+  });
+});
+
+describe('可访问性', () => {
+  it('滚动容器标记为 document 区域并以「文本视图」命名', async () => {
+    ipc.onTextIndex.mockReturnValue(() => {});
+    const { view } = make();
+    await view.mount();
+    const scroller = requiredScroller(view);
+    expect(scroller.getAttribute('role')).toBe('document');
+    expect(scroller.getAttribute('aria-label')).toBe(t('act.textView'));
+  });
+});
+
+describe('打开失败', () => {
+  it('textOpen 拒绝：视口显示本地化的打开失败说明，状态照常上报，不调度填充', async () => {
+    ipc.onTextIndex.mockReturnValue(() => {});
+    ipc.textOpen.mockRejectedValueOnce(new Error('nope'));
+    const onStatus = vi.fn();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const view = new TextView(host, 'missing.log', { onStatus, onScrollPersist: () => {}, restoreScroll: 0 });
+    const inner = view as unknown as { viewport: HTMLElement; scheduleFill: () => void; fill(): Promise<void> };
+    const scheduleFill = vi.spyOn(inner, 'scheduleFill');
+    const fill = vi.spyOn(inner, 'fill');
+    await view.mount();
+    expect(inner.viewport.textContent).toBe(tf('err.openFail', errorText(new Error('nope'))));
+    expect(onStatus).toHaveBeenCalledTimes(1);
+    expect(scheduleFill).not.toHaveBeenCalled();
+    expect(fill).not.toHaveBeenCalled();
   });
 });
 

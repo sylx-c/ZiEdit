@@ -969,10 +969,12 @@ describe('专注模式与打字机模式', () => {
     Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => 600 });
     const scrollTo = vi.fn();
     Object.defineProperty(scroller, 'scrollTo', { configurable: true, writable: true, value: scrollTo });
+    /** 过两帧：rAF 排程的贴中若已排上会在这两帧内执行，之后即可断言「没有排上」 */
+    const frames = () => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
     try {
       caretIn(view, 'paragraph', 1);
       type(view, '加');
-      await new Promise(done => setTimeout(done, 60));
+      await frames(); // 打字机贴中按 rAF 排程：过两帧即「没有排上」，不凭固定时长判断
       expect(scrollTo).not.toHaveBeenCalled(); // 没开打字机模式：输入不滚
       surface.setTypewriterMode(true);
       expect(view.dom.classList.contains('md-typewriter')).toBe(true);
@@ -992,7 +994,7 @@ describe('专注模式与打字机模式', () => {
       expect(view.dom.classList.contains('md-typewriter')).toBe(false);
       scrollTo.mockClear();
       type(view, '字');
-      await new Promise(done => setTimeout(done, 60));
+      await frames();
       expect(scrollTo).not.toHaveBeenCalled();
       void kernel;
     } finally { Range.prototype.getClientRects = originalRects; }

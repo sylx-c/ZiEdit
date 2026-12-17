@@ -2,15 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { LIBERATION_SANS_FILES, readLiberationSans } from './liberation-fonts.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const rel = p => path.relative(root, p).replaceAll('\\', '/');
-const sha = p => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+const shaBytes = b => crypto.createHash('sha256').update(b).digest('hex');
+const sha = p => shaBytes(fs.readFileSync(p));
 const inventoryPath = path.join(root, 'public/font-licenses/manifest.json');
 const groups = [
   { name: 'JetBrains Mono 2.304 derivatives', license: 'OFL-1.1', directory: 'public/fonts', filter: /\.woff2$/, legal: ['public/fonts/OFL-LICENSE.txt'], source: 'https://github.com/JetBrains/JetBrainsMono/releases/tag/v2.304' },
   { name: 'MathJax STIX2 4.1.3 derived glyphs', license: 'OFL-1.1 (glyphs); Apache-2.0 (code)', directory: 'public/renderers/font', filter: /\.js$/, legal: ['public/renderers/font/LICENSE', 'public/renderers/font/OFL-STIX.txt', 'public/renderers/font/NOTICE.txt'], source: 'https://registry.npmjs.org/@mathjax/mathjax-stix2-font/4.1.3' },
   { name: 'PDF Foxit standard fonts', license: 'BSD-3-Clause', directory: 'public/pdfjs-assets/standard_fonts', filter: /\.pfb$/, legal: ['public/pdfjs-assets/standard_fonts/LICENSE_FOXIT'], source: 'https://github.com/mozilla/pdf.js/tree/v6.4.299/external/standard_fonts' },
-  { name: 'PDF Liberation Sans 2.1.5 (OFL; replaces the GPL 1.07.4 build bundled in pdfjs-dist)', license: 'OFL-1.1', directory: 'compliance/third-party-sources/liberation-2.1.5', filter: /\.ttf$/, legal: ['compliance/third-party-sources/liberation-2.1.5/LICENSE', 'compliance/third-party-sources/LIBERATION-SOURCE.txt', 'compliance/third-party-sources/liberation-fonts-ttf-2.1.5.tar.gz'], source: 'https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5' },
+  { name: 'PDF Liberation Sans 2.1.5 (OFL; replaces the GPL 1.07.4 build bundled in pdfjs-dist)', license: 'OFL-1.1', directory: 'public/pdfjs-assets/standard_fonts', filter: /LiberationSans-[A-Za-z]+\.ttf$/, legal: ['compliance/third-party-sources/liberation-2.1.5/LICENSE', 'compliance/third-party-sources/LIBERATION-SOURCE.txt', 'compliance/third-party-sources/liberation-fonts-ttf-2.1.5.tar.gz'], source: 'https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5' },
 ];
 function files(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
@@ -25,12 +27,15 @@ const records = groups.map(g => ({ name: g.name, license: g.license, source: g.s
   notices: g.legal.map(p => record(path.join(root, p))) }));
 if (records.some(g => !g.files.length)) throw new Error('An audited font group is empty');
 const known = new Set(records.flatMap(g => g.files.map(x => x.path)));
-// 随包的 pdf.js 标准字体是生成目录里的副本：必须与留存的 OFL 2.1.5 原件逐字节一致，否则 pdfjs-dist 自带的 GPL 1.07.4 可能混入分发
+// 随包的 pdf.js 标准字体是生成目录里的副本：四个随包 TTF 盘点为本组文件，逐一与保留压缩包里的 OFL 2.1.5 原件成员
+// 逐字节一致（readLiberationSans 已先核对整包 SHA-256），否则 pdfjs-dist 自带的 GPL 1.07.4 可能混入分发；不再要求解包目录存在
 const shippedLiberation = 'public/pdfjs-assets/standard_fonts/';
+const liberationMembers = readLiberationSans(root);
+if (records[3].files.length !== LIBERATION_SANS_FILES.length) throw new Error('Shipped Liberation Sans set is incomplete');
 for (const item of records[3].files) {
-  const shipped = path.join(root, shippedLiberation, path.basename(item.path));
-  if (sha(shipped) !== item.sha256) throw new Error('Shipped pdf.js standard font is not the audited OFL Liberation Sans build: ' + rel(shipped));
-  known.add(rel(shipped));
+  const member = liberationMembers.get(path.basename(item.path));
+  if (!member || shaBytes(member) !== item.sha256) throw new Error('Shipped pdf.js standard font is not the audited OFL Liberation Sans build: ' + item.path);
+  known.add(item.path);
 }
 if (!/SIL OPEN FONT LICENSE Version 1\.1/.test(fs.readFileSync(path.join(root, shippedLiberation, 'LICENSE_LIBERATION'), 'utf8'))) throw new Error('Shipped Liberation license text is not the SIL Open Font License');
 for (const p of files(path.join(root, 'public'))) {
@@ -76,6 +81,4 @@ if (process.argv.includes('--record')) {
 } else if (fs.readFileSync(inventoryPath, 'utf8') !== text) {
   throw new Error('Font payload or legal evidence changed. Audit before explicitly updating the inventory with --record.');
 }
-const source = path.join(root, 'compliance/third-party-sources/liberation-fonts-ttf-2.1.5.tar.gz');
-if (sha(source) !== '7191c669bf38899f73a2094ed00f7b800553364f90e2637010a69c0e268f25d0') throw new Error('Incorrect Liberation 2.1.5 release archive');
 console.log(JSON.stringify({ groups: records.map(g => ({name:g.name, files:g.files.length})), status: 'font payload and legal evidence verified' }, null, 2));

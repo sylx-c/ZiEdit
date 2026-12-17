@@ -158,6 +158,8 @@ vi.mock('../src/markdown-view/pm/view', () => ({
       // 渲染预览与即时渲染原地互切只改可编辑态（与真实内核同口径）
       setMode: vi.fn((mode: string) => { kernel.mode = mode; kernel.editable = mode === 'wysiwyg'; }),
       setReadOnly: vi.fn(),
+      /** 空文档替身：壳层挂载后扫描远程图片提示时访问 kernel.state.doc */
+      state: { doc: { descendants() {} } },
     };
     pm.kernel = kernel;
     return kernel;

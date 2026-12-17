@@ -7,7 +7,7 @@
 //   新建文件格式下拉（dlgPromptWithFormat 返回 {name, format}——修「选 markdown 不进 markdown」）。
 import { required } from './required';
 import { readGlobalStyles } from './styles-source';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CODE_LANGUAGES } from '../src/markdown-view/pm/nodeviews/code';
@@ -157,7 +157,7 @@ describe('001 AC：新建文件格式下拉（规则 28 v2.1）', () => {
       { id: 'txt', label: '纯文本' },
       { id: 'md', label: 'Markdown' },
     ], 'md');
-    await new Promise(r => setTimeout(r, 20));
+    await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('.ov-mask .dlg-input:not(select)')));
     const input = required(document.querySelector('.ov-mask .dlg-input:not(select)')) as HTMLInputElement;
     const sel = document.querySelector('.ov-mask select') as HTMLSelectElement;
     input.value = '笔记';
@@ -170,7 +170,7 @@ describe('001 AC：新建文件格式下拉（规则 28 v2.1）', () => {
     for (const cancel of [() => (document.querySelector('.ov-mask .dlg-btn:not(.primary)') as HTMLButtonElement).click(),
       () => required(document.querySelector('.ov-mask .dlg-input:not(select)')).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))]) {
       const again = dlgPromptWithFormat('新建文件', [{ id: 'md', label: 'Markdown' }], 'md');
-      await new Promise(r => setTimeout(r, 20));
+      await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('.ov-mask .dlg-input:not(select)')));
       cancel();
       await expect(again).resolves.toBeNull();
       expect(document.querySelector('.ov-mask')).toBeNull();

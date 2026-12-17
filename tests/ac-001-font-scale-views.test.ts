@@ -49,8 +49,7 @@ import {
 } from '../src/compare-view/layout';
 import { CompareView } from '../src/compare-view/view';
 import { CSV_ROW_HEIGHT, CsvView, csvFontPx, csvRowHeight } from '../src/csv-view/table';
-
-const tick = (ms = 20) => new Promise(r => setTimeout(r, ms));
+import { yieldToBrowser } from '../src/common/yield';
 
 /** CsvView 的 sizer 无 className（scroller 唯一子元素，body 挂其内） */
 const csvSizerOf = (host: HTMLElement): HTMLElement =>
@@ -111,7 +110,8 @@ describe('CompareView.setFontSize 行为锁', () => {
       onStatus: () => {},
       flash: () => {},
     });
-    await tick(30); // init 异步（compareOpen + 首渲染）
+    // 等首屏行真实落 DOM
+    await vi.waitFor(() => expect(host.querySelector<HTMLElement>('.cmp-row')?.style.height).toBe(`${ROW_H}px`));
     pinViewport(host.querySelector('.cmp-scroller') as HTMLDivElement, 600);
     return { host, v };
   }
@@ -169,7 +169,7 @@ describe('CsvView.setFontSize 行为锁', () => {
   it('setFontSize(16)：行高/虚拟滚动（sizer 总高）随派生值重算，行内覆盖重建', async () => {
     const { host, v } = await mountCsv();
     v.setFontSize(16);
-    await tick();
+    await yieldToBrowser();
     expect((host.querySelector('.csv-scroller') as HTMLElement).style.fontSize).toBe('17px');
     expect((host.querySelector('.csv-header') as HTMLElement).style.fontSize).toBe('17px');
     const row = host.querySelector('.csv-row') as HTMLElement;
@@ -183,13 +183,13 @@ describe('CsvView.setFontSize 行为锁', () => {
   it('幂等 + 越界钳制', async () => {
     const { host, v } = await mountCsv();
     v.setFontSize(16);
-    await tick();
+    await yieldToBrowser();
     const before = (csvSizerOf(host)).style.height;
     v.setFontSize(16); // 幂等
-    await tick();
+    await yieldToBrowser();
     expect((csvSizerOf(host)).style.height).toBe(before);
     v.setFontSize(99); // 钳到 18
-    await tick();
+    await yieldToBrowser();
     expect((host.querySelector('.csv-row') as HTMLElement).style.height).toBe(`${csvRowHeight(18)}px`);
   });
 });

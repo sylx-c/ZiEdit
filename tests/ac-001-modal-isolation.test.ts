@@ -10,8 +10,10 @@ async function open() {
   const body = document.createElement('div'); body.className = 'ov-body'; body.style.overflowY = 'auto';
   body.innerHTML = '<input aria-label="first"><button>last</button>';
   const close = vi.fn(); const mask = overlayDialog('设置', body, close); masks.push(mask); document.body.append(mask);
-  await new Promise(r => setTimeout(r, 1));
-  return { mask, body, close, box: required(mask.querySelector<HTMLElement>('.ov-box')) };
+  const box = required(mask.querySelector<HTMLElement>('.ov-box'));
+  // 等弹窗取得焦点
+  await vi.waitFor(() => expect(document.activeElement).toBe(box));
+  return { mask, body, close, box };
 }
 const key = (value: string, shiftKey = false) => required(document.activeElement).dispatchEvent(new KeyboardEvent('keydown', { key: value, shiftKey, bubbles: true, cancelable: true }));
 

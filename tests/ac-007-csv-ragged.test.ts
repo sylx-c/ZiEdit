@@ -23,7 +23,8 @@ async function mountRagged(): Promise<{ host: HTMLElement; view: InstanceType<ty
   const host = document.createElement('div');
   const view = new CsvView(host, '/mock/ragged.csv', 'UTF-8', () => {});
   await view.mount();
-  await new Promise(r => setTimeout(r, 50)); // mount 末尾的 render() 已 await，此处兜底异步链
+  // 等宽行的第四格完成异步渲染。
+  await vi.waitFor(() => expect(host.querySelectorAll('.csv-row')[1]?.querySelectorAll('.csv-cell')[3]?.textContent).toBe('6'));
   return { host, view };
 }
 

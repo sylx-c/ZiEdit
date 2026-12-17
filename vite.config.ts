@@ -57,7 +57,7 @@ export default defineConfig(() => ({
     // 一旦解析器底层分两套实例（预打包一套、源码一套），节点属性编号互相撞车，源码高亮整体失效
     // （报「tags is not iterable」）。其余核心包与语言包启动时一次预打包，避免运行中分批。
     exclude: ['@codemirror/language', '@lezer/common'],
-    include: ['@codemirror/state', '@codemirror/view', '@codemirror/search', '@codemirror/commands', '@codemirror/autocomplete',
+    include: ['@codemirror/state', '@codemirror/view', '@codemirror/search', '@codemirror/commands',
       '@codemirror/lang-json', '@codemirror/lang-javascript', '@codemirror/lang-yaml', '@codemirror/lang-xml', '@codemirror/lang-html',
       '@codemirror/lang-css', '@codemirror/lang-cpp', '@codemirror/lang-python', '@codemirror/lang-rust', '@codemirror/lang-java',
       '@codemirror/lang-sql', '@codemirror/lang-markdown'],

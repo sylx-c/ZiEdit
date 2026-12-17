@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "component": "Microsoft Edge WebView2 Runtime (Evergreen Standalone Installer x64, bundled by the Tauri NSIS offlineInstaller mode)",
+  "license": "Proprietary Microsoft license terms; redistributable object code only under the reproduced terms. Not an MIT/BSD loader.",
+  "sourceUrl": "https://developer.microsoft.com/microsoft-edge/api/eula/webview2",
+  "sourceHost": "developer.microsoft.com",
+  "conversionVersion": 1,
+  "conversionRules": "evergreenHtml only: block tags (p, div, h1-h6, ul, ol, li, hr, br) become line breaks; <li> becomes \"- \"; remaining tags are removed without altering their text; entities decoded (&nbsp; &amp; &lt; &gt; &quot; &#39; and numeric forms); whitespace inside a block collapsed to single spaces, one blank line between blocks; no summarising.",
+  "requiredMarkers": [
+    "MICROSOFT EDGE WEBVIEW2 RUNTIME",
+    "DISTRIBUTABLE CODE",
+    "You may copy and distribute the object code",
+    "Required SmartScreen notice",
+    "thirdpartysource.microsoft.com"
+  ],
+  "collectedAt": "2026-12-17",
+  "files": [
+    {
+      "path": "eula-response.json",
+      "role": "Raw upstream JSON (evergreenHtml holds the complete license terms HTML); unmodified",
+      "bytes": 24565,
+      "sha256": "821657eb0994850b0ea86b53242c52a22016e45859fee74bcd456dd77c0ba18e"
+    },
+    {
+      "path": "../../../public/third-party-licenses/Microsoft-WebView2-Runtime.txt",
+      "role": "Converted plain-text license terms; shipped with the installer under third-party-licenses/",
+      "bytes": 16718,
+      "sha256": "41e6bc2352d60241a66af9a621ee1f3680db04aadbc1e9f43f8de12a4187d5c5"
+    },
+    {
+      "path": "../../../src-tauri/windows/installer-license.txt",
+      "role": "NSIS license page text (bundle.licenseFile): project LICENSE + separator + WebView2 terms",
+      "bytes": 18551,
+      "sha256": "442e7271b49ac212cc1502956d244a1fd37681a13785f7791335bf467e63ab88"
+    }
+  ]
+}

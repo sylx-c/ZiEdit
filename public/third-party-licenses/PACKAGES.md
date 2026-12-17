@@ -290,8 +290,6 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | postcss | 8.5.35 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | process-nextick-args | 2.0.1 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | prosemirror-commands | 1.7.2 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | prosemirror-dropcursor | 1.8.4 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | prosemirror-gapcursor | 1.4.1 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | prosemirror-history | 1.5.2 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | prosemirror-inputrules | 1.7.0 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | prosemirror-keymap | 1.2.3 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |

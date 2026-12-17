@@ -62,12 +62,13 @@ describe('002 CSV 表格态分隔符', () => {
 
   it('setDelim 后重挂载，显式选择压过嗅探（H-6h 修复项）', async () => {
     const v = await mountedView();
+    const host = (v as unknown as { host: HTMLElement }).host; // private 字段，测试借道断言 DOM
     v.setDelim(';');
-    await new Promise(r => setTimeout(r, 50)); // mount 是异步的
+    // 等重挂载产生分号口径的整行单元格。
+    await vi.waitFor(() => expect(host.querySelector('.csv-row .csv-cell')?.textContent).toBe('1,alice,90'));
     expect(v.delimiter).toBe(';');
     // 同一缺陷家族的第二处：重挂重建 body 但 renderedKey 未失效 → 首个 render() 命中旧 key
     // 跳过，数据行全空。锁死：重挂后 DOM 里必须有数据行（此夹具按分号口径 = 每行 1 格整行）。
-    const host = (v as unknown as { host: HTMLElement }).host; // private 字段，测试借道断言 DOM
     const rows = [...host.querySelectorAll('.csv-row')].map(r => [...r.querySelectorAll('.csv-cell')].map(c => c.textContent));
     expect(rows.length).toBeGreaterThan(0);
     expect(rows[0]).toEqual(['1,alice,90']);
@@ -75,11 +76,14 @@ describe('002 CSV 表格态分隔符', () => {
 
   it('选回原分隔符也生效（覆盖链 ；→ ，）', async () => {
     const v = await mountedView();
+    const host = (v as unknown as { host: HTMLElement }).host;
     v.setDelim('\t');
-    await new Promise(r => setTimeout(r, 50));
+    // 等制表符口径重挂载为单列。
+    await vi.waitFor(() => expect(host.querySelectorAll('.csv-header .csv-cell')).toHaveLength(1));
     expect(v.delimiter).toBe('\t');
     v.setDelim(',');
-    await new Promise(r => setTimeout(r, 50));
+    // 等逗号口径重挂载恢复三列。
+    await vi.waitFor(() => expect(host.querySelectorAll('.csv-header .csv-cell')).toHaveLength(3));
     expect(v.delimiter).toBe(',');
   });
 });

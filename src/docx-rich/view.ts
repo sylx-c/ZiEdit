@@ -733,6 +733,28 @@ function cleanCssUrls(css: string): string {
   return clean;
 }
 
+/** @font-face 专用判决：docx-preview 的字体表样式把文档里的字体名原样写进 `font-family`（含空格时只加引号、
+ *  不转义 `;{}`），字体名里的引号 / 分号 / 花括号可以跳出声明、注入任意规则。清洗过 URL 的样式只要含
+ *  @font-face，整个 style 就必须「只由 @font-face 块组成」：声明顺序固定为 font-family、src、可选 font-weight、
+ *  可选 font-style；未加引号的字体名不得含空白 / 引号 / 反斜杠 / `;{}()`（允许 `宋体` 等 Unicode），引号字符串
+ *  不得含反斜杠、CR/LF 或闭合引号；src 只能是清洗后的 none 或一个不带引号的 url(...)（清洗阶段已保证只剩
+ *  安全 data 字体地址）；额外选择器、额外声明、第二个资源 URL、逃逸字符、未闭合结构一律移除整个 style。
+ *  不含 @font-face 的样式（段落 / 主题规则）不经此判决，照旧只做 URL 清洗。返回 null 表示整个 style 移除。 */
+const CSS_WS = '[ \\t\\r\\n\\f]*';
+const FONT_FAMILY_VALUE = `(?:'[^'\\\\\\r\\n]*'|"[^"\\\\\\r\\n]*"|[^\\s"'\\\\;{}()]+)`;
+const FONT_FACE_BLOCK = `@font-face${CSS_WS}\\{${CSS_WS}`
+  + `font-family${CSS_WS}:${CSS_WS}${FONT_FAMILY_VALUE}${CSS_WS};${CSS_WS}`
+  + `src${CSS_WS}:${CSS_WS}(?:none|url\\(${CSS_WS}[^"'\\s()\\\\]+${CSS_WS}\\))${CSS_WS};${CSS_WS}`
+  + `(?:font-weight${CSS_WS}:${CSS_WS}(?:normal|bold|[1-9]00)${CSS_WS};${CSS_WS})?`
+  + `(?:font-style${CSS_WS}:${CSS_WS}(?:normal|italic|oblique)${CSS_WS};${CSS_WS})?`
+  + `${CSS_WS}\\}`;
+const FONT_FACE_ONLY_STYLE = new RegExp(`^${CSS_WS}(?:${FONT_FACE_BLOCK}${CSS_WS})*$`, 'i');
+
+function cleanFontFaceStyle(css: string): string | null {
+  if (!/@font-face/i.test(css)) return css;
+  return FONT_FACE_ONLY_STYLE.test(css) ? css : null;
+}
+
 const DANGEROUS_DOCX_ELEMENTS = 'link, script, iframe, object, embed, video, audio, source, base, meta, foreignObject, animate, animateMotion, animateTransform, set, use, feImage';
 
 /**
@@ -771,7 +793,8 @@ export function sanitizeRenderedDom(root: HTMLElement): void {
   }
   for (const style of Array.from(root.querySelectorAll('style'))) {
     const css = style.textContent ?? '';
-    const clean = cleanCssUrls(css);
+    const clean = cleanFontFaceStyle(cleanCssUrls(css));
+    if (clean === null) { style.remove(); continue; }
     if (clean !== css) style.textContent = clean;
   }
   for (const el of [root, ...Array.from(root.querySelectorAll<HTMLElement>('[style]'))]) {

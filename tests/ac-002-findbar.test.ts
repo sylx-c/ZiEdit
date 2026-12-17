@@ -2,8 +2,11 @@
 // 002 统一查找栏验收（H-6 走查补盲）：「第 N / 共 M 处」计数显示逻辑此前零单测——
 // 查看态计数走 text_find 的 {hit, total, before} 形状，harness 假件曾回错形状（{line,col}），
 // 使「共 N 处」在 harness 里永远空着还被误当成应用缺陷；本组直接锁死 FindBar 消费形状。
-import { describe, expect, it, vi } from 'vitest';
-import { FindBar, type FindRunResult } from '../src/text-view/findbar';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FIND_COUNT_DEBOUNCE_MS, FindBar, type FindRunResult } from '../src/text-view/findbar';
+import { required } from './required';
+
+afterEach(() => vi.useRealTimers());
 
 function makeBar(run: FindBar['cfg']['run']): FindBar {
   return new FindBar({ run });
@@ -20,8 +23,10 @@ describe('AC-9 统一查找栏计数（FindBar.display 消费 {hit,total,before}
     bar.show();
     const input = bar.el.querySelector('.tv-bar-input') as HTMLInputElement;
     input.value = 'abc';
+    vi.useFakeTimers();
     input.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise(r => setTimeout(r, 420)); // 防抖 300ms
+    // 前进到输入计数防抖点并落定结果。
+    await vi.advanceTimersByTimeAsync(FIND_COUNT_DEBOUNCE_MS);
     expect(run).toHaveBeenCalledWith('abc', expect.anything(), 1, true, false);
     expect(shown(bar)).toBe('共 3 处');
   });
@@ -32,7 +37,8 @@ describe('AC-9 统一查找栏计数（FindBar.display 消费 {hit,total,before}
     bar.show('abc');
     const input = bar.el.querySelector('.tv-bar-input') as HTMLInputElement;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await new Promise(r => setTimeout(r, 30));
+    // 等导航结果显示序号与总数。
+    await vi.waitFor(() => expect(shown(bar)).toBe('第 3 / 7 处'));
     expect(run).toHaveBeenCalledWith('abc', expect.anything(), 1, true, true);
     expect(shown(bar)).toBe('第 3 / 7 处');
   });
@@ -43,7 +49,8 @@ describe('AC-9 统一查找栏计数（FindBar.display 消费 {hit,total,before}
     bar.show('zz');
     const input = bar.el.querySelector('.tv-bar-input') as HTMLInputElement;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await new Promise(r => setTimeout(r, 30));
+    // 等零命中计数显示完成。
+    await vi.waitFor(() => expect(shown(bar)).toBe('共 0 处'));
     expect(shown(bar)).toBe('共 0 处');
 
     const unknown: FindRunResult = { hit: null, counts: { total: null, before: null } };
@@ -51,7 +58,8 @@ describe('AC-9 统一查找栏计数（FindBar.display 消费 {hit,total,before}
     bar2.show('zz');
     const input2 = bar2.el.querySelector('.tv-bar-input') as HTMLInputElement;
     input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await new Promise(r => setTimeout(r, 30));
+    // 等未计数且无命中的状态显示完成。
+    await vi.waitFor(() => expect(shown(bar2)).toBe('未找到'));
     expect(shown(bar2)).toBe('未找到');
   });
 
@@ -61,7 +69,9 @@ describe('AC-9 统一查找栏计数（FindBar.display 消费 {hit,total,before}
     bar.show('k');
     const input = bar.el.querySelector('.tv-bar-input') as HTMLInputElement;
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    await new Promise(r => setTimeout(r, 30));
+    // 等查找已返回并落定，再确认不可计数时空白。
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    await required(run.mock.results[0]).value;
     expect(shown(bar)).toBe('');
   });
 });

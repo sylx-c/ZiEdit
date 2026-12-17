@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLang, t } from '../src/common/i18n';
 import { ActionRegistry, type OverlayMask } from '../src/shell/chrome';
 import { openShortcuts, openUserGuide, shortcutKeys } from '../src/shell/help';
@@ -69,8 +69,9 @@ describe('帮助中心查阅交互', () => {
   it('Esc关闭后恢复原焦点，不触发背景动作', async () => {
     const original = document.createElement('button'); document.body.append(original); original.focus();
     const mask = openShortcuts(registry()); masks.push(mask);
-    await new Promise(resolve => setTimeout(resolve, 1));
     const input = mask.querySelector<HTMLInputElement>('input')!;
+    // 等快捷键搜索框取得焦点。
+    await vi.waitFor(() => expect(document.activeElement).toBe(input));
     expect(document.activeElement).toBe(input);
     const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     input.dispatchEvent(esc);

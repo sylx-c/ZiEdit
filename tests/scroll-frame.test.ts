@@ -25,7 +25,8 @@ vi.mock('../src/markdown-view/pm/view', () => ({
   createMarkdownKernel: vi.fn((options: { mode: string }) => ({
     dirty: false, mode: options.mode, revision: 0, editable: options.mode === 'wysiwyg',
     getMarkdown: () => 'hello', destroy: vi.fn(), setMode: vi.fn(), setReadOnly: vi.fn(),
-    state: { doc: undefined }, view: undefined,
+    /** 文档替身：sizeHint 读 content.size，壳层挂载后扫描远程图片提示走 descendants（空文档 = 无远程图） */
+    state: { doc: { descendants() {}, content: { size: 5 } } }, view: undefined,
   })),
   MarkdownSurface: class {
     onScroll: (() => void) | null = null;

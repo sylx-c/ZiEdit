@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "currentDependencyStatus": {
     "inputSHA256": {
-      "package-lock.json": "38487fc9ff2bee60d91dc125e963432a89e3c14c3e4320c90d73b3e8c59e2e15",
+      "package-lock.json": "2781503bd6fea1af669189aa62e96273f106aaea684dfc9dd17497e6c55a3cb7",
       "src-tauri/Cargo.lock": "850aaecf93e437e32f9749306d3807e2642d58ef56a7ae379f848c74a9b05ad0"
     },
     "meaning": "Membership is exact ecosystem/name/version against current lockfiles, independent of historical evidence collection status. Historical entries and review findings remain preserved, but are not current dependency evidence or unresolved runtime items.",
@@ -18,7 +18,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/LICENSE-APACHE",
+          "path": "provenance/http/186aa3a64794fc025f9741e2d8a61d73e54a1b12fa30e7762e89bb6f81b21d29.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
           "bytes": 10858,
@@ -34,7 +34,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/LICENSE-MIT",
+          "path": "provenance/http/ff860c14a19269ef6e37c19081fd0070c6004e21bd7947fb02e76d0a084895da.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "35365b6285e1f8cac61549f321befdbbe6139bf1e3d7ef6ccf1f1294ab015202",
           "bytes": 1174,
@@ -50,7 +50,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "path": "provenance/http/6b00baae0db001ed345bb5087f2be83b5d705f637b360df9e3763a0703f9aa21.bin",
           "originalPath": "upstream/packages/@biomejs/biome/LICENSE-APACHE",
           "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
           "bytes": 10858,
@@ -66,7 +66,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "path": "provenance/http/c189480a72ceb68de06e6730a2fcead80e64db15fd9c091ab6e1a926d2216da4.bin",
           "originalPath": "upstream/packages/@biomejs/biome/LICENSE-MIT",
           "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a",
           "bytes": 1091,
@@ -84,7 +84,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_biomejs_cli-darwin-arm64-2.6.10/registry-metadata.json",
+          "path": "provenance/http/a8d95da8edca004b72b36076fb040a086adfe9153590bd0ae6001b424c9a4a9f.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "6f5f746e3e2d5da28a17dba754c9f5fd4e551ccd55cb15dff6d8d72fc41dc2e1",
           "bytes": 1994,
@@ -102,7 +102,7 @@
           "sourceIntegrity": "sha512-BHQz2DiXPM8V5B+Mj2cp9+Jva1iMXARf3now7eCy78gtKweKWThvoBxGwWnRRaGtChVasZiKbOwKKfsie8tlBA=="
         },
         {
-          "path": "provenance/packages/npm/_biomejs_cli-darwin-arm64-2.6.10/source-tree.json",
+          "path": "provenance/http/d70ff571e6d99d4170fb11ac077addaad55627ece61f1213b2f31c0be4013284.bin",
           "originalPath": "source-tree.json",
           "sha256": "8de7fe6e2b8d963f6d32d5769e31e82dc2854cae42ef14b8219e761a03126780",
           "bytes": 12142390,
@@ -130,7 +130,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/LICENSE-APACHE",
+          "path": "provenance/http/186aa3a64794fc025f9741e2d8a61d73e54a1b12fa30e7762e89bb6f81b21d29.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
           "bytes": 10858,
@@ -146,7 +146,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/LICENSE-MIT",
+          "path": "provenance/http/ff860c14a19269ef6e37c19081fd0070c6004e21bd7947fb02e76d0a084895da.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "35365b6285e1f8cac61549f321befdbbe6139bf1e3d7ef6ccf1f1294ab015202",
           "bytes": 1174,
@@ -162,7 +162,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "path": "provenance/http/6b00baae0db001ed345bb5087f2be83b5d705f637b360df9e3763a0703f9aa21.bin",
           "originalPath": "upstream/packages/@biomejs/biome/LICENSE-APACHE",
           "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
           "bytes": 10858,
@@ -178,7 +178,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "path": "provenance/http/c189480a72ceb68de06e6730a2fcead80e64db15fd9c091ab6e1a926d2216da4.bin",
           "originalPath": "upstream/packages/@biomejs/biome/LICENSE-MIT",
           "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a",
           "bytes": 1091,
@@ -196,7 +196,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_biomejs_cli-linux-x64-2.6.10/registry-metadata.json",
+          "path": "provenance/http/a156e94fcf111f277c6fda033d5b24a6deaf6d92de143e54dcb3ccf3691a5217.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "8040b9e31e5b9b34ee8ff2d1fa40b6b7c2a5cb00ba83dbc5e5e572e5f68d06b8",
           "bytes": 1990,
@@ -214,7 +214,7 @@
           "sourceIntegrity": "sha512-GcVJ9SJjWBMQUgwn+VQwEzN5mlKk/XQRlK+Bunu25FohZOtr9wtygIKQSS+9ChWoauUbN/4Y/nFTltng5XghRA=="
         },
         {
-          "path": "provenance/packages/npm/_biomejs_cli-linux-x64-2.6.10/source-tree.json",
+          "path": "provenance/http/d70ff571e6d99d4170fb11ac077addaad55627ece61f1213b2f31c0be4013284.bin",
           "originalPath": "source-tree.json",
           "sha256": "8de7fe6e2b8d963f6d32d5769e31e82dc2854cae42ef14b8219e761a03126780",
           "bytes": 12142390,
@@ -242,7 +242,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/LICENSE-APACHE",
+          "path": "provenance/http/186aa3a64794fc025f9741e2d8a61d73e54a1b12fa30e7762e89bb6f81b21d29.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
           "bytes": 10858,
@@ -258,7 +258,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/LICENSE-MIT",
+          "path": "provenance/http/ff860c14a19269ef6e37c19081fd0070c6004e21bd7947fb02e76d0a084895da.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "35365b6285e1f8cac61549f321befdbbe6139bf1e3d7ef6ccf1f1294ab015202",
           "bytes": 1174,
@@ -274,7 +274,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE",
+          "path": "provenance/http/6b00baae0db001ed345bb5087f2be83b5d705f637b360df9e3763a0703f9aa21.bin",
           "originalPath": "upstream/packages/@biomejs/biome/LICENSE-APACHE",
           "sha256": "e2746aba8799f7a3378259f36a83a079e811ca7926cbdd248a2eb7ca9cbbac5d",
           "bytes": 10858,
@@ -290,7 +290,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT",
+          "path": "provenance/http/c189480a72ceb68de06e6730a2fcead80e64db15fd9c091ab6e1a926d2216da4.bin",
           "originalPath": "upstream/packages/@biomejs/biome/LICENSE-MIT",
           "sha256": "4f6a0d776a00c0f46e1da1879321896071494229aa3219862a625e4560691a3a",
           "bytes": 1091,
@@ -308,7 +308,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_biomejs_cli-win32-x64-2.6.10/registry-metadata.json",
+          "path": "provenance/http/2c6f4e79bb71e6cd80734a8647558d5754d9f80c03b5e6f7e905b1caea5f5e2b.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "48f43953c157c65f86534bfdd08535c3d4d6f017f1cc1589c31b53456febb4c3",
           "bytes": 1974,
@@ -326,7 +326,7 @@
           "sourceIntegrity": "sha512-JxmB7xWbMJxYhuEh/3E3GuVyp0aU1Yzw2RZDF6IstobKAlpXvh3FjBx1F6g66sETvqPuBzE6l2CNGWdptIILPA=="
         },
         {
-          "path": "provenance/packages/npm/_biomejs_cli-win32-x64-2.6.10/source-tree.json",
+          "path": "provenance/http/d70ff571e6d99d4170fb11ac077addaad55627ece61f1213b2f31c0be4013284.bin",
           "originalPath": "source-tree.json",
           "sha256": "8de7fe6e2b8d963f6d32d5769e31e82dc2854cae42ef14b8219e761a03126780",
           "bytes": 12142390,
@@ -368,7 +368,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_emnapi_core-2.0.0-beta.2/registry-metadata.json",
+          "path": "provenance/http/bb235d2b5208eb8db029119d34c9c5836233192644db230b8766653573eaa27b.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "096269c4c4d898fddde11aa93c6d3993273de27742d24d2ec3b1ad23ba4174f6",
           "bytes": 2357,
@@ -417,7 +417,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_emnapi_runtime-2.0.0-beta.2/registry-metadata.json",
+          "path": "provenance/http/6a1ec8cf22e77035ede622afed65bbf74ffd2b2f5613102a609ff0e22feeb6e7.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "0d2e7c695151fdb0334ffd59ecc835c7f47283821c6979f94ec2e35ec7bfa10a",
           "bytes": 2147,
@@ -466,7 +466,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_emnapi_wasi-threads-2.2.0/registry-metadata.json",
+          "path": "provenance/http/aa6247410b5dcad7becf7a8a92b814e03ab9f8b0daa132deba6c9652f17e0e1e.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "6fa484d1739ecce66feb9e2834a407b95f7ff1f561d960b82bcac29b78ef5dad",
           "bytes": 2114,
@@ -501,7 +501,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_napi-rs_canvas-darwin-arm64-1.0.13/upstream/LICENSE",
+          "path": "provenance/http/f2d70a4ea2cc81ad1ef4cf77a421c47f809b9d1c7abb7f441bcee56de49f015a.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
           "bytes": 2705,
@@ -519,7 +519,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_napi-rs_canvas-darwin-arm64-1.0.13/registry-metadata.json",
+          "path": "provenance/http/1618b2c5b7b6c1f9978e1baac2809b5a408c22f6c9552d846742c33287677f70.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "418967df7f3bb2bab8874202a621b763cdddda9736aa270695a22854cce36aba",
           "bytes": 2090,
@@ -537,7 +537,7 @@
           "sourceIntegrity": "sha512-6Y2djEetL8copxfNK6hg7oig/xqTwOchv19hBOm+zBNdKc/02Z3kjZN5wrLzv/l5O04/bAQS6I/AlQpwBlXgPg=="
         },
         {
-          "path": "provenance/packages/npm/_napi-rs_canvas-darwin-arm64-1.0.13/registry-attestations.json",
+          "path": "provenance/http/230884fcc430eed6b3c331f981e21f02f33486ca8da88b415ef1eeb7dcf9df49.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "52a30a0451dd10f72c1e324bb03dc2d1558c13a915b2e157c2a2b81def0e1840",
           "bytes": 14117,
@@ -545,7 +545,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_napi-rs_canvas-darwin-arm64-1.0.13/source-tree.json",
+          "path": "provenance/http/7ba93ba6d0aa9d15bf4ae12c5ca93eef79055b7dc28ac880acbd25a628b1d21d.bin",
           "originalPath": "source-tree.json",
           "sha256": "06b2412491183dc3ddff09bce153add18a9e458624e436a51104e666cbbf9ac0",
           "bytes": 185096,
@@ -573,7 +573,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_napi-rs_canvas-linux-x64-gnu-1.0.13/upstream/LICENSE",
+          "path": "provenance/http/f2d70a4ea2cc81ad1ef4cf77a421c47f809b9d1c7abb7f441bcee56de49f015a.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
           "bytes": 2705,
@@ -591,7 +591,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_napi-rs_canvas-linux-x64-gnu-1.0.13/registry-metadata.json",
+          "path": "provenance/http/f180a93052ad336e681e3d3cc8b48aa506b8f4fcbc2d3ebb765a8090f02f70dd.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "17390518b41ed3c51194f0bfee84caab811cf8988c83342c65fd8431105d999e",
           "bytes": 2111,
@@ -609,7 +609,7 @@
           "sourceIntegrity": "sha512-lc48IwknVHBsNzXn9Xs5OkUsRX38Ml3Z1aOybQ51mMEzZckm8+4A0qROlyYHEoBPzr1kL3IU8ZUAqDb7wtdX8w=="
         },
         {
-          "path": "provenance/packages/npm/_napi-rs_canvas-linux-x64-gnu-1.0.13/registry-attestations.json",
+          "path": "provenance/http/463546b73e4038148f1aa9dc623bc7dc6728cf6e60797763c8496d972c1161c3.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "6c47ea8553ab524319a1a45783d1601980123d3efa344510dfdcd735b73970cf",
           "bytes": 13773,
@@ -617,7 +617,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_napi-rs_canvas-linux-x64-gnu-1.0.13/source-tree.json",
+          "path": "provenance/http/7ba93ba6d0aa9d15bf4ae12c5ca93eef79055b7dc28ac880acbd25a628b1d21d.bin",
           "originalPath": "source-tree.json",
           "sha256": "06b2412491183dc3ddff09bce153add18a9e458624e436a51104e666cbbf9ac0",
           "bytes": 185096,
@@ -645,7 +645,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_napi-rs_canvas-win32-x64-msvc-1.0.13/upstream/LICENSE",
+          "path": "provenance/http/f2d70a4ea2cc81ad1ef4cf77a421c47f809b9d1c7abb7f441bcee56de49f015a.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce",
           "bytes": 2705,
@@ -663,7 +663,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_napi-rs_canvas-win32-x64-msvc-1.0.13/registry-metadata.json",
+          "path": "provenance/http/9cd54b48a8fb00e3f2e8bd0d5d432ea0879b139503621ed3bf69e0361966e98e.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "5d8041624ccc8cca4e843360dc1abae416a693484b948efd6b6869d5b43570c8",
           "bytes": 2101,
@@ -681,7 +681,7 @@
           "sourceIntegrity": "sha512-DUlW3lZPz63kYsf8mxgyyZuevhlH0T3/BGP9l+NazhB0F1+gL6D4hqZdnhZpw24DlWmTpATDcyYSZlJOi+DdfQ=="
         },
         {
-          "path": "provenance/packages/npm/_napi-rs_canvas-win32-x64-msvc-1.0.13/registry-attestations.json",
+          "path": "provenance/http/f7b5a6ceedb7046a1e14630cf68fdc295adce5bdfb0357ac88a9237d32ab2c5a.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "105fe7c05bebbadbd9cfc7db25c7d1a907ea6f0f6bc545ae7dff59620cfc9518",
           "bytes": 14169,
@@ -689,7 +689,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_napi-rs_canvas-win32-x64-msvc-1.0.13/source-tree.json",
+          "path": "provenance/http/7ba93ba6d0aa9d15bf4ae12c5ca93eef79055b7dc28ac880acbd25a628b1d21d.bin",
           "originalPath": "source-tree.json",
           "sha256": "06b2412491183dc3ddff09bce153add18a9e458624e436a51104e666cbbf9ac0",
           "bytes": 185096,
@@ -717,7 +717,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_napi-rs_wasm-runtime-1.2.6/upstream/LICENSE",
+          "path": "provenance/http/ab0c2e10406d6abcbeb900a855947c28e3f04eb578eb13ec4cc4bc7ad15e9004.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215",
           "bytes": 2138,
@@ -735,7 +735,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_napi-rs_wasm-runtime-1.2.6/registry-metadata.json",
+          "path": "provenance/http/cd43c86b198d3a9aebec67083a3dd592585baa5f49b92766f074c9f43f24e9d1.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "6aedaaad43769670f884e3502e2c19d18d95454412274b89c1cd341c3b81d191",
           "bytes": 2675,
@@ -753,7 +753,7 @@
           "sourceIntegrity": "sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw=="
         },
         {
-          "path": "provenance/packages/npm/_napi-rs_wasm-runtime-1.2.6/source-tree.json",
+          "path": "provenance/http/84f6560237104078009db47633eb37fe1d16b0d3713e3c8fe1f4154ffc51fc8c.bin",
           "originalPath": "source-tree.json",
           "sha256": "8f89dd5dc085fb6b21f8920d0d6918bf7a5a8e1b6ba22b1a59e072c1a15e982f",
           "bytes": 186401,
@@ -781,7 +781,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-darwin-arm64-1.2.19/upstream/LICENSE",
+          "path": "provenance/http/30f4c99822fe49d6169fa7b4a415e359e76170258c11ceb4faa37e0e6dd78ce5.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
@@ -799,7 +799,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_rolldown_binding-darwin-arm64-1.2.19/registry-metadata.json",
+          "path": "provenance/http/6e2f221487c79b6823cdc30aed123d985bf4e9b3ebefda72f73aa517f16962ad.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "f7b775cdfd078bff939df18520058df5cf4033e7a893dacb2d957e69cd8ee23f",
           "bytes": 2186,
@@ -817,7 +817,7 @@
           "sourceIntegrity": "sha512-XoMA2pwCKGTQzUjPgtRwkedH4WmXhdIPKT6l6oOxd1PUbNodGI6DcBekgN7EC//+x3pfBYX/qL1gNmZAqivw5g=="
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-darwin-arm64-1.2.19/registry-attestations.json",
+          "path": "provenance/http/85e5d19eef7df3de7fedfcf5b7871e4e279e6e0cd1ccbe987eb578351fd1e998.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "9d0c136e77685590a71201e421f227d96fe28e94b9d2ab7ca9d57a801dee7695",
           "bytes": 14989,
@@ -825,7 +825,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-darwin-arm64-1.2.19/source-tree.json",
+          "path": "provenance/http/552567775a2c6f92584894adaa4e60c894d759076359b6bb32145344c393b4e1.bin",
           "originalPath": "source-tree.json",
           "sha256": "5a9950309212cd26cb133da1b2f8167a81c6c99add5d7976faa927b602416cb8",
           "bytes": 5710693,
@@ -853,7 +853,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-linux-x64-gnu-1.2.19/upstream/LICENSE",
+          "path": "provenance/http/30f4c99822fe49d6169fa7b4a415e359e76170258c11ceb4faa37e0e6dd78ce5.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
@@ -871,7 +871,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_rolldown_binding-linux-x64-gnu-1.2.19/registry-metadata.json",
+          "path": "provenance/http/f3cea2951540cbe33ea6aaa0c84acc670a4d8074b2b3829a5cba0640c926d5ee.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "3899041fd9025ba9838859a2231c9814d0b7b654224011615262aeeb0fa2493f",
           "bytes": 2207,
@@ -889,7 +889,7 @@
           "sourceIntegrity": "sha512-rm75/9DkHKeU2WnA8w4X94WGYgLlDCFCfkQC+4bguVJmC/jvDRv2B+2wLOYhyE0fVuv7//Ckk39OoOufyCu76Q=="
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-linux-x64-gnu-1.2.19/registry-attestations.json",
+          "path": "provenance/http/075a6379f4de18467ef48c7f17367ceef7e7d8f66c2f8a7fee0e85995c545f15.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "34703ab1494e9595bf88fd76c6354c341021d1dfa79f61b37a4a69bd9a9fd4c6",
           "bytes": 14669,
@@ -897,7 +897,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-linux-x64-gnu-1.2.19/source-tree.json",
+          "path": "provenance/http/552567775a2c6f92584894adaa4e60c894d759076359b6bb32145344c393b4e1.bin",
           "originalPath": "source-tree.json",
           "sha256": "5a9950309212cd26cb133da1b2f8167a81c6c99add5d7976faa927b602416cb8",
           "bytes": 5710693,
@@ -925,7 +925,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-wasm32-wasi-1.2.19/upstream/LICENSE",
+          "path": "provenance/http/30f4c99822fe49d6169fa7b4a415e359e76170258c11ceb4faa37e0e6dd78ce5.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
@@ -943,7 +943,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_rolldown_binding-wasm32-wasi-1.2.19/registry-metadata.json",
+          "path": "provenance/http/0e0ea200f71cb8d3c2c3c6657672a42f53967e34a23a649335a10d016b7174e6.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "20f80495892eb53bac12720898d9dad67a6715a3a5fd94f47e7c9666a5a391f8",
           "bytes": 2378,
@@ -961,7 +961,7 @@
           "sourceIntegrity": "sha512-7EH+skOsl5qpWnK0vzamgJFhOv1cwxQpsxm8tI883K9fur5c27p8q87fzEO6BbBPabA2/+s/zR63/pLc137iOg=="
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-wasm32-wasi-1.2.19/registry-attestations.json",
+          "path": "provenance/http/f96c92019f6c842e9369c9ad43ca163b7cbe1a8cfc0ce761a81cfea3f764d0ce.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "7303d5bb3c245562436c18dbee3af6738fb7e6b5039d9749a6e60aa034d45aaa",
           "bytes": 14905,
@@ -969,7 +969,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-wasm32-wasi-1.2.19/source-tree.json",
+          "path": "provenance/http/552567775a2c6f92584894adaa4e60c894d759076359b6bb32145344c393b4e1.bin",
           "originalPath": "source-tree.json",
           "sha256": "5a9950309212cd26cb133da1b2f8167a81c6c99add5d7976faa927b602416cb8",
           "bytes": 5710693,
@@ -997,7 +997,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-win32-x64-msvc-1.2.19/upstream/LICENSE",
+          "path": "provenance/http/30f4c99822fe49d6169fa7b4a415e359e76170258c11ceb4faa37e0e6dd78ce5.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
@@ -1015,7 +1015,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_rolldown_binding-win32-x64-msvc-1.2.19/registry-metadata.json",
+          "path": "provenance/http/1c5c4038bdf2a5239da2b8b5dbe64d58e2ba9fb537624efe1dda813b004e03d1.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "97ccf06bc5e7f1b372aaf41473a302958dab839fa2c4020237fba181293eb6ec",
           "bytes": 2198,
@@ -1033,7 +1033,7 @@
           "sourceIntegrity": "sha512-y/sqRRc6d7hECzOFc5n3LSeqctmIp9mMjY1Kq4s14uLPd/LZ4z7i1zrW6fMtp2mPeuQIC4e6ULMcwQzMomqQag=="
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-win32-x64-msvc-1.2.19/registry-attestations.json",
+          "path": "provenance/http/54eda1cd19c2e8706a0882abe11a471f928a0278a8ef8d2b7d267903c214f362.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "7502cfced79aff30edc27f2685119f56fbbc3b3956b1489b726be7c08a0bac66",
           "bytes": 14777,
@@ -1041,7 +1041,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-win32-x64-msvc-1.2.19/source-tree.json",
+          "path": "provenance/http/552567775a2c6f92584894adaa4e60c894d759076359b6bb32145344c393b4e1.bin",
           "originalPath": "source-tree.json",
           "sha256": "5a9950309212cd26cb133da1b2f8167a81c6c99add5d7976faa927b602416cb8",
           "bytes": 5710693,
@@ -1069,7 +1069,7 @@
       "declaredLicense": "Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/npm/_tauri-apps_cli-darwin-arm64-2.12.2/upstream/LICENSE-APACHE-2.0",
+          "path": "provenance/http/9362224c5967403657cba2b8f68336a9cf63f1c74408fcf5aed73f200078dac1.bin",
           "originalPath": "upstream/LICENSE-APACHE-2.0",
           "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
           "bytes": 10174,
@@ -1085,7 +1085,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_tauri-apps_cli-darwin-arm64-2.12.2/upstream/LICENSE-MIT",
+          "path": "provenance/http/bfab2bb55876d2c34b9ff735dc1cc851faf8ff428b5f98a4ba624185dbd347e6.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
           "bytes": 1090,
@@ -1101,7 +1101,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_tauri-apps_cli-darwin-arm64-2.12.2/upstream/LICENSE.spdx",
+          "path": "provenance/http/82bcdc60d45fe675c892b0569aebb08d3fb82ee9750545bda7536d556604cc73.bin",
           "originalPath": "upstream/LICENSE.spdx",
           "sha256": "5e834fe9788c524210deda859c46a550ffa5aa0cba9ea0572f0d81120e97c008",
           "bytes": 889,
@@ -1119,7 +1119,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_tauri-apps_cli-darwin-arm64-2.12.2/registry-metadata.json",
+          "path": "provenance/http/c0568de9309eb87152ac61f934b70e050df3920583038db01601b7c08f0addeb.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "f1793531ffb12c6894654e6d10b66454d01f5b07a1189760e4451e2e6558d3b9",
           "bytes": 2251,
@@ -1137,7 +1137,7 @@
           "sourceIntegrity": "sha512-Lk3zaBTfzNvA7670Al5PNgo2M/95uaDPe1yp+ILJeDOmol87XiYuK5E5+FUbK5e6U6OORx9qpZdOo2U+5tETtQ=="
         },
         {
-          "path": "provenance/packages/npm/_tauri-apps_cli-darwin-arm64-2.12.2/registry-attestations.json",
+          "path": "provenance/http/7703e04a108b57a5a128bc504b11c8e8bdb36b79ef112489d85eb3864b580de0.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "2d01f6b44c27e6b44ca1cdc662409e9b8c027e3017b38cbfed1f45382f59704e",
           "bytes": 14529,
@@ -1145,7 +1145,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_tauri-apps_cli-darwin-arm64-2.12.2/source-tree.json",
+          "path": "provenance/http/dee37b0e4b4f3d5f533a9b7625ac9ada5f097487cf8b1aaff8b01660d723801b.bin",
           "originalPath": "source-tree.json",
           "sha256": "4d3320a5fecce29133b55fc0ca8c55a18916794530a7501d29971af7e9edb34f",
           "bytes": 369415,
@@ -1173,7 +1173,7 @@
       "declaredLicense": "Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2/upstream/LICENSE-APACHE-2.0",
+          "path": "provenance/http/9362224c5967403657cba2b8f68336a9cf63f1c74408fcf5aed73f200078dac1.bin",
           "originalPath": "upstream/LICENSE-APACHE-2.0",
           "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
           "bytes": 10174,
@@ -1189,7 +1189,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2/upstream/LICENSE-MIT",
+          "path": "provenance/http/bfab2bb55876d2c34b9ff735dc1cc851faf8ff428b5f98a4ba624185dbd347e6.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
           "bytes": 1090,
@@ -1205,7 +1205,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2/upstream/LICENSE.spdx",
+          "path": "provenance/http/82bcdc60d45fe675c892b0569aebb08d3fb82ee9750545bda7536d556604cc73.bin",
           "originalPath": "upstream/LICENSE.spdx",
           "sha256": "5e834fe9788c524210deda859c46a550ffa5aa0cba9ea0572f0d81120e97c008",
           "bytes": 889,
@@ -1223,7 +1223,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2/registry-metadata.json",
+          "path": "provenance/http/75ab205132a8e5fe863c67bbf78695cacb665351214e30120a1e33a9c94e3b55.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "5ff759f5ca30f2c0cb510117bd19aa1fcfd8ab5110b13d55903bcb16444fcd05",
           "bytes": 2272,
@@ -1241,7 +1241,7 @@
           "sourceIntegrity": "sha512-gkXyYn3w+Xfc8nz/DleEbkm1M7bBuU2cejqUXNmI98cA2P5kp+oPmS4ALTorb1FaNWjpsKoYZBWsbS9BXxYFkQ=="
         },
         {
-          "path": "provenance/packages/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2/registry-attestations.json",
+          "path": "provenance/http/09fe8e875857ad435c4e126e909728815782ef1d876b4a1e558603d5469372b7.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "b1e9aa0fe1dbd786dc529d4a18e7dc38534f9995f5bc0b3103d6892c3e8bc092",
           "bytes": 14721,
@@ -1249,7 +1249,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2/source-tree.json",
+          "path": "provenance/http/dee37b0e4b4f3d5f533a9b7625ac9ada5f097487cf8b1aaff8b01660d723801b.bin",
           "originalPath": "source-tree.json",
           "sha256": "4d3320a5fecce29133b55fc0ca8c55a18916794530a7501d29971af7e9edb34f",
           "bytes": 369415,
@@ -1277,7 +1277,7 @@
       "declaredLicense": "Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2/upstream/LICENSE-APACHE-2.0",
+          "path": "provenance/http/9362224c5967403657cba2b8f68336a9cf63f1c74408fcf5aed73f200078dac1.bin",
           "originalPath": "upstream/LICENSE-APACHE-2.0",
           "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
           "bytes": 10174,
@@ -1293,7 +1293,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2/upstream/LICENSE-MIT",
+          "path": "provenance/http/bfab2bb55876d2c34b9ff735dc1cc851faf8ff428b5f98a4ba624185dbd347e6.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
           "bytes": 1090,
@@ -1309,7 +1309,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2/upstream/LICENSE.spdx",
+          "path": "provenance/http/82bcdc60d45fe675c892b0569aebb08d3fb82ee9750545bda7536d556604cc73.bin",
           "originalPath": "upstream/LICENSE.spdx",
           "sha256": "5e834fe9788c524210deda859c46a550ffa5aa0cba9ea0572f0d81120e97c008",
           "bytes": 889,
@@ -1327,7 +1327,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2/registry-metadata.json",
+          "path": "provenance/http/4c55ab0a5a9112cd7c613802eef06a62464bf00a0d3c8ff06da5001327230b50.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "52f7a9639cb5bbe83fa84fa2c49cf43b60135f6a550eea817ff91cd7f6b0c7a9",
           "bytes": 2263,
@@ -1345,7 +1345,7 @@
           "sourceIntegrity": "sha512-cQXI2ZaZmwBDt0XATCqASVanYizxkEE3ceQVlVHXaQ51HzsQUWA04c9Nz7LrrY2lgAu3jFMyat+8Yz3Z2R2qBA=="
         },
         {
-          "path": "provenance/packages/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2/registry-attestations.json",
+          "path": "provenance/http/5c2ddc3125f8a030bfc74f9c40f570172719e4ab676b71768fd515ca2994042d.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "c1b34327cdecbf42392d8eb8af8ceb64d857d6e046a085ecf09742d199a70b1d",
           "bytes": 14869,
@@ -1353,7 +1353,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2/source-tree.json",
+          "path": "provenance/http/dee37b0e4b4f3d5f533a9b7625ac9ada5f097487cf8b1aaff8b01660d723801b.bin",
           "originalPath": "source-tree.json",
           "sha256": "4d3320a5fecce29133b55fc0ca8c55a18916794530a7501d29971af7e9edb34f",
           "bytes": 369415,
@@ -1395,7 +1395,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_tybys_wasm-util-0.10.5/registry-metadata.json",
+          "path": "provenance/http/d4ee4932b84ebda8194b4d3f03cdb7b0244c29f7254af9156923ac39c7ed0748.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "550fc65086c94c9d2ad43f87285711d7c15f8c88d31e8af489932d1bff65cb39",
           "bytes": 2472,
@@ -1443,7 +1443,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/fsevents-2.3.3/registry-metadata.json",
+          "path": "provenance/http/e9689adee14c148c6fd416a06128028c0d355f12f55a36077443c2d7d166f0f5.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "b9f892b7d399e73de65849e3647094e648ff91c0a03e4460ac0fdcd335df2704",
           "bytes": 1959,
@@ -1492,7 +1492,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/isarray-1.0.0/registry-metadata.json",
+          "path": "provenance/http/087c8e2471a9692288e4669c55f7efe35e58f8df95ea4609fd28f802c8440718.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "566bbad706db3711a1be1a2822bd37b200fd273fc118305430f019100e521a15",
           "bytes": 1566,
@@ -1510,7 +1510,7 @@
           "sourceIntegrity": "sha512-VLghIWNM6ELQzo7zwmcg0NmTVyWKYjvIeM83yjp0wRDTmUnrM678fQbcKBo6n2CJEF0szoG//ytg+TKla89ALQ=="
         },
         {
-          "path": "provenance/packages/npm/isarray-1.0.0/source-tree.json",
+          "path": "provenance/http/fd38cee16480c31f50f2fbfa70812e1ac66a7b7dcaa56400a6e92f94d84883cb.bin",
           "originalPath": "source-tree.json",
           "sha256": "535f1e445b5795357682dcc1b5654e50f226734d7a4b65a83bd5f0af15e049ee",
           "bytes": 1951,
@@ -1551,7 +1551,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/lightningcss-darwin-arm64-1.33.0/registry-metadata.json",
+          "path": "provenance/http/ebc2b7ef9fc50394fb2692697820923a4bf4e6fccb568af11a631b558fa34581.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "62bf949225e02670001fe74556d0ae34ab9017cfd46899353f0e75cf50d94406",
           "bytes": 1648,
@@ -1597,7 +1597,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/lightningcss-linux-x64-gnu-1.33.0/registry-metadata.json",
+          "path": "provenance/http/b1bfa66748ab04b611a749354bfdb42e734ca5b37e8c488634c8f2bf59ea9d49.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "9778561c17f398493ba26bc9600b9ab46fba051779eb468045e42cdad52da20f",
           "bytes": 1668,
@@ -1644,7 +1644,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/lightningcss-win32-x64-msvc-1.33.0/registry-metadata.json",
+          "path": "provenance/http/0e9299cf3bcc641fff7b71e6094e6b63725544f2bab5ec936f40f456d74a6749.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "951f0087de5fafeecb794b3abbf521f3e3125345ab094a71307c05ec155282ae",
           "bytes": 1656,
@@ -1679,7 +1679,7 @@
       "declaredLicense": "ISC",
       "documents": [
         {
-          "path": "texts/npm/saxes-6.0.0/upstream/LICENSE",
+          "path": "provenance/http/5f521fdad78237108f2e63aec16b0599d39db1f6dc12d5675036d05490a4b72b.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "0fac2374380621b22e6b50451057721a9c52935b02d16d106a9f04897f061d0e",
           "bytes": 3011,
@@ -1696,7 +1696,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/saxes-6.0.0/registry-metadata.json",
+          "path": "provenance/http/c705bd61038d3d428b9fc5bbbb6cee2a5f064ef15a48088da5339dd591024cf5.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "49e633171169d15e096b3a85f976a723bfcd25f97d2d63915901e0990b0e8c42",
           "bytes": 4391,
@@ -1713,7 +1713,7 @@
           "sourceIntegrity": "sha512-xAg7SOnEhrm5zI3puOOKyy1OMcMlIJZYNJY7xLBwSze0UjhPLnWfj2GF2EpT0jmzaJKIWKHLsaSSajf35bcYnA=="
         },
         {
-          "path": "provenance/packages/npm/saxes-6.0.0/source-tree.json",
+          "path": "provenance/http/b8446d780a190d5802c02dd32665c7a2b65e233f33126d48dc44489072e73fe6.bin",
           "originalPath": "source-tree.json",
           "sha256": "78c50bb6a624d915628bbc9197d7fab926f60b4609dcab4ae9f7c7cfc9d73f7f",
           "bytes": 19559,
@@ -1754,7 +1754,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/tslib-2.9.1/registry-metadata.json",
+          "path": "provenance/http/b22d9a6aced666da9a8b052c99aeb3e8855d13211b2e67da8a289c0019b6335e.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "2c4952edc58f8c1f3d13e2a163a73ca40a08b30bac32161a3e1041d794d9ca1c",
           "bytes": 2514,
@@ -1789,7 +1789,7 @@
       "declaredLicense": "BSD-3-Clause",
       "documents": [
         {
-          "path": "texts/cargo/alloc-stdlib-0.3.0/upstream/LICENSE",
+          "path": "provenance/http/1ca808470fd59113cc0add6f73971f1a332cdb9f47d2f34e9bb07dce6687254a.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "c0c56f26d9c051cac4d200c34c84e7ae9aaa853e01a982a1df08b09931e518ae",
           "bytes": 1483,
@@ -1825,7 +1825,7 @@
           "sourceIntegrity": "sha256-0b5c1865780388bfa186411ab5f247819487fc4864c6e9c3106611fa347586e1"
         },
         {
-          "path": "provenance/packages/cargo/alloc-stdlib-0.3.0/source-tree.json",
+          "path": "provenance/http/8bf1927f07d4be6c481773d695f910c30ed62eae1b73417f9c83d39e86e8d896.bin",
           "originalPath": "source-tree.json",
           "sha256": "20ddf9bcfda6e47ab83471ea909ffc7888eec8e4cb4587700fecd5a1544753e9",
           "bytes": 8184,
@@ -1852,7 +1852,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/cargo/block2-0.6.2/upstream/LICENSE.md",
+          "path": "provenance/http/0094da2c101a3d4b8663672da025a0062d30daba33ce4d74f8cb84995d1245eb.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -1888,7 +1888,7 @@
           "sourceIntegrity": "sha256-cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5"
         },
         {
-          "path": "provenance/packages/cargo/block2-0.6.2/source-tree.json",
+          "path": "provenance/http/e075886ed61777369636e63145f53bc8078df5642494facff45bcaf302002809.bin",
           "originalPath": "source-tree.json",
           "sha256": "9b27f0dd652b8c076959fa404208ab1a71242345cc5a9dfe4ad322a193b18c60",
           "bytes": 538354,
@@ -1962,7 +1962,7 @@
           "evidenceRole": "upstream-license-notice"
         },
         {
-          "path": "texts/cargo/cesu8-1.1.0/official/Apache-2.0.txt",
+          "path": "provenance/http/736a325ef9e9536d16c9fd809854aac91be9b601663c6674bb3f0bc2a6fa33ad.bin",
           "originalPath": "official/Apache-2.0.txt",
           "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
           "bytes": 11358,
@@ -2000,7 +2000,7 @@
       "declaredLicense": "BSL-1.0",
       "documents": [
         {
-          "path": "texts/cargo/clipboard-win-5.5.0/upstream/LICENSE",
+          "path": "provenance/http/1731282dc79ed0e3aab9d2e99fd87b5fb31116c6bf11c0edf946b13e132abc12.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
           "bytes": 1338,
@@ -2036,7 +2036,7 @@
           "sourceIntegrity": "sha256-9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f"
         },
         {
-          "path": "provenance/packages/cargo/clipboard-win-5.5.0/source-tree.json",
+          "path": "provenance/http/a81cbd1dc42a44eec17af3de94bb19bf76a13afe7ca3c7f81a2284c5c2f0355f.bin",
           "originalPath": "source-tree.json",
           "sha256": "93b64c27667e6298ee66ce670b6384794719a4b8416dad231498342423ea32ed",
           "bytes": 5602,
@@ -2063,7 +2063,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/cargo/defmt-parser-1.0.0/upstream/LICENSE-APACHE",
+          "path": "provenance/http/53671d1876637749250b01e2f2617dc3063fbe1fd82f4045601a1e556d3a58dd.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
           "bytes": 10850,
@@ -2077,7 +2077,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/defmt-parser-1.0.0/upstream/LICENSE-MIT",
+          "path": "provenance/http/b871180c73909da246ba62b867dcd9c82bf8f698f1190e77eb85180e1b09d215.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "2710a622a896bba67356913d4d0492cab5465f61b2ecce6d880aeb483834fb50",
           "bytes": 1053,
@@ -2113,7 +2113,7 @@
           "sourceIntegrity": "sha256-10d60334b3b2e7c9d91ef8150abfb6fa4c1c39ebbcf4a81c2e346aad939fee3e"
         },
         {
-          "path": "provenance/packages/cargo/defmt-parser-1.0.0/source-tree.json",
+          "path": "provenance/http/2d013e2cab4f59e381454e52c2654791ffdfcadb1aac90ee6521d5ee8098a3ef.bin",
           "originalPath": "source-tree.json",
           "sha256": "b1ea3a60dc1403370328b81acfb32c1d97264860610b8eed1ba57aa37c1179bd",
           "bytes": 96807,
@@ -2140,7 +2140,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/dispatch2-0.3.1/upstream/LICENSE.md",
+          "path": "provenance/http/1327997696f808ae8aab72fa5dcb93c092b93712ba0b6da2cec62e4ca30274c1.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -2176,7 +2176,7 @@
           "sourceIntegrity": "sha256-1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
         },
         {
-          "path": "provenance/packages/cargo/dispatch2-0.3.1/source-tree.json",
+          "path": "provenance/http/d6b6126c37caa860e215f2e32560fe7a0b788ff7e4880b7310aa90b5f2fe9285.bin",
           "originalPath": "source-tree.json",
           "sha256": "8bc4d010a6c942e2e8391db65b3691c8965e65e5ae6858508acffa07125e1bc1",
           "bytes": 539363,
@@ -2203,7 +2203,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/cargo/dlopen2-0.8.2/upstream/LICENSE",
+          "path": "provenance/http/1322cc60e75dad7562ff92ecca5cf0a86077c0c399588d839e294afd23c6c023.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "39fa265207450e77c62e90c5594a06c085b655d8374c7ced4bf7894b6bd95dd2",
           "bytes": 1184,
@@ -2239,7 +2239,7 @@
           "sourceIntegrity": "sha256-5e2c5bd4158e66d1e215c49b837e11d62f3267b30c92f1d171c4d3105e3dc4d4"
         },
         {
-          "path": "provenance/packages/cargo/dlopen2-0.8.2/source-tree.json",
+          "path": "provenance/http/06893d8b52e61d287e663528eb83b6da326c9ead4745e3da5b916970e88cf8ac.bin",
           "originalPath": "source-tree.json",
           "sha256": "9a5e9bda1ba2cbb88a0f176c940597020bf98142b67c40d91499609320be21cd",
           "bytes": 15698,
@@ -2266,7 +2266,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/cargo/dlopen2_derive-0.4.3/upstream/LICENSE",
+          "path": "provenance/http/1322cc60e75dad7562ff92ecca5cf0a86077c0c399588d839e294afd23c6c023.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "39fa265207450e77c62e90c5594a06c085b655d8374c7ced4bf7894b6bd95dd2",
           "bytes": 1184,
@@ -2302,7 +2302,7 @@
           "sourceIntegrity": "sha256-0fbbb781877580993a8707ec48672673ec7b81eeba04cfd2310bd28c08e47c8f"
         },
         {
-          "path": "provenance/packages/cargo/dlopen2_derive-0.4.3/source-tree.json",
+          "path": "provenance/http/06893d8b52e61d287e663528eb83b6da326c9ead4745e3da5b916970e88cf8ac.bin",
           "originalPath": "source-tree.json",
           "sha256": "9a5e9bda1ba2cbb88a0f176c940597020bf98142b67c40d91499609320be21cd",
           "bytes": 15698,
@@ -2329,7 +2329,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/cargo/jni-macros-0.22.4/upstream/LICENSE-APACHE",
+          "path": "provenance/http/0def0432e6aaae421c6643df256df7f739f161ed01e9d25e265a8560d9838af4.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
           "bytes": 10847,
@@ -2343,7 +2343,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/jni-macros-0.22.4/upstream/LICENSE-MIT",
+          "path": "provenance/http/43e45f9f2528fd3975eb05e8f722ef3bd0bac86bc175c9d17eb460725c5aa09b.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960",
           "bytes": 1104,
@@ -2379,7 +2379,7 @@
           "sourceIntegrity": "sha256-a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
         },
         {
-          "path": "provenance/packages/cargo/jni-macros-0.22.4/source-tree.json",
+          "path": "provenance/http/12c3c763bcfad244f3a08051adadbeb0f5c2f4e0761b3d81da0a6e96ed9aa833.bin",
           "originalPath": "source-tree.json",
           "sha256": "d4948f6e7ee6801e69784e0f09917ab0c9119773da810ad4c52c901a85964090",
           "bytes": 76038,
@@ -2406,7 +2406,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/cargo/jni-sys-macros-0.4.1/upstream/LICENSE-APACHE",
+          "path": "provenance/http/947529e0a35ca7ad709871c08b14a4d02cd0d08d275c522493ef6671ad569b80.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08",
           "bytes": 11358,
@@ -2420,7 +2420,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/jni-sys-macros-0.4.1/upstream/LICENSE-MIT",
+          "path": "provenance/http/c61fdd1312d500743dbeeec790ece8a51a20cf43dacac34851a7a513543b7a43.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "1d85bd754b04ceec93e98e890edd1fa3c6a22e81bcb32135806beeccefa51cd1",
           "bytes": 1071,
@@ -2456,7 +2456,7 @@
           "sourceIntegrity": "sha256-38c0b942f458fe50cdac086d2f946512305e5631e720728f2a61aabcd47a6264"
         },
         {
-          "path": "provenance/packages/cargo/jni-sys-macros-0.4.1/source-tree.json",
+          "path": "provenance/http/e10f6f39765d54224332c67d6741c4ca762d7d2e39b45e72db0e9375a7009366.bin",
           "originalPath": "source-tree.json",
           "sha256": "df1f87326323ba7b9ad00370b2c4febcc61f0ad9af7f6ef560c6144538089696",
           "bytes": 6837,
@@ -2483,7 +2483,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/cargo/jni-0.22.4/upstream/LICENSE-APACHE",
+          "path": "provenance/http/b24a45f08ca7560a35289e8a5dd0962dd054b08d55d5823051006548870d774e.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
           "bytes": 10847,
@@ -2497,7 +2497,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/jni-0.22.4/upstream/LICENSE-MIT",
+          "path": "provenance/http/b93a5d076ef048610f8f7222cbb89133ada411ee5d0dc427f03c790198d5b84c.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "fea1d5bf3dd71605ce5d7d2ff695c1837e914c77195e523a86b5391716477960",
           "bytes": 1104,
@@ -2533,7 +2533,7 @@
           "sourceIntegrity": "sha256-5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
         },
         {
-          "path": "provenance/packages/cargo/jni-0.22.4/source-tree.json",
+          "path": "provenance/http/d6b32e78279932df25f9fa12c6e04dd384a6cf5b8c5d6cafc7b00961b2b7c7c8.bin",
           "originalPath": "source-tree.json",
           "sha256": "f57cf738e7af0948368fec3f1e057cde5b76b981475903726321f7466004ad99",
           "bytes": 76038,
@@ -2560,7 +2560,7 @@
       "declaredLicense": "Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/libappindicator-sys-0.9.0/upstream/LICENSE-APACHE",
+          "path": "provenance/http/365485d573dbecec1dd26df65cb16168c32ec0fe79b7b2bf18c3d64affe2607b.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
           "bytes": 10847,
@@ -2574,7 +2574,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/libappindicator-sys-0.9.0/upstream/LICENSE-MIT",
+          "path": "provenance/http/c89261ae8d1dce7e35956aa8f4666454b121affe8679bef444b7116cedd817a0.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "eb227437252b2a7a9c1fc342c93ade1f3d7ce38cc6dd754f613db07d53ceff0b",
           "bytes": 1109,
@@ -2622,7 +2622,7 @@
           "repositoryEvidence": "The exact crate changelog links its upstream commits in tauri-apps/libappindicator-rs."
         },
         {
-          "path": "provenance/packages/cargo/libappindicator-sys-0.9.0/source-tree.json",
+          "path": "provenance/http/37bae21552442ba74a7015c0a41e3f890999b43cd1cf7dd7f47f4764fd954dff.bin",
           "originalPath": "source-tree.json",
           "sha256": "53b72ea5b80736f8e6939099e057af24ad257b22b74a4a84c798a217c91c1009",
           "bytes": 8212,
@@ -2649,7 +2649,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/cargo/ndk-context-0.1.1/upstream/LICENSE-APACHE",
+          "path": "provenance/http/2a099f96cf176ee2852033311b2f354dcbb1034a9ab5f745708f1b3ca02b01e9.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
           "bytes": 11357,
@@ -2663,7 +2663,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/ndk-context-0.1.1/upstream/LICENSE-MIT",
+          "path": "provenance/http/2ac11620afe75a1c27bb8269c124cd767ac1dd0ac0996fd83c71e75122842829.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
           "bytes": 1036,
@@ -2699,7 +2699,7 @@
           "sourceIntegrity": "sha256-27b02d87554356db9e9a873add8782d4ea6e3e58ea071a9adb9a2e8ddb884a8b"
         },
         {
-          "path": "provenance/packages/cargo/ndk-context-0.1.1/source-tree.json",
+          "path": "provenance/http/c592c891bc864bb35baa2caf5f7c705b725840fa52b8c3e4738ea41a1898bc63.bin",
           "originalPath": "source-tree.json",
           "sha256": "736e574d3502ed373cbeb4e5536eb2e2797ec956c414e023a767dd4816243df5",
           "bytes": 21641,
@@ -2726,7 +2726,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/cargo/ndk-sys-0.6.0+11769913/upstream/LICENSE-APACHE",
+          "path": "provenance/http/54c5d4bfa7ca4655aabea53437acd1a3c36ed98f7ed46e75bc7fea15a2853037.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
           "bytes": 11357,
@@ -2740,7 +2740,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/ndk-sys-0.6.0+11769913/upstream/LICENSE-MIT",
+          "path": "provenance/http/20ce7394d589cc10f94d2d661b525e5c9602ec0927df9aee924704eb28abf6e9.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
           "bytes": 1036,
@@ -2776,7 +2776,7 @@
           "sourceIntegrity": "sha256-ee6cda3051665f1fb8d9e08fc35c96d5a244fb1be711a03b71118828afc9a873"
         },
         {
-          "path": "provenance/packages/cargo/ndk-sys-0.6.0+11769913/source-tree.json",
+          "path": "provenance/http/85ad70c6d911e8cb913417f87793ebe30bf6c8addd758881e1cacc2e7acbbd20.bin",
           "originalPath": "source-tree.json",
           "sha256": "053ea207453a0e01409a6c2d9882beaba7e90b8e39780468c0b8dcdce359e082",
           "bytes": 11826,
@@ -2803,7 +2803,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/cargo/ndk-0.9.0/upstream/LICENSE-APACHE",
+          "path": "provenance/http/54c5d4bfa7ca4655aabea53437acd1a3c36ed98f7ed46e75bc7fea15a2853037.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
           "bytes": 11357,
@@ -2817,7 +2817,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/ndk-0.9.0/upstream/LICENSE-MIT",
+          "path": "provenance/http/20ce7394d589cc10f94d2d661b525e5c9602ec0927df9aee924704eb28abf6e9.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "508a77d2e7b51d98adeed32648ad124b7b30241a8e70b2e72c99f92d8e5874d1",
           "bytes": 1036,
@@ -2853,7 +2853,7 @@
           "sourceIntegrity": "sha256-c3f42e7bbe13d351b6bead8286a43aac9534b82bd3cc43e47037f012ebfd62d4"
         },
         {
-          "path": "provenance/packages/cargo/ndk-0.9.0/source-tree.json",
+          "path": "provenance/http/85ad70c6d911e8cb913417f87793ebe30bf6c8addd758881e1cacc2e7acbbd20.bin",
           "originalPath": "source-tree.json",
           "sha256": "053ea207453a0e01409a6c2d9882beaba7e90b8e39780468c0b8dcdce359e082",
           "bytes": 11826,
@@ -2880,7 +2880,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-app-kit-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -2916,7 +2916,7 @@
           "sourceIntegrity": "sha256-d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
         },
         {
-          "path": "provenance/packages/cargo/objc2-app-kit-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -2943,7 +2943,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-cloud-kit-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -2979,7 +2979,7 @@
           "sourceIntegrity": "sha256-73ad74d880bb43877038da939b7427bba67e9dd42004a18b809ba7d87cee241c"
         },
         {
-          "path": "provenance/packages/cargo/objc2-cloud-kit-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3006,7 +3006,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-core-data-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3042,7 +3042,7 @@
           "sourceIntegrity": "sha256-0b402a653efbb5e82ce4df10683b6b28027616a2715e90009947d50b8dd298fa"
         },
         {
-          "path": "provenance/packages/cargo/objc2-core-data-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3069,7 +3069,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-core-foundation-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3105,7 +3105,7 @@
           "sourceIntegrity": "sha256-2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
         },
         {
-          "path": "provenance/packages/cargo/objc2-core-foundation-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3132,7 +3132,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-core-graphics-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3168,7 +3168,7 @@
           "sourceIntegrity": "sha256-e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
         },
         {
-          "path": "provenance/packages/cargo/objc2-core-graphics-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3195,7 +3195,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-core-image-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3231,7 +3231,7 @@
           "sourceIntegrity": "sha256-e5d563b38d2b97209f8e861173de434bd0214cf020e3423a52624cd1d989f006"
         },
         {
-          "path": "provenance/packages/cargo/objc2-core-image-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3258,7 +3258,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-core-location-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3294,7 +3294,7 @@
           "sourceIntegrity": "sha256-ca347214e24bc973fc025fd0d36ebb179ff30536ed1f80252706db19ee452009"
         },
         {
-          "path": "provenance/packages/cargo/objc2-core-location-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3321,7 +3321,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-core-text-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3357,7 +3357,7 @@
           "sourceIntegrity": "sha256-0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d"
         },
         {
-          "path": "provenance/packages/cargo/objc2-core-text-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3384,7 +3384,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-encode-4.1.0/upstream/LICENSE.md",
+          "path": "provenance/http/42fe913290d694df0d8fca2bd80e046e8041bf76107ebd5f429d65ba29ca0c60.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3420,7 +3420,7 @@
           "sourceIntegrity": "sha256-ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33"
         },
         {
-          "path": "provenance/packages/cargo/objc2-encode-4.1.0/source-tree.json",
+          "path": "provenance/http/0a8fefe17cfba01b8aa704dca36b53049391a121eac72244589ed582d3c18a1f.bin",
           "originalPath": "source-tree.json",
           "sha256": "1b466589fca908ca290c6dd80eb04bae26b8ecc5a0bf291c15c7c2105553eaa2",
           "bytes": 396210,
@@ -3447,7 +3447,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-exception-helper-0.1.1/upstream/LICENSE.md",
+          "path": "provenance/http/42fe913290d694df0d8fca2bd80e046e8041bf76107ebd5f429d65ba29ca0c60.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3483,7 +3483,7 @@
           "sourceIntegrity": "sha256-c7a1c5fbb72d7735b076bb47b578523aedc40f3c439bea6dfd595c089d79d98a"
         },
         {
-          "path": "provenance/packages/cargo/objc2-exception-helper-0.1.1/source-tree.json",
+          "path": "provenance/http/0a8fefe17cfba01b8aa704dca36b53049391a121eac72244589ed582d3c18a1f.bin",
           "originalPath": "source-tree.json",
           "sha256": "1b466589fca908ca290c6dd80eb04bae26b8ecc5a0bf291c15c7c2105553eaa2",
           "bytes": 396210,
@@ -3510,7 +3510,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-io-surface-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3546,7 +3546,7 @@
           "sourceIntegrity": "sha256-180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
         },
         {
-          "path": "provenance/packages/cargo/objc2-io-surface-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3573,7 +3573,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-quartz-core-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3609,7 +3609,7 @@
           "sourceIntegrity": "sha256-96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
         },
         {
-          "path": "provenance/packages/cargo/objc2-quartz-core-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3636,7 +3636,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-ui-kit-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3672,7 +3672,7 @@
           "sourceIntegrity": "sha256-d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22"
         },
         {
-          "path": "provenance/packages/cargo/objc2-ui-kit-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3699,7 +3699,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-user-notifications-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3735,7 +3735,7 @@
           "sourceIntegrity": "sha256-9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
         },
         {
-          "path": "provenance/packages/cargo/objc2-user-notifications-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3762,7 +3762,7 @@
       "declaredLicense": "Zlib OR Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-web-kit-0.3.2/upstream/LICENSE.md",
+          "path": "provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3798,7 +3798,7 @@
           "sourceIntegrity": "sha256-b2e5aaab980c433cf470df9d7af96a7b46a9d892d521a2cbbb2f8a4c16751e7f"
         },
         {
-          "path": "provenance/packages/cargo/objc2-web-kit-0.3.2/source-tree.json",
+          "path": "provenance/http/d02ac41de9373627bcf0cc0e4b57ab312a45c42764ba6c07bf97a39baeb18b6c.bin",
           "originalPath": "source-tree.json",
           "sha256": "29d093c7bbe1adb45b0207742cb8244ef35115228ff19bf3680c4ae63e55f065",
           "bytes": 569765,
@@ -3825,7 +3825,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/cargo/objc2-0.6.5/upstream/LICENSE.md",
+          "path": "provenance/http/d93ed2957f9747cb8b5a877b519e328d4152cea8b7569810b380f3aa098571d8.bin",
           "originalPath": "upstream/LICENSE.md",
           "sha256": "7f976f7e9cb2d87df7230606feb932c3f21ac0e664045a775b600046ff850c54",
           "bytes": 1339,
@@ -3861,7 +3861,7 @@
           "sourceIntegrity": "sha256-08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8"
         },
         {
-          "path": "provenance/packages/cargo/objc2-0.6.5/source-tree.json",
+          "path": "provenance/http/8a3bb1a230c65eb5d9092d8ed5e06277f689df0d4e5ebd4d0b784bb09129f14e.bin",
           "originalPath": "source-tree.json",
           "sha256": "8b8e66525b9a25eebfcca3c8aa1679636b2548c7c1cc6a88304862c87df67d3f",
           "bytes": 539363,
@@ -4016,7 +4016,7 @@
       "declaredLicense": "MIT OR Apache-2.0",
       "documents": [
         {
-          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/LICENSE-APACHE",
+          "path": "provenance/http/2311cddf138d3430445ef2b01f762f890e15834b5fb6f7f7be4fdca123038ea1.bin",
           "originalPath": "upstream/LICENSE-APACHE",
           "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
           "bytes": 11357,
@@ -4030,7 +4030,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/LICENSE-MIT",
+          "path": "provenance/http/b93a972c270122adaa9b653b350cfa54c880e2a3977073bba6719ba7ffe416bd.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "1c7cf76689c837a68ed8d704994e52a0f2940c087958f860d17f3186afbdcc0c",
           "bytes": 1066,
@@ -4044,7 +4044,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/android-release-support/LICENSE-APACHE",
+          "path": "provenance/http/1af20e544406d4ace15bd09649bf20aacc2cab82f6f63dd059d0252d558c9196.bin",
           "originalPath": "upstream/android-release-support/LICENSE-APACHE",
           "sha256": "154397a08d0cb342110281129971868cd562542d0780b0d10722788cd11a1399",
           "bytes": 17,
@@ -4058,7 +4058,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/android-release-support/LICENSE-MIT",
+          "path": "provenance/http/66dc6cc484641f6f510424f483151fc43c24361fe9fabfb73bf0fe53ca084b4d.bin",
           "originalPath": "upstream/android-release-support/LICENSE-MIT",
           "sha256": "72af89a828df52a9dcc42512ed64663b3b8d7961dd7a5586d44478eede82bc7a",
           "bytes": 14,
@@ -4094,7 +4094,7 @@
           "sourceIntegrity": "sha256-eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
         },
         {
-          "path": "provenance/packages/cargo/rustls-platform-verifier-android-0.2.0/source-tree.json",
+          "path": "provenance/http/dd10e6d4a9eb86fbc61b60cb0b2a151776af6366ff935321fb4b4abfa4e97154.bin",
           "originalPath": "source-tree.json",
           "sha256": "7c86ffd9fbec55a43c98845a63c1bf409f949c16d3fdace9487577fff32f56d4",
           "bytes": 33600,
@@ -4325,7 +4325,7 @@
           "evidenceRole": "upstream-license-notice"
         },
         {
-          "path": "texts/cargo/selectors-0.38.0/official/MPL-2.0.txt",
+          "path": "provenance/http/82a77dcc5793251f166ae8da5ab8d1bf2899aa54a282e864a03e961d19d68ece.bin",
           "originalPath": "official/MPL-2.0.txt",
           "sha256": "3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04",
           "bytes": 16726,
@@ -4373,7 +4373,7 @@
       "declaredLicense": "Apache-2.0 OR MIT",
       "documents": [
         {
-          "path": "texts/cargo/tauri-plugin-2.7.1/upstream/LICENSE-APACHE-2.0",
+          "path": "provenance/http/bf9851df12cd288958c34f2873cd2aa61db613b77a54bc4b46181410202f536f.bin",
           "originalPath": "upstream/LICENSE-APACHE-2.0",
           "sha256": "0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594",
           "bytes": 10174,
@@ -4387,7 +4387,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/tauri-plugin-2.7.1/upstream/LICENSE-MIT",
+          "path": "provenance/http/3f7081c5083ccadd711558c2ff0000c1d9072ee5dde019063307cb4d4bfa7b1f.bin",
           "originalPath": "upstream/LICENSE-MIT",
           "sha256": "9dd42ea92cff2ede5cd477cbfcce051b2d0115c0ac7f368ee88cb545055dff1d",
           "bytes": 1090,
@@ -4401,7 +4401,7 @@
           "inheritance": "package-or-ancestor-license"
         },
         {
-          "path": "texts/cargo/tauri-plugin-2.7.1/upstream/LICENSE.spdx",
+          "path": "provenance/http/967826659ffd27608b18f347f85090f606dccc721680fde01623fe6cf5243f8f.bin",
           "originalPath": "upstream/LICENSE.spdx",
           "sha256": "5e834fe9788c524210deda859c46a550ffa5aa0cba9ea0572f0d81120e97c008",
           "bytes": 889,
@@ -4437,7 +4437,7 @@
           "sourceIntegrity": "sha256-1140cf34a3b3b836a13103dcab17f18831d5cc3534cbd435dc01a5c6daa65aa2"
         },
         {
-          "path": "provenance/packages/cargo/tauri-plugin-2.7.1/source-tree.json",
+          "path": "provenance/http/9ec3c7948e3525fff1579cb9dc994cc9cc155816e0e11561724d37b760033ff0.bin",
           "originalPath": "source-tree.json",
           "sha256": "e8175f71ae3718fc1689958cb7ac345250bbdaf9d3e0b6539954529c19830836",
           "bytes": 368270,
@@ -4464,7 +4464,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/cargo/webview2-com-macros-0.8.1/upstream/LICENSE",
+          "path": "provenance/http/6e0b3b085a2bb182f10a0738370f0d1f3f5d6b294d20167a5abbe2f1a12682c0.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
           "bytes": 1067,
@@ -4500,7 +4500,7 @@
           "sourceIntegrity": "sha256-67a921c1b6914c367b2b823cd4cde6f96beec77d30a939c8199bb377cf9b9b54"
         },
         {
-          "path": "provenance/packages/cargo/webview2-com-macros-0.8.1/source-tree.json",
+          "path": "provenance/http/575593a23f5ad8af617d6238016511b096074737901c9afbb7c7fe493730610b.bin",
           "originalPath": "source-tree.json",
           "sha256": "a976b4af6284d4c8cdd1601ab97ecc7e8e385898c22d717247e5d8124f8bd529",
           "bytes": 13422,
@@ -4527,7 +4527,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/cargo/webview2-com-sys-0.39.1/upstream/LICENSE",
+          "path": "provenance/http/f0e3df9e4c2d4d1ad6944edc25c93e2319cc34405727230101a9c3ee8e753842.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
           "bytes": 1067,
@@ -4563,7 +4563,7 @@
           "sourceIntegrity": "sha256-b3a07132775117d6065853d9d1178157b8c90e228de47129d6bce2c7edebedfb"
         },
         {
-          "path": "provenance/packages/cargo/webview2-com-sys-0.39.1/source-tree.json",
+          "path": "provenance/http/0546c027155b8aafb3842b54a9fee979032d1dd67b39968e1be4ba66f5d667d8.bin",
           "originalPath": "source-tree.json",
           "sha256": "5187445a4db65b45e8b975a29216debd9d3e9ffe74a1fedf07855b5396527718",
           "bytes": 13422,
@@ -4590,7 +4590,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/cargo/webview2-com-0.39.1/upstream/LICENSE",
+          "path": "provenance/http/f0e3df9e4c2d4d1ad6944edc25c93e2319cc34405727230101a9c3ee8e753842.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "0dcf41516e608bbcb6cdc5229feb7b86fe4a643b85e7df251133c93408fdac73",
           "bytes": 1067,
@@ -4626,7 +4626,7 @@
           "sourceIntegrity": "sha256-3f89fca7a704cee10dcb3654c1dbb8941d1783132f1917358af75bec37a7d7e6"
         },
         {
-          "path": "provenance/packages/cargo/webview2-com-0.39.1/source-tree.json",
+          "path": "provenance/http/0546c027155b8aafb3842b54a9fee979032d1dd67b39968e1be4ba66f5d667d8.bin",
           "originalPath": "source-tree.json",
           "sha256": "5187445a4db65b45e8b975a29216debd9d3e9ffe74a1fedf07855b5396527718",
           "bytes": 13422,
@@ -4677,7 +4677,7 @@
           "evidenceRole": "original-copyright-and-license-notice"
         },
         {
-          "path": "texts/cargo/winapi-i686-pc-windows-gnu-0.4.0/official/Apache-2.0.txt",
+          "path": "provenance/http/736a325ef9e9536d16c9fd809854aac91be9b601663c6674bb3f0bc2a6fa33ad.bin",
           "originalPath": "official/Apache-2.0.txt",
           "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
           "bytes": 11358,
@@ -4739,7 +4739,7 @@
           "evidenceRole": "original-copyright-and-license-notice"
         },
         {
-          "path": "texts/cargo/winapi-x86_64-pc-windows-gnu-0.4.0/official/Apache-2.0.txt",
+          "path": "provenance/http/736a325ef9e9536d16c9fd809854aac91be9b601663c6674bb3f0bc2a6fa33ad.bin",
           "originalPath": "official/Apache-2.0.txt",
           "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
           "bytes": 11358,
@@ -4777,7 +4777,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-darwin-arm64-1.2.13/upstream/LICENSE",
+          "path": "provenance/http/c9439253bc0cf687df87e4b3b211f10144f98c901ff6ee4f60f131b708c0766f.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
@@ -4795,7 +4795,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_rolldown_binding-darwin-arm64-1.2.13/registry-metadata.json",
+          "path": "provenance/http/104c52d694e9a89a0ab800b1e635ea92da86767951d1afa761fb4acfc8001572.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "1cf35d6c8ad60c4a7a4a361eb2d053c882fbaa36dc97b2b46185768550541bf0",
           "bytes": 2157,
@@ -4813,7 +4813,7 @@
           "sourceIntegrity": "sha512-CaJSRzlQ6Q+zkDMVA9OkVxBjVoPRCDEE3v0FSJ9kIQBgRjFApA3Si4ijhbNVUji7ZJt+PfO0e46qy4nPInHUPA=="
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-darwin-arm64-1.2.13/registry-attestations.json",
+          "path": "provenance/http/05ccd0a00673d1d13029f45725e8ec0021e5bd5cf4adfd27b8ac023998217e75.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "476758183966eb38ade533531424ce5d261a8db2c7ee9fa0bd2573340f5fb6c3",
           "bytes": 15105,
@@ -4821,7 +4821,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-darwin-arm64-1.2.13/source-tree.json",
+          "path": "provenance/http/b9c3b5c54d2ec3c81d4e35b48e3f087f6bde44e099057bcf46a5f406f131f17c.bin",
           "originalPath": "source-tree.json",
           "sha256": "16c739cf4dcf0b678fc1f155daea33ddbd88255537c93610022eadc7e85b1aff",
           "bytes": 5430481,
@@ -4849,7 +4849,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-linux-x64-gnu-1.2.13/upstream/LICENSE",
+          "path": "provenance/http/c9439253bc0cf687df87e4b3b211f10144f98c901ff6ee4f60f131b708c0766f.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
@@ -4867,7 +4867,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_rolldown_binding-linux-x64-gnu-1.2.13/registry-metadata.json",
+          "path": "provenance/http/ef845b7df8f5def9041a8c0ccc7fc43c17ea5073336f05a4e8ab7560821d576b.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "3f47faa5eb5093ac2a5037f8455f98aad7c2432949c84c3909a0c7f83406fb62",
           "bytes": 2176,
@@ -4885,7 +4885,7 @@
           "sourceIntegrity": "sha512-J4cm80Pc6wEwV5AZ42o62sIQgDk+Y7R2s646jIwuvO+4V46QB58N4vVuMPWCBaNgursXLpmUWJV//WQAkPvHBQ=="
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-linux-x64-gnu-1.2.13/registry-attestations.json",
+          "path": "provenance/http/8720fe64965f139ef78985ef0a3862b98144393340e144e17009c2a0afc7a173.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "df7a9d65514d724c682df8700cad13a606e2eff1212b27170614ce14c8cfaf11",
           "bytes": 14925,
@@ -4893,7 +4893,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-linux-x64-gnu-1.2.13/source-tree.json",
+          "path": "provenance/http/b9c3b5c54d2ec3c81d4e35b48e3f087f6bde44e099057bcf46a5f406f131f17c.bin",
           "originalPath": "source-tree.json",
           "sha256": "16c739cf4dcf0b678fc1f155daea33ddbd88255537c93610022eadc7e85b1aff",
           "bytes": 5430481,
@@ -4921,7 +4921,7 @@
       "declaredLicense": "MIT",
       "documents": [
         {
-          "path": "texts/npm/_rolldown_binding-win32-x64-msvc-1.2.13/upstream/LICENSE",
+          "path": "provenance/http/c9439253bc0cf687df87e4b3b211f10144f98c901ff6ee4f60f131b708c0766f.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734",
           "bytes": 1302,
@@ -4939,7 +4939,7 @@
       ],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_rolldown_binding-win32-x64-msvc-1.2.13/registry-metadata.json",
+          "path": "provenance/http/ef11d80e6eba33fefd7642b429a3bd77bccad0a5c2f06c9bbf6d903a79e096d9.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "c11fa174792fceea4790f3fc45aaa64012b532f94cd1a53efcb7787f0f33ba8f",
           "bytes": 2168,
@@ -4957,7 +4957,7 @@
           "sourceIntegrity": "sha512-UKhFaZTeTcbKrb3iU82m17jVcPEAoqDkCN5MBqgPyZSwp/cQmib21crTS0DdH7T1B7wZRWEI89YQAOJMet5yhg=="
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-win32-x64-msvc-1.2.13/registry-attestations.json",
+          "path": "provenance/http/cd9fe8161d1b2cff3dc4112510f644f4f541eaad5a12ad412876cbc2fa117cc2.bin",
           "originalPath": "registry-attestations.json",
           "sha256": "bb6f67c30debd3cbd1710480db823a2244ae0d0d27be988d98a15bc5957b0bfe",
           "bytes": 14965,
@@ -4965,7 +4965,7 @@
           "note": "Official registry response retained; signatures/transparency proofs not independently cryptographically verified by this collector."
         },
         {
-          "path": "provenance/packages/npm/_rolldown_binding-win32-x64-msvc-1.2.13/source-tree.json",
+          "path": "provenance/http/b9c3b5c54d2ec3c81d4e35b48e3f087f6bde44e099057bcf46a5f406f131f17c.bin",
           "originalPath": "source-tree.json",
           "sha256": "16c739cf4dcf0b678fc1f155daea33ddbd88255537c93610022eadc7e85b1aff",
           "bytes": 5430481,
@@ -4993,7 +4993,7 @@
       "declaredLicense": "BSL-1.0",
       "documents": [
         {
-          "path": "texts/cargo/clipboard-win-5.4.1/upstream/LICENSE",
+          "path": "provenance/http/0cae00e55fb8d2d44c5764dbd1541127e71078037be80763c5f812b7542dfda5.bin",
           "originalPath": "upstream/LICENSE",
           "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
           "bytes": 1338,
@@ -5029,7 +5029,7 @@
           "sourceIntegrity": "sha256-bde03770d3df201d4fb868f2c9c59e66a3e4e2bd06692a0fe701e7103c7e84d4"
         },
         {
-          "path": "provenance/packages/cargo/clipboard-win-5.4.1/source-tree.json",
+          "path": "provenance/http/c1bbadd38f7a46cdbedc365ac229b8329936bb328efba7e19cec7e1dcea5fcde.bin",
           "originalPath": "source-tree.json",
           "sha256": "0b6097c58415f2c78356711b3c3e3bf91c86903af10ab62563e886d9cad3a84a",
           "bytes": 5366,
@@ -5057,7 +5057,7 @@
       "documents": [],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/_mathjax_mathjax-newcm-font-4.1.3/registry-metadata.json",
+          "path": "provenance/http/4576ceef11dc38c4224fef60a77a4cf4eab679910c31e68e72d70fdd9b9ffdce.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "fdfebd3cd3ac565788b2e22843bf525ff5f6c13b9c0ec9a11664b2909cb53812",
           "bytes": 5555,
@@ -5098,7 +5098,7 @@
       "documents": [],
       "provenanceDocuments": [
         {
-          "path": "provenance/packages/npm/stackback-0.0.2/registry-metadata.json",
+          "path": "provenance/http/a555d299a1d1b8f13880a83c507e99efbd73481d21e6140942212fc7d7d64ac5.bin",
           "originalPath": "registry-metadata.json",
           "sha256": "b165861241d958f5111d25594d60d3be317f38e4f09271bc5a757dc66d409f4c",
           "bytes": 1006,

@@ -172,6 +172,13 @@ pub(crate) fn open_text_file(
     preferred: Option<&str>,
 ) -> Result<(ChunkCache, EncodingInfo, u64), ZiEditError> {
     let meta = std::fs::metadata(p).map_err(|e| ZiEditError::ctx("Open failed", e))?;
+    // 只接受普通文件（符号链接按跟随后的目标判定）：FIFO / 设备 / 套接字打开会阻塞或读不到内容，读盘前拒绝
+    if !meta.is_file() {
+        return Err(ZiEditError::ctx(
+            "Open failed",
+            std::io::Error::other("not a regular file"),
+        ));
+    }
     let mtime = meta
         .modified()
         .ok()
@@ -1043,6 +1050,31 @@ fn spawn_index_build_worker(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FIFO / 设备不是普通文件：读盘前立即拒绝。测试先以读写方式占住 FIFO（不阻塞）——
+    /// 若拒绝逻辑回归，打开只会读到 EOF 而不是把测试挂死。
+    #[cfg(unix)]
+    #[test]
+    fn open_text_file_rejects_fifo_before_reading() {
+        let dir = std::env::temp_dir().join("ZiEdit-text-tests");
+        std::fs::create_dir_all(&dir).unwrap();
+        let fifo = dir.join("open-text-fifo");
+        let _ = std::fs::remove_file(&fifo);
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let _holder = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&fifo)
+            .unwrap();
+        let err = open_text_file(&fifo, None).err().expect("FIFO 必须被拒绝");
+        assert!(err.to_string().contains("not a regular file"), "{err}");
+        drop(_holder);
+        let _ = std::fs::remove_file(&fifo);
+    }
 
     /// 分段末尾只裁被切断的多字节字符；窗口内部非法字节保留（解码为 U+FFFD），分段始终前进
     #[test]

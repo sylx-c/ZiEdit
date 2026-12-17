@@ -69,7 +69,7 @@ const IMAGE_URL = /^(?:https?:|data:image\/|asset:|zasset:|\/|\.\.?[\\/]|[a-z]:[
 
 function remoteImagesAllowed(options: ImageNodeViewOptions): boolean {
   return typeof options.allowRemoteImages === 'function'
-    ? options.allowRemoteImages() : options.allowRemoteImages !== false;
+    ? options.allowRemoteImages() : options.allowRemoteImages === true;
 }
 
 /** 自有图床图不属于「外部远程图片」：关闭外链图时照常显示（取图仍经受限通道与本地缓存）。 */

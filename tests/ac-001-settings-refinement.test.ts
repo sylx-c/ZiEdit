@@ -94,7 +94,7 @@ describe('设置结构与状态', () => {
     expect(f.current()).toMatchObject({ mdReadingWidth: 'wide', minimapAutoHideShort: true });
   });
 
-  it('已有 Markdown 文件默认用渲染预览打开（选项依次为 渲染预览 / 即时渲染 / 源码视图），并可关闭远程图片', () => {
+  it('已有 Markdown 文件默认用渲染预览打开（选项依次为 渲染预览 / 即时渲染 / 源码视图）；远程图片默认不加载，可显式开启', () => {
     const f = fixture();
     expect(f.select('mdDefaultMode').value).toBe('preview');
     expect([...f.select('mdDefaultMode').options].map(option => option.value)).toEqual(['preview', 'ir', 'source']);
@@ -102,12 +102,19 @@ describe('设置结构与状态', () => {
     expect(fixture({ mdDefaultMode: 'split' as never }).select('mdDefaultMode').value).toBe('preview');
     // 这一项只管「打开已有的 Markdown 文件」，说明文字紧跟在标签下方
     expect(rowOf(f.mask, 'set.mdDefault')?.querySelector('.settings-hint')?.textContent).toBe(t('set.mdDefaultHint'));
-    expect(f.input('mdAllowRemoteImages').checked).toBe(true);
+    // 远程图片默认拒绝：新配置里复选框未勾选；显式开启后保存值为 true
+    expect(f.input('mdAllowRemoteImages').checked).toBe(false);
     change(f.select('mdDefaultMode'), 'source');
-    change(f.input('mdAllowRemoteImages'), false);
+    change(f.input('mdAllowRemoteImages'), true);
     f.button('ed.save').click();
     // 保存即视为用户的明确选择：迁移标记随保存落盘，启动迁移此后不再改动这个偏好
-    expect(f.current()).toMatchObject({ mdDefaultMode: 'source', mdDefaultModeMigrated: true, mdAllowRemoteImages: false });
+    expect(f.current()).toMatchObject({ mdDefaultMode: 'source', mdDefaultModeMigrated: true, mdAllowRemoteImages: true });
+    // 已显式保存过的取值原样保留：显式 false 不因默认值变化被改写，显式 true 回到面板仍是勾选
+    const kept = fixture({ mdAllowRemoteImages: false });
+    expect(kept.input('mdAllowRemoteImages').checked).toBe(false);
+    kept.button('ed.save').click();
+    expect(kept.current()).toMatchObject({ mdAllowRemoteImages: false });
+    expect(fixture({ mdAllowRemoteImages: true }).input('mdAllowRemoteImages').checked).toBe(true);
   });
 
   it('常规设置里不再有已下线的开关：界面只保留一套出厂视觉，Word 纸张只在文档视图里切换', () => {
@@ -366,7 +373,8 @@ describe('设置结构与状态', () => {
   it('Escape取消暂存并恢复原焦点', async () => {
     const trigger = document.createElement('button'); document.body.append(trigger); trigger.focus();
     const f = fixture();
-    await new Promise(done => setTimeout(done, 1));
+    // 对话框的初始聚焦是 0ms 定时器落的：等它从触发钮移进对话框，再模拟用户聚焦字号框
+    await vi.waitFor(() => expect(document.activeElement).not.toBe(trigger));
     f.input('fontSize').focus();
     f.input('fontSize').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(f.mask.isConnected).toBe(false);

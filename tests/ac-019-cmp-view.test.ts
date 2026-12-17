@@ -26,6 +26,7 @@ import { createActionRegistry, type ActionRegistryCtx } from '../src/shell/actio
 import { compareDetail, compareOpen, docxRevisionReport, fileStat, xlsxDiff } from '../src/common/ipc';
 const appCss = readGlobalStyles();
 import { errorText, t } from '../src/common/i18n';
+import { yieldToBrowser } from '../src/common/yield';
 
 /** 底部双横滚条某侧哑元的当前宽度（px） */
 const dummyWidth = (side: 'a' | 'b'): number =>
@@ -41,7 +42,6 @@ function appStyleRules(): CSSStyleRule[] {
     style.remove();
   }
 }
-const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
 const meta = (path: string) => ({ path, encoding: 'UTF-8', bom: '', eol: 'LF', lines: 2, len: 8 });
 
 /** 注册表创建时会读 ctx 的一批成员；与对比布局无关的成员一律给一个「什么都行」的替身。 */
@@ -103,11 +103,11 @@ async function mount(onJump = vi.fn()): Promise<CompareView> {
     encMarksA: [], encMarksB: [], degraded: false, revisions: false,
   } as never);
   const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn(), onJump });
-  await tick();
+  await yieldToBrowser();
   const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
   Object.defineProperty(scroller, 'clientHeight', { value: 4000, configurable: true });
   view.setFontSize(13);
-  await tick();
+  await yieldToBrowser();
   return view;
 }
 
@@ -133,7 +133,7 @@ describe('对比视图行为', () => {
     const onJump = vi.fn();
     const view = await mount(onJump);
     view.setLayout('unified');
-    await tick();
+    await yieldToBrowser();
     const line = required(host.querySelector<HTMLElement>('.cmp-unified .cmp-ln.cmp-jump'));
     line.click();
     expect(onJump).toHaveBeenCalledWith('C:/a.txt', 1);
@@ -171,7 +171,7 @@ describe('对比视图行为', () => {
     state.findHits = [{ side: 'a', line: 20 }];
     state.findAt = 0;
     state.revealFindHit();
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-skip')).toBeNull();
     expect(scroller.scrollTop).toBeGreaterThan(0);
   });
@@ -183,7 +183,11 @@ describe('对比视图行为', () => {
     ] as never);
     const view = await mount();
     view.setLayout('unified');
-    await tick(80);
+    // 等统一视图回填新旧文本
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain('旧行');
+      expect(host.textContent).toContain('新行');
+    });
     const text = host.textContent ?? '';
     expect(text).toContain('旧行');
     expect(text).toContain('新行');
@@ -203,7 +207,7 @@ describe('对比视图行为', () => {
       [{ no: 1, text: '很长的新行', lineCat: 'content', spans: [] }],
     ] as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
     const proto = HTMLElement.prototype;
@@ -238,15 +242,16 @@ describe('对比视图行为', () => {
     try {
       view.setLayout('unified');
       view.setWrap(true);
-      await tick(120);
       const rowHeight = (): number => Number.parseFloat(host.querySelector<HTMLElement>('.cmp-unified')?.style.height ?? '0');
+      // 等统一视图行高完成实测纠偏
+      await vi.waitFor(() => expect(rowHeight()).toBeGreaterThan(20));
       const first = rowHeight();
       expect(first, '统一视图行应按文本内层自然高度纠偏').toBeGreaterThan(20);
       // 再走几轮回填（缓存命中）：纠偏每次都量同一段文字，行高不得再涨
       const rerender = view as unknown as { render: () => void };
       for (let i = 0; i < 5; i++) {
         rerender.render();
-        await tick(60);
+        await yieldToBrowser();
       }
       expect(rowHeight(), '重复纠偏后行高不得逐轮增长').toBe(first);
       view.destroy();
@@ -271,7 +276,7 @@ describe('对比视图行为', () => {
       [{ no: 1, text: '很长的新行', lineCat: 'content', spans: [] }],
     ] as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
     const proto = HTMLElement.prototype;
@@ -282,7 +287,7 @@ describe('对比视图行为', () => {
     });
     try {
       view.setWrap(true);
-      await tick();
+      await yieldToBrowser();
       expect(Number.parseFloat(host.querySelector<HTMLElement>('.cmp-row')?.style.height ?? '0')).toBeGreaterThan(20);
     } finally {
       if (prior) Object.defineProperty(proto, 'scrollHeight', prior);
@@ -302,7 +307,7 @@ describe('对比视图行为', () => {
       [{ no: 1, text: '很长的新行', lineCat: 'content', spans: [] }],
     ] as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
     const proto = HTMLElement.prototype;
@@ -317,17 +322,17 @@ describe('对比视图行为', () => {
     const rowHeight = (): number => Number.parseFloat(host.querySelector<HTMLElement>('.cmp-row')?.style.height ?? '0');
     try {
       view.setWrap(true);
-      await tick();
+      await yieldToBrowser();
       expect(rowHeight()).toBe(64);
       // 停靠清单打开、宿主变窄：同一行折出的高度翻倍
       needed = 128;
       window.dispatchEvent(new Event('resize'));
-      await tick();
+      await yieldToBrowser();
       expect(rowHeight()).toBe(128);
       // 停靠清单收起、宿主变宽：旧宽度量出的 128 不再保留
       needed = 40;
       window.dispatchEvent(new Event('resize'));
-      await tick();
+      await yieldToBrowser();
       expect(rowHeight()).toBe(40);
       view.destroy();
     } finally {
@@ -346,7 +351,7 @@ describe('对比视图行为', () => {
       encMarksA: [], encMarksB: [], degraded: false, revisions: false,
     } as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     view.setWrap(false);
     expect(host.classList.contains('cmp-nowrap')).toBe(true);
     expect(host.classList.contains('cmp-hs-on')).toBe(true);
@@ -367,10 +372,10 @@ describe('对比视图行为', () => {
     const kinds = [...host.querySelectorAll('.cmp-block')].map(el => el.className).join('|');
     expect(kinds).toContain('equal');
     view.expandAll();
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-skip')).toBeNull();
     view.collapseAll();
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-skip')).toBeTruthy();
   });
 
@@ -392,7 +397,7 @@ describe('对比视图行为', () => {
     expect([reg.get('tbcmp.side')?.checked?.(), reg.get('tbcmp.unified')?.checked?.()]).toEqual([true, false]);
     expect(reg.run('tbcmp.unified')).toBe(true);
     expect([reg.get('tbcmp.side')?.checked?.(), reg.get('tbcmp.unified')?.checked?.()]).toEqual([false, true]);
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-row, .cmp-unified, .cmp-block')).toBeTruthy();
     expect(onPrefs).toHaveBeenLastCalledWith({ cmpLayout: 'unified', cmpWrap: true });
     expect(reg.run('tbcmp.side')).toBe(true);
@@ -521,7 +526,7 @@ describe('大块按页渲染', () => {
     const view = new CompareView(host, 'C:/big.log', 'C:/small.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
     const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 800, configurable: true });
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-row'), '布局应完成初始化而不抛异常').toBeTruthy();
     // 关闭折行启用双横滚：哑元宽 = 最大行宽换算 + 文本格左右内边距，同样不得抛异常
     expect(() => view.setWrap(false)).not.toThrow();
@@ -549,7 +554,7 @@ describe('大块按页渲染', () => {
     const view = new CompareView(host, 'C:/big.log', 'C:/small.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
     const scroller = required(host.querySelector<HTMLElement>('.cmp-scroller'));
     Object.defineProperty(scroller, 'clientHeight', { value: 800, configurable: true });
-    await tick();
+    await yieldToBrowser();
     const rows = (): number => host.querySelectorAll('.cmp-row').length;
     /** 最近一次取详  情的行区间 [A 起, A 止, B 起, B 止] */
     const lastRange = (): unknown[] => required(vi.mocked(compareDetail).mock.calls.at(-1)).slice(2, 6);
@@ -558,7 +563,7 @@ describe('大块按页渲染', () => {
     // 滚到第 30 万行附近：仍只有一页的行，取数落在对应的行区间；B 侧只有 4 行，窗口落在它之外时按空窗口传
     scroller.scrollTop = 300_010 * ROW_H;
     (view as unknown as { render: () => void }).render();
-    await tick();
+    await yieldToBrowser();
     expect(rows()).toBe(ROW_PAGE);
     expect(lastRange()).toEqual([300001, 300200, 0, 0]);
     expect(host.querySelector('.cmp-row .cmp-ln')?.textContent).toBe('300001');
@@ -581,7 +586,7 @@ describe('修订报告停靠与开关', () => {
       total: 1, truncated: false,
     } as never);
     const view = new CompareView(host, 'C:/a.docx', 'C:/b.docx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     return view;
   }
 
@@ -589,7 +594,7 @@ describe('修订报告停靠与开关', () => {
     const view = await mountDocxRev();
     const btn = required([...host.querySelectorAll('button')].find(b => b.title === t('cmp.revisionModeTitle')));
     btn.click();
-    await tick();
+    await yieldToBrowser();
     const panel = required(host.querySelector<HTMLElement>('.cmp-list'));
     expect(panel, '修订报告面板应打开').toBeTruthy();
     // 停靠让位：--cmp-dock 写在根元素上，双表对照与主视图让出右侧宽度
@@ -600,7 +605,7 @@ describe('修订报告停靠与开关', () => {
     expect(host.querySelector('.cmp-list'), '关闭按钮应收起面板').toBeNull();
     expect(host.style.getPropertyValue('--cmp-dock')).toBe('0px');
     btn.click();
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-list'), '再次点击工具栏按钮应重新打开').toBeTruthy();
     btn.click();
     expect(host.querySelector('.cmp-list'), '重复点击应切换收起而不是叠加面板').toBeNull();
@@ -612,7 +617,7 @@ describe('修订报告停靠与开关', () => {
     vi.mocked(docxRevisionReport).mockRejectedValue(new Error('DOCX_REVISION_LIMIT:10000'));
     const btn = required([...host.querySelectorAll('button')].find(b => b.title === t('cmp.revisionModeTitle')));
     btn.click();
-    await tick();
+    await yieldToBrowser();
     const panel = required(host.querySelector<HTMLElement>('.cmp-list'));
     expect(panel.querySelector('.cmp-list-head'), '头部保留').toBeTruthy();
     expect(panel.textContent).toContain(errorText(new Error('DOCX_REVISION_LIMIT:10000')));
@@ -642,26 +647,26 @@ describe('修订报告停靠与开关', () => {
       groups: [['Sheet1', 1]],
     } as never);
     const view = new CompareView(host, 'C:/a.docx', 'C:/b.xlsx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     const listBtn = required([...host.querySelectorAll('button')].find(b => b.textContent === t('cmp.diffList')));
     const revBtn = required([...host.querySelectorAll('button')].find(b => b.title === t('cmp.revisionModeTitle')));
     const panels = (): number => host.querySelectorAll('.cmp-list').length;
     listBtn.click(); // 打开差异清单
-    await tick();
+    await yieldToBrowser();
     expect(panels()).toBe(1);
     expect(host.querySelector('.cmp-list-row.cmp-jump'), '清单条目在场').toBeTruthy();
     revBtn.click(); // 清单在场：一次点击切到修订报告
-    await tick();
+    await yieldToBrowser();
     expect(panels()).toBe(1);
     expect(host.querySelector('.cmp-list-row.cmp-jump')).toBeNull();
     expect(host.querySelector('.cmp-list-row.rev-ins'), '报告条目在场').toBeTruthy();
     revBtn.click(); // 重复点击同类（报告已开）才收起
     expect(panels()).toBe(0);
     revBtn.click(); // 再点重新打开
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-list-row.rev-ins')).toBeTruthy();
     listBtn.click(); // 报告在场：一次点击切到差异清单
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-list-row.cmp-jump')).toBeTruthy();
     listBtn.click(); // 重复点击同类收起
     expect(panels()).toBe(0);
@@ -683,7 +688,7 @@ describe('并排非折行双栏独立横滚', () => {
       encMarksA: [], encMarksB: [], degraded: false, revisions: false,
     } as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     view.setWrap(false);
     expect(host.classList.contains('cmp-hs-on'), '并排非折行应启用底部双横滚条').toBe(true);
     return view;
@@ -929,7 +934,7 @@ describe('并排非折行双栏独立横滚', () => {
       [{ no: 1, text: '短行', lineCat: null, spans: [{ eq: false, cat: 'content', textA: '这是一段很长的旧行'.repeat(10), textB: '短行' }] }],
     ] as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     const scroller = host.querySelector<HTMLElement>('.cmp-scroller');
     expect(scroller).toBeTruthy();
     if (scroller) {
@@ -944,14 +949,14 @@ describe('并排非折行双栏独立横滚', () => {
     });
     try {
       view.setWrap(true);
-      await tick();
+      await yieldToBrowser();
       // 即使存在 aw/bw，仍经实测把行高纠偏到 110px，绝不锁死单行导致溢出重叠
       expect(Number.parseFloat(host.querySelector<HTMLElement>('.cmp-row')?.style.height ?? '0')).toBe(110);
       // 整行全为纯内容差异时不额外叠加 .cmp-cat.cat-content 深词块
       expect(host.querySelectorAll('.cmp-tx.cmp-a .cmp-cat.cat-content')).toHaveLength(0);
       // 关闭自动折行后必须清空实测折行高，立即回归单行高度（不留残余大空白）
       view.setWrap(false);
-      await tick();
+      await yieldToBrowser();
       expect(Number.parseFloat(host.querySelector<HTMLElement>('.cmp-row')?.style.height ?? '0')).toBe(22);
       view.destroy();
     } finally {
@@ -979,12 +984,12 @@ describe('并排非折行双栏独立横滚', () => {
       ],
     ] as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     const scroller = host.querySelector<HTMLElement>('.cmp-scroller');
     expect(scroller).toBeTruthy();
     if (scroller) Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
     view.setWrap(false);
-    await tick();
+    await yieldToBrowser();
     const rows = host.querySelectorAll<HTMLElement>('.cmp-row');
     expect(rows[0]?.querySelector('.cmp-tx.cmp-a .cmp-cat.cat-content')?.textContent).toBe('old');
     expect(rows[0]?.querySelector('.cmp-tx.cmp-b .cmp-cat.cat-content')?.textContent).toBe('new');
@@ -1024,11 +1029,11 @@ describe('并排非折行双栏独立横滚', () => {
       }],
     ] as never);
     const view = new CompareView(host, 'C:/a.txt', 'C:/b.txt', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     const scroller = host.querySelector<HTMLElement>('.cmp-scroller');
     if (scroller) Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true });
     view.setWrap(false);
-    await tick();
+    await yieldToBrowser();
     const row = host.querySelector<HTMLElement>('.cmp-row');
     expect(row?.querySelectorAll('.cmp-cat.cat-content')).toHaveLength(0);
     expect(row?.querySelector('.cmp-tx.cmp-a')?.textContent).toBe('这是一段完全不同的旧段落的说明文字');

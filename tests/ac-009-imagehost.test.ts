@@ -17,6 +17,7 @@ import {
   endpointProblem, findPreset, publicBaseUrlProblem, regionAfterPresetSwitch,
   S3_PRESET_ORDER, S3_PROVIDER_PRESETS,
 } from '../src/markdown-view/s3-presets';
+import { yieldToBrowser } from '../src/common/yield';
 
 const {
   imageHostConfigOf,
@@ -52,7 +53,6 @@ const CFG = (over: Record<string, unknown> = {}): ReturnType<typeof imageHostCon
     ...over,
   }).cfg;
 
-const sleep = (ms: number): Promise<void> => new Promise(r => setTimeout(r, ms));
 
 describe('Markdown 图片拖放', () => {
   it('替代文字和图片路径相同，只识别括号中的路径', async () => {
@@ -104,9 +104,9 @@ describe('009/007 AC-29 图片请求归属与重试', () => {
     root.append(img);
     const get = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ mime: 'image/png', dataBase64: 'AA==' });
     resolveRemoteImages(root, 'https://cdn.example.local', get);
-    await sleep(0);
+    await yieldToBrowser();
     resolveRemoteImages(root, 'https://cdn.example.local', get);
-    await sleep(0);
+    await yieldToBrowser();
     expect(get).toHaveBeenCalledTimes(2);
     expect(img.src).toBe('data:image/png;base64,AA==');
   });
@@ -123,7 +123,7 @@ describe('009/007 AC-29 图片请求归属与重试', () => {
     if (kind === 'reference') img.src = 'data:image/png;base64,BB==';
     else current = false;
     finish({ mime: 'image/png', dataBase64: 'AA==' });
-    await sleep(0);
+    await yieldToBrowser();
     expect(img.src).toBe(kind === 'reference' ? 'data:image/png;base64,BB==' : url);
   });
 });
@@ -265,12 +265,18 @@ describe('009 规则 7/8 上传器（put 替身，零网络）', () => {
 
   it('AC-3 同内容并发合并：同哈希两次并发 → 单次 put；后到 deduped', async () => {
     const puts: number[] = [];
+    const gate = Promise.withResolvers<void>();
     const u = createUploader({
-      put: async () => { puts.push(1); await sleep(15); return { status: 200, etag: 'E1' }; },
+      put: async () => { puts.push(1); await gate.promise; return { status: 200, etag: 'E1' }; },
       hashHex: hashByLen,
     });
     const bytes = new Uint8Array(10);
-    const [a, b] = await Promise.all([u.upload(bytes, 'image/png', 'a.png', CFG()), u.upload(bytes, 'image/png', 'b.png', CFG())]);
+    const jobs = [u.upload(bytes, 'image/png', 'a.png', CFG()), u.upload(bytes, 'image/png', 'b.png', CFG())];
+    // 等两个上传合并到同一个在途 put
+    await vi.waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts.length).toBe(1);
+    gate.resolve();
+    const [a, b] = await Promise.all(jobs);
     expect(puts.length).toBe(1);
     // 日期 = 本地今日（未注入 now）；键尾 = 长度哈希 12 位
     expect(a.url.startsWith('https://cdn.example.local/')).toBe(true);
@@ -300,11 +306,14 @@ describe('009 规则 7/8 上传器（put 替身，零网络）', () => {
   it('规则 7 队列 ≤2 并发（4 个不同内容）', async () => {
     let active = 0;
     let peak = 0;
+    let started = 0;
+    const gates = Array.from({ length: 4 }, () => Promise.withResolvers<void>());
     const u = createUploader({
       put: async () => {
+        const gate = required(gates[started++]);
         active++;
         peak = Math.max(peak, active);
-        await sleep(12);
+        await gate.promise;
         active--;
         return { status: 200, etag: null };
       },
@@ -313,6 +322,16 @@ describe('009 规则 7/8 上传器（put 替身，零网络）', () => {
     });
     const cfg = CFG();
     const jobs = [4, 5, 6, 7].map(n => u.upload(new Uint8Array(n), 'image/png', undefined, cfg));
+    // 等首批两个 put 同时在途
+    await vi.waitFor(() => expect(started).toBe(2));
+    expect(active).toBe(2);
+    gates[0].resolve();
+    gates[1].resolve();
+    // 首批释放后等后两个 put 进入队列
+    await vi.waitFor(() => expect(started).toBe(4));
+    expect(peak).toBe(2);
+    gates[2].resolve();
+    gates[3].resolve();
     await Promise.all(jobs);
     expect(peak).toBe(UPLOAD_CONCURRENCY);
     expect(UPLOAD_CONCURRENCY).toBe(2);
@@ -410,11 +429,15 @@ describe('009 规则 10 渲染面远程图回填', () => {
     const inline = mkImg('data:image/png;base64,xx');
     root.append(good, other, inline);
     const gets: string[] = [];
+    const response = Promise.withResolvers<{ mime: string; dataBase64: string; cached: boolean }>();
     resolveRemoteImages(root, 'https://cdn.example.local', async url => {
       gets.push(url);
-      return { mime: 'image/png', dataBase64: 'AA==', cached: false };
+      return response.promise;
     });
-    await sleep(5);
+    // 等仅归属图床的请求发出，再释放回填
+    await vi.waitFor(() => expect(gets).toEqual(['https://cdn.example.local/a.png']));
+    response.resolve({ mime: 'image/png', dataBase64: 'AA==', cached: false });
+    await vi.waitFor(() => expect(good.src.startsWith('data:image/png;base64,')).toBe(true));
     expect(gets).toEqual(['https://cdn.example.local/a.png']);
     expect(good.src.startsWith('data:image/png;base64,')).toBe(true);
     expect(good.dataset.mdSrc).toBe('https://cdn.example.local/a.png');
@@ -427,19 +450,23 @@ describe('009 规则 10 渲染面远程图回填', () => {
     const img = mkImg('https://cdn.example.local:8443/a.png');
     root.append(img);
     let calls = 0;
+    const response = Promise.withResolvers<{ mime: string; dataBase64: string }>();
     const getImage = async (): Promise<{ mime: string; dataBase64: string }> => {
       calls++;
-      return { mime: 'image/png', dataBase64: 'AA==' };
+      return response.promise;
     };
     resolveRemoteImages(root, 'https://cdn.example.local:8443', getImage);
     resolveRemoteImages(root, 'https://cdn.example.local:8443', getImage); // 同步二连（首帧双渲染）
-    await sleep(5);
+    // 等同步双渲染去重为一次请求，再释放回填
+    await vi.waitFor(() => expect(calls).toBe(1));
+    response.resolve({ mime: 'image/png', dataBase64: 'AA==' });
+    await vi.waitFor(() => expect(img.src).toBe('data:image/png;base64,AA=='));
     expect(calls).toBe(1);
     // 非图床基址（端口不同）不取
     const root2 = document.createElement('div');
     root2.append(mkImg('https://cdn.example.local:8443/a.png'));
     resolveRemoteImages(root2, 'https://cdn.example.local', getImage);
-    await sleep(5);
+    await yieldToBrowser();
     expect(calls).toBe(1);
   });
 
@@ -459,7 +486,7 @@ describe('009 规则 10 渲染面远程图回填', () => {
     const img = mkImg(url);
     root.append(img);
     resolveRemoteImages(root, 'https://cdn.example.local', getImage);
-    await sleep(5);
+    await yieldToBrowser();
     expect(img.getAttribute('src')).toBe(url); // 失败不打断渲染、原 src 保留（CSP 占位）
     expect(calls).toBe(3);
   });
@@ -467,15 +494,17 @@ describe('009 规则 10 渲染面远程图回填', () => {
   it('in-flight 去重：同 URL 并发只发一次', async () => {
     const url = 'https://cdn.example.local/dedupe-1.png';
     let calls = 0;
+    const response = Promise.withResolvers<{ mime: string; dataBase64: string }>();
     const getImage = async (): Promise<{ mime: string; dataBase64: string }> => {
       calls++;
-      await sleep(8);
-      return { mime: 'image/png', dataBase64: 'AA==' };
+      return response.promise;
     };
-    const [a, b] = await Promise.all([
-      fetchRemoteDataUrl(url, 'https://cdn.example.local', getImage),
-      fetchRemoteDataUrl(url, 'https://cdn.example.local', getImage),
-    ]);
+    const pendingA = fetchRemoteDataUrl(url, 'https://cdn.example.local', getImage);
+    const pendingB = fetchRemoteDataUrl(url, 'https://cdn.example.local', getImage);
+    // 两个调用都已发起，仍只能有一个在途请求
+    expect(calls).toBe(1);
+    response.resolve({ mime: 'image/png', dataBase64: 'AA==' });
+    const [a, b] = await Promise.all([pendingA, pendingB]);
     expect(calls).toBe(1);
     expect(a).toBe(b);
     expect(a).toBe('data:image/png;base64,AA==');
@@ -522,7 +551,7 @@ describe('009 源契约锁', () => {
     expect(app).toContain('dropImagesIntoMd(paths)');
     // 统一 PM 面：图片节点的上传由 NodeView 经内核 images.uploadImage 走同一上传核心（字节 / MIME / 名称 → 公开 URL）
     expect(router).toMatch(withOptionalCtx('uploadImage: async source => ctx.docs.uploadForUrl(source.bytes, source.mime, source.name)'));
-    expect(router).toMatch(withOptionalCtx('allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages !== false'));
+    expect(router).toMatch(withOptionalCtx('allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages === true'));
     expect(shellSource('shell-menus')).toMatch(withOptionalCtx('ctx.docs.localImageRefAt(v.view)'));
     // 分屏已退役（US1 T021）：不再有「分屏渲染图」右键上传入口；统一 PM 面的图片上传入口
     // 由图片 NodeView 承载（US3 T036），严格只读的渲染预览下一切写路径被拒（contracts/markdown-editor.md §2）

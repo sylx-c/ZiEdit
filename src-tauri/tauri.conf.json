@@ -34,7 +34,7 @@
     "category": "DeveloperTool",
     "shortDescription": "跨平台文件查看与编辑工具 / Cross-platform file viewer and editor",
     "longDescription": "ZiEdit：跨平台文件查看与编辑工具，覆盖文本、代码、Markdown、CSV、图片、PDF 与 Office 阅读。Markdown 有源码、渲染预览与即时渲染三种模式。默认离线；只有自行配置的图床和 Markdown 远程图片会联网。 / Cross-platform viewer and editor for text, code, Markdown, CSV, images, PDF and Office reading. Markdown has source, rendered preview and instant rendering. Offline by default; only a configured image host and Markdown remote images use the network.",
-    "licenseFile": "../LICENSE",
+    "licenseFile": "windows/installer-license.txt",
     "resources": {
       "../LICENSE": "LICENSE",
       "../THIRD-PARTY-NOTICES.md": "THIRD-PARTY-NOTICES.md",
@@ -50,6 +50,10 @@
       "icons/icon.ico"
     ],
     "windows": {
+      "webviewInstallMode": {
+        "type": "offlineInstaller",
+        "silent": true
+      },
       "nsis": {
         "compression": "zlib",
         "template": "windows/installer.nsi",

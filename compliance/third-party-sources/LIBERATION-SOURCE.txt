@@ -23,7 +23,8 @@ Upstream source repository: https://github.com/liberationfonts/liberation-fonts/
 Embedded name table (all four files): Version 2.1.5; "Licensed under the SIL Open Font License, Version 1.1";
 http://scripts.sil.org/OFL; "Digitized data copyright (c) 2010 Google Corporation. Copyright (c) 2012 Red Hat, Inc."
 
-Shipped TTF SHA-256 (identical in liberation-2.1.5/ and in public/pdfjs-assets/standard_fonts/ after sync):
+Shipped TTF SHA-256 (archive member of liberation-fonts-ttf-2.1.5.tar.gz ↔ public/pdfjs-assets/standard_fonts/ copy;
+the four TTF files are no longer unpacked into liberation-2.1.5/, which keeps only the OFL LICENSE):
 LiberationSans-Regular.ttf 76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8
 LiberationSans-Bold.ttf 788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173
 LiberationSans-Italic.ttf e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0

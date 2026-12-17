@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import { createRemoteImagePrompter, hasExternalRemoteImage, type RemoteImageDoc, type RemoteImagePromptDeps } from './remote-image-prompt';
+
+/** 顺序访问各图片 src 的最小文档替身；非 image 节点混在中间确认不会被误判 */
+function doc(...srcs: string[]): RemoteImageDoc {
+  return {
+    descendants(f) {
+      for (const src of srcs) {
+        if (!f({ type: { name: src.startsWith('#') ? 'text' : 'image' }, attrs: { src } })) return;
+      }
+    },
+  };
+}
+
+function harness(confirm: RemoteImagePromptDeps['confirm']) {
+  const state = { allowed: false, enabled: 0 };
+  const deps: RemoteImagePromptDeps = {
+    isAllowed: () => state.allowed,
+    isOwned: src => src.startsWith('https://own.test/'),
+    confirm,
+    enable: () => { state.enabled++; state.allowed = true; },
+  };
+  return { deps, state };
+}
+
+/** 可外部了结的承诺（lib ES2020 没有 Promise.withResolvers） */
+function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(r => { resolve = r; });
+  return { promise, resolve };
+}
+
+describe('hasExternalRemoteImage', () => {
+  it('只有自有图床之外的远程图片才算；本地、data、自有图床都不算', () => {
+    const owned = (src: string) => src.startsWith('https://own.test/');
+    expect(hasExternalRemoteImage(doc('../a.png', 'data:image/png;base64,AA==', 'https://own.test/x.png'), owned)).toBe(false);
+    expect(hasExternalRemoteImage(doc('../a.png', '//cdn.example/p.png'), owned)).toBe(true);
+    expect(hasExternalRemoteImage(doc('#text', 'https://cdn.example/p.png'), owned)).toBe(true);
+  });
+});
+
+describe('createRemoteImagePrompter', () => {
+  it('无外部远程图或已允许时不提示；已允许时打开过的文档不算「提示过」，关闭后首次拒绝仍会提示一次', async () => {
+    const confirm = vi.fn(async () => false);
+    const prompter = createRemoteImagePrompter();
+    await prompter.offer('/docs/a.md', doc('../a.png'), harness(confirm).deps);
+    await prompter.offer('/docs/b.md', doc('https://own.test/x.png'), harness(confirm).deps);
+    const { deps, state } = harness(confirm);
+    state.allowed = true;
+    await prompter.offer('/docs/c.md', doc('https://cdn.example/p.png'), deps);
+    expect(confirm).not.toHaveBeenCalled();
+    state.allowed = false;
+    await prompter.offer('/docs/c.md', doc('https://cdn.example/p.png'), deps);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('同一路径重复 offer 只提示一次', async () => {
+    const confirm = vi.fn(async () => false);
+    const { deps } = harness(confirm);
+    const prompter = createRemoteImagePrompter();
+    await prompter.offer('/docs/a.md', doc('https://cdn.example/p.png'), deps);
+    await prompter.offer('/docs/a.md', doc('https://cdn.example/p.png'), deps);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('两个路径串行提示：前一个未答复前后一个不弹', async () => {
+    const first = deferred<boolean>();
+    const confirm = vi.fn((message: string) => (message.includes('a.md') ? first.promise : Promise.resolve(false)));
+    const { deps } = harness(confirm);
+    const prompter = createRemoteImagePrompter();
+    const a = prompter.offer('/docs/a.md', doc('https://cdn.example/a.png'), deps);
+    const b = prompter.offer('/docs/b.md', doc('https://cdn.example/b.png'), deps);
+    await Promise.resolve(); await Promise.resolve();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    first.resolve(false);
+    await Promise.all([a, b]);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm.mock.calls.map(call => call[0])).toEqual([expect.stringContaining('a.md'), expect.stringContaining('b.md')]);
+  });
+
+  it('取消不开启设置', async () => {
+    const confirm = vi.fn(async () => false);
+    const { deps, state } = harness(confirm);
+    await createRemoteImagePrompter().offer('/docs/a.md', doc('https://cdn.example/p.png'), deps);
+    expect(state.enabled).toBe(0);
+  });
+
+  it('确认只开启一次：提示点明文档名，确认后 enable 恰好一次', async () => {
+    const confirm = vi.fn(async (_message: string, _title: string) => true);
+    const { deps, state } = harness(confirm);
+    await createRemoteImagePrompter().offer('E:\\docs\\notes\\a.md', doc('https://cdn.example/p.png'), deps);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm.mock.calls[0][0]).toContain('a.md');
+    expect(confirm.mock.calls[0][1]).not.toBe('');
+    expect(state.enabled).toBe(1);
+  });
+
+  it('排队期间前一篇的确认已开启全局设置：后一篇不再弹窗', async () => {
+    const first = deferred<boolean>();
+    const confirm = vi.fn((message: string) => (message.includes('a.md') ? first.promise : Promise.resolve(false)));
+    const { deps } = harness(confirm);
+    const prompter = createRemoteImagePrompter();
+    const a = prompter.offer('/docs/a.md', doc('https://cdn.example/a.png'), deps);
+    const b = prompter.offer('/docs/b.md', doc('https://cdn.example/b.png'), deps);
+    first.resolve(true);
+    await Promise.all([a, b]);
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+});

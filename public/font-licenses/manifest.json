@@ -292,22 +292,22 @@
       "source": "https://github.com/liberationfonts/liberation-fonts/releases/tag/2.1.5",
       "files": [
         {
-          "path": "compliance/third-party-sources/liberation-2.1.5/LiberationSans-Bold.ttf",
+          "path": "public/pdfjs-assets/standard_fonts/LiberationSans-Bold.ttf",
           "bytes": 414456,
           "sha256": "788abee4c806d660e8aee46689dd8540cd4bb98da03dcc9d171ce3efd99a9173"
         },
         {
-          "path": "compliance/third-party-sources/liberation-2.1.5/LiberationSans-BoldItalic.ttf",
+          "path": "public/pdfjs-assets/standard_fonts/LiberationSans-BoldItalic.ttf",
           "bytes": 408996,
           "sha256": "698da70fc191cc5f33ad4d6d3fe830fe4624b898ea2e3169955928b7c491f1ee"
         },
         {
-          "path": "compliance/third-party-sources/liberation-2.1.5/LiberationSans-Italic.ttf",
+          "path": "public/pdfjs-assets/standard_fonts/LiberationSans-Italic.ttf",
           "bytes": 415816,
           "sha256": "e5bae5c4cde31f22142753855f4f8fb86da6ff39955ed3c0a11248b0d16948b0"
         },
         {
-          "path": "compliance/third-party-sources/liberation-2.1.5/LiberationSans-Regular.ttf",
+          "path": "public/pdfjs-assets/standard_fonts/LiberationSans-Regular.ttf",
           "bytes": 410712,
           "sha256": "76d04c18ea243f426b7de1f3ad208e927008f961dc5945e5aad352d0dfde8ee8"
         }
@@ -320,8 +320,8 @@
         },
         {
           "path": "compliance/third-party-sources/LIBERATION-SOURCE.txt",
-          "bytes": 2490,
-          "sha256": "45d09fd6362a7f46a5d2ed75473b9e5115570bff5eff7c72da04ce84e4cd16dd"
+          "bytes": 2602,
+          "sha256": "6534d730995d06307ed838f9342bed1698527930aaa803f7828ab721de58507f"
         },
         {
           "path": "compliance/third-party-sources/liberation-fonts-ttf-2.1.5.tar.gz",

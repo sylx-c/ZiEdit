@@ -16,6 +16,8 @@ import { icon } from './icons';
  *  fullPath 是真实磁盘路径；伪标签与空状态为 null。 */
 export interface TitlebarState { displayName: string | null; dirty: boolean; fullPath: string | null }
 
+export const RESIZE_SYNC_INTERVAL_MS = 120;
+
 const UNSAVED_MARK = '● ';
 
 /** 系统窗口标题：有文档为「应用名 — [● ]文档名」，无文档还原为应用名；应用名原样沿用，不写死。 */
@@ -98,11 +100,10 @@ export function initTitlebar(getState: () => TitlebarState): void {
   };
   // 尺寸事件在拖动调整大小时每秒连发数十个：逐个查询原生状态既浪费又无意义（拖动中最大化状态不变）。
   // 节流：距上次查询超过间隔才立刻查，否则只在这一段连发之后补查一次——首尾状态都准，查询次数有上限。
-  const RESIZE_SYNC_INTERVAL = 120;
   let lastResizeSync = -Infinity;
   let resizeTimer: ReturnType<typeof setTimeout> | undefined;
   const syncMaximizedThrottled = (): void => {
-    const wait = RESIZE_SYNC_INTERVAL - (Date.now() - lastResizeSync);
+    const wait = RESIZE_SYNC_INTERVAL_MS - (Date.now() - lastResizeSync);
     if (wait <= 0) { lastResizeSync = Date.now(); syncMaximized(); return; }
     if (resizeTimer !== undefined) return;
     resizeTimer = setTimeout(() => { resizeTimer = undefined; lastResizeSync = Date.now(); syncMaximized(); }, wait);

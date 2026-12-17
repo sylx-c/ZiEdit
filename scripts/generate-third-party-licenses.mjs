@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { verifyCorrespondingSources } from './verify-corresponding-sources.mjs';
 import { inBuildPlatformScope, BUILD_PLATFORM_SCOPE_NOTE } from './build-platform-scope.mjs';
+import { readLiberationSans } from './liberation-fonts.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const output = path.join(root, 'public', 'third-party-licenses');
@@ -364,8 +365,12 @@ const liberationFonts = [...liberationNote.matchAll(/^(LiberationSans-\w+\.ttf) 
 if (liberationFonts.length !== 4) throw new Error('Liberation Sans provenance note is incomplete');
 const shippedFontDir = path.join(root, 'public/pdfjs-assets/standard_fonts');
 if (!/SIL OPEN FONT LICENSE Version 1\.1/.test(fs.readFileSync(path.join(root, liberationDir, 'LICENSE'), 'utf8'))) throw new Error('Liberation Sans license text is not the SIL Open Font License');
+// 源哈希取自保留压缩包的成员（证据目录不再解包落盘 TTF），再分别与 LIBERATION-SOURCE.txt 的四行记录和 public 副本比较
+const liberationArchive = readLiberationSans(root);
 for (const [name, digest] of liberationFonts) {
-  if (sha(fs.readFileSync(path.join(root, liberationDir, name))) !== digest) throw new Error(`Liberation Sans file differs from the provenance note: ${name}`);
+  const member = liberationArchive.get(name);
+  if (!member) throw new Error(`Liberation Sans file named in the provenance note is not a shipped family member: ${name}`);
+  if (sha(member) !== digest) throw new Error(`Liberation Sans archive member differs from the provenance note: ${name}`);
   if (sha(fs.readFileSync(path.join(shippedFontDir, name))) !== digest) throw new Error(`Shipped pdf.js standard font is not the OFL Liberation Sans build: ${name}`);
 }
 if (!/SIL OPEN FONT LICENSE Version 1\.1/.test(fs.readFileSync(path.join(shippedFontDir, 'LICENSE_LIBERATION'), 'utf8'))) throw new Error('Shipped Liberation license text is not the SIL Open Font License');

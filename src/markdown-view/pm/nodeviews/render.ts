@@ -93,12 +93,14 @@ function documentRenderContext(view: EditorView, service: RenderServiceModule): 
 }
 
 /** 读者停手多久之后图表才开排（px 无关，ms）：两笔滚轮之间输入队列是空的，「没有待处理输入」挡不住图表趁隙开排。 */
-const QUIET_AFTER_SCROLL_MS = 200;
-const QUIET_POLL_MS = 60;
+export const QUIET_AFTER_SCROLL_MS = 200;
+export const QUIET_POLL_MS = 60;
+/** 输入法组字期间推迟图表排版的轮询间隔（ms）。 */
+export const COMPOSITION_RENDER_DELAY_MS = 120;
 /**
  * 编辑源码时的实时预览防抖（ms）：每敲一键源码就同步进文档，预览不必每一版都排——公式排版快、图表慢，各取一档。
  */
-const LIVE_RENDER_DELAY_MS: Readonly<Record<'math' | 'mermaid', number>> = { math: 150, mermaid: 250 };
+export const LIVE_RENDER_DELAY_MS: Readonly<Record<'math' | 'mermaid', number>> = { math: 150, mermaid: 250 };
 
 /**
  * 视口惰性渲染：渲染请求只在节点接近视口时才发出。render-service 的公式队列按「队列里只有可见公式」设计；
@@ -382,7 +384,7 @@ export class RenderNodeView implements NodeView {
     // 图表在主线程排版、一张要上百毫秒：输入法组合期间不开始（正文里组字看 view.composing，源码编辑器里组字看节点自己记的），等组合结束（内核空闲）再排
     if (diagram && (this.view.composing || this.sourceComposing)) {
       clearTimeout(this.composingTimer);
-      this.composingTimer = setTimeout(() => this.render(), 120);
+      this.composingTimer = setTimeout(() => this.render(), COMPOSITION_RENDER_DELAY_MS);
       return;
     }
     if (diagram && !this.editing && this.scrolledRecently() && !service.cachedRender(block, context, this.dark())) {

@@ -360,7 +360,8 @@ describe('CSV cell editor blurred during IME composition', () => {
     input.dispatchEvent(new Event('compositionstart'));
     input.blur();
     input.value = '你好';
-    await new Promise(resolve => setTimeout(resolve, 10));
+    // 等失焦兜底提交移除编辑框。
+    await vi.waitFor(() => expect(editorOf(2, 1)).toBeNull());
     // 不留一个提交不了、又挡住表格的僵尸编辑框
     expect(view.patches).toEqual([{ recordNo: 2, cells: ['row2', '你好'] }]);
     expect(editorOf(2, 1)).toBeNull();

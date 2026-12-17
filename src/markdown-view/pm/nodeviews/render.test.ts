@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Schema } from 'prosemirror-model';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { RenderNodeView, renderNodeViewPlugin, startLazyRenders } from './render';
+import {
+  COMPOSITION_RENDER_DELAY_MS, LIVE_RENDER_DELAY_MS, QUIET_AFTER_SCROLL_MS, QUIET_POLL_MS,
+  RenderNodeView, renderNodeViewPlugin, startLazyRenders,
+} from './render';
 import type { RenderBlock } from '../../render-model';
 import type { RenderContext, RenderResult } from '../../render-service';
 import { markUserScroll } from '../../../common/user-scroll';
@@ -19,7 +22,12 @@ const schema = new Schema({ nodes: {
 } });
 const render = vi.fn(async (block: { kind: string; source: string }) => ({ html: `<svg data-source="${block.source}"></svg>` }));
 const views: EditorView[] = [];
-afterEach(() => { views.splice(0).forEach(view => { view.destroy(); }); document.body.replaceChildren(); render.mockClear(); });
+afterEach(() => {
+  views.splice(0).forEach(view => { view.destroy(); });
+  document.body.replaceChildren();
+  render.mockClear();
+  vi.useRealTimers();
+});
 function mount(node: ReturnType<typeof schema.node>, renderFn = render, container: HTMLElement = document.body) {
   const host = document.createElement('div'); container.append(host);
   const doc = schema.node('doc', null, [node]);
@@ -66,6 +74,7 @@ describe('render NodeViews', () => {
   it('图表源码编辑器里用输入法组字：组字期间不开排（事件被节点拦下，view.composing 不会置位），文档照旧同步更新，组合结束后补排一次', async () => {
     const { view } = mount(schema.node('mermaid_block', { source: 'graph TD; A-->B' }));
     await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
+    vi.useFakeTimers();
     required(view.dom.querySelector<HTMLElement>('.md-render-preview')).click();
     const textarea = required(view.dom.querySelector<HTMLTextAreaElement>('.md-render-source'));
     expect(view.composing).toBe(false);
@@ -75,41 +84,47 @@ describe('render NodeViews', () => {
     expect(view.state.doc.firstChild?.attrs.source).toBe('graph TD; A-->C'); // 源码照旧同步进文档
     // 修前：只认 view.composing，这次 input 已经在主线程排了一张图
     expect(render).toHaveBeenCalledTimes(1);
-    await new Promise(resolve => setTimeout(resolve, 220)); // 越过 120ms 的推迟轮询：仍在组字，继续不开排
+    await vi.advanceTimersByTimeAsync(LIVE_RENDER_DELAY_MS.mermaid); // 实时防抖到点，组字中只登记补排
+    expect(render).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(COMPOSITION_RENDER_DELAY_MS * 2); // 组字未结束，补排轮询也不开排
     expect(render).toHaveBeenCalledTimes(1);
     textarea.value = 'graph TD; A-->D';
     textarea.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true }));
     textarea.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
-    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(view.dom.querySelector('.md-render-preview svg')?.getAttribute('data-source')).toBe('graph TD; A-->D'));
+    await vi.advanceTimersByTimeAsync(0); // 组合结束立即补排，并交付这次结果
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(view.dom.querySelector('.md-render-preview svg')?.getAttribute('data-source')).toBe('graph TD; A-->D');
   });
 
   it('图表在读者滚动时让路：滚动意图有效期内重排不开排（旧图留在原处），停手 200ms 后再排；正在编辑源码时照旧实时重排', async () => {
     const scroller = document.createElement('div'); scroller.className = 'md-pm-scroll'; document.body.append(scroller);
     const { view } = mount(schema.node('mermaid_block', { source: 'graph TD; A-->B' }), render, scroller);
     await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
+    vi.useFakeTimers();
     const preview = () => required(view.dom.querySelector<HTMLElement>('.md-render-preview'));
     const shown = () => preview().querySelector('svg')?.getAttribute('data-source') ?? '';
     // 读者刚滚过（滚轮 / 触摸 / 导航键 / 拖滚动条都会登记）：此刻改写源码，重排先不开排
     markUserScroll(scroller);
     view.dispatch(view.state.tr.setNodeMarkup(0, undefined, { source: 'graph TD; A-->C' }));
-    await new Promise(resolve => setTimeout(resolve, 120));
+    await vi.advanceTimersByTimeAsync(QUIET_AFTER_SCROLL_MS - 1); // 停手窗口内只轮询，不开排
     expect(render).toHaveBeenCalledTimes(1);
     expect(preview().dataset.renderState).toBe('ready');
     expect(shown()).toBe('graph TD; A-->B');
     // 停手 200ms 之后开排并交付
-    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(shown()).toBe('graph TD; A-->C'));
+    await vi.advanceTimersByTimeAsync(QUIET_POLL_MS); // 停手窗口后的第一次轮询恰好开排一次
+    expect(render).toHaveBeenCalledTimes(2);
+    expect(shown()).toBe('graph TD; A-->C');
     // 正在编辑源码：实时预览不等滚动停手（输入本身不是滚动），只等编辑态自己的防抖（图表 250ms）
     markUserScroll(scroller);
     preview().click();
     const textarea = required(view.dom.querySelector<HTMLTextAreaElement>('.md-render-source'));
     textarea.value = 'graph TD; A-->D'; textarea.dispatchEvent(new Event('input', { bubbles: true }));
     expect(view.state.doc.firstChild?.attrs.source).toBe('graph TD; A-->D'); // 源码同步进文档是即时的
-    await new Promise(resolve => setTimeout(resolve, 150));
-    expect(render).toHaveBeenCalledTimes(2); // 150ms < 250ms：还在防抖里；滚动让路的 200ms 窗口此刻早已过期，挡着它的只有防抖
-    await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(3), { timeout: 1500 });
-    await vi.waitFor(() => expect(shown()).toBe('graph TD; A-->D'));
+    await vi.advanceTimersByTimeAsync(LIVE_RENDER_DELAY_MS.mermaid - 1);
+    expect(render).toHaveBeenCalledTimes(2); // 250ms 前一毫秒仍在编辑态防抖里
+    await vi.advanceTimersByTimeAsync(1);
+    expect(render).toHaveBeenCalledTimes(3);
+    expect(shown()).toBe('graph TD; A-->D');
   });
 
   it('留块时发出的渲染请求覆盖顶层渲染节点自己：根元素就是渲染节点，只搜后代会漏掉它（真机上顶层公式 / 图表的留块从未被触发）', async () => {

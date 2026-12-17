@@ -3,6 +3,7 @@
  * node scripts/collect-upstream-license-evidence.mjs       collect/resume using retained HTTP evidence
  * node scripts/collect-upstream-license-evidence.mjs --check   offline digest/provenance verification
  * node scripts/collect-upstream-license-evidence.mjs --refresh-status   offline current/historical lock membership refresh
+ * node scripts/collect-upstream-license-evidence.mjs --dedupe   offline: remap byte-identical provenance copies to the retained HTTP cache, then prune them
  * The generator consumes manifest.json packages[].documents[].path relative to evidence directory.
  */
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { inBuildPlatformScope } from './build-platform-scope.mjs';
+import { dedupeEvidenceManifest, pruneDuplicateEvidence, retainedHttpDocument } from './license-evidence-dedupe.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const base = path.join(root, 'compliance/third-party-sources/license-evidence');
 const manifestPath = path.join(base, 'manifest.json');
@@ -80,6 +82,17 @@ if (process.argv.includes('--check')) {
   console.log(JSON.stringify({checkedDocuments:checked,retainedPackages:previous.packages.length,currentPackages:active.length,currentResolved:active.filter(p=>p.evidenceStatus==='UPSTREAM_TEXT_COLLECTED').length,currentUnresolved:active.filter(p=>p.review.length).length,historicalPackages:historical.map(p=>({ecosystem:p.ecosystem,name:p.name,version:p.version,retainedUnresolved:p.review.length>0}))},null,2));
   process.exit(0);
 }
+if (process.argv.includes('--dedupe')) {
+  // 离线去重（不访问 registry / cargo）：先重映射并把新清单写盘成功，再删除不再被引用的逐字节相同旧副本
+  if (!previous) throw Error('No evidence manifest');
+  const before=previous.packages.reduce((n,p)=>n+p.provenanceDocuments.length+p.documents.length,0);
+  const {replacements}=dedupeEvidenceManifest(base,previous);
+  jsonSave('manifest.json',previous);
+  const pruned=pruneDuplicateEvidence(base,previous,replacements);
+  const retainedHttp=previous.packages.reduce((n,p)=>n+[...p.documents,...p.provenanceDocuments].filter(d=>d.path.startsWith('provenance/http/')).length,0);
+  console.log(JSON.stringify({mode:'offline-dedupe',documents:before,remapped:replacements.length,pruned:pruned.length,retainedHttpDocuments:retainedHttp},null,2));
+  process.exit(0);
+}
 const sourceManifest = readJSON(path.join(root,'public/third-party-licenses/manifest.json'));
 const lock = readJSON(path.join(root,'package-lock.json'));
 const targetKeys = new Set((previous?.packages || []).map(p=>`${p.ecosystem}:${p.name}@${p.version}`));
@@ -138,8 +151,10 @@ function tar(archive) {
 }
 function attach(p,originalPath,bytes,sourceURL,details={},provenance=false) {
   const safe=`${p.name.replace(/[^a-zA-Z0-9._-]/g,'_')}-${p.version}`;
-  const relative=`${provenance?'provenance/packages':'texts'}/${p.ecosystem}/${safe}/${originalPath.replaceAll('..','__')}`;
-  save(relative,bytes); const doc={path:relative,originalPath,sha256:hash(bytes),bytes:bytes.length,sourceURL,...details};
+  // 来源响应已由 remote(url,true) 按 sha256(url) 留在 HTTP 缓存里：登记缓存路径，不再在 provenance/packages 下存第二份
+  const retained=provenance?retainedHttpDocument(base,sourceURL,bytes):null;
+  const relative=retained??`${provenance?'provenance/packages':'texts'}/${p.ecosystem}/${safe}/${originalPath.replaceAll('..','__')}`;
+  if(!retained)save(relative,bytes); const doc={path:relative,originalPath,sha256:hash(bytes),bytes:bytes.length,sourceURL,...details};
   (provenance?p.provenanceDocuments:p.documents).push(doc);return doc;
 }
 function github(repo) {const m=repo?.match(/github\.com[/:]([^/]+)\/([^/#]+?)(?:\.git)?(?:$|[#/])/i);return m?`${m[1]}/${m[2]}`:null;}

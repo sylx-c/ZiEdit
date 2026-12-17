@@ -25,10 +25,10 @@ export interface MarkdownClipboardOptions {
   allowRemoteImages?: boolean | (() => boolean);
 }
 
-/** 远程图片策略：缺省允许（与图片 NodeView 的缺省一致）。 */
+/** 远程图片策略：缺省拒绝（与图片 NodeView 的缺省一致），只有显式 true 才加载。 */
 function remoteImagesAllowed(options: SanitizeOptions | undefined): boolean {
   const policy = options?.allowRemoteImages;
-  return typeof policy === 'function' ? policy() : policy !== false;
+  return typeof policy === 'function' ? policy() : policy === true;
 }
 
 /** 可保留的块级标签（其余未知块标签解包：保留子内容）。 */

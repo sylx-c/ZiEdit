@@ -86,7 +86,7 @@ const REMOTE_HTML = '<p>前文</p><p><img src="https://cdn.example.test/track.pn
 describe('粘贴净化不在活动文档创建图片节点', () => {
   it('sanitizePastedHtml：活动 document 上零 img 创建，净化树整体落在惰性文档且内容等价', () => {
     const spy = spyImageCreation();
-    const clean = sanitizePastedHtml(REMOTE_HTML);
+    const clean = sanitizePastedHtml(REMOTE_HTML, { allowRemoteImages: true });
     expect(spy.count()).toBe(0);
     // 净化树不关联活动浏览上下文：即使带 src 也不会触发预取；ProseMirror 解析只读 DOM 结构，不要求同文档
     expect(clean.ownerDocument).not.toBe(document);
@@ -112,9 +112,11 @@ describe('粘贴净化不在活动文档创建图片节点', () => {
     expect(clean.textContent).toContain('后文');
   });
 
-  it('打开远程图片（缺省）：图片照旧保留', () => {
+  it('远程图片缺省拒绝：未显式开启时远程 http(s) 图片整体剥离、内联 data: 图保留；显式开启后照旧保留', () => {
     spyImageCreation();
-    const clean = sanitizePastedHtml(REMOTE_HTML);
+    const denied = sanitizePastedHtml(REMOTE_HTML);
+    expect([...denied.querySelectorAll('img')].map(img => img.getAttribute('src'))).toEqual(['data:image/png;base64,iVBORw0KGgo=']);
+    const clean = sanitizePastedHtml(REMOTE_HTML, { allowRemoteImages: true });
     expect([...clean.querySelectorAll('img')].map(img => img.getAttribute('src'))).toEqual(['https://cdn.example.test/track.png', 'data:image/png;base64,iVBORw0KGgo=']);
   });
 
@@ -135,8 +137,8 @@ describe('粘贴净化不在活动文档创建图片节点', () => {
       const clean = sanitizePastedHtml(`<p><img src="${src}" alt="x"></p>`, { allowRemoteImages: false });
       expect(clean.querySelector('img')?.getAttribute('src'), src).toBe(src);
     }
-    // 打开远程图片时这些写法照旧保留
-    expect(sanitizePastedHtml('<p><img src="//cdn.example/p.png" alt=""></p>').querySelector('img')).not.toBeNull();
+    // 显式打开远程图片时这些写法照旧保留
+    expect(sanitizePastedHtml('<p><img src="//cdn.example/p.png" alt=""></p>', { allowRemoteImages: true }).querySelector('img')).not.toBeNull();
   });
 
   it('回调形式 allowRemoteImages 与图片 NodeView 同口径：按实时设置判定', () => {

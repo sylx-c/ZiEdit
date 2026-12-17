@@ -53,8 +53,6 @@ declare module '*/codemirror-parser-budget.mjs' {
 declare module '*/sync-pdfjs-assets.mjs' {
   /** pdf.js 加载 Helvetica/Arial 替身字体所需的四个 Liberation Sans 字体文件名。 */
   export const LIBERATION_SANS_FILES: readonly string[];
-  /** Liberation 字体官方发布解包副本的仓库内目录。 */
-  export const LIBERATION_SANS_SOURCE: string;
   export function syncPdfjsAssets(): void;
 }
 

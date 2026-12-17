@@ -9,8 +9,8 @@ import path from 'node:path';
 import { invokedDirectly } from './invoked-directly.mjs';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
-import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { readTarGzip } from './tar-gzip.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ELKJS_COMMIT = 'a8304cf79fde75bc2ab1a89d28320f53f8637436';
@@ -21,52 +21,6 @@ const FIXED_SOURCE_INVENTORY_SHA256 = '6c6b18b3229b3063346363c19f31cde0cb058a172
 const digest = (bytes, algorithm = 'sha256', encoding = 'hex') => createHash(algorithm).update(bytes).digest(encoding);
 const json = filename => JSON.parse(fs.readFileSync(filename, 'utf8'));
 const requireThat = (condition, message) => { if (!condition) throw new Error(message); };
-
-// Read archives without extracting paths to disk. Honor PAX/GNU long filenames.
-function readTarGzip(filename) {
-  const bytes = gunzipSync(fs.readFileSync(filename), { maxOutputLength: 512 * 1024 * 1024 });
-  const files = new Map();
-  let nextName;
-  const field = (at, length) => bytes.subarray(at, at + length).toString('utf8').split('\0')[0];
-  for (let at = 0; at + 512 <= bytes.length;) {
-    const name = field(at, 100);
-    if (!name) break;
-    const size = Number.parseInt(field(at + 124, 12).trim(), 8) || 0;
-    requireThat(Number.isSafeInteger(size) && size >= 0 && at + 512 + size <= bytes.length, `Invalid tar size in ${filename}`);
-    const storedChecksum = Number.parseInt(field(at + 148, 8).trim(), 8);
-    let checksum = 0;
-    for (let i = 0; i < 512; i++) checksum += i >= 148 && i < 156 ? 32 : bytes[at + i];
-    requireThat(checksum === storedChecksum, `Invalid tar header checksum in ${filename}`);
-    const type = String.fromCharCode(bytes[at + 156]);
-    const contents = bytes.subarray(at + 512, at + 512 + size);
-    const prefix = field(at + 345, 155);
-    if (type === 'L') {
-      nextName = contents.toString('utf8').replace(/\0.*$/s, '');
-    } else if (type === 'x' || type === 'g') {
-      // PAX records are byte-counted; do not split on spaces inside the value.
-      for (let pos = 0; pos < contents.length;) {
-        const space = contents.indexOf(32, pos);
-        requireThat(space > pos, `Invalid PAX record in ${filename}`);
-        const length = Number(contents.subarray(pos, space).toString());
-        requireThat(length > space - pos && pos + length <= contents.length, `Invalid PAX length in ${filename}`);
-        const record = contents.subarray(space + 1, pos + length - 1).toString('utf8');
-        if (record.startsWith('path=')) nextName = record.slice(5);
-        pos += length;
-      }
-    } else {
-      const fullName = nextName ?? (prefix ? `${prefix}/${name}` : name);
-      nextName = undefined;
-      requireThat(!fullName.startsWith('/') && !fullName.split('/').includes('..'), `Unsafe archive path ${fullName}`);
-      if (type === '0' || type === '\0') {
-        requireThat(!files.has(fullName), `Duplicate tar entry ${fullName}`);
-        files.set(fullName, contents);
-      }
-    }
-    at += 512 + Math.ceil(size / 512) * 512;
-  }
-  requireThat(files.size > 0, `No regular files in ${filename}`);
-  return files;
-}
 
 function checkInventory(base, manifest) {
   requireThat(manifest.schemaVersion === 1 && Array.isArray(manifest.files) && manifest.files.length > 0, `Invalid source manifest: ${base}`);

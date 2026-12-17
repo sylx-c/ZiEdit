@@ -1,12 +1,11 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { invokedDirectly } from './invoked-directly.mjs';
+import { LIBERATION_SANS_FILES as LIBERATION_SANS_FILE_LIST, readLiberationSans } from './liberation-fonts.mjs';
 
-/** pdf.js 按这些文件名加载 Helvetica/Arial 替身字体；只换字节不改名。 */
-export const LIBERATION_SANS_FILES = ['LiberationSans-Regular.ttf', 'LiberationSans-Bold.ttf', 'LiberationSans-Italic.ttf', 'LiberationSans-BoldItalic.ttf'];
-/** 官方 liberation-fonts 2.1.5 发布（SIL OFL 1.1）的解包副本；来源、散列与许可见 compliance/third-party-sources/LIBERATION-SOURCE.txt。 */
-export const LIBERATION_SANS_SOURCE = 'compliance/third-party-sources/liberation-2.1.5';
+/** pdf.js 加载 Helvetica/Arial 替身字体所需的四个 Liberation Sans 字体文件名（唯一来源：liberation-fonts.mjs）。 */
+export const LIBERATION_SANS_FILES = LIBERATION_SANS_FILE_LIST;
 
 function copyIfChanged(src, dst) {
   if (existsSync(dst)) {
@@ -16,6 +15,13 @@ function copyIfChanged(src, dst) {
   }
   mkdirSync(dirname(dst), { recursive: true });
   copyFileSync(src, dst);
+}
+
+/** 按字节写入：目标已有一致内容时不重写（与 copyIfChanged 同一幂等口径，供内存里持有的归档成员使用）。 */
+function copyBytesIfChanged(bytes, dst) {
+  if (existsSync(dst) && statSync(dst).size === bytes.length && readFileSync(dst).equals(bytes)) return;
+  mkdirSync(dirname(dst), { recursive: true });
+  writeFileSync(dst, bytes);
 }
 
 function syncDir(srcDir, dstDir, replaced = []) {
@@ -39,10 +45,11 @@ export function syncPdfjsAssets() {
   // 直接跳过被替换的原件，避免每轮构建先覆盖再还原已核验的字体和声明。
   syncDir(join(source, 'standard_fonts'), join(target, 'standard_fonts'), [...LIBERATION_SANS_FILES, 'LICENSE_LIBERATION']);
   // pdfjs-dist 自带的 Liberation Sans 1.07.4 是 GPL-2.0 + 字体例外：换成同一上游的 2.1.5（SIL OFL 1.1）官方发布，
-  // 许可文本随字体一起换成 OFL 原文；分发物里不再含 GPL 字体。
-  const liberation = join(root, LIBERATION_SANS_SOURCE);
-  for (const name of LIBERATION_SANS_FILES) copyIfChanged(join(liberation, name), join(target, 'standard_fonts', name));
-  copyIfChanged(join(liberation, 'LICENSE'), join(target, 'standard_fonts', 'LICENSE_LIBERATION'));
+  // 许可文本随字体一起换成 OFL 原文；分发物里不再含 GPL 字体。字体字节直接取自保留的官方发布压缩包成员
+  // （证据目录不再解包落盘 TTF）；OFL 原文取自证据目录保留的 LICENSE。
+  const liberation = readLiberationSans(root);
+  for (const [name, bytes] of liberation) copyBytesIfChanged(bytes, join(target, 'standard_fonts', name));
+  copyIfChanged(join(root, 'compliance/third-party-sources/liberation-2.1.5/LICENSE'), join(target, 'standard_fonts', 'LICENSE_LIBERATION'));
   // pdf.js legacy 构建内嵌 core-js 3.50.0（MIT）：原始许可原文取自留证目录，随解码资产一起分发；
   // collect-vendored-license-evidence --check 核对这份随包副本与留证逐字节一致。
   copyIfChanged(join(root, 'compliance/third-party-sources/vendored-evidence/texts/core-js-3.50.0/LICENSE'), join(target, 'licenses/core-js-3.50.0/LICENSE'));

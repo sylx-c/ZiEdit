@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "method": "Immutable original archives and fixed commits retained. All distributed MathJax files exactly compared to pinned official npm artifact. Highlight original license verified, local fragments and upstream originals retained; incomplete source correspondence and license metadata conflicts explicitly remain review items.",
+  "method": "Immutable original archives and fixed commits retained (each upstream response is stored once under http/<sha256(url)>.bin; npm tarballs and the CDN archive reference that copy). All distributed MathJax files exactly compared to pinned official npm artifact. Highlight original license verified, local fragments and upstream originals retained; incomplete source correspondence and license metadata conflicts explicitly remain review items.",
   "assets": [
     {
       "path": "public/renderers/highlight/LICENSE",
@@ -3749,43 +3749,6 @@
   ],
   "files": [
     {
-      "path": "archives/highlight-cdn-release-11.7.0.tar.gz",
-      "bytes": 960432,
-      "sha256": "81b5d7453f98535a44806441a9d26433eb5d84ae15c36edae504ab13fcaa19b8",
-      "sourceURL": "https://codeload.github.com/highlightjs/cdn-release/tar.gz/refs/tags/11.7.0",
-      "evidenceRole": "original-exact-version-CDN-build-archive"
-    },
-    {
-      "path": "archives/highlight.js-11.7.0.tgz",
-      "bytes": 719089,
-      "sha256": "00816ed348ae5f4ba158cd0fee331e8d7403f49089577d7a8644802945b7610f",
-      "sourceURL": "https://registry.npmjs.org/highlight.js/-/highlight.js-11.7.0.tgz"
-    },
-    {
-      "path": "archives/highlightjs-sap-abap-0.2.0.tgz",
-      "bytes": 4308,
-      "sha256": "a3791a2fcd8e2aa8611b7ce3727b9fc76438a2eb896847cd77f4ef0d138c9fe2",
-      "sourceURL": "https://registry.npmjs.org/highlightjs-sap-abap/-/highlightjs-sap-abap-0.2.0.tgz"
-    },
-    {
-      "path": "archives/highlightjs-solidity-2.0.5.tgz",
-      "bytes": 8334,
-      "sha256": "379197124d9e7968a7487704c1c71fcffaad4df931a51323af1d75fce67144a5",
-      "sourceURL": "https://registry.npmjs.org/highlightjs-solidity/-/highlightjs-solidity-2.0.5.tgz"
-    },
-    {
-      "path": "archives/mathjax-4.1.3.tgz",
-      "bytes": 5257110,
-      "sha256": "b7109f516f3d842de62b95d653e35fa0976dc223706a2a77440e7f7723f0c54d",
-      "sourceURL": "https://registry.npmjs.org/mathjax/-/mathjax-4.1.3.tgz"
-    },
-    {
-      "path": "archives/mhchemparser-4.2.1.tgz",
-      "bytes": 44450,
-      "sha256": "2e314f7b4ace7f24786919a65ac0b9ab07d61f64d1a962625a65569eb7cacaf7",
-      "sourceURL": "https://registry.npmjs.org/mhchemparser/-/mhchemparser-4.2.1.tgz"
-    },
-    {
       "path": "core/local-custom-core-and-export-wrapper.js",
       "bytes": 20318,
       "sha256": "bcbce0b297b5fb60ab72711a102ed289adda33e3f9d700df0820f35b705d4978",
@@ -3838,6 +3801,111 @@
       "sourceArtifact": "public/renderers/highlight/third-languages.js",
       "sourceMarker": "https://cdn.jsdelivr.net/npm/highlightjs-solidity@2.0.5/dist/yul.min.js",
       "evidenceRole": "original-local-language-fragment"
+    },
+    {
+      "path": "http/0a41058681f1018da8b81e885f1b740f0a4ec1284c8032626754628466776ebe.bin",
+      "bytes": 1087,
+      "sha256": "649bbb3826170c8dd09954bf4462ed0542226cf583b211f93fbbfd775d6f7f3a",
+      "sourceURL": "https://raw.githubusercontent.com/highlightjs/highlightjs-hlsl/6ed43745af811680f14f9a9496e39208ce64ff60/LICENSE",
+      "role": "original-http-response"
+    },
+    {
+      "path": "http/128ea8e4f2e02763647120691ff06168c249ae2cdc7d69ae934028caf7819545.bin",
+      "bytes": 3239,
+      "sha256": "f77ea30093b1f6fb0e361f0212178657df7f02b65afdf826bb0687fb92c336e4",
+      "sourceURL": "https://registry.npmjs.org/mathjax/4.1.3",
+      "role": "original-http-response"
+    },
+    {
+      "path": "http/1d8d9d948312c32d580c9886f68aff69028d97d44f729f1b4eb39edbe3da8ea3.bin",
+      "bytes": 2422,
+      "sha256": "1e736f7228779af80dd9d33863d9d361e7ede7966995ab841c6dc7cb99749d06",
+      "sourceURL": "https://registry.npmjs.org/highlightjs-sap-abap/0.2.0",
+      "role": "original-http-response"
+    },
+    {
+      "path": "http/28cd98cd719d388f5e667598eeab1d5d11a8e5b056d643c34ce4c3329b9200fe.bin",
+      "bytes": 1573,
+      "sha256": "c12927cd10c17c500f7fd7650a539c365dfea32fdcb2157a0bbf48f88b617b1a",
+      "sourceURL": "https://raw.githubusercontent.com/highlightjs/highlightjs-gdscript/fd74cbdb125a849d1f17f218703c64aa92c9360c/dist/gdscript.min.js",
+      "role": "original-http-response"
+    },
+    {
+      "path": "http/3954a3c2974bc27cae3939a34aaf356ba919cf8615255cd4c0bc39dd062e11e8.bin",
+      "bytes": 5257110,
+      "sha256": "b7109f516f3d842de62b95d653e35fa0976dc223706a2a77440e7f7723f0c54d",
+      "sourceURL": "https://registry.npmjs.org/mathjax/-/mathjax-4.1.3.tgz",
+      "evidenceRole": "original-exact-version-npm-archive"
+    },
+    {
+      "path": "http/3b4940ba78e3a9416a3ff1337d133af08b2e6255abdeab7f6ea46a036080fb21.bin",
+      "bytes": 2608,
+      "sha256": "368e1e349aaba5fc15b62a4bebea5228c2b65e3a7381e24086e76c98a19f71ac",
+      "sourceURL": "https://registry.npmjs.org/highlightjs-solidity/2.0.5",
+      "role": "original-http-response"
+    },
+    {
+      "path": "http/3bb80c83a6d85740f6f18af807b559c1210ad2a892faec5d03dbc8e51a6bfb7c.bin",
+      "bytes": 960432,
+      "sha256": "81b5d7453f98535a44806441a9d26433eb5d84ae15c36edae504ab13fcaa19b8",
+      "sourceURL": "https://codeload.github.com/highlightjs/cdn-release/tar.gz/refs/tags/11.7.0",
+      "evidenceRole": "original-exact-version-CDN-build-archive"
+    },
+    {
+      "path": "http/64a7e9bad5d84f436f8d1798249787ed8c5601a3f21a263f48a665702abee15f.bin",
+      "bytes": 4343,
+      "sha256": "efb36ce6daa7731c83203af2cfc472a7b4a6db61bda5d8b6350650fa6dce3c87",
+      "sourceURL": "https://raw.githubusercontent.com/highlightjs/highlightjs-hlsl/6ed43745af811680f14f9a9496e39208ce64ff60/dist/hlsl.min.js",
+      "role": "original-http-response"
+    },
+    {
+      "path": "http/65de24fd6d46ca44d840baf382379973affb25abbffbb42e09a62e5c844788b1.bin",
+      "bytes": 719089,
+      "sha256": "00816ed348ae5f4ba158cd0fee331e8d7403f49089577d7a8644802945b7610f",
+      "sourceURL": "https://registry.npmjs.org/highlight.js/-/highlight.js-11.7.0.tgz",
+      "evidenceRole": "original-exact-version-npm-archive"
+    },
+    {
+      "path": "http/744dba776a52f3b7c93d9462e588e3ed211336b43c08d9b1f95fcaf9b8c151fd.bin",
+      "bytes": 5024,
+      "sha256": "6a0cc1dbe767042fe2f8724008dbf38114dc79d0f9b16a5a92c862a773cf2728",
+      "sourceURL": "https://registry.npmjs.org/highlight.js/11.7.0",
+      "role": "original-http-response"
+    },
+    {
+      "path": "http/8652b29b4dba45d8290145f3bc4afd2a51915d56b6d4e0873befc4f171e213a5.bin",
+      "bytes": 8334,
+      "sha256": "379197124d9e7968a7487704c1c71fcffaad4df931a51323af1d75fce67144a5",
+      "sourceURL": "https://registry.npmjs.org/highlightjs-solidity/-/highlightjs-solidity-2.0.5.tgz",
+      "evidenceRole": "original-exact-version-npm-archive"
+    },
+    {
+      "path": "http/8fa3cb9dc1d6492966c23d1a103eac4fc530a8df6960935d842209041a9fc558.bin",
+      "bytes": 4308,
+      "sha256": "a3791a2fcd8e2aa8611b7ce3727b9fc76438a2eb896847cd77f4ef0d138c9fe2",
+      "sourceURL": "https://registry.npmjs.org/highlightjs-sap-abap/-/highlightjs-sap-abap-0.2.0.tgz",
+      "evidenceRole": "original-exact-version-npm-archive"
+    },
+    {
+      "path": "http/c418f43462f477f71df72e41442d9a8a4262080acde05d6f1ec44ed81df1bd95.bin",
+      "bytes": 1520,
+      "sha256": "2cd55ac98c076d899282e2d4e2eba2fec03e2754c30ae8742967faf061085e8c",
+      "sourceURL": "https://raw.githubusercontent.com/highlightjs/highlightjs-gdscript/fd74cbdb125a849d1f17f218703c64aa92c9360c/LICENSE",
+      "role": "original-http-response"
+    },
+    {
+      "path": "http/c6ac350eac8c665c07a5f16c260d95373cb73913529e131e94e3ee3a8d64777b.bin",
+      "bytes": 44450,
+      "sha256": "2e314f7b4ace7f24786919a65ac0b9ab07d61f64d1a962625a65569eb7cacaf7",
+      "sourceURL": "https://registry.npmjs.org/mhchemparser/-/mhchemparser-4.2.1.tgz",
+      "evidenceRole": "original-exact-version-npm-archive"
+    },
+    {
+      "path": "http/fc1baa15cca14ce8d9bb2af8b10921b4571127bb079072cd3f0a7c83e83c093a.bin",
+      "bytes": 1445,
+      "sha256": "62c5faf8d8506b166e5c316b64a4b05ec421146c6d142d5c273354e2a03e197a",
+      "sourceURL": "https://registry.npmjs.org/mhchemparser/4.2.1",
+      "role": "original-http-response"
     },
     {
       "path": "notices/highlight-custom-build-header.txt",

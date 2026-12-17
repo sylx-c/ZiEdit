@@ -27,6 +27,8 @@ vi.mock('../src/markdown-view/pm/view', () => ({
       setReadOnly: vi.fn((r: boolean) => { kernel.readOnly = r; kernel.editable = kernel.mode === 'wysiwyg' && !r; }),
       readOnly: options.readOnly === true,
       emitUpdate: () => options.onUpdate?.(kernel),
+      /** 空文档替身：壳层挂载后扫描远程图片提示时访问 kernel.state.doc */
+      state: { doc: { descendants() {} } },
     };
     return kernel;
   }),
@@ -225,7 +227,7 @@ describe('US2 即时渲染里边写边用右轨', () => {
     await settle();
     expect(shell.getRailOwner()).toEqual({ kind: 'pm', path: 'C:\\doc.md' });
     // 位置恢复在挂载后按锚点行异步落位（路由里轮询等待视图就绪）
-    await new Promise(resolve => setTimeout(resolve, 260));
+    await vi.waitFor(() => expect(required(pm.surface).scrollToSourceLine).toHaveBeenCalledWith(41));
     expect(required(pm.surface).scrollToSourceLine).toHaveBeenCalledWith(41); // 800 / 20 + 1
   });
 });

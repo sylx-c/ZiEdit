@@ -21,9 +21,8 @@ import { CompareView } from '../src/compare-view/view';
 import { DuoPanel } from '../src/compare-view/duo-panel';
 import { compareOpen, xlsxDiff, xlsxOpen, xlsxRecords, type XlsxOpenResult, type XlsxRecordsResult } from '../src/common/ipc';
 import { errorText, t } from '../src/common/i18n';
+import { yieldToBrowser } from '../src/common/yield';
 const appCss = readGlobalStyles();
-
-const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
 /** 双表行高（面板内常量）：窗口与坐标换算用 */
 const ROW_H = 24;
 
@@ -58,7 +57,7 @@ async function mount(width: number, preset = false): Promise<CompareView> {
     encMarksA: [], encMarksB: [], degraded: false, revisions: false,
   } as never);
   const view = new CompareView(host, 'C:/a.xlsx', 'C:/b.xlsx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-  await tick();
+  await yieldToBrowser();
   return view;
 }
 
@@ -112,10 +111,10 @@ describe('工作簿对比停靠', () => {
       groups: [['Sheet1', 1]],
     } as never);
     const view = new CompareView(host, 'C:/a.xlsx', 'C:/b.xlsx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     const button = [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList'));
     button?.click();
-    await tick();
+    await yieldToBrowser();
     const row = required(host.querySelector<HTMLElement>('.cmp-list-row.cmp-jump'));
     expect(row.tabIndex).toBe(0);
     expect(row.getAttribute('role')).toBe('button');
@@ -130,7 +129,7 @@ describe('工作簿对比停靠', () => {
     mockPair();
     vi.mocked(xlsxDiff).mockResolvedValue({ diffs: [], groups: [] } as never);
     const view = new CompareView(host, 'C:/a.xlsx', 'C:/b.xlsx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     const button = required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList')));
     expect(button.classList.contains('on')).toBe(false);
     button.click();
@@ -164,7 +163,7 @@ describe('工作簿对比停靠', () => {
       const view = await mount(700, true); // 放不下「面板 360px + 最小正文 480px」：清单浮动
       const button = required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList')));
       view.setDiffListDocked(true);
-      await tick();
+      await yieldToBrowser();
       const list = required(host.querySelector<HTMLElement>('.cmp-list'));
       expect(list.classList.contains('cmp-dock')).toBe(false);
       const live = (): Watcher[] => watchers.filter(item => !item.disconnected);
@@ -175,7 +174,7 @@ describe('工作簿对比停靠', () => {
       expect(list.classList.contains('cmp-dock')).toBe(true);
       // 从清单切到修订报告：旧观察器断开，新观察器只盯新面板与宿主
       required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.revisionMode'))).click();
-      await tick();
+      await yieldToBrowser();
       const report = required(host.querySelector<HTMLElement>('.cmp-list'));
       expect(report).not.toBe(list);
       expect(host.contains(list)).toBe(false);
@@ -203,7 +202,7 @@ describe('工作簿对比停靠', () => {
     const view = await mount(1200, true);
     const button = required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList')));
     view.setDiffListDocked(true);
-    await tick();
+    await yieldToBrowser();
     expect(button.classList.contains('on')).toBe(true);
     const keyInput = required(host.querySelector<HTMLInputElement>('.cmp-list-key input'));
     expect(keyInput, '首次装载成功：头部带键列输入').toBeTruthy();
@@ -213,15 +212,15 @@ describe('工作簿对比停靠', () => {
       .mockResolvedValueOnce({ diffs: [{ kind: 'cell', sheet: 'Sheet1', row: 5, col: 0, before: '旧值', after: '新值' }], groups: [['Sheet1', 1]] } as never);
     keyInput.value = '2';
     keyInput.dispatchEvent(new Event('change'));
-    await tick();
+    await yieldToBrowser();
     keyInput.value = '3';
     keyInput.dispatchEvent(new Event('change'));
-    await tick();
+    await yieldToBrowser();
     const panel = required(host.querySelector<HTMLElement>('.cmp-list'));
     expect(panel.textContent).toContain('新值');
     // 较早那次装载这时才失败：较新的结果在场，不得被换成旧错误
     older.reject(new Error('XLSX_DIFF_LIMIT:20000'));
-    await tick();
+    await yieldToBrowser();
     expect(panel.textContent).not.toContain(errorText(new Error('XLSX_DIFF_LIMIT:20000')));
     expect(panel.textContent).toContain('新值');
     expect(panel.querySelector('.cmp-list-key input'), '键列输入仍在场').toBeTruthy();
@@ -246,13 +245,13 @@ describe('工作簿对比停靠', () => {
     vi.mocked(xlsxOpen).mockResolvedValue({ sheets: [{ name: 'One', rows: 1 }, { name: 'Two', rows: 1 }] } as never);
     vi.mocked(xlsxDiff).mockResolvedValue({ diffs: [], groups: [] } as never);
     const view = new CompareView(host, 'C:/a.xlsx', 'C:/b.xlsx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList'))?.click();
-    await tick();
+    await yieldToBrowser();
     [...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.duo'))?.click();
-    await tick();
+    await yieldToBrowser();
     view.showSheet(1);
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-duo-sheet.on')?.textContent).toContain('Two');
     view.destroy();
   });
@@ -265,14 +264,14 @@ describe('工作簿对比停靠', () => {
     } as never);
     const view = await mount(1200, true);
     view.setDiffListDocked(true);
-    await tick();
+    await yieldToBrowser();
     const keyInput = required(host.querySelector<HTMLInputElement>('.cmp-list-key input'));
     expect(keyInput, '首次装载成功：头部带键列输入').toBeTruthy();
     // 键列改动后的重新装载失败：不能连头部一起清掉
     vi.mocked(xlsxDiff).mockRejectedValue(new Error('XLSX_DIFF_LIMIT:20000'));
     keyInput.value = '2';
     keyInput.dispatchEvent(new Event('change'));
-    await tick();
+    await yieldToBrowser();
     const panel = required(host.querySelector<HTMLElement>('.cmp-list'));
     expect(panel.textContent).toContain(errorText(new Error('XLSX_DIFF_LIMIT:20000')));
     expect(panel.querySelector('.cmp-list-key input'), '键列输入仍在场').toBeTruthy();
@@ -358,11 +357,12 @@ describe('双表对照长表滚动与并排停靠', () => {
     } as never);
     mockRecords();
     const view = new CompareView(host, 'C:/a.xlsx', 'C:/b.xlsx', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn() });
-    await tick();
+    await yieldToBrowser();
     required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.diffList'))).click();
-    await tick();
+    await yieldToBrowser();
     required([...host.querySelectorAll('button')].find(item => item.textContent === t('cmp.duo'))).click();
-    await tick(60);
+    // 等双表首屏真实数据落 DOM
+    await vi.waitFor(() => expect(host.querySelector('.cmp-duo-cell')?.textContent).toBe('R1C0'));
     return view;
   }
 
@@ -382,7 +382,8 @@ describe('双表对照长表滚动与并排停靠', () => {
     const scroller = required(host.querySelector<HTMLElement>('.cmp-duo-scroll'));
     scroller.scrollTop = 300 * 24;
     scroller.dispatchEvent(new Event('scroll'));
-    await tick(60);
+    // 等第 301 行真实渲染
+    await vi.waitFor(() => expect([...host.querySelectorAll('.cmp-duo-no')].map(el => el.textContent)).toContain('301'));
     const nos = [...host.querySelectorAll('.cmp-duo-no')].map(el => el.textContent);
     expect(nos).toContain('301');
     for (const [i, head] of heads.entries()) {
@@ -398,7 +399,12 @@ describe('双表对照长表滚动与并排停靠', () => {
     const scroller = required(host.querySelector<HTMLElement>('.cmp-duo-scroll'));
     scroller.scrollTop = 300 * 24;
     scroller.dispatchEvent(new Event('scroll'));
-    await tick(60);
+    // 等第 301 行的补取内容真实渲染
+    await vi.waitFor(() => {
+      const row = [...host.querySelectorAll('.cmp-duo-row')]
+        .find(r => r.querySelector('.cmp-duo-no')?.textContent === '301');
+      expect(row?.querySelector('.cmp-duo-cell')?.textContent).toBe('R301C0');
+    });
     // 补取请求区间必须覆盖第 301 行（无论请求是什么都固定返回第 1 行的实现无法通过）
     const ranges = vi.mocked(xlsxRecords).mock.calls.map(([, , from, to]) => [from, to]);
     expect(ranges.some(([from, to]) => (from as number) <= 301 && (to as number) >= 301)).toBe(true);
@@ -421,7 +427,8 @@ describe('双表对照长表滚动与并排停靠', () => {
     // 定位之前第 400 行不在页面上（只有首屏窗口）：条目的点击接线真的触发了定位才算数
     expect([...host.querySelectorAll('.cmp-duo-no')].map(el => el.textContent)).not.toContain('400');
     required(host.querySelector<HTMLElement>('.cmp-list-row.cmp-jump')).click();
-    await tick(60);
+    // 等第 400 行及两侧目标格真实渲染
+    await vi.waitFor(() => expect([...host.querySelectorAll('.cmp-duo-cell-hit')].map(h => h.textContent)).toEqual(['R400C2', 'R400C2']));
     expect([...host.querySelectorAll('.cmp-duo-no')].map(el => el.textContent)).toContain('400');
     // 目标格两侧同坐标命中；纵向滚到目标行上方留 40px
     expect([...host.querySelectorAll<HTMLElement>('.cmp-duo-cell-hit')].map(h => h.textContent)).toEqual(['R400C2', 'R400C2']);
@@ -518,7 +525,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
   it('两侧行数不等：总高按较大行数撑出，短侧也能滚到与长侧一致的终点', async () => {
     const { host: panelHost, panel } = duo({ A: 500, B: 800 });
     panel.toggleDuo();
-    await tick();
+    await yieldToBrowser();
     expect([...panelHost.querySelectorAll<HTMLElement>('.cmp-duo-sizer')].map(s => s.style.height))
       .toEqual(['19200px', '19200px']);
     panel.destroy();
@@ -539,10 +546,10 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     });
     try {
       panel.toggleDuo();
-      await tick();
+      await yieldToBrowser();
       viewport(panelHost, 10);
       await panel.duoLocate('Sheet1', 400, 2);
-      await tick();
+      await yieldToBrowser();
       // 目标行数据来自为它补取的窗口，两侧各取一次且区间覆盖第 400 行
       const covering = requests(fetchRecords).filter(([, , from, to]) => from <= 400 && to >= 400);
       expect([...new Set(covering.map(([path]) => path))]).toEqual(['C:/a.xlsx', 'C:/b.xlsx']);
@@ -571,27 +578,27 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     vi.mocked(xlsxOpen).mockResolvedValue(sheet('Sheet1', 300));
     const { host: panelHost, panel, fetchRecords } = duo({ A: 300, B: 300 }, { cacheCap: 60 });
     panel.toggleDuo();
-    await tick();
+    await yieldToBrowser();
     viewport(panelHost, 10);
     // 首屏窗口：两侧各取一次，恰好填满 60 行容量
     expect(requests(fetchRecords).map(([, s, from, to]) => [s, from, to])).toEqual([[0, 1, 60], [0, 1, 60]]);
     // 远窗口 200..216：17 个新行写入后超额，离窗口最远的 1..17 被逐出
     scrollTo(panelHost, 200);
-    await tick();
+    await yieldToBrowser();
     expect(requests(fetchRecords).filter(([, , from, to]) => from <= 200 && to >= 216)).toHaveLength(2);
     // 窗口 61..77：又是 17 个新行、超额 17——逐出的是离它最远的 200..216，而不是更早插入的 18..34
     scrollTo(panelHost, 61);
-    await tick();
+    await yieldToBrowser();
     expect(requests(fetchRecords).filter(([, , from, to]) => from <= 61 && to >= 77)).toHaveLength(2);
     fetchRecords.mockClear();
     // 回看更早看过的 24..40：整窗都还在（按插入先后逐出会把 24..34 逐掉，这里就得重新取数）
     scrollTo(panelHost, 24);
-    await tick();
+    await yieldToBrowser();
     expect(requests(fetchRecords)).toHaveLength(0);
     expect(rowCells(panelHost, 'A', 24)?.[0]).toBe('A24C0');
     // 滚回最开头（1..23 已被逐出）：重新取数，取到后真实渲染，且不空转
     scrollTo(panelHost, 1);
-    await tick();
+    await yieldToBrowser();
     expect(requests(fetchRecords).filter(([, , from, to]) => from <= 1 && to >= 16)).toHaveLength(2);
     expect(rowCells(panelHost, 'A', 1)?.[0]).toBe('A1C0');
     panel.destroy();
@@ -600,10 +607,10 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
   it('单次响应本身超过缓存容量：容量仍是硬上限（以最近渲染的可视窗口为中心保留），窗口补不满时也不空转', async () => {
     const { host: panelHost, panel, fetchRecords } = duo({ A: 500, B: 500 }, { cacheCap: 10 });
     panel.toggleDuo();
-    await tick();
+    await yieldToBrowser();
     viewport(panelHost, 3); // 可视 3 行：渲染窗口 9 行，不超过容量
     await panel.duoLocate('Sheet1', 400, 2); // 为目标行取 61 行，远超容量 10
-    await tick();
+    await yieldToBrowser();
     // 目标行真实渲染、命中在场；两侧缓存都不超过容量（逐出的只是离窗口最远的行）
     expect(rowCells(panelHost, 'A', 400)?.[2]).toBe('A400C2');
     expect([...panelHost.querySelectorAll('.cmp-duo-cell-hit')].map(h => h.textContent)).toEqual(['A400C2', 'B400C2']);
@@ -611,7 +618,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     expect(Math.max(caches.cacheA.size, caches.cacheB.size)).toBeLessThanOrEqual(10);
     // 补取落定后不再有新的请求（没有「取数 → 逐出 → 再取数」的空转）
     const settled = fetchRecords.mock.calls.length;
-    await tick(60);
+    await yieldToBrowser();
     expect(fetchRecords.mock.calls.length).toBe(settled);
     panel.destroy();
   });
@@ -619,7 +626,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
   it('命中闪烁 1200ms 后两侧一并消失（命中态不会无限留在面板上）', async () => {
     const { host: panelHost, panel } = duo({ A: 500, B: 500 });
     panel.toggleDuo();
-    await tick();
+    await yieldToBrowser();
     viewport(panelHost, 10);
     vi.useFakeTimers();
     try {
@@ -638,7 +645,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
   it('同表连续定位两个远格、前一个的取数还在途：后点的目标胜出——迟到的取数不把命中改回先点的格', async () => {
     const { host: panelHost, panel, fetchRecords } = duo({ A: 500, B: 500 });
     panel.toggleDuo();
-    await tick();
+    await yieldToBrowser();
     viewport(panelHost, 10);
     const gaps = [Promise.withResolvers<XlsxRecordsResult>(), Promise.withResolvers<XlsxRecordsResult>()];
     const immediate = required(fetchRecords.getMockImplementation());
@@ -653,7 +660,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
       gap.resolve({ records: Array.from({ length: 61 }, (_v, i) => ({ no: 400 + i, cells: Array.from({ length: 4 }, (_w, c) => `${side ? 'B' : 'A'}${400 + i}C${c}`) })), total: 500 });
     });
     await Promise.all([first, second]);
-    await tick();
+    await yieldToBrowser();
     expect([...panelHost.querySelectorAll('.cmp-duo-cell-hit')].map(h => h.textContent)).toEqual(['A401C1', 'B401C1']);
     panel.destroy();
   });
@@ -662,7 +669,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     vi.mocked(xlsxOpen).mockResolvedValue({ ...sheet('Sheet1', 500), sheets: [{ name: 'Sheet1', rows: 500 }, { name: 'Two', rows: 500 }] });
     const { host: panelHost, panel } = duo({ A: 500, B: 500 });
     panel.toggleDuo();
-    await tick();
+    await yieldToBrowser();
     viewport(panelHost, 10);
     // 「Two」的元数据请求挂起：定位到另一张表要先等它
     const meta = Promise.withResolvers<XlsxOpenResult>();
@@ -673,7 +680,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     const switching = panel.showIndex(1);
     meta.resolve({ sheets: [{ name: 'Sheet1', rows: 500 }, { name: 'Two', rows: 500 }], truncated: false });
     await Promise.all([locating, switching]);
-    await tick();
+    await yieldToBrowser();
     expect(panelHost.querySelector('.cmp-duo-sheet.on')?.textContent).toContain('Two');
     expect(panelHost.querySelectorAll('.cmp-duo-cell-hit')).toHaveLength(0);
     panel.destroy();
@@ -683,7 +690,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     vi.mocked(xlsxOpen).mockResolvedValue({ ...sheet('Sheet1', 500), sheets: [{ name: 'Sheet1', rows: 500 }, { name: 'Two', rows: 500 }] });
     const { host: panelHost, panel, fetchRecords } = duo({ A: 500, B: 500 });
     panel.toggleDuo();
-    await tick();
+    await yieldToBrowser();
     viewport(panelHost, 10);
     const stale = Promise.withResolvers<XlsxRecordsResult>();
     fetchRecords.mockImplementationOnce(() => stale.promise);
@@ -691,7 +698,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     await Promise.resolve();
     // 期间切到另一张表：代次递增、缓存清空
     await panel.showIndex(1);
-    await tick();
+    await yieldToBrowser();
     expect(panelHost.querySelector('.cmp-duo-sheet.on')?.textContent).toContain('Two');
     // 新代一次取数在途（A 侧 200 行起的窗口）
     const fresh = Promise.withResolvers<XlsxRecordsResult>();
@@ -704,23 +711,23 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     // 旧代响应此时才到：不落任何状态，finally 也不清新代的在途标记——
     // 新代在途期间同一侧的补取仍被挡住，不重复发请求
     stale.resolve({ records: Array.from({ length: 17 }, (_v, i) => ({ no: 100 + i, cells: ['stale'] })), total: 500 });
-    await tick();
+    await yieldToBrowser();
     scrollTo(panelHost, 240);
-    await tick();
+    await yieldToBrowser();
     expect(aRequests()).toBe(1);
     // 新代响应到达：写入并渲染
     fresh.resolve({ records: Array.from({ length: 17 }, (_v, i) => ({ no: 200 + i, cells: ['fresh'] })), total: 500 });
-    await tick();
+    await yieldToBrowser();
     // 新代响应已写入缓存：回到那个窗口直接渲染，不再取数
     fetchRecords.mockClear();
     scrollTo(panelHost, 200);
-    await tick();
+    await yieldToBrowser();
     expect(rowCells(panelHost, 'A', 205)?.[0]).toBe('fresh');
     expect(fetchRecords.mock.calls.length).toBe(0);
     // 旧代响应从未写入缓存：新代里第 100 行起的窗口两侧都要重新取数
     fetchRecords.mockClear();
     scrollTo(panelHost, 100);
-    await tick();
+    await yieldToBrowser();
     expect(requests(fetchRecords).filter(([, s, from, to]) => s === 1 && from <= 100 && to >= 100).map(([path]) => path))
       .toEqual(['C:/a.xlsx', 'C:/b.xlsx']);
     panel.destroy();
@@ -729,7 +736,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
   it('连续选择两张表、较早的元数据请求晚到：不得覆盖最后选择', async () => {
     const { host: panelHost, panel, fetchRecords } = duo({ A: 500, B: 500 });
     panel.toggleDuo();
-    await tick();
+    await yieldToBrowser();
     fetchRecords.mockClear();
     const deferred = () => Promise.withResolvers<XlsxOpenResult>();
     const first = [deferred(), deferred()];
@@ -748,7 +755,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     // 先选择的元数据这时才到：意图序号已过期，直接作废——不切表、不取它的数
     first.forEach(gap => { gap.resolve({ sheets: [{ name: 'One', rows: 500 }, { name: 'Two', rows: 500 }], truncated: false }); });
     await choice0;
-    await tick();
+    await yieldToBrowser();
     expect(panelHost.querySelector('.cmp-duo-sheet.on')?.textContent).toContain('Two');
     expect(requests(fetchRecords).map(([, s]) => s).every(s => s === 1), '只取了最后选择的那张表').toBe(true);
     expect(requests(fetchRecords).length).toBeGreaterThan(0);
@@ -757,7 +764,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
   it('远窗口取数返回空响应：该侧该区间确实各收到一次空响应，之后不再补取，也不替换已渲染的行', async () => {
     const { host: panelHost, panel, fetchRecords } = duo({ A: 500, B: 500 });
     panel.toggleDuo();
-    await tick();
+    await yieldToBrowser();
     viewport(panelHost, 10);
     const answered: Array<[string, number, number]> = [];
     const releases: Array<() => void> = [];
@@ -774,14 +781,14 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     const rendered = [...panelHost.querySelectorAll('.cmp-duo-row')];
     expect(rendered.length).toBeGreaterThan(0);
     releases.forEach(release => { release(); });
-    await tick(); // 程序化赋值 scrollTop 排队的 scroll 事件送达并处理完，在途取数全部应答
+    await yieldToBrowser(); // 程序化赋值 scrollTop 排队的 scroll 事件送达并处理完，在途取数全部应答
     // 空响应没有新行可写：不触发重绘——已渲染的行节点逐个原样保留（还是同一个节点，不只是结构相同）
     const current = [...panelHost.querySelectorAll('.cmp-duo-row')];
     expect(current).toHaveLength(rendered.length);
     current.forEach((node, i) => { expect(node).toBe(rendered[i]); });
     // 没有新的滚动事件也不再补取：两侧各一次，恰好两次
     expect(fetchRecords.mock.calls).toHaveLength(2);
-    await tick(60);
+    await yieldToBrowser();
     expect(fetchRecords.mock.calls).toHaveLength(2);
     panel.destroy();
   });
@@ -795,7 +802,7 @@ describe('双表面板：取数顺序、缓存上限与定位（经可注入的�
     await Promise.resolve();
     panel.toggleDuo(); // 取数还在途时关闭
     late.resolve({ records: [{ no: 1, cells: ['late'] }], total: 500 });
-    await tick();
+    await yieldToBrowser();
     expect(panelHost.querySelector('.cmp-duo')).toBeNull();
     expect(panelHost.querySelector('.cmp-duo-row')).toBeNull();
   });

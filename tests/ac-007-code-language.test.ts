@@ -144,8 +144,11 @@ describe('007 代码语言选择与离线高亮', () => {
     const initial = '```bash\n' + bash + '\n```';
     const view = mount(initial), worker = workers[0]!;
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '```plaintext\nplain\n```' }, userEvent: 'input' });
+    const highlighted = vi.spyOn(view, 'dispatch');
     worker.reply();
-    await new Promise(r => setTimeout(r, 20));
+    // 等 Worker 结果通知真正派发给编辑器，再检查旧高亮已清除。
+    await vi.waitFor(() => expect(highlighted).toHaveBeenCalled());
+    highlighted.mockRestore();
     expect(view.dom.querySelector('.hljs-keyword')).toBeNull();
     undo(view); await colored(view, 'if');
     expect(view.state.doc.toString()).toBe(initial);

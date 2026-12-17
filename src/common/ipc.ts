@@ -914,7 +914,7 @@ export const RETIRED_SETTING_KEYS = [
   'legacyDocLayout', 'diffColors', 'outlineCur',
   'headerLayout', 'tintedToolbarIcons', 'uiDensity', 'sidebarTabs', 'mdTableHeaderDark', 'mdTableHeaderDarkMigrated',
 ] as const;
-export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, columnMarkers: [], theme: 'paper', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, mdAllowRemoteImages: true, mdReadingWidth: 'standard', minimapAutoHideShort: false, showMinimap: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false };
+export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, columnMarkers: [], theme: 'paper', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, mdAllowRemoteImages: false, mdReadingWidth: 'standard', minimapAutoHideShort: false, showMinimap: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false };
 
 /** 本地受控资源地址。协议形态由平台决定：Windows / Android 的 WebView 把自定义 scheme 映射为
  *  http://<scheme>.localhost，macOS 与 Linux 则是 <scheme>://localhost —— 交给 Tauri 运行时的

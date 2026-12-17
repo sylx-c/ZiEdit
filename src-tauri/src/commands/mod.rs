@@ -552,36 +552,46 @@ fn read_dir_summary(path: &str) -> Result<ReadDirSummary, ZiEditError> {
     })
 }
 
+/// 打开核心（无 app 依赖，供单测直接调用）：目录沿用原错误；FIFO / 设备 / 套接字不是普通文件，
+/// 在内容嗅探前拒绝（打开 FIFO 会阻塞到有写入方为止；符号链接按跟随后的目标判定）。
+fn open_file_core(path: &str) -> Result<OpenedInfo, ZiEditError> {
+    let p = PathBuf::from(path);
+    let meta = std::fs::metadata(&p).map_err(|e| ZiEditError::ctx("Cannot access file", e))?;
+    if meta.is_dir() {
+        return Err(ZiEditError::Msg("This is a directory".into()));
+    }
+    if !meta.is_file() {
+        return Err(ZiEditError::ctx(
+            "Cannot access file",
+            std::io::Error::other("not a regular file"),
+        ));
+    }
+    let kind = detect(&p).map_err(|e| ZiEditError::ctx("Detection failed", e))?;
+    Ok(OpenedInfo {
+        path: path.to_string(),
+        len: meta.len(),
+        route: kind.route,
+        language: kind.language,
+        modified_ms: meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0),
+        readonly: meta.permissions().readonly(),
+        binary: kind.binary,
+    })
+}
+
 /// 打开文件：完整识别（含 NUL 嗅探）。
 /// 最近文件登记由前端显式 recent_add 完成（避免两侧各写一次 recent.json，双写去重）。
 /// async + spawn_blocking：识别嗅探含内容读取，不冻结主线程
 #[tauri::command]
 pub async fn open_file(path: String) -> Result<OpenedInfo, ZiEditError> {
     crate::paths::reject_device_path(&path)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let p = PathBuf::from(&path);
-        let meta = std::fs::metadata(&p).map_err(|e| ZiEditError::ctx("Cannot access file", e))?;
-        if meta.is_dir() {
-            return Err(ZiEditError::Msg("This is a directory".into()));
-        }
-        let kind = detect(&p).map_err(|e| ZiEditError::ctx("Detection failed", e))?;
-        Ok(OpenedInfo {
-            path,
-            len: meta.len(),
-            route: kind.route,
-            language: kind.language,
-            modified_ms: meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0),
-            readonly: meta.permissions().readonly(),
-            binary: kind.binary,
-        })
-    })
-    .await
-    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+    tauri::async_runtime::spawn_blocking(move || open_file_core(&path))
+        .await
+        .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 未知扩展名条目的按批内容嗅探（文件树展开时用）：完整识别（首 4KB——
@@ -1065,6 +1075,41 @@ pub mod search;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FIFO / 设备不是普通文件：嗅探内容前立即拒绝；目录仍返回原错误；符号链接到普通文件照常打开。
+    /// 测试先以读写方式占住 FIFO（不阻塞）——若拒绝逻辑回归，嗅探读到 EOF 而不是把测试挂死。
+    #[cfg(unix)]
+    #[test]
+    fn open_file_rejects_fifo_before_sniffing() {
+        let dir = temp_dir("open-fifo");
+        let fifo = dir.join("pipe");
+        let status = std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let _holder = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&fifo)
+            .unwrap();
+        let err = open_file_core(fifo.to_str().unwrap())
+            .err()
+            .expect("FIFO 必须被拒绝");
+        assert!(err.to_string().contains("not a regular file"), "{err}");
+        assert_eq!(
+            open_file_core(dir.to_str().unwrap())
+                .unwrap_err()
+                .to_string(),
+            "This is a directory"
+        );
+        std::fs::write(dir.join("real.txt"), b"hello").unwrap();
+        std::os::unix::fs::symlink(dir.join("real.txt"), dir.join("link.txt")).unwrap();
+        let linked = open_file_core(dir.join("link.txt").to_str().unwrap()).unwrap();
+        assert_eq!(linked.len, 5);
+        drop(_holder);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!(

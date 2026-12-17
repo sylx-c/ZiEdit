@@ -133,7 +133,7 @@ describe('富文本粘贴：净化 → 结构化内容 → 单事务可撤销', 
   it('净化器：安全图片地址与 ≤4 位尺寸保留；data:image 位图允许、data:text/html 与超宽拒绝；事件/样式/类名/id 一律不保留', () => {
     const clean = sanitizePastedHtml('<img src="https://cdn.test/a.png" alt="图" width="120" height="60" srcset="x 2x" style="position:fixed">'
       + '<img src="data:image/png;base64,iVBORw0KGgo=" alt="内联">'
-      + '<img src="data:text/html;base64,PHNjcmlwdD4=" alt="坏"><img width="99999" src="https://cdn.test/b.png" class="track" id="pic">');
+      + '<img src="data:text/html;base64,PHNjcmlwdD4=" alt="坏"><img width="99999" src="https://cdn.test/b.png" class="track" id="pic">', { allowRemoteImages: true });
     const images = [...clean.querySelectorAll('img')];
     expect(images.map(img => img.getAttribute('src'))).toEqual(['https://cdn.test/a.png', 'data:image/png;base64,iVBORw0KGgo=', 'https://cdn.test/b.png']);
     expect(images[0].getAttribute('width')).toBe('120');

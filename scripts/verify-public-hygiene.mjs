@@ -45,6 +45,8 @@ const INTERNAL_PATH_ALLOW = new Set([
   'scripts/verify-public-hygiene.mjs',               // 本脚本：必须点名这些路径
   'scripts/capture-website-assets.test.mjs',         // 路径净化夹具
   'scripts/build-provenance.test.mjs',               // 路径净化夹具
+  'scripts/check-release-notes.mjs',                 // 发布说明守卫：必须点名这些内部术语才能拦截
+  'scripts/publish-release.test.mjs',                // 发布说明守卫夹具：逐项注入内部术语
   'tests/gates/gate-lib-hosting.test.ts',            // 运行目录解析夹具
   'tests/gates/run-impacted.test.ts',                // 增量门禁计划的私密路径分类夹具
 ]);

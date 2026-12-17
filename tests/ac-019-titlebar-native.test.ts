@@ -49,7 +49,7 @@ vi.mock('@tauri-apps/api/window', () => ({
     },
   }),
 }));
-import { ICONS, initTitlebar, refreshTitlebar, type TitlebarState } from '../src/shell/chrome';
+import { ICONS, initTitlebar, refreshTitlebar, RESIZE_SYNC_INTERVAL_MS, type TitlebarState } from '../src/shell/chrome';
 import { setLang, t } from '../src/common/i18n';
 
 const INDEX_BODY = required(required(/<body\b[^>]*>([\s\S]*?)<script\b/.exec(readFileSync(path.resolve('index.html'), 'utf8')))[1]);
@@ -78,6 +78,7 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-header-layout');
   localStorage.clear();
   setLang('zh-CN');
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -235,13 +236,18 @@ describe('最大化 / 还原双态', () => {
     await settleNative();
     const max = required(document.getElementById('winMax'));
     const glyph = (): string => required(max.querySelector('svg')).innerHTML.replace(/>\s*<\/path>/g, '/>');
+    vi.useFakeTimers();
     const before = native.maximizedCalls;
     native.maximized = true;
     for (let i = 0; i < 40; i++) required(native.resized)(); // 一次拖动调整里的连发（每秒数十个尺寸事件）
-    await settleNative();
+    await vi.advanceTimersByTimeAsync(0); // 第一次尺寸事件立即同步原生状态
+    expect(glyph()).toBe(ICONS.winRestore);
+    await vi.advanceTimersByTimeAsync(RESIZE_SYNC_INTERVAL_MS); // 连发结束后的补查定时器到点
     expect(native.maximizedCalls - before, '修前：每个尺寸事件各查一次原生窗口').toBeLessThanOrEqual(2);
     expect(glyph()).toBe(ICONS.winRestore);
-    await new Promise<void>(resolve => setTimeout(resolve, 200)); // 节流窗口过去后补查的那一次不再累加
+    const settledCalls = native.maximizedCalls;
+    await vi.advanceTimersByTimeAsync(RESIZE_SYNC_INTERVAL_MS); // 补查完成后不再累加查询
+    expect(native.maximizedCalls).toBe(settledCalls);
     expect(native.maximizedCalls - before).toBeLessThanOrEqual(2);
   });
 });

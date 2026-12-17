@@ -12,9 +12,13 @@ import type { TextViewStatus } from '../../text-view/view';
 import type { ViewUpdate } from '@codemirror/view';
 import { isOwnedImageHostUrl } from '../../markdown-view/s3-url';
 import type { ColumnNumberingSource, MountRequest } from '../view-router';
+import { createRemoteImagePrompter } from './remote-image-prompt';
 
 /** 渲染面挂载时「解析完、挂载前」让出主线程的文档长度下限（字符）：够大时解析与挂载各是一次秒级长任务，值得分开 */
 const PARSE_MOUNT_YIELD_CHARS = 256 * 1024;
+
+/** 远程图片提示：按 path 在本进程内去重，多篇文档的确认串行排队（同一时刻只有一个确认框） */
+const remoteImagePrompter = createRemoteImagePrompter();
 
 export async function mountSource(req: MountRequest): Promise<void> {
   const { tab, mode, seq, stale, stage, documentSession, reloaded } = req;
@@ -260,10 +264,10 @@ export async function mountMarkdown(req: MountRequest): Promise<void> {
             return true;
           },
           // 关闭「允许加载远程图片」时，粘贴的富文本里的远程图片整体剥离（净化本身不产生任何网络请求）
-          allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages !== false,
+          allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages === true,
         },
         images: {
-          allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages !== false,
+          allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages === true,
           // 自有图床图片不受「允许加载远程图片」开关拦截（经受限图床通道 + 本地缓存回显）
           isOwnedImageHostUrl: source => isOwnedImageHostUrl(source, ctx.state.settings),
           resolveImage: source => ctx.docs.resolvePmImageDisplay(tab, source),
@@ -360,6 +364,18 @@ export async function mountMarkdown(req: MountRequest): Promise<void> {
     // 面的销毁仍由 destroyView 负责（两形态不暂存），这里只登记能力，不重复释放。
     const renderEntry = openRenderActivity(surface, viewKey(tab, mode), seq);
     if (!ctx.state.activity.activate(renderEntry)) return; // 迟到：面已随上一轮销毁，不再接管
+    // 本进程内首次以渲染面打开、且含自有图床之外的远程图片：提示一次，不阻塞文档显示。确认 = 显式开启并
+    // 持久化全局设置（现有图片经 applySavedTheme 的 view.updateState 立即重估）；取消 = 继续阻止，不落盘。
+    void remoteImagePrompter.offer(path, kernel.state.doc, {
+      isAllowed: () => ctx.state.settings.mdAllowRemoteImages === true,
+      isOwned: source => isOwnedImageHostUrl(source, ctx.state.settings),
+      confirm: dlgConfirm,
+      enable: () => {
+        ctx.state.settings = { ...ctx.state.settings, mdAllowRemoteImages: true };
+        ctx.state.applySavedTheme(ctx.state.settings);
+        ctx.state.saveSettings(ctx.state.settings);
+      },
+    });
     if (warmSaved && warm) warm.markSaved(warm.captureSave());
     ctx.chrome.setTabDirty(path, kernel.dirty);
     ctx.chrome.renderStatus();
@@ -410,8 +426,8 @@ export async function mountStream(req: MountRequest): Promise<void> {
   });
   // 实例一创建就登记所有权——挂载期间切标签由 destroyView 经登记表释放，迟到的续体只释放自身。
   // 流式面是右轨参与者（缩略图）：只提供数据，组件由壳层的右轨宿主创建。
-  // 挂载中途被释放时先摘宿主、等挂载续体收尾再销毁：索引监听在挂载中才建立，提前销毁会漏摘。
-  let tvMounted = false;
+  // TextView.destroy() 支持未挂载调用（挂载中建立索引监听后自带销毁复核）：release 钩子一律摘宿主并销毁，
+  // 活动登记表的幂等 release 保证同一实例只销毁一次；挂载失败走同一释放路径，不留下登记与宿主。
   const streamActivity = ctx.state.activity.open({
     kind: 'text', tabKey: viewKey(tab, mode), instance: tv, epoch: seq,
     providers: { streamText: tv,
@@ -422,11 +438,16 @@ export async function mountStream(req: MountRequest): Promise<void> {
       // 流式面是等宽文本，列标尺 / 列标线的目标是查看面的滚动容器
       ruler: { get target(): HTMLElement | null { return tv.scrollEl ?? null; } },
     },
-    hooks: { release: () => { tvHost.remove(); if (tvMounted) tv.destroy(); } },
+    hooks: { release: () => { tvHost.remove(); tv.destroy(); } },
   });
-  await tv.mount();
-  tvMounted = true;
-  if (stale()) { tv.destroy(); return; } // 登记表已释放过这一份（宿主已摘）：这里只补上它自己的销毁
+  try {
+    await tv.mount();
+  } catch (err) {
+    ctx.state.activity.release(streamActivity);
+    if (!stale()) flash($tf('err.openFail', errorText(err)));
+    return;
+  }
+  if (stale()) { ctx.state.activity.release(streamActivity); return; } // 登记表可能已释放过这一份：幂等
   if (!ctx.state.activity.activate(streamActivity)) return; // 迟到：已释放
   ctx.state.currentView = tv;
   ctx.chrome.applyHlOverride(tv, tab.path);

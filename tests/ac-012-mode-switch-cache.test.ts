@@ -268,6 +268,8 @@ vi.mock('../src/markdown-view/pm/view', () => ({
       getMarkdown: () => '# 标题\n\n正文', destroy: vi.fn(), unmount: vi.fn(),
       setMode: vi.fn((m: string) => { kernel.mode = m; kernel.editable = m === 'wysiwyg'; }),
       setReadOnly: vi.fn(),
+      /** 空文档替身：壳层挂载后扫描远程图片提示时访问 kernel.state.doc */
+      state: { doc: { descendants() {} } },
     };
     return kernel;
   }),

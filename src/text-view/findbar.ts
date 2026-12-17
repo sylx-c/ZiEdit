@@ -5,6 +5,8 @@ import type { FindOptions } from '../common/ipc';
 import { t, tf } from '../common/i18n';
 import { buildFindRegex } from '../common/findall';
 
+export const FIND_COUNT_DEBOUNCE_MS = 300;
+
 export interface FindHitPos {
   line: number;
   col: number;
@@ -386,7 +388,7 @@ export class FindBar {
         this.lastKey = this.key();
         if (serial === this.goSerial) this.display(r.counts, false);
       }).catch(e => this.showError(e));
-    }, 300);
+    }, FIND_COUNT_DEBOUNCE_MS);
   }
 
   /** Enter / ↑/↓ / F3 共用的导航通道（查找词或选项变化时顺带重新计数；公开供宿主 findStep） */

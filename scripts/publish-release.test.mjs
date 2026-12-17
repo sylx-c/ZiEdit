@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { fileEvidence, MARKDOWN_PERF_FULL_COUNT, MARKDOWN_FUNCTIONAL_COUNT, RELEASE_CHECKS_MAJOR } from "./release-acceptance.mjs";
 import { writeJson } from "./build-provenance.mjs";
-import { publishDecision } from "./publish-release.mjs";
+import { publishCli, publishDecision } from "./publish-release.mjs";
 import { cleanupPlan, failedNotification, main as cleanupCiFailures } from "./cleanup-ci-failures.mjs";
 
 function candidateFixture() {
@@ -180,6 +180,69 @@ test("发布说明守卫：--allow-draft 下结构规则照常生效（H1 / 非�
     assert.equal(r.status, 1, `应拒绝：${expected}`);
     assert.match(r.stderr, expected);
   }
+});
+
+test("发布说明守卫：内部编号 / 内部路径 / 工具名与 pre-push 同口径拦截并逐项点名，--allow-draft 不跳过；普通英文与版本号不误伤", () => {
+  const tokens = ["REQ-018", "AC-012", "T024", "US1", "FR-123", "SC-001", "F123-01", "批 3", "批3", "401 规则",
+    "PIVOTAL", "归线", "polaris", "AGENTS.md", "docs/tmp/", "docs/pivotal", "docs/changes/", ".specify", "specs/", ".agents"];
+  for (const token of tokens) {
+    const strict = runNotesGuard(finalisedNote().replace("## 构建说明", () => `${token}\n\n## 构建说明`));
+    assert.equal(strict.status, 1, `「${token}」应被拦截`);
+    assert.ok(strict.stderr.includes(token), `应点名「${token}」：${strict.stderr}`);
+    const draft = runNotesGuard(draftNote().replace("## 构建说明", () => `${token}\n\n## 构建说明`), "--allow-draft");
+    assert.equal(draft.status, 1, `--allow-draft 下「${token}」仍应被拦截`);
+    assert.ok(draft.stderr.includes(token), `--allow-draft 下也应点名「${token}」：${draft.stderr}`);
+  }
+  // 多个命中逐项点名
+  const many = runNotesGuard(finalisedNote().replace("## 构建说明", () => "REQ-018 与 AC-012\n\n## 构建说明"));
+  assert.ok(many.stderr.includes("「REQ-018」") && many.stderr.includes("「AC-012」"), many.stderr);
+  // 普通英文与版本号不误伤（小写 hex 哈希、日期、UTF-8、user agent 这类正常表述）；
+  // 「首批 1,000 位用户」「分批 2 次」这类正常中文里的「批 + 数字」不算内部批次号
+  const plain = finalisedNote().replace("统一工作台", "Version 1.0.2 (build 2026-12-17): UTF-8 defaults, user-agent fixes and specs for plugins; 首批 1000 位用户已升级，分批 2 次推送");
+  assert.equal(runNotesGuard(plain).status, 0, runNotesGuard(plain).stderr);
+});
+
+test("公开发布命令：--publish 缺 --notes 退出码 2 且不启动任何子进程；发布说明含内部编号时在许可门禁与 gh 之前拒绝", () => {
+  const { root, manifest } = candidateFixture();
+  try {
+    const manifestFile = path.join(root, "manifest.json");
+    writeJson(manifestFile, manifest);
+    const calls = [];
+    // 真实运行发布说明守卫（只看退出码，输出收进管道）；许可门禁与 gh 用替身记录调用
+    const node = path.basename(process.execPath);
+    const licenseGateScript = fileURLToPath(new URL("./verify-license-compliance.mjs", import.meta.url));
+    const spawn = (cmd, args, opts) => {
+      calls.push([cmd, ...(args ?? [])]);
+      if (cmd !== process.execPath) return { status: 0 };
+      return spawnSync(cmd, args, { ...opts, stdio: "pipe", encoding: "utf8" });
+    };
+    const missing = publishCli(["v1.0.0", manifestFile, "--publish"], { root, spawnSync: spawn });
+    assert.equal(missing, 2);
+    assert.deepEqual(calls, [], "参数不全时不得启动任何子进程");
+    const dangled = publishCli(["v1.0.0", manifestFile, "--publish", "--notes"], { root, spawnSync: spawn });
+    assert.equal(dangled, 2);
+    assert.deepEqual(calls, []);
+
+    const notes = path.join(root, "notes.md");
+    fs.writeFileSync(notes, finalisedNote().replace("## 构建说明", () => "REQ-018 已闭合\n\n## 构建说明"));
+    assert.throws(() => publishCli(["v1.0.0", manifestFile, "--publish", "--notes", notes], { root, spawnSync: spawn }), /发布说明格式守卫未通过/);
+    assert.deepEqual(calls.map(([cmd, ...args]) => `${path.basename(cmd)} ${args.join(" ")}`), [
+      `${node} ${notesGuard} ${notes}`,
+    ], "守卫不过：许可门禁与 gh 都不得被调用");
+
+    // 守卫通过才进入许可门禁；夹具没有安装包解包验收报告，在 gh 之前被拒——顺序：守卫 → 许可门禁 → 解包验收 → gh
+    calls.length = 0;
+    fs.writeFileSync(notes, finalisedNote());
+    assert.throws(() => publishCli(["v1.0.0", manifestFile, "--publish", "--notes", notes], { root, spawnSync: spawn }), /缺少本安装包的许可\/源码解包验收/);
+    assert.deepEqual(calls.map(([cmd, ...args]) => `${path.basename(cmd)} ${args.join(" ")}`), [
+      `${node} ${notesGuard} ${notes}`,
+      `${node} ${licenseGateScript}`,
+    ]);
+    // dry-run 仍只需 tag + manifest，不启动子进程
+    calls.length = 0;
+    assert.equal(publishCli(["v1.0.0", manifestFile], { root, spawnSync: spawn }), 0);
+    assert.deepEqual(calls, []);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
 test("发布说明守卫：缺少文件参数或未知参数退出码 2（用法提示）", () => {

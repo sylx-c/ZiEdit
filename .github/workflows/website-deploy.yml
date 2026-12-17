@@ -7,6 +7,12 @@ on:
     paths: ['website/**']
   workflow_dispatch:
 
+# gh-pages 只允许一次部署在途：正在推送的那次先完成，排队者只保留最新一次——
+# 否则两次强推并发落到同一分支，旧站可能最后覆盖新站。
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -14,8 +20,10 @@ jobs:
   deploy:
     name: 部署官网到 gh-pages
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      # 固定到不可变提交 SHA（行尾注释保留可读版本号）；升级时把新 tag 解析成提交 SHA 再替换
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: 发布 website/ 到 gh-pages
         shell: bash
         env:

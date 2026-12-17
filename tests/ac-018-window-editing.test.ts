@@ -4,7 +4,7 @@
 // ① 达到门槛的文档在即时渲染下同样窗口化，形态切换只改可编辑态、不整篇重建；
 // ② 选区（程序化 / 方向键 / 点击合并占位 / 撤销重做 / 粘贴）落到窗口外的块上时，在同一轮更新里先呈现再落选区；
 // ③ 输入法组字期间不换窗；④ 窗口始终有界、文档模型不受影响、跨窗口复制取自文档模型。
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AllSelection, TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
@@ -183,7 +183,8 @@ describe('即时渲染的按需可编辑视图', () => {
     expect(rangesOf()).toBe(settled);
     view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中' }));
     expect(view.composing).toBe(false);
-    await new Promise(resolve => setTimeout(resolve, 120));
+    // 等组字结束后的换窗离开原范围。
+    await vi.waitFor(() => expect(rangesOf()).not.toBe(settled));
     await flush();
     expect(rangesOf()).not.toBe(settled);
     expect(layoutTopBlock(scroller, view)).toBeLessThan(windowOf(surface)!.windowRanges.find(range => range.parent < 0)!.last);

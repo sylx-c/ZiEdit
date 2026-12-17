@@ -5,6 +5,7 @@ import { PdfFindController, PdfSearch, buildPdfTextIndex, findPdfPageMatches, PD
 import { t, tf } from '../src/common/i18n';
 import type { PdfTextLayerHandle } from '../src/pdf-view/text-layer';
 import type { PDFDocumentProxy } from '../src/pdf-view/engine';
+import { FIND_COUNT_DEBOUNCE_MS } from '../src/text-view/findbar';
 
 const options = { caseSensitive: false, wholeWord: false, regex: false };
 
@@ -181,14 +182,16 @@ describe('PdfFindController（输入防抖与回车相邻，2026-11-24 原生门
     const input = host.querySelector<HTMLInputElement>('.pdf-find-bar .tv-bar-input')!;
     input.value = text; input.dispatchEvent(new Event('input', { bubbles: true }));
   };
-  afterEach(() => { document.body.innerHTML = ''; });
+  afterEach(() => { document.body.innerHTML = ''; vi.useRealTimers(); });
 
   it('输入后立即步进：显示「第 1 / 2 处」，迟到的不跳转计数不覆盖；再次步进前进到第 2 处', async () => {
     const { controller, host } = controllerFixture([['reader-marker alpha'], ['nothing'], ['reader-marker gamma']]);
+    vi.useFakeTimers();
     type(host, 'reader-marker');
     void controller.step(1); // 防抖计数尚未触发
     await vi.waitFor(() => expect(countText(host)).toBe(tf('fb.count', 1, 2)), { timeout: 3000 });
-    await new Promise(resolve => setTimeout(resolve, 450)); // 让防抖的纯计数也回来
+    // 前进到计数防抖点，让迟到的纯计数完成。
+    await vi.advanceTimersByTimeAsync(FIND_COUNT_DEBOUNCE_MS);
     expect(countText(host)).toBe(tf('fb.count', 1, 2));
     void controller.step(1);
     await vi.waitFor(() => expect(countText(host)).toBe(tf('fb.count', 2, 2)), { timeout: 3000 });
@@ -202,9 +205,11 @@ describe('PdfFindController（输入防抖与回车相邻，2026-11-24 原生门
     const gate = new Promise<void>(resolve => { release = resolve; });
     const ready = navigator.whenTextLayerReady.getMockImplementation()!;
     navigator.whenTextLayerReady.mockImplementationOnce(async (n: number) => { await gate; return ready(n); });
+    vi.useFakeTimers();
     type(host, 'reader-marker');
     void controller.step(1);
-    await new Promise(resolve => setTimeout(resolve, 450)); // 纯计数已入队，排在步进之后
+    // 纯计数在受门控的步进之后入队。
+    await vi.advanceTimersByTimeAsync(FIND_COUNT_DEBOUNCE_MS);
     release();
     await vi.waitFor(() => expect(countText(host)).toBe(tf('fb.count', 1, 2)), { timeout: 3000 });
     expect(getSelection(), '步进落位需要窗口选区').toBeTruthy(); // 步进没有被纯计数取消，落位成功

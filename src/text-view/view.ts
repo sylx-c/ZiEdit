@@ -822,8 +822,10 @@ export class TextView {
       }
     } catch (err) {
       this.viewport.textContent = tf('err.openFail', errorText(err));
+      if (!this.destroyed) this.reportStatus();
       return;
     }
+    if (this.destroyed) return; // 打开期间视图已被销毁（登记表释放）：不再上报状态、不填充
     this.reportStatus();
     if (this.opts.restoreScroll > 0) {
       this.scroller.scrollTop = this.opts.restoreScroll;
@@ -909,6 +911,9 @@ export class TextView {
     this.host.innerHTML = '';
     this.scroller = document.createElement('div');
     this.scroller.className = 'tv-scroller';
+    // 可访问性：滚动容器是一个文档区域，读屏软件按「文本视图」称呼它（复用视图菜单的语言键，不另造文案）
+    this.scroller.setAttribute('role', 'document');
+    this.scroller.setAttribute('aria-label', t('act.textView'));
     this.scroller.style.setProperty('--tv-fs', `${this.fontSize}px`);
     this.sizer = document.createElement('div');
     this.sizer.className = 'tv-sizer';

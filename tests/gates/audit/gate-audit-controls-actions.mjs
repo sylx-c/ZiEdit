@@ -191,7 +191,8 @@ fs.writeFileSync(S('ctl2.bin'), Buffer.concat([Buffer.from([0x00, 0x01, 0x02, 0x
 fs.writeFileSync(S('ctl2-long.txt'), '短行在前。\n' + '长' + 'x'.repeat(11 * 1024 * 1024) + '\n短行在后。\n');
 fs.writeFileSync(S('ctl2-conflict.txt'), '冲突语料原行。\n');
 fs.writeFileSync(S('ctl2-del.txt'), '将被外部删除的语料。\n');
-const fontSrc = path.join(REPO_ROOT, 'compliance', 'third-party-sources', 'liberation-2.1.5', 'LiberationSans-Regular.ttf');
+// 字体语料取随包的 Liberation Sans 副本（字体门禁已逐字节核对它与官方发布归档成员一致）
+const fontSrc = path.join(REPO_ROOT, 'public', 'pdfjs-assets', 'standard_fonts', 'LiberationSans-Regular.ttf');
 if (fs.existsSync(fontSrc)) fs.copyFileSync(fontSrc, S('ctl2-font.ttf'));
 fs.writeFileSync(S('ctl2.md'), [
   '# 控件门禁文档', '', '正文段落里有 **加粗词** 与 [站点](https://example.org/ctl2) 链接。', '',
@@ -3586,13 +3587,16 @@ row('CTL-304', 'settings-open2', async () => {
 });
 row('CTL-305', 'settings-open2', async () => {
   await openSettings();
+  // 复选框翻转后的勾选态必须落盘（远程图片默认关闭，断言不依赖默认值本身）
+  const before = await settingsChecked('mdAllowRemoteImages');
   const toggled = await settingsCheckByName('mdAllowRemoteImages');
+  const after = await settingsChecked('mdAllowRemoteImages');
   const saved = await settingsSave();
   const cfg = readSettingsFile();
   await openSettings();
   await settingsCheckByName('mdAllowRemoteImages');
   await settingsSave();
-  return toggled && saved && cfg.mdAllowRemoteImages === false;
+  return before !== null && toggled && after === !before && saved && cfg.mdAllowRemoteImages === after;
 });
 row('CTL-307', 'settings-open2', async () => {
   await openSettings();

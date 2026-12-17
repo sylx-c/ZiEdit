@@ -18,8 +18,8 @@ it('主窗在设置、皮肤与会话恢复都落位后才显示', async () => {
     shown = `${document.documentElement.className} ${document.documentElement.dataset.tone}`;
   });
   await startShell();
-  // 显示请求与一帧渲染或一个短超时竞速，比启动序列的最后一步晚到：留出这段真实时间再断言。
-  await new Promise(resolve => setTimeout(resolve, 250));
+  // 等显示请求完成，再核对启动顺序与显示前主题。
+  await vi.waitFor(() => expect(windowReady).toHaveBeenCalledTimes(1));
   expect(order).toEqual(['settings', 'session', 'ready']);
   expect(windowReady).toHaveBeenCalledTimes(1);
   // 深色皮肤必须在显示之前落到根节点上，否则窗口出现的第一帧是浅色。

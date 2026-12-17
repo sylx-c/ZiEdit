@@ -5,6 +5,7 @@
 //     + 下载表每一行 SHA-256 列必须为 64 位小写十六进制（只取 GitHub 资产 digest）。
 //   --allow-draft：仅用于本地草稿预检——跳过占位词与哈希校验；结构规则照常生效。
 //     定稿后必须去掉该参数再跑一次并通过。
+//   内部编号 / 内部路径 / 工具名（与 pre-push 提交信息禁词同口径）始终生效，--allow-draft 也不跳过。
 // 规则来源仓库发布版式规范（§5）。CI 不跑（发布说明文稿不入库）；发布前本地必跑。
 import fs from 'node:fs';
 const args = process.argv.slice(2);
@@ -31,6 +32,22 @@ const banned = [/发布草案/, /lead 拟/, /待补/, /发布须等/, /留档/, 
 for (const re of banned) { const m = text.match(re); if (m) errors.push(`正文含内部工作标记「${m[0]}」`); }
 // 6) 必须给 CHANGELOG 挂可点击链接（v1.0.2 曾漏挂）
 if (!/\[CHANGELOG\]\(https:\/\/[^\s)]+\)/.test(text)) errors.push('缺少指向 CHANGELOG 的可点击链接');
+// 6b) 内部编号 / 内部路径 / 工具名：与 pre-push 钩子的提交信息禁词同口径（AGENTS §8），始终生效——
+//     公开 Release 正文里出现 REQ-/AC-/T0xx 这类验收编号、内部资料路径或协同工具名，等于把内部工作流公开。
+const INTERNAL_TOKENS = [
+  ['REQ-<编号>', /REQ-[0-9]+/], ['AC-<n>', /AC-[0-9]+/], ['T0nn', /T0[0-9]{2}/], ['US<n>', /US[0-9]+/],
+  ['FR-nnn', /FR-[0-9]{3}/], ['SC-00n', /SC-00[0-9]/], ['Fnnn-nn', /F[0-9]{3}-[0-9]{2}/],
+  // 「批 n」只在独立出现时才是内部批次号；紧跟在汉字后面的「首批 1,000」「分批 2 次」是正常表述，不算
+  ['批 n', /(?<![\u4e00-\u9fff])批 ?[0-9]/],
+  ['nnn 规则', /[0-9]{3} 规则/],
+  ['PIVOTAL', /PIVOTAL/], ['归线', /归线/], ['polaris', /polaris/], ['AGENTS.md', /AGENTS\.md/],
+  ['docs/tmp/', /docs\/tmp\//], ['docs/pivotal', /docs\/pivotal/], ['docs/changes/', /docs\/changes\//],
+  ['.specify', /\.specify/], ['specs/', /specs\//], ['.agents', /\.agents/],
+];
+for (const [label, re] of INTERNAL_TOKENS) {
+  const m = text.match(re);
+  if (m) errors.push(`正文含内部编号/内部路径/工具名「${m[0]}」（${label}）——公开 Release 不得出现，改写成面向使用者的表述`);
+}
 // 以下 5) 7) 8) 为占位符/哈希规则：默认严格模式生效；--allow-draft（本地草稿预检）跳过。
 if (!allowDraft) {
   // 5) 下载表哈希不得留占位

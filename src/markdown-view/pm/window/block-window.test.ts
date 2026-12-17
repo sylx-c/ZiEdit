@@ -793,8 +793,10 @@ describe('比例导航：模型地址同步落位', () => {
       expect(scroller.scrollTop).toBe(0);
       expect(isOffWindow(childrenOf(view)[index]!)).toBe(true);
       expect(isOffWindow(childrenOf(view)[1]!)).toBe(false); // 组字中的块还在页面里
+      const settledTopIndex = layout.topIndex(scroller);
       view.dom.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '中' }));
-      await new Promise(resolve => setTimeout(resolve, 120));
+      // 等组合结束后的延迟落位离开旧窗口位置，再核对目标块。
+      await vi.waitFor(() => expect(layout.topIndex(scroller)).not.toBe(settledTopIndex));
       await flush();
       expect(layout.topIndex(scroller)).toBe(index);
       expect(topOf(childrenOf(view)[index]!)).toBeCloseTo(0, 1);

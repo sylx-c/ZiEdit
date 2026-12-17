@@ -8,7 +8,7 @@ import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { parseMarkdown } from '../src/markdown-view/pm/markdown-parser';
 import { cleanRenderHtml, createRenderContext, diagramSourceError } from '../src/markdown-view/render-service';
 
-afterEach(() => { vi.restoreAllMocks(); document.body.replaceChildren(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); document.body.replaceChildren(); });
 
 /** 文档里全部指定类型节点的 source 属性（按出现顺序）。 */
 function sources(doc: ProseMirrorNode, type: string): string[] {
@@ -120,6 +120,7 @@ describe('007-AC-33 离线公式与图表', () => {
     vi.resetModules();
     document.documentElement.dataset.tone = 'light';
     let theme = '', release!: () => void, held = true;
+    const updated = vi.fn();
     const render = vi.fn(async () => {
       const selected = theme;
       if (render.mock.calls.length === 1) await new Promise<void>(resolve => { release = resolve; });
@@ -136,17 +137,23 @@ describe('007-AC-33 离线公式与图表', () => {
     const { mountRender } = await import('../src/markdown-view/render-service');
     const target = document.createElement('div'); document.body.append(target);
     const block = { kind: 'mermaid' as const, source: 'flowchart LR\nA-->Theme', display: true, from: 0, to: 30 };
-    const cancel = mountRender(target, block, createRenderContext([block]), false, () => true, undefined, () => held);
+    const cancel = mountRender(target, block, createRenderContext([block]), false, () => true, updated, () => held);
     await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(1));
     document.documentElement.dataset.tone = 'dark';
-    await new Promise(resolve => setTimeout(resolve, 5)); release();
+    // 等深色重挂载已登记，再释放串行队列里的首个渲染。
+    await vi.waitFor(() => expect(updated).toHaveBeenCalledTimes(2));
+    release();
+    // 等第二次初始化已选择深色主题。
+    await vi.waitFor(() => expect(theme).toBe('dark'));
     await vi.waitFor(() => expect(render).toHaveBeenCalledTimes(2));
     expect(target.textContent).toBe(block.source);
     held = false;
     await vi.waitFor(() => expect(target.dataset.renderState).toBe('ready'));
     expect(target.textContent).toBe('dark');
     cancel(); document.documentElement.dataset.tone = 'light';
-    await new Promise(resolve => setTimeout(resolve, 100));
+    vi.useFakeTimers();
+    // 保留原 100ms 观察窗：取消后切浅色也不得新增渲染。
+    await vi.advanceTimersByTimeAsync(100);
     expect(render).toHaveBeenCalledTimes(2); expect(target.textContent).toBe('dark');
   });
 });

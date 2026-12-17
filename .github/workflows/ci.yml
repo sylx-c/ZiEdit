@@ -1,4 +1,4 @@
-# CI：三平台前端 + Rust + 许可 + 安全审计全量门禁；
+# CI：三平台前端 + Rust + 许可 + 安全审计 + 公开卫生全量门禁；
 # 日常 main push 与 PR 只跑快速门禁；三平台安装包构建仅在 v* 标签或手动触发（workflow_dispatch）时执行。
 name: ci
 
@@ -20,7 +20,26 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# 最小权限缺省：全部 job 只读仓库内容；需要写的 job（candidate 创建草稿 Release）在 job 级单独声明。
+permissions:
+  contents: read
+
+# 所有 `uses:` 固定到不可变提交 SHA（行尾注释保留可读版本号），标签被改指也不会悄悄换代码。
+# 升级时把新版本解析成提交 SHA 再替换：`git ls-remote https://github.com/<owner>/<repo>.git refs/tags/<tag>^{}`。
 jobs:
+  public-hygiene:
+    name: 公开卫生（私密内容 / 本机路径 / 内部编号零残留）
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      # 受追踪文件里的私密路径、本机路径、占位文件、内部编号残留与版本一致性；只用 Node 内置模块与 git，不装依赖。
+      # PR 同样执行：提交前必过项前移到 CI，候选包构建（build）经 needs 传递受阻。
+      - run: node scripts/verify-public-hygiene.mjs
+
   frontend:
     name: 前端（tsc + vitest + lint 基线 + 构建预算）
     strategy:
@@ -28,9 +47,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           # pdfjs-dist 6.4 的 engines 要求 Node >=22.13 或 >=24。
           node-version: 24
@@ -45,7 +65,7 @@ jobs:
       # 生产构建 + 真实体积预算：PR 上就验证首屏/语言分片不超预算，不等到发版构建
       - run: npm run build
       - run: node scripts/bundle-budget.mjs
-      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/bundle-budget.test.mjs scripts/check-lint-baseline.test.mjs scripts/verify-installer-licenses.test.mjs scripts/verify-deb-licenses.test.mjs scripts/cleanup-ci-failures.test.mjs
+      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/bundle-budget.test.mjs scripts/check-lint-baseline.test.mjs scripts/verify-installer-licenses.test.mjs scripts/verify-deb-licenses.test.mjs scripts/cleanup-ci-failures.test.mjs scripts/license-evidence-dedupe.test.mjs scripts/collect-webview2-runtime-notice.test.mjs
 
   rust:
     name: Rust（test + clippy -D warnings + fmt）
@@ -54,9 +74,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
       - name: 安装 Linux 系统依赖（tauri 构建）
@@ -64,9 +85,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
+      # FIFO / 设备文件拒绝用例（commands::text、commands::tests 的 #[cfg(unix)]）在 Ubuntu / macOS 上实际执行。
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
@@ -74,13 +96,14 @@ jobs:
   licenses:
     name: 版权来源与许可（固定证据及严格门禁）
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - run: npm ci
       - run: cargo fetch --locked --manifest-path src-tauri/Cargo.toml
       - run: node scripts/sync-pdfjs-assets.mjs
@@ -91,8 +114,9 @@ jobs:
   audit:
     name: 安全审计（npm audit + cargo audit）
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # npm audit 只读 package-lock.json，无需 npm ci；runner 默认官方 registry，audit 端点可用。
       # 口径分两层：
       #  1) 生产依赖（--omit=dev）：high 及以上无条件失败，无豁免；
@@ -105,7 +129,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
       - name: npm audit（全量，豁免清单外 high 及以上失败）
         run: node scripts/audit-dev-exemptions.mjs
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       # cargo audit 选 cargo install --locked 而非 rustsec/audit-check@v2.0.0：后者镜像内 cargo-audit
       # 版本固定偏旧，对本仓库 Cargo.lock version 4 的解析兼容存疑，且 fork PR 上 Checks API 会失败；
       # cargo install 每次取最新发布版。源码编译要几分钟：编译好的二进制按最新发布版号缓存，同一版本只编译一次。
@@ -114,7 +138,7 @@ jobs:
         shell: bash
         # 查询失败不阻断：版号留空时按不带版号的键复用缓存
         run: echo "version=$(cargo search cargo-audit --limit 1 2>/dev/null | sed -nE 's/^cargo-audit = "([^"]+)".*/\1/p')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cargo/bin/cargo-audit
           key: cargo-audit-${{ runner.os }}-${{ steps.cargo-audit.outputs.version }}
@@ -142,21 +166,23 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    needs: [frontend, rust, licenses]
+    timeout-minutes: 60
+    # public-hygiene 在列：卫生体检不过（PR 同样执行）就没有候选包
+    needs: [frontend, rust, licenses, public-hygiene]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
           cache: npm
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: 安装 Linux 系统依赖（tauri 构建）
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
       - run: npm ci
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: src-tauri
       # 渠道：CI 产物是正式包，必须显式置 release，否则关于对话框显示「开发版」
@@ -194,7 +220,7 @@ jobs:
           if [ -z "$log" ]; then echo "隔离目录里没有生成运行日志 ZiEdit.log" >&2; exit 1; fi
           if grep -n -i -E 'panic|fatal' "$log"; then echo "运行日志里有 panic / fatal 记录" >&2; exit 1; fi
           echo "无头冒烟通过，运行日志："; cat "$log"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ziedit-${{ matrix.os }}
           path: |
@@ -206,15 +232,17 @@ jobs:
   candidate:
     name: 草稿 Release（候选包）
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [build, audit]
     # v* 标签：只创建一个草稿 Release 并集中上传三平台产物。
     # 发布步骤不再放进构建矩阵——修前三平台各自 create，竞态产生过同 tag 的多个空草稿。
     if: startsWith(github.ref, 'refs/tags/v')
+    # 顶层缺省只读；只有这里需要创建草稿 Release 与上传资产
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
       - name: 创建/复用草稿 Release 并上传候选包

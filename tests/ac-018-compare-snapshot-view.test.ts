@@ -26,8 +26,7 @@ import { CompareView } from '../src/compare-view/view';
 import { snapshotCompareSource, type CompareSource } from '../src/compare-view/source';
 import { compareOpen, compareSnapshotClose, compareSnapshotOpen, type CmpSearchOpts, type CmpSearchResult, type SnapshotOpenResult } from '../src/common/ipc';
 import { t } from '../src/common/i18n';
-
-const tick = (ms = 30) => new Promise(resolve => setTimeout(resolve, ms));
+import { yieldToBrowser } from '../src/common/yield';
 const labels = { a: t('cmp.currentEdit'), b: t('cmp.diskSnapshot') };
 const blocks = [
   { kind: 'replace' as const, aStart: 1, aEnd: 1, bStart: 1, bEnd: 1 },
@@ -60,10 +59,10 @@ describe('冻结快照会话（当前编辑 vs 磁盘快照）', () => {
     vi.mocked(compareSnapshotOpen).mockResolvedValue({ sessionId: 's1', binary: false, degraded: false, pdfUnsupported: false, blocks, metaA, metaB });
     const view = new CompareView(host, '', 'C:\\a.md', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn(), onJump: vi.fn() },
       false, false, snapshotCompareSource('edited', 'C:\\a.md', labels));
-    await tick();
+    await yieldToBrowser();
     pinViewport(host);
     view.setFontSize(12); // 同值重设也走一次布局重排（与字号接线用例同一触发方式）
-    await tick();
+    await yieldToBrowser();
     return view;
   }
 
@@ -91,7 +90,8 @@ describe('冻结快照会话（当前编辑 vs 磁盘快照）', () => {
     const view = await mountSnapshot();
     expect(host.querySelector('.cmp-jump')).toBeNull();
     view.destroy();
-    await tick(5);
+    // 等快照会话关闭
+    await vi.waitFor(() => expect(compareSnapshotClose).toHaveBeenCalledExactlyOnceWith('s1'));
     expect(compareSnapshotClose).toHaveBeenCalledExactlyOnceWith('s1');
   });
 
@@ -103,10 +103,11 @@ describe('冻结快照会话（当前编辑 vs 磁盘快照）', () => {
     view.destroy(); // 会话号还没回来：dispose 那一刻拿不到可关的会话
     expect(compareSnapshotClose).not.toHaveBeenCalled();
     resolveOpen({ sessionId: 'late', binary: false, degraded: false, pdfUnsupported: false, blocks, metaA, metaB });
-    await tick(5);
+    // 等迟到会话被释放
+    await vi.waitFor(() => expect(compareSnapshotClose).toHaveBeenCalledExactlyOnceWith('late'));
     expect(compareSnapshotClose).toHaveBeenCalledExactlyOnceWith('late');
     view.destroy();
-    await tick(5);
+    await yieldToBrowser();
     expect(compareSnapshotClose).toHaveBeenCalledTimes(1);
     expect(host.textContent).toBe(''); // 迟到的结果不会把已销毁的视图画回来
   });
@@ -119,7 +120,7 @@ describe('冻结快照会话（当前编辑 vs 磁盘快照）', () => {
     const source = Object.assign(Object.create(base) as CompareSource, { search });
     const flash = vi.fn();
     const view = new CompareView(host, '', 'C:\\a.md', { onClose: vi.fn(), onStatus: vi.fn(), flash, onJump: vi.fn() }, false, false, source);
-    await tick();
+    await yieldToBrowser();
     pinViewport(host);
     const run = (needle: string) => (view as unknown as { runSearch(n: string, o: CmpSearchOpts): Promise<boolean> }).runSearch(needle, { caseSensitive: false, wholeWord: false, regex: false });
     const hits = () => (view as unknown as { findHits: unknown[] }).findHits;
@@ -158,10 +159,10 @@ describe('磁盘路径对比（对照）', () => {
     });
     const onJump = vi.fn();
     const view = new CompareView(host, 'C:\\a.md', 'C:\\b.md', { onClose: vi.fn(), onStatus: vi.fn(), flash: vi.fn(), onJump });
-    await tick();
+    await yieldToBrowser();
     pinViewport(host);
     view.setFontSize(12);
-    await tick();
+    await yieldToBrowser();
     expect(host.querySelector('.cmp-side-label')).toBeNull();
     expect(host.querySelector('.cmp-bom-badge')).not.toBeNull();
     expect(buttonByText(host, t('act.normalize')).disabled).toBe(false);

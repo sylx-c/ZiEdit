@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "status": "REVIEW_COMPLETE_INTEGRATED",
   "reviewDate": "2026-11-23",
-  "scope": "The 12 direct ProseMirror candidates in research.md R02 and the three external runtime transitive packages selected from their declared ranges. Package devDependencies are not installed or part of this runtime closure.",
+  "scope": "The 10 direct ProseMirror packages currently pinned in package.json and the three external runtime transitive packages selected from their declared ranges (orderedmap, rope-sequence, w3c-keyname). prosemirror-gapcursor 1.4.1 and prosemirror-dropcursor 1.8.4 are retained as historical-not-distributed entries: reviewed in the same run, later removed from the dependency list, and not part of the current runtime closure. Package devDependencies are not installed or part of this runtime closure.",
   "method": "Exact registry version metadata retained; npm pack --ignore-scripts used for each name@exact-version; actual archive SHA-512 checked against dist.integrity and archive package identity checked. License, CSS and archive file bytes were read from the resulting tarballs. Original documents are byte-for-byte copies; no registry license field is used as license-text evidence.",
   "inputSHA256": {
     "capturedAt": "2026-11-23T12:29:19.9414195+08:00",
@@ -1324,7 +1324,7 @@
     {
       "name": "prosemirror-gapcursor",
       "version": "1.4.1",
-      "dependencyClass": "direct-candidate",
+      "dependencyClass": "historical-not-distributed",
       "resolved": "https://registry.npmjs.org/prosemirror-gapcursor/-/prosemirror-gapcursor-1.4.1.tgz",
       "integrity": "sha512-pMdYaEnjNMSwl11yjEGtgTmLkR08m/Vl+Jj443167p9eB3HVQKhYCc4gmHVDsLPODfZfjr/MmirsdyZziXbQKw==",
       "archiveSHA256": "961e88b82ce7f434cc781ba644a82810461cf9ba3993834f654384c493998eba",
@@ -1447,21 +1447,13 @@
           "sha256": "aeed7c130759271e3412900d613269273c4ba2956bdcb7bdb5f0bf09e4fefdaf"
         }
       ],
-      "publicDocuments": [
-        {
-          "path": "packages/prosemirror-gapcursor-1.4.1/LICENSE",
-          "originalPath": "LICENSE",
-          "role": "full-license-text",
-          "bytes": 1105,
-          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
-        }
-      ],
-      "review": []
+      "review": [],
+      "historicalNote": "Reviewed and integrated on 2026-11-23/24 as a direct dependency; removed from package.json and package-lock.json on 2026-12-17 (no product source import). No longer distributed with ZiEdit: no current license text, no public notice copy. The original review evidence in this entry is retained unchanged for audit."
     },
     {
       "name": "prosemirror-dropcursor",
       "version": "1.8.4",
-      "dependencyClass": "direct-candidate",
+      "dependencyClass": "historical-not-distributed",
       "resolved": "https://registry.npmjs.org/prosemirror-dropcursor/-/prosemirror-dropcursor-1.8.4.tgz",
       "integrity": "sha512-VmKxhcA6a+h5oPSYmfF1ZNeQqPbyYaIxqZsKqeYCyTlPtrjUgNaHL3P8vVaO19oqAV0zuaM/axkowZHrB1P3Tg==",
       "archiveSHA256": "9edb239ccca1818663e6049c728bf37c2e0e39a847f452c7b700e3e83bdee4ea",
@@ -1553,16 +1545,8 @@
           "sha256": "742ddaf50109e7a313f0051f3ac4b6db8005d35cee1dfd24ad2cc3facf95d749"
         }
       ],
-      "publicDocuments": [
-        {
-          "path": "packages/prosemirror-dropcursor-1.8.4/LICENSE",
-          "originalPath": "LICENSE",
-          "role": "full-license-text",
-          "bytes": 1105,
-          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
-        }
-      ],
-      "review": []
+      "review": [],
+      "historicalNote": "Reviewed and integrated on 2026-11-23/24 as a direct dependency; removed from package.json and package-lock.json on 2026-12-17 (no product source import). No longer distributed with ZiEdit: no current license text, no public notice copy. The original review evidence in this entry is retained unchanged for audit."
     },
     {
       "name": "prosemirror-schema-list",
@@ -2023,6 +2007,6 @@
     ]
   },
   "publicEvidenceRoot": "public/third-party-licenses/prosemirror/",
-  "integrationStatus": "INTEGRATED: the 12 direct packages are pinned in package.json and all 15 recorded name@version pairs are in package-lock.json with the same version and dist integrity as recorded here (re-verified 2026-11-24); the per-package distribution licences are generated into public/third-party-licenses/prosemirror/ and covered by its root manifest. This directory remains the upstream-evidence record and is not itself the current locked dependency list.",
+  "integrationStatus": "INTEGRATED: the 10 direct packages are pinned in package.json and the 10 + 3 recorded current name@version pairs are in package-lock.json with the same version and dist integrity as recorded here (re-verified 2026-11-24; dependency list reduced from 12 to 10 direct packages on 2026-12-17); the per-package distribution licences are generated into public/third-party-licenses/prosemirror/ and covered by its root manifest. The two historical-not-distributed entries (prosemirror-gapcursor 1.4.1, prosemirror-dropcursor 1.8.4) keep their review evidence here only and have no public notice copy. This directory remains the upstream-evidence record and is not itself the current locked dependency list.",
   "review": []
 }

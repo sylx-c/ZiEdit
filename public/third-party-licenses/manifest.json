@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generator": "scripts/generate-third-party-licenses.mjs",
   "inputSHA256": {
-    "package-lock.json": "38487fc9ff2bee60d91dc125e963432a89e3c14c3e4320c90d73b3e8c59e2e15",
+    "package-lock.json": "2781503bd6fea1af669189aa62e96273f106aaea684dfc9dd17497e6c55a3cb7",
     "src-tauri/Cargo.lock": "850aaecf93e437e32f9749306d3807e2642d58ef56a7ae379f848c74a9b05ad0",
     "src-tauri/Cargo.toml": "7dcc7e19bb12aac08b857ee9ce1c634627011e601acfb6ace026f48e55f1b1da"
   },
@@ -25,14 +25,14 @@
     "vendoredSource": "Inline third-party source snippets are listed explicitly as vendored-source records: pinned upstream originals and license texts are retained under compliance/asset-provenance; the generator verifies the pinned file hashes and the inline geometry against the original and ships the original license text."
   },
   "counts": {
-    "npm": 343,
-    "npmInstalled": 277,
+    "npm": 341,
+    "npmInstalled": 275,
     "npmDevelopmentOnly": 261,
     "cargo": 572,
     "packagesWithReviewItems": 0,
     "reviewItems": 0,
-    "collectedDocuments": 1404,
-    "collectedTextBytes": 6227420
+    "collectedDocuments": 1402,
+    "collectedTextBytes": 6225210
   },
   "packages": [
     {
@@ -263,7 +263,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/186aa3a64794fc025f9741e2d8a61d73e54a1b12fa30e7762e89bb6f81b21d29.bin"
         },
         {
           "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10-64cf81042a/audited-upstream/upstream/LICENSE-MIT",
@@ -280,7 +280,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ff860c14a19269ef6e37c19081fd0070c6004e21bd7947fb02e76d0a084895da.bin"
         },
         {
           "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10-64cf81042a/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-APACHE",
@@ -297,7 +297,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "packages/@biomejs/biome/LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/6b00baae0db001ed345bb5087f2be83b5d705f637b360df9e3763a0703f9aa21.bin"
         },
         {
           "path": "texts/npm/_biomejs_cli-darwin-arm64-2.6.10-64cf81042a/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-MIT",
@@ -314,7 +314,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "packages/@biomejs/biome/LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-darwin-arm64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/c189480a72ceb68de06e6730a2fcead80e64db15fd9c091ab6e1a926d2216da4.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -457,7 +457,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/186aa3a64794fc025f9741e2d8a61d73e54a1b12fa30e7762e89bb6f81b21d29.bin"
         },
         {
           "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10-15f942515b/audited-upstream/upstream/LICENSE-MIT",
@@ -474,7 +474,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ff860c14a19269ef6e37c19081fd0070c6004e21bd7947fb02e76d0a084895da.bin"
         },
         {
           "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10-15f942515b/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-APACHE",
@@ -491,7 +491,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "packages/@biomejs/biome/LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/6b00baae0db001ed345bb5087f2be83b5d705f637b360df9e3763a0703f9aa21.bin"
         },
         {
           "path": "texts/npm/_biomejs_cli-linux-x64-2.6.10-15f942515b/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-MIT",
@@ -508,7 +508,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "packages/@biomejs/biome/LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-linux-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/c189480a72ceb68de06e6730a2fcead80e64db15fd9c091ab6e1a926d2216da4.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -622,7 +622,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/186aa3a64794fc025f9741e2d8a61d73e54a1b12fa30e7762e89bb6f81b21d29.bin"
         },
         {
           "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10-0606af5c19/audited-upstream/upstream/LICENSE-MIT",
@@ -639,7 +639,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ff860c14a19269ef6e37c19081fd0070c6004e21bd7947fb02e76d0a084895da.bin"
         },
         {
           "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10-0606af5c19/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-APACHE",
@@ -656,7 +656,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "packages/@biomejs/biome/LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/6b00baae0db001ed345bb5087f2be83b5d705f637b360df9e3763a0703f9aa21.bin"
         },
         {
           "path": "texts/npm/_biomejs_cli-win32-x64-2.6.10-0606af5c19/audited-upstream/upstream/packages/@biomejs/biome/LICENSE-MIT",
@@ -673,7 +673,7 @@
           "sourceRepositoryURL": "https://github.com/biomejs/biome",
           "sourcePath": "packages/@biomejs/biome/LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_biomejs_cli-win32-x64-2.6.10/upstream/packages/@biomejs/biome/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/c189480a72ceb68de06e6730a2fcead80e64db15fd9c091ab6e1a926d2216da4.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -2627,7 +2627,7 @@
           "sourceRepositoryURL": "https://github.com/Brooooooklyn/canvas",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_napi-rs_canvas-darwin-arm64-1.0.13/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/f2d70a4ea2cc81ad1ef4cf77a421c47f809b9d1c7abb7f441bcee56de49f015a.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -2828,7 +2828,7 @@
           "sourceRepositoryURL": "https://github.com/Brooooooklyn/canvas",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_napi-rs_canvas-linux-x64-gnu-1.0.13/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/f2d70a4ea2cc81ad1ef4cf77a421c47f809b9d1c7abb7f441bcee56de49f015a.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -2942,7 +2942,7 @@
           "sourceRepositoryURL": "https://github.com/Brooooooklyn/canvas",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_napi-rs_canvas-win32-x64-msvc-1.0.13/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/f2d70a4ea2cc81ad1ef4cf77a421c47f809b9d1c7abb7f441bcee56de49f015a.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -2994,7 +2994,7 @@
           "sourceRepositoryURL": "https://github.com/napi-rs/napi-rs",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_napi-rs_wasm-runtime-1.2.6/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ab0c2e10406d6abcbeb900a855947c28e3f04eb578eb13ec4cc4bc7ad15e9004.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -3139,7 +3139,7 @@
           "sourceRepositoryURL": "https://github.com/rolldown/rolldown",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-darwin-arm64-1.2.19/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/30f4c99822fe49d6169fa7b4a415e359e76170258c11ceb4faa37e0e6dd78ce5.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -3398,7 +3398,7 @@
           "sourceRepositoryURL": "https://github.com/rolldown/rolldown",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-linux-x64-gnu-1.2.19/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/30f4c99822fe49d6169fa7b4a415e359e76170258c11ceb4faa37e0e6dd78ce5.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -3510,7 +3510,7 @@
           "sourceRepositoryURL": "https://github.com/rolldown/rolldown",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-wasm32-wasi-1.2.19/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/30f4c99822fe49d6169fa7b4a415e359e76170258c11ceb4faa37e0e6dd78ce5.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -3595,7 +3595,7 @@
           "sourceRepositoryURL": "https://github.com/rolldown/rolldown",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_rolldown_binding-win32-x64-msvc-1.2.19/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/30f4c99822fe49d6169fa7b4a415e359e76170258c11ceb4faa37e0e6dd78ce5.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -3793,7 +3793,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE-APACHE-2.0",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tauri-apps_cli-darwin-arm64-2.12.2/upstream/LICENSE-APACHE-2.0"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/9362224c5967403657cba2b8f68336a9cf63f1c74408fcf5aed73f200078dac1.bin"
         },
         {
           "path": "texts/npm/_tauri-apps_cli-darwin-arm64-2.12.2-bbce790a14/audited-upstream/upstream/LICENSE-MIT",
@@ -3810,7 +3810,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tauri-apps_cli-darwin-arm64-2.12.2/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/bfab2bb55876d2c34b9ff735dc1cc851faf8ff428b5f98a4ba624185dbd347e6.bin"
         },
         {
           "path": "texts/npm/_tauri-apps_cli-darwin-arm64-2.12.2-bbce790a14/audited-upstream/upstream/LICENSE.spdx",
@@ -3827,7 +3827,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE.spdx",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tauri-apps_cli-darwin-arm64-2.12.2/upstream/LICENSE.spdx"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/82bcdc60d45fe675c892b0569aebb08d3fb82ee9750545bda7536d556604cc73.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -4028,7 +4028,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE-APACHE-2.0",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2/upstream/LICENSE-APACHE-2.0"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/9362224c5967403657cba2b8f68336a9cf63f1c74408fcf5aed73f200078dac1.bin"
         },
         {
           "path": "texts/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2-a280ec1854/audited-upstream/upstream/LICENSE-MIT",
@@ -4045,7 +4045,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/bfab2bb55876d2c34b9ff735dc1cc851faf8ff428b5f98a4ba624185dbd347e6.bin"
         },
         {
           "path": "texts/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2-a280ec1854/audited-upstream/upstream/LICENSE.spdx",
@@ -4062,7 +4062,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE.spdx",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tauri-apps_cli-linux-x64-gnu-2.12.2/upstream/LICENSE.spdx"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/82bcdc60d45fe675c892b0569aebb08d3fb82ee9750545bda7536d556604cc73.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -4205,7 +4205,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE-APACHE-2.0",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2/upstream/LICENSE-APACHE-2.0"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/9362224c5967403657cba2b8f68336a9cf63f1c74408fcf5aed73f200078dac1.bin"
         },
         {
           "path": "texts/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2-ce064916a1/audited-upstream/upstream/LICENSE-MIT",
@@ -4222,7 +4222,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/bfab2bb55876d2c34b9ff735dc1cc851faf8ff428b5f98a4ba624185dbd347e6.bin"
         },
         {
           "path": "texts/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2-ce064916a1/audited-upstream/upstream/LICENSE.spdx",
@@ -4239,7 +4239,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE.spdx",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/_tauri-apps_cli-win32-x64-msvc-2.12.2/upstream/LICENSE.spdx"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/82bcdc60d45fe675c892b0569aebb08d3fb82ee9750545bda7536d556604cc73.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -9708,68 +9708,6 @@
     },
     {
       "ecosystem": "npm",
-      "name": "prosemirror-dropcursor",
-      "version": "1.8.4",
-      "location": "node_modules/prosemirror-dropcursor",
-      "dependencyClass": "production-or-optional",
-      "optional": false,
-      "dev": false,
-      "devOptional": false,
-      "os": [],
-      "cpu": [],
-      "license": "MIT",
-      "licenseEvidence": "package-lock.json",
-      "source": {
-        "archiveURL": "https://registry.npmjs.org/prosemirror-dropcursor/-/prosemirror-dropcursor-1.8.4.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/prosemirror-dropcursor/1.8.4",
-        "integrity": "sha512-VmKxhcA6a+h5oPSYmfF1ZNeQqPbyYaIxqZsKqeYCyTlPtrjUgNaHL3P8vVaO19oqAV0zuaM/axkowZHrB1P3Tg==",
-        "repositoryURL": "https://code.haverbeke.berlin/prosemirror/prosemirror-dropcursor"
-      },
-      "review": [],
-      "installed": true,
-      "documents": [
-        {
-          "originalPath": "LICENSE",
-          "path": "texts/npm/prosemirror-dropcursor-1.8.4-7ed11e4673/LICENSE",
-          "bytes": 1105,
-          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "npm",
-      "name": "prosemirror-gapcursor",
-      "version": "1.4.1",
-      "location": "node_modules/prosemirror-gapcursor",
-      "dependencyClass": "production-or-optional",
-      "optional": false,
-      "dev": false,
-      "devOptional": false,
-      "os": [],
-      "cpu": [],
-      "license": "MIT",
-      "licenseEvidence": "package-lock.json",
-      "source": {
-        "archiveURL": "https://registry.npmjs.org/prosemirror-gapcursor/-/prosemirror-gapcursor-1.4.1.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/prosemirror-gapcursor/1.4.1",
-        "integrity": "sha512-pMdYaEnjNMSwl11yjEGtgTmLkR08m/Vl+Jj443167p9eB3HVQKhYCc4gmHVDsLPODfZfjr/MmirsdyZziXbQKw==",
-        "repositoryURL": "git://github.com/prosemirror/prosemirror-gapcursor"
-      },
-      "review": [],
-      "installed": true,
-      "documents": [
-        {
-          "originalPath": "LICENSE",
-          "path": "texts/npm/prosemirror-gapcursor-1.4.1-4e884d0bb5/LICENSE",
-          "bytes": 1105,
-          "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "npm",
       "name": "prosemirror-history",
       "version": "1.5.2",
       "location": "node_modules/prosemirror-history",
@@ -10424,7 +10362,7 @@
           "sourceRepositoryURL": "https://github.com/lddubeau/saxes",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/npm/saxes-6.0.0/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/5f521fdad78237108f2e63aec16b0599d39db1f6dc12d5675036d05490a4b72b.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -11648,7 +11586,7 @@
           "sourceRepositoryURL": "https://github.com/dropbox/rust-alloc-no-stdlib",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/alloc-stdlib-0.3.0/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/1ca808470fd59113cc0add6f73971f1a332cdb9f47d2f34e9bb07dce6687254a.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -12591,7 +12529,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/block2-0.6.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/0094da2c101a3d4b8663672da025a0062d30daba33ce4d74f8cb84995d1245eb.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -13227,7 +13165,7 @@
           "sourceURL": "https://www.apache.org/licenses/LICENSE-2.0.txt",
           "evidenceRole": "full-license-text",
           "manualEvidence": "Official versioned license text expressly invoked by the original copyright/license notices in this exact package archive. This is a separately identified standard-license supplement, not a fabricated upstream package file; original source copyright notices retained.",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/cesu8-1.1.0/official/Apache-2.0.txt"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/736a325ef9e9536d16c9fd809854aac91be9b601663c6674bb3f0bc2a6fa33ad.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -13500,7 +13438,7 @@
           "sourceRepositoryURL": "https://github.com/DoumanAsh/clipboard-win",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/clipboard-win-5.5.0/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/1731282dc79ed0e3aab9d2e99fd87b5fb31116c6bf11c0edf946b13e132abc12.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -14342,7 +14280,7 @@
           "sourceRepositoryURL": "https://github.com/knurling-rs/defmt",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/defmt-parser-1.0.0/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/53671d1876637749250b01e2f2617dc3063fbe1fd82f4045601a1e556d3a58dd.bin"
         },
         {
           "path": "texts/cargo/defmt-parser-1.0.0-7bc76222b3/audited-upstream/upstream/LICENSE-MIT",
@@ -14357,7 +14295,7 @@
           "sourceRepositoryURL": "https://github.com/knurling-rs/defmt",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/defmt-parser-1.0.0/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/b871180c73909da246ba62b867dcd9c82bf8f698f1190e77eb85180e1b09d215.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -14606,7 +14544,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/dispatch2-0.3.1/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/1327997696f808ae8aab72fa5dcb93c092b93712ba0b6da2cec62e4ca30274c1.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -14681,7 +14619,7 @@
           "sourceRepositoryURL": "https://github.com/OpenByteDev/dlopen2",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/dlopen2-0.8.2/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/1322cc60e75dad7562ff92ecca5cf0a86077c0c399588d839e294afd23c6c023.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -14725,7 +14663,7 @@
           "sourceRepositoryURL": "https://github.com/OpenByteDev/dlopen2",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/dlopen2_derive-0.4.3/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/1322cc60e75dad7562ff92ecca5cf0a86077c0c399588d839e294afd23c6c023.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -18187,7 +18125,7 @@
           "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-macros-0.22.4/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/0def0432e6aaae421c6643df256df7f739f161ed01e9d25e265a8560d9838af4.bin"
         },
         {
           "path": "texts/cargo/jni-macros-0.22.4-f813b65c46/audited-upstream/upstream/LICENSE-MIT",
@@ -18202,7 +18140,7 @@
           "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-macros-0.22.4/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/43e45f9f2528fd3975eb05e8f722ef3bd0bac86bc175c9d17eb460725c5aa09b.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -18246,7 +18184,7 @@
           "sourceRepositoryURL": "https://github.com/jni-rs/jni-sys",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-sys-macros-0.4.1/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/947529e0a35ca7ad709871c08b14a4d02cd0d08d275c522493ef6671ad569b80.bin"
         },
         {
           "path": "texts/cargo/jni-sys-macros-0.4.1-64c8c49e50/audited-upstream/upstream/LICENSE-MIT",
@@ -18261,7 +18199,7 @@
           "sourceRepositoryURL": "https://github.com/jni-rs/jni-sys",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-sys-macros-0.4.1/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/c61fdd1312d500743dbeeec790ece8a51a20cf43dacac34851a7a513543b7a43.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -18398,7 +18336,7 @@
           "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-0.22.4/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/b24a45f08ca7560a35289e8a5dd0962dd054b08d55d5823051006548870d774e.bin"
         },
         {
           "path": "texts/cargo/jni-0.22.4-fb822e9f06/audited-upstream/upstream/LICENSE-MIT",
@@ -18413,7 +18351,7 @@
           "sourceRepositoryURL": "https://github.com/jni-rs/jni-rs",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/jni-0.22.4/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/b93a5d076ef048610f8f7222cbb89133ada411ee5d0dc427f03c790198d5b84c.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -18581,7 +18519,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/libappindicator-rs",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/libappindicator-sys-0.9.0/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/365485d573dbecec1dd26df65cb16168c32ec0fe79b7b2bf18c3d64affe2607b.bin"
         },
         {
           "path": "texts/cargo/libappindicator-sys-0.9.0-6dca3f17f9/audited-upstream/upstream/LICENSE-MIT",
@@ -18596,7 +18534,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/libappindicator-rs",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/libappindicator-sys-0.9.0/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/c89261ae8d1dce7e35956aa8f4666454b121affe8679bef444b7116cedd817a0.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -19321,7 +19259,7 @@
           "sourceRepositoryURL": "https://github.com/rust-windowing/android-ndk-rs",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/ndk-context-0.1.1/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/2a099f96cf176ee2852033311b2f354dcbb1034a9ab5f745708f1b3ca02b01e9.bin"
         },
         {
           "path": "texts/cargo/ndk-context-0.1.1-547ef735c8/audited-upstream/upstream/LICENSE-MIT",
@@ -19336,7 +19274,7 @@
           "sourceRepositoryURL": "https://github.com/rust-windowing/android-ndk-rs",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/ndk-context-0.1.1/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/2ac11620afe75a1c27bb8269c124cd767ac1dd0ac0996fd83c71e75122842829.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -19380,7 +19318,7 @@
           "sourceRepositoryURL": "https://github.com/rust-mobile/ndk",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/ndk-sys-0.6.0+11769913/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/54c5d4bfa7ca4655aabea53437acd1a3c36ed98f7ed46e75bc7fea15a2853037.bin"
         },
         {
           "path": "texts/cargo/ndk-sys-0.6.0+11769913-b2d9897e25/audited-upstream/upstream/LICENSE-MIT",
@@ -19395,7 +19333,7 @@
           "sourceRepositoryURL": "https://github.com/rust-mobile/ndk",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/ndk-sys-0.6.0+11769913/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/20ce7394d589cc10f94d2d661b525e5c9602ec0927df9aee924704eb28abf6e9.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -19439,7 +19377,7 @@
           "sourceRepositoryURL": "https://github.com/rust-mobile/ndk",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/ndk-0.9.0/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/54c5d4bfa7ca4655aabea53437acd1a3c36ed98f7ed46e75bc7fea15a2853037.bin"
         },
         {
           "path": "texts/cargo/ndk-0.9.0-d2771d3b54/audited-upstream/upstream/LICENSE-MIT",
@@ -19454,7 +19392,7 @@
           "sourceRepositoryURL": "https://github.com/rust-mobile/ndk",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/ndk-0.9.0/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/20ce7394d589cc10f94d2d661b525e5c9602ec0927df9aee924704eb28abf6e9.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -19740,7 +19678,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-app-kit-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -19784,7 +19722,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-cloud-kit-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -19828,7 +19766,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-core-data-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -19872,7 +19810,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-core-foundation-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -19916,7 +19854,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-core-graphics-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -19960,7 +19898,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-core-image-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20004,7 +19942,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-core-location-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20048,7 +19986,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-core-text-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20092,7 +20030,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-encode-4.1.0/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/42fe913290d694df0d8fca2bd80e046e8041bf76107ebd5f429d65ba29ca0c60.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20136,7 +20074,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-exception-helper-0.1.1/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/42fe913290d694df0d8fca2bd80e046e8041bf76107ebd5f429d65ba29ca0c60.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20211,7 +20149,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-io-surface-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20255,7 +20193,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-quartz-core-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20299,7 +20237,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-ui-kit-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20343,7 +20281,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-user-notifications-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20387,7 +20325,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-web-kit-0.3.2/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/ac8b04c1d4ac211878a88b16454949a84432bedef37a5adf2945593bcd0176bd.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -20431,7 +20369,7 @@
           "sourceRepositoryURL": "https://github.com/madsmtm/objc2",
           "sourcePath": "LICENSE.md",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/objc2-0.6.5/upstream/LICENSE.md"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/d93ed2957f9747cb8b5a877b519e328d4152cea8b7569810b380f3aa098571d8.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -22361,7 +22299,7 @@
           "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
           "sourcePath": "LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/2311cddf138d3430445ef2b01f762f890e15834b5fb6f7f7be4fdca123038ea1.bin"
         },
         {
           "path": "texts/cargo/rustls-platform-verifier-android-0.2.0-e693120286/audited-upstream/upstream/LICENSE-MIT",
@@ -22376,7 +22314,7 @@
           "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/b93a972c270122adaa9b653b350cfa54c880e2a3977073bba6719ba7ffe416bd.bin"
         },
         {
           "path": "texts/cargo/rustls-platform-verifier-android-0.2.0-e693120286/audited-upstream/upstream/android-release-support/LICENSE-APACHE",
@@ -22391,7 +22329,7 @@
           "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
           "sourcePath": "android-release-support/LICENSE-APACHE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/android-release-support/LICENSE-APACHE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/1af20e544406d4ace15bd09649bf20aacc2cab82f6f63dd059d0252d558c9196.bin"
         },
         {
           "path": "texts/cargo/rustls-platform-verifier-android-0.2.0-e693120286/audited-upstream/upstream/android-release-support/LICENSE-MIT",
@@ -22406,7 +22344,7 @@
           "sourceRepositoryURL": "https://github.com/rustls/rustls-platform-verifier",
           "sourcePath": "android-release-support/LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/rustls-platform-verifier-android-0.2.0/upstream/android-release-support/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/66dc6cc484641f6f510424f483151fc43c24361fe9fabfb73bf0fe53ca084b4d.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -23070,7 +23008,7 @@
           "sourceURL": "https://www.mozilla.org/media/MPL/2.0/index.txt",
           "evidenceRole": "full-license-text",
           "manualEvidence": "Official versioned license text expressly invoked by the original copyright/license notices in this exact package archive. This is a separately identified standard-license supplement, not a fabricated upstream package file; original source copyright notices retained.",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/selectors-0.38.0/official/MPL-2.0.txt"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/82a77dcc5793251f166ae8da5ab8d1bf2899aa54a282e864a03e961d19d68ece.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -24783,7 +24721,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE-APACHE-2.0",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/tauri-plugin-2.7.1/upstream/LICENSE-APACHE-2.0"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/bf9851df12cd288958c34f2873cd2aa61db613b77a54bc4b46181410202f536f.bin"
         },
         {
           "path": "texts/cargo/tauri-plugin-2.7.1-d8f73dc082/audited-upstream/upstream/LICENSE-MIT",
@@ -24798,7 +24736,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE-MIT",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/tauri-plugin-2.7.1/upstream/LICENSE-MIT"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/3f7081c5083ccadd711558c2ff0000c1d9072ee5dde019063307cb4d4bfa7b1f.bin"
         },
         {
           "path": "texts/cargo/tauri-plugin-2.7.1-d8f73dc082/audited-upstream/upstream/LICENSE.spdx",
@@ -24813,7 +24751,7 @@
           "sourceRepositoryURL": "https://github.com/tauri-apps/tauri",
           "sourcePath": "LICENSE.spdx",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/tauri-plugin-2.7.1/upstream/LICENSE.spdx"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/967826659ffd27608b18f347f85090f606dccc721680fde01623fe6cf5243f8f.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -27192,7 +27130,7 @@
           "sourceRepositoryURL": "https://github.com/wravery/webview2-rs",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/webview2-com-macros-0.8.1/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/6e0b3b085a2bb182f10a0738370f0d1f3f5d6b294d20167a5abbe2f1a12682c0.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -27248,7 +27186,7 @@
           "sourceRepositoryURL": "https://github.com/wravery/webview2-rs",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/webview2-com-sys-0.39.1/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/f0e3df9e4c2d4d1ad6944edc25c93e2319cc34405727230101a9c3ee8e753842.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -27292,7 +27230,7 @@
           "sourceRepositoryURL": "https://github.com/wravery/webview2-rs",
           "sourcePath": "LICENSE",
           "inheritance": "package-or-ancestor-license",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/webview2-com-0.39.1/upstream/LICENSE"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/f0e3df9e4c2d4d1ad6944edc25c93e2319cc34405727230101a9c3ee8e753842.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -27388,7 +27326,7 @@
           "sourceURL": "https://www.apache.org/licenses/LICENSE-2.0.txt",
           "evidenceRole": "full-license-text",
           "manualEvidence": "Official versioned license text expressly invoked by the original copyright/license notices in this exact package archive. This is a separately identified standard-license supplement, not a fabricated upstream package file; original source copyright notices retained.",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/winapi-i686-pc-windows-gnu-0.4.0/official/Apache-2.0.txt"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/736a325ef9e9536d16c9fd809854aac91be9b601663c6674bb3f0bc2a6fa33ad.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",
@@ -27489,7 +27427,7 @@
           "sourceURL": "https://www.apache.org/licenses/LICENSE-2.0.txt",
           "evidenceRole": "full-license-text",
           "manualEvidence": "Official versioned license text expressly invoked by the original copyright/license notices in this exact package archive. This is a separately identified standard-license supplement, not a fabricated upstream package file; original source copyright notices retained.",
-          "evidencePath": "compliance/third-party-sources/license-evidence/texts/cargo/winapi-x86_64-pc-windows-gnu-0.4.0/official/Apache-2.0.txt"
+          "evidencePath": "compliance/third-party-sources/license-evidence/provenance/http/736a325ef9e9536d16c9fd809854aac91be9b601663c6674bb3f0bc2a6fa33ad.bin"
         }
       ],
       "supplementalEvidence": "compliance/third-party-sources/license-evidence/manifest.json (UPSTREAM_TEXT_COLLECTED)",

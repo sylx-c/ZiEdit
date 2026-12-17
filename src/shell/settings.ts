@@ -253,7 +253,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   // 说明紧跟在标签下方：这项只管「打开已有的 Markdown 文件」，与新建文件的行为区分开
   addHint(markdownRow, t('set.mdDefaultHint'));
   const readingWidth = select('mdReadingWidth', initial.mdReadingWidth ?? 'standard', [['narrow', t('set.widthNarrow')], ['standard', t('set.widthStandard')], ['wide', t('set.widthWide')]]);
-  const remoteImages = checkbox('mdAllowRemoteImages', initial.mdAllowRemoteImages !== false);
+  const remoteImages = checkbox('mdAllowRemoteImages', initial.mdAllowRemoteImages === true);
   const remoteRow = row('set.mdAllowRemoteImages', remoteImages);
   addHint(remoteRow, t('set.mdRemoteHint'));
   const imageHostRow = node('div', 'settings-row');

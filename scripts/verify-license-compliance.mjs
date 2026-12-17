@@ -22,6 +22,8 @@ run('scripts/verify-project-art.mjs');
 run('scripts/verify-default-installer.mjs');
 run('scripts/verify-other-renderers.mjs','--check');
 run('scripts/verify-native-license-inputs.mjs',...(process.argv.includes('--dist')?['--installer-tools']:[]));
+// Windows 安装包内嵌的 WebView2 运行时许可材料：原始响应 / 转换文本 / 安装器许可页逐字节复核（离线，--collect 才联网）
+run('scripts/collect-webview2-runtime-notice.mjs');
 run('scripts/capture-website-assets.mjs','--verify');
 run('scripts/generate-third-party-licenses.mjs','--check',...(args.has('--evidence-only')?[]:['--strict']));
 for(const group of ['ring-notices','webview2-loader','windows-installer']){
@@ -46,7 +48,13 @@ for(const pkg of inventory.packages){
 }
 const config=read('src-tauri/tauri.conf.json');
 if(config.bundle.windows?.nsis?.compression!=='zlib')throw Error('Unreviewed installer compressor; audit its original license/source obligations first');
+// WebView2 运行时：Windows 安装包必须以 offlineInstaller 内嵌独立运行时（不依赖联网下载引导器）；
+// 安装器许可页必须是「项目 LICENSE + 微软完整条款」的合并文件（materials 由 collect-webview2-runtime-notice 维护）。
+// 改回下载引导器 / 跳过安装会改变分发物与许可口径，须先重新审计再改这里。
+if(config.bundle.windows?.webviewInstallMode?.type!=='offlineInstaller')throw Error('Unreviewed WebView2 install mode: the Windows installer must embed the offline runtime (offlineInstaller)');
+if(config.bundle.licenseFile!=='windows/installer-license.txt')throw Error('Installer license page must be the merged installer-license.txt (project LICENSE + WebView2 terms)');
 const resources=config.bundle.resources;
+if(resources['../LICENSE']!=='LICENSE')throw Error('Legal resource mapping missing: LICENSE');
 // 分发口径：安装包只随附许可原文与 NOTICE（third-party-licenses/font-licenses）；
 // 对应源码与审计证据留在公开仓库 compliance/，以包内 SOURCE-OFFERS.txt 的获取指引履约，不再实体入包。
 for(const name of ['font-licenses','third-party-licenses'])if(resources['../public/'+name+'/']!==name+'/')throw Error('Legal resource mapping missing: '+name);
