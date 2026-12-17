@@ -662,6 +662,12 @@ export async function waitFor(cdp, expr, ms = 15000) {
  *  关闭处理器若也无效仍返回失败。返回前补 Esc 收掉可能被悬停打开的菜单，「无打开菜单」并入返回值——注意
  *  .menu-dropdown 元素随菜单项常驻挂载（隐藏不等于不存在），开合谓词必须用 .menu-item.open。 */
 export async function dismissOverlay(cdp) {
+  // 首启欢迎页不是在标签出现时挂上的：工作台挂载后要等命令行监听就绪、再动态装载生命周期模块才决定弹不弹，
+  // 标签出现后约 150–350ms 才落到页面上（实测 6 轮里 5 轮先见到标签、后见到欢迎页）。此刻「没有遮罩」只是还没来：
+  // 开头查无遮罩、结尾查有遮罩，会被判成「关不掉」而让整个夹具告负。欢迎页一旦决定弹出，会先同步写下已欢迎标记、
+  // 同一任务里再挂遮罩，所以先等这个标记出现再开始判断；带启动参数的首屏不弹欢迎页、标记永远不写，退回到
+  // 「文档加载完并过了首个 1.5 秒」再判断。等不到也不据此判失败，照旧按当前页面处理。
+  await waitFor(cdp, "localStorage.getItem('ZiEdit-welcomed-v2') === '1' || (document.readyState === 'complete' && performance.now() > 1500)", 10000).catch(() => {});
   for (let i = 0; i < 8; i++) {
     if (!(await cdp.evaluate("!!document.querySelector('.ov-mask')"))) break;
     // 弹窗自带常显关闭钮（chrome.ts：Esc 依赖焦点落在遮罩内，实际难以触达）。冷 profile 首启时页面事件

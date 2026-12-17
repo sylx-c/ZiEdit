@@ -34,6 +34,7 @@ describe('dismissOverlay：原生输入不送达时的设置兜底', () => {
       domClicks: () => domClicks,
       send: async (method: string) => { sends.push(method); },
       evaluate: async (expr: string) => {
+        if (expr.includes('ZiEdit-welcomed-v2')) return true;
         if (expr === "!!document.querySelector('.ov-mask')") return mask;
         if (expr === "!!document.querySelector('.menu-item.open')") return false;
         if (expr.includes("masks[masks.length - 1]?.querySelector('.ov-close')")) return { x: 20, y: 20 };
@@ -43,6 +44,36 @@ describe('dismissOverlay：原生输入不送达时的设置兜底', () => {
       },
     };
   }
+
+  it('首启欢迎页在标签出现之后才挂上：先等到已欢迎标记再判断，不把「还没来」当成「没有」，也不在它刚挂上时判成关不掉', async () => {
+    vi.useFakeTimers();
+    const { dismissOverlay } = await load();
+    let mask = false, welcomed = false, domClicks = 0;
+    const sends: string[] = [];
+    const cdp = {
+      sends,
+      domClicks: () => domClicks,
+      send: async (method: string) => { sends.push(method); },
+      evaluate: async (expr: string) => {
+        if (expr.includes('ZiEdit-welcomed-v2')) return welcomed;
+        if (expr === "!!document.querySelector('.ov-mask')") return mask;
+        if (expr === "!!document.querySelector('.menu-item.open')") return false;
+        if (expr.includes("masks[masks.length - 1]?.querySelector('.ov-close')")) return { x: 20, y: 20 };
+        if (expr.includes("document.querySelector('.ov-mask').getBoundingClientRect()")) return { x: 20, y: 20 };
+        if (expr.includes('btn.click()')) { domClicks++; mask = false; return true; }
+        throw new Error('unexpected evaluate: ' + expr);
+      },
+    };
+    // 工作台挂载后才决定弹欢迎页：标记与遮罩在同一任务里先后落下
+    setTimeout(() => { welcomed = true; mask = true; }, 600);
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const done = dismissOverlay(cdp);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(done).resolves.toBe(true);
+    expect(mask).toBe(false);
+    expect(domClicks).toBe(1);
+    warning.mockRestore();
+  });
 
   it('真实鼠标 / Esc 全部不送达：同一个关闭钮的 DOM click 仍能完成设置，并留下明确日志', async () => {
     vi.useFakeTimers();

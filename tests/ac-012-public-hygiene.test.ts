@@ -109,11 +109,14 @@ describe('公开卫生体检脚本', () => {
   it('归档成员：登记的上游公开身份路径放行，登记之外的用户名仍报', () => {
     const dir = fixture({ 'compliance/third-party-sources/elkjs/README.md': 'notes\n' });
     fs.mkdirSync(path.join(dir, 'upstream'), { recursive: true });
+    // 归档在进程内按字节构造（与本文件其它用例同一做法）：外呼系统 tar 既受平台差异影响（Windows 的 bsdtar 与 GNU tar
+    // 输出格式不同），也会在本机临时目录上撞上「打不开输出文件」的输入输出错误——那是环境问题，不是被检行为。
+    const archive = path.join(dir, 'compliance/third-party-sources/elkjs/elkjs-0.9.3-ziedit-source.1.source.tar.gz');
     fs.writeFileSync(path.join(dir, 'upstream', 'Jenkinsfile'), `mountPath: /home/${'jenkins'}/.m2/repository\n`);
-    execFileSync('tar', ['-czf', path.join(dir, 'compliance/third-party-sources/elkjs/elkjs-0.9.3-ziedit-source.1.source.tar.gz'), '-C', path.join(dir, 'upstream'), 'Jenkinsfile']);
+    fs.writeFileSync(archive, tarGz([{ name: 'Jenkinsfile', data: `mountPath: /home/${'jenkins'}/.m2/repository\n` }]));
     expect(audit(dir).findings).toEqual([]);
     fs.writeFileSync(path.join(dir, 'upstream', 'Jenkinsfile'), `mountPath: /home/${'someone'}/.m2/repository\n`);
-    execFileSync('tar', ['-czf', path.join(dir, 'compliance/third-party-sources/elkjs/elkjs-0.9.3-ziedit-source.1.source.tar.gz'), '-C', path.join(dir, 'upstream'), 'Jenkinsfile']);
+    fs.writeFileSync(archive, tarGz([{ name: 'Jenkinsfile', data: `mountPath: /home/${'someone'}/.m2/repository\n` }]));
     expect(audit(dir).findings.map(f => [f.file, f.category])).toEqual([['compliance/third-party-sources/elkjs/elkjs-0.9.3-ziedit-source.1.source.tar.gz::Jenkinsfile', 'C 本机绝对路径']]);
   });
 
@@ -376,7 +379,7 @@ describe('历史扫描（--history，本地合成仓库）', () => {
     git(dir, 'config', 'user.name', 'fixture');
     fs.writeFileSync(path.join(dir, 'README.md'), '# demo\n');
     fs.writeFileSync(path.join(dir, 'log.txt'), `root = 'E:${'\\Project\\'}demo${'\\out'}'\n`);
-    execFileSync('tar', ['-czf', path.join(dir, 'evidence.tar.gz'), '-C', dir, 'log.txt']);
+    fs.writeFileSync(path.join(dir, 'evidence.tar.gz'), tarGz([{ name: 'log.txt', data: `root = 'E:${'\\Project\\'}demo${'\\out'}'\n` }]));
     fs.rmSync(path.join(dir, 'log.txt'));
     git(dir, 'add', '-A');
     git(dir, 'commit', '-qm', 'archive');
