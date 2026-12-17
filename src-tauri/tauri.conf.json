@@ -51,7 +51,8 @@
     ],
     "windows": {
       "nsis": {
-        "compression": "bzip2",
+        "compression": "zlib",
+        "template": "windows/installer.nsi",
         "languages": [
           "SimpChinese",
           "English"

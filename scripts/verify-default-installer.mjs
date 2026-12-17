@@ -10,7 +10,7 @@ const directory = path.join(root, 'compliance/third-party-sources/windows-instal
 const digest = (bytes, algorithm = 'sha256') => crypto.createHash(algorithm).update(bytes).digest('hex');
 const bytes = file => fs.readFileSync(file);
 const manifestBytes = bytes(path.join(directory, 'manifest.json'));
-assert.equal(digest(manifestBytes), '7c24a59a436dfa5a1f41406167857cb8198a0b02cb760c7bb5189577dd57c61b', 'Audited default NSIS manifest changed; explicit review required');
+assert.equal(digest(manifestBytes), 'bca1a1ec2adbbebd2eea14557071a88ce46a41c9448d625de30a48266f6d204f', 'Audited default NSIS manifest changed; explicit review required');
 const manifest = JSON.parse(manifestBytes);
 assert.equal(manifest.nsisVersion, '3.11');
 assert.equal(manifest.tauriCliVersion, '2.12.2');

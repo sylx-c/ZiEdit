@@ -21,8 +21,8 @@
     "sha256": "c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1",
     "distributed": false
   },
-  "selectedCompressor": "bzip2",
-  "nsisLicense": "Zlib for NSIS core and plugins and the bzip2 license for the selected solid-bzip2 stub; complete archive COPYING also preserves CPL terms without claiming that compressor is selected.",
+  "selectedCompressor": "zlib",
+  "nsisLicense": "Zlib for selected stub and NSIS plugins; complete archive COPYING also preserves bzip2/CPL terms without claiming those compressors are selected.",
   "method": "COPYING extracted byte-for-byte from the SHA1/SHA256-verified official Tauri default ZIP. Tools read and hashed in ZIP, never executed or distributed. No inferred upstream NSIS source tag. Root makensis launcher and Bin/makensis compiler are independently covered.",
   "files": [
     {

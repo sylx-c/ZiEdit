@@ -30012,7 +30012,7 @@
     {
       "name": "nsis",
       "version": "3.13",
-      "license": "Zlib AND bzip2-1.0.6 (installer uses zlib and bzip2; CPL-1.0 LZMA module not selected)",
+      "license": "Zlib AND bzip2-1.0.6 AND CPL-1.0 (installer uses zlib only)",
       "originalPath": "compliance/third-party-sources/windows-installer/NSIS-COPYING.txt",
       "path": "texts/bundled-notices/nsis-3.13/COPYING.txt",
       "bytes": 15488,

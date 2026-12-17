@@ -43,6 +43,7 @@ async function generate(cacheDir) {
     ['NSIS-COPYING.txt', 'https://raw.githubusercontent.com/nsis-dev/nsis/a4ba28e60bd9e7c271cd2bfc1558889ce3355653/COPYING'],
     ['tauri-utils-LICENSE_MIT', 'https://raw.githubusercontent.com/tauri-apps/nsis-tauri-utils/13d9edd27b69310e108d6fbd49f90992f8a05390/LICENSE_MIT'],
     ['tauri-utils-LICENSE_APACHE-2.0', 'https://raw.githubusercontent.com/tauri-apps/nsis-tauri-utils/13d9edd27b69310e108d6fbd49f90992f8a05390/LICENSE_APACHE-2.0'],
+    ['tauri-cli-2.12.2-installer.nsi.txt', 'https://raw.githubusercontent.com/tauri-apps/tauri/5b23c82ea5ba6b9aec420dd71f60493edc486aa9/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi'],
   ];
   const data = [];
   for (const [name, url] of sources) {
@@ -71,12 +72,18 @@ async function generate(cacheDir) {
     schemaVersion: 1,
     nsisVersion: '3.13',
     nsisSourceCommit: 'a4ba28e60bd9e7c271cd2bfc1558889ce3355653',
-    selectedCompressor: 'bzip2',
-    nsisLicense: 'Zlib for the NSIS core and plugins, bzip2 license for the selected solid-bzip2 stub; the CPL LZMA module listed in the upstream COPY is not selected',
+    selectedCompressor: 'zlib',
+    nsisLicense: 'Zlib; full upstream COPY includes other compressor licenses, not selected',
+    installerTemplate: {
+      derived: 'src-tauri/windows/installer.nsi',
+      upstream: 'tauri-cli-2.12.2-installer.nsi.txt',
+      tauriCli: '2.12.2',
+      reviewedChange: 'SetCompressor without /SOLID (non-solid archive); every other byte identical to upstream',
+    },
     pluginVersion: '0.5.3',
     pluginSourceCommit: '13d9edd27b69310e108d6fbd49f90992f8a05390',
     pluginSelectedLicense: 'MIT',
-    method: 'Fixed source COPYING compared after CRLF/LF normalization; both original byte variants retained. official Tauri plugin SHA1 pinned by tauri-cli2.12.2 upstream bundle source. Tool/stub/plugin files separately hashed. bzip2 compressor chosen explicitly (its solid stream is self-identifying for archive tools, solid zlib is not), no CPL LZMA compressor included.',
+    method: 'Fixed source COPYING compared after CRLF/LF normalization; both original byte variants retained. official Tauri plugin SHA1 pinned by tauri-cli2.12.2 upstream bundle source. Tool/stub/plugin files separately hashed. Zlib compressor chosen explicitly, no CPL LZMA compressor included. Installer script template pinned to the tauri-cli 2.12.2 upstream copy; only SetCompressor /SOLID removed, so the archive is non-solid.',
     files,
     tools,
     review: [],
