@@ -1093,9 +1093,10 @@ mod tests {
             .write(true)
             .open(&fifo)
             .unwrap();
-        let err = open_file_core(fifo.to_str().unwrap())
-            .err()
-            .expect("FIFO 必须被拒绝");
+        let err = match open_file_core(fifo.to_str().unwrap()) {
+            Err(err) => err,
+            Ok(_) => panic!("FIFO 必须被拒绝"),
+        };
         assert!(err.to_string().contains("not a regular file"), "{err}");
         assert_eq!(
             open_file_core(dir.to_str().unwrap())

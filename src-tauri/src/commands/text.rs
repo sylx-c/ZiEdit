@@ -1070,7 +1070,10 @@ mod tests {
             .write(true)
             .open(&fifo)
             .unwrap();
-        let err = open_text_file(&fifo, None).err().expect("FIFO 必须被拒绝");
+        let err = match open_text_file(&fifo, None) {
+            Err(err) => err,
+            Ok(_) => panic!("FIFO 必须被拒绝"),
+        };
         assert!(err.to_string().contains("not a regular file"), "{err}");
         drop(_holder);
         let _ = std::fs::remove_file(&fifo);

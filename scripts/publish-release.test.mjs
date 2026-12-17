@@ -213,9 +213,11 @@ test("公开发布命令：--publish 缺 --notes 退出码 2 且不启动任何�
     // 真实运行发布说明守卫（只看退出码，输出收进管道）；许可门禁与 gh 用替身记录调用
     const node = path.basename(process.execPath);
     const licenseGateScript = fileURLToPath(new URL("./verify-license-compliance.mjs", import.meta.url));
+    // 只真实运行发布说明守卫（它自包含）；许可门禁要用到 cargo fetch / node_modules 等仓库级前置条件，
+    // 在前端作业的环境里跑不起来，也不是这里要验证的对象——用替身记录调用并放行
     const spawn = (cmd, args, opts) => {
       calls.push([cmd, ...(args ?? [])]);
-      if (cmd !== process.execPath) return { status: 0 };
+      if (cmd !== process.execPath || args?.[0] !== notesGuard) return { status: 0 };
       return spawnSync(cmd, args, { ...opts, stdio: "pipe", encoding: "utf8" });
     };
     const missing = publishCli(["v1.0.0", manifestFile, "--publish"], { root, spawnSync: spawn });
