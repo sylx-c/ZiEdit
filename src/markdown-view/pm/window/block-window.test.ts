@@ -758,19 +758,21 @@ describe('比例导航：模型地址同步落位', () => {
     const doc = view.state.doc;
     let at = 0;
     for (let i = 0; i < 5; i++) at += doc.child(i).nodeSize + 1;
-    const page = view.dom.ownerDocument.getSelection()!;
-    page.collapse(childrenOf(view)[5]!.firstChild!, 0);
+    const page = view.dom.ownerDocument.getSelection();
+    const caret = childrenOf(view)[5]?.firstChild;
+    if (!page || !caret) throw new Error('光标宿主缺失');
+    page.collapse(caret, 0);
     view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, at + 1)));
     const index = tableIndexAt(surface, rail.snapshot().height * 0.75);
     scrollToRatio(ratioTo(index), rail.snapshot());
     await flush();
-    expect(isOffWindow(childrenOf(view)[5]!)).toBe(false);
+    expect(isOffWindow(childrenOf(view)[5] ?? document.createElement('div'))).toBe(false);
     // 没点过正文（页面选区不在编辑器里）：空选区不钉块，滚远后照常换成占位
     page.collapse(document.body, 0);
     const farther = tableIndexAt(surface, rail.snapshot().height * 0.9);
     scrollToRatio(ratioTo(farther), rail.snapshot());
     await flush();
-    expect(isOffWindow(childrenOf(view)[5]!)).toBe(true);
+    expect(isOffWindow(childrenOf(view)[5] ?? document.createElement('div'))).toBe(true);
   });
 
   it('输入法组字期间不被打断：组字中的比例跳转不换窗、不挪视口，组字结束后再落位', async () => {
