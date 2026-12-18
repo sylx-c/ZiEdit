@@ -12,6 +12,8 @@ pub mod kind_detect;
 pub mod ooxml;
 pub mod paths;
 mod search_ignore;
+#[cfg(target_os = "linux")]
+mod session_bus;
 pub mod store;
 pub mod vault;
 mod webview_idle;
@@ -497,6 +499,9 @@ fn harden_webview2_settings(webview: &tauri::webview::PlatformWebview) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Linux 的 GTK 初始化会同步访问会话总线，总线不应答时整个启动停住：先限时探测，不行就降级为无总线。
+    #[cfg(target_os = "linux")]
+    session_bus::guard_startup();
     tauri::Builder::default()
         // 异步协议：回调只把请求转交 zasset 的后台有界读盘池（同步注册会在界面线程上串行执行
         // 每个请求的阻塞读盘，第一个大文件读取会占住后续全部资源请求）。窗口销毁后 responder

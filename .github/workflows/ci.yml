@@ -202,35 +202,51 @@ jobs:
           ldd "$bin" > "$RUNNER_TEMP/ziedit-ldd.txt"
           missing=$(grep -c 'not found' "$RUNNER_TEMP/ziedit-ldd.txt" || true)
           if [ "$missing" -ne 0 ]; then cat "$RUNNER_TEMP/ziedit-ldd.txt"; echo "动态库缺失 $missing 项" >&2; exit 1; fi
-          home=$(mktemp -d)
-          set +e
-          started=$(date +%s)
-          # 在带 D-Bus 会话总线的环境里启动（与真实桌面一致）：runner 镜像 2026-12 起 WebKitGTK 2.52 与 xdg-desktop-portal
-          # 没有会话总线时启动流程停在日志插件初始化之前——进程活着、却始终不写 ZiEdit.log（实测对照：加上总线即正常落盘）。
-          # dbus-run-session 原样返回子进程的退出码，timeout 的 124 不受影响。
-          HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
-            WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
-            dbus-run-session -- xvfb-run -a --server-args="-screen 0 1280x800x24" \
-            timeout --signal=SIGTERM --kill-after=5s 15s "$bin"
-          code=$?
-          elapsed=$(( $(date +%s) - started ))
-          set -e
-          if [ "$code" -ne 124 ] && [ "$code" -ne 143 ]; then
-            echo "应用未能在无头环境稳定运行满 15 秒（退出码 $code）" >&2; exit 1
-          fi
-          if [ "$elapsed" -lt 14 ]; then echo "应用提前退出（只运行了 ${elapsed} 秒，退出码 $code）" >&2; exit 1; fi
-          # 失败时把隔离目录内容与会话总线 / 关键库版本一并打出来，下一次环境变化不用再加诊断提交
-          log=$(find "$home" -type f -name 'ZiEdit.log' | head -n 1)
-          if [ -z "$log" ]; then
-            echo "::group::无头冒烟诊断：进程存活但未生成运行日志（exit=$code elapsed=${elapsed}s）"
-            echo "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-<unset>} XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>}"
-            dpkg-query -W -f='${Package} ${Version}\n' 'libwebkit2gtk-4.1-0' 'libgtk-3-0t64' 'dbus-daemon' 2>/dev/null || true
-            find "$home" -maxdepth 7 | head -40
-            echo "::endgroup::"
-            echo "隔离目录里没有生成运行日志 ZiEdit.log" >&2; exit 1
-          fi
-          if grep -n -i -E 'panic|fatal' "$log"; then echo "运行日志里有 panic / fatal 记录" >&2; exit 1; fi
-          echo "无头冒烟通过，运行日志："; cat "$log"
+          smoke() {
+            # $1 = 场景名；其余 = 启动命令前缀（可为空）。dbus-run-session 原样返回子进程的退出码，timeout 的 124 不受影响。
+            local label=$1; shift
+            local home started code elapsed log
+            home=$(mktemp -d)
+            set +e
+            started=$(date +%s)
+            env HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
+              WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+              "$@" xvfb-run -a --server-args="-screen 0 1280x800x24" \
+              timeout --signal=SIGTERM --kill-after=5s 15s "$bin"
+            code=$?
+            elapsed=$(( $(date +%s) - started ))
+            set -e
+            if [ "$code" -ne 124 ] && [ "$code" -ne 143 ]; then
+              echo "【$label】应用未能在无头环境稳定运行满 15 秒（退出码 $code）" >&2; exit 1
+            fi
+            if [ "$elapsed" -lt 14 ]; then echo "【$label】应用提前退出（只运行了 ${elapsed} 秒，退出码 $code）" >&2; exit 1; fi
+            # 失败时把隔离目录内容与关键库版本一并打出来，下一次环境变化不用再加诊断提交
+            log=$(find "$home" -type f -name 'ZiEdit.log' | head -n 1)
+            if [ -z "$log" ]; then
+              echo "::group::【$label】无头冒烟诊断：进程存活但未生成运行日志（exit=$code elapsed=${elapsed}s）"
+              echo "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-<unset>} XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>}"
+              dpkg-query -W -f='${Package} ${Version}\n' 'libwebkit2gtk-4.1-0' 'libgtk-3-0t64' 'dbus-daemon' 2>/dev/null || true
+              find "$home" -maxdepth 7 | head -40
+              echo "::endgroup::"
+              echo "【$label】隔离目录里没有生成运行日志 ZiEdit.log" >&2; exit 1
+            fi
+            if grep -n -i -E 'panic|fatal' "$log"; then echo "【$label】运行日志里有 panic / fatal 记录" >&2; exit 1; fi
+            echo "【$label】无头冒烟通过，运行日志："; cat "$log"
+          }
+          # 场景一：带会话总线启动（与真实桌面一致）。
+          smoke 带会话总线 dbus-run-session --
+          # 场景二：会话总线的套接字存在却不应答。GTK 初始化会同步向会话总线注册（无障碍桥、应用注册），在这种总线上
+          # gtk_init 无限期等待——进程活着、窗口不出现、运行日志也写不出来（2026-12-18 用同构容器复现并定位）。
+          # 没有显式总线地址时应用连的是 runner 上每个用户的默认总线：发布链上不提供总线的冒烟两次无日志、一次正常，
+          # 推断就是这条总线偶发不应答。应用启动前限时探测、不应答即按无总线降级，这里钉住该行为：
+          # 只监听、永不应答的套接字放在 XDG_RUNTIME_DIR/bus，应用照样要走到运行日志。
+          wedged=$(mktemp -d)
+          python3 -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(8); time.sleep(120)' "$wedged/bus" &
+          wedged_pid=$!
+          trap 'kill "$wedged_pid" 2>/dev/null || true' EXIT
+          smoke 会话总线不应答 XDG_RUNTIME_DIR="$wedged"
+          kill "$wedged_pid" 2>/dev/null || true
+          trap - EXIT
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ziedit-${{ matrix.os }}
