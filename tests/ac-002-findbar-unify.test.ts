@@ -18,6 +18,27 @@ describe('002 查找 Rust 黄金向量', () => {
   ] as const)('%s', (text, needle, wholeWord, expected) => {
     expect(findAllIn(text, needle, { ...opts, wholeWord }).map(m => m.from)).toEqual(expected);
   });
+  it('1:1 折叠快速路径与偏移表口径一致：代理对整体命中、相邻匹配、列号与全字边界', () => {
+    const o = { ...opts, caseSensitive: false };
+    // 有大小写映射的增补平面字符（Deseret 大写 → 小写）：必须整对命中，偏移覆盖两个码元
+    expect(findAllIn('𐐀x𐐀', '𐐨', o)).toEqual([{ from: 0, to: 2, col: 1 }, { from: 3, to: 5, col: 3 }]);
+    // 紧邻增补平面字符的普通匹配不受影响
+    expect(findAllIn('😀ab😀AB', 'ab', o).map(m => [m.from, m.to])).toEqual([[2, 4], [6, 8]]);
+    expect(findAllIn('😀😀', '😀', o).map(m => [m.from, m.to])).toEqual([[0, 2], [2, 4]]);
+    // 全字边界在折叠串上判定：表情不算词字符
+    expect(findAllIn('😀ab cd', 'ab', { ...o, wholeWord: true }).map(m => [m.from, m.col])).toEqual([[2, 2]]);
+    // 展开路径（İ）照旧逐字符建表：折叠后下标映射回原串（İ = i + 上点，带上点的针才能命中，终点落在原串的 1 个码元）
+    expect(findAllIn('İab İab', 'i̇ab', o).map(m => [m.from, m.to])).toEqual([[0, 3], [4, 7]]);
+    expect(findAllIn('İab', 'iab', o)).toEqual([]);
+    // 词尾 Σ：整串 toLowerCase 会按上下文给出 ς，这里必须保持逐字符口径的 σ（σ 命中、ς 不命中）
+    expect(findAllIn('ΟΔΟΣ Σ', '\u03bf\u03b4\u03bf\u03c3 \u03c3', o).map(m => [m.from, m.to, m.col])).toEqual([[0, 6, 1]]);
+    expect(findAllIn('ΟΔΟΣ Σ', '\u03c2', o)).toEqual([]);
+    // 大小写敏感同样走 1:1：原串即折叠串
+    expect(findAllIn('😀X😀x', 'x', opts).map(m => [m.from, m.to])).toEqual([[5, 6]]);
+    // 上限：快速路径同样到数即停、不数列号
+    expect(findAllIn('ab ab ab', 'AB', { ...o }, 2)).toEqual([{ from: 0, to: 2, col: 0 }, { from: 3, to: 5, col: 0 }]);
+  });
+
   it('大小写逐字符折叠与展开映射', () => {
     const o = { ...opts, caseSensitive: false };
     expect(findAllIn('Err eRR', 'err', o).map(m => m.from)).toEqual([0, 4]);
