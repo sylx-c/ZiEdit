@@ -221,7 +221,7 @@ describe('真实入口的双词典持续失败：降级启动仍挂出可交互�
     vi.doMock('../src/common/i18n/en-US', () => { throw new Error('en chunk missing'); });
     // 本地运行日志写入失败不得影响启动：日志命令一律拒绝
     shell.invoke.mockImplementation(async (cmd: unknown) => {
-      if (cmd === 'plugin:log|log') throw new Error('log backend unavailable');
+      if (cmd === 'log_startup_failure') throw new Error('log backend unavailable');
       return null;
     });
     Object.assign(window, { __TAURI_INTERNALS__: {} }); // 启用桌面诊断路径（日志经 IPC 写运行日志）
@@ -245,24 +245,28 @@ describe('真实入口的双词典持续失败：降级启动仍挂出可交互�
     }
     // 每次启动失败都写了本地运行日志，各带语种 / 阶段 / 次数 / 错误：
     // 当前语种重试 3 次（attempt=1/3..3/3）+ 最终降级 1 次
-    const logCalls = shell.invoke.mock.calls.filter(call => call[0] === 'plugin:log|log');
-    const payloads = logCalls.map(call => call[1] as { level: number; message: string; keyValues: Record<string, string | undefined> }); // IPC 载荷（invoke 替身入参 unknown）
-    const chunkLogs = payloads.filter(p => p.keyValues.stage === 'dict-chunk');
+    // invoke 替身的入参是 unknown：只取带字符串 message 的载荷
+    const messageOf = (payload: unknown): string => {
+      if (typeof payload !== 'object' || payload === null || !('message' in payload) || typeof payload.message !== 'string') {
+        throw new TypeError('启动诊断的 IPC 载荷应带字符串 message');
+      }
+      return payload.message;
+    };
+    const logCalls = shell.invoke.mock.calls.filter(call => call[0] === 'log_startup_failure');
+    const messages = logCalls.map(call => messageOf(call[1]));
+    const chunkLogs = messages.filter(message => /\bstage=dict-chunk\b/.test(message));
     expect(chunkLogs, '当前语种 3 次重试各记一条').toHaveLength(3);
-    expect(chunkLogs.map(p => p.keyValues.attempt)).toEqual(['1/3', '2/3', '3/3']);
-    const degradedLogs = payloads.filter(p => p.keyValues.stage === 'degraded-start');
+    expect(chunkLogs.map(message => /\battempt=(\S+)/.exec(message)?.[1])).toEqual(['1/3', '2/3', '3/3']);
+    const degradedLogs = messages.filter(message => /\bstage=degraded-start\b/.test(message));
     expect(degradedLogs, '最终降级记一条').toHaveLength(1);
-    for (const payload of chunkLogs) {
-      expect(payload.level).toBe(5);
-      expect(payload.keyValues.lang).toBe('zh-CN'); // 当前语种（缓存探测）的重试
-      expect(payload.keyValues.stage).toBe('dict-chunk');
+    for (const message of chunkLogs) {
+      expect(message).toMatch(/\blang=zh-CN\b/); // 当前语种（缓存探测）的重试
       // vitest 会把「工厂抛错」包成统一的 mock 错误：这里断言错误本体被记录（非空），
       // 语种 / 阶段 / 次数由上面的字段断言承担
-      expect(String(payload.keyValues.error)).toBeTruthy();
+      expect(message).toMatch(/\berror=\S/);
     }
-    expect(degradedLogs[0].keyValues.lang).toBe('en-US'); // 降级前的备用语种
-    expect(degradedLogs[0].level).toBe(5);
-    expect(String(degradedLogs[0].keyValues.error)).toBeTruthy();
+    expect(degradedLogs[0]).toMatch(/\blang=en-US\b/); // 降级前的备用语种
+    expect(degradedLogs[0]).toMatch(/\berror=\S/);
     shell.invoke.mockReset().mockImplementation(async () => null); // 清掉「日志命令必失败」的替身实现
   });
 });

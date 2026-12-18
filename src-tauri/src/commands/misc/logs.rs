@@ -50,7 +50,7 @@ fn log_stats_in(dir: &Path, stem: &str, is_custom: bool) -> StorageDirStats {
     storage_stats::dir_stats(dir, is_custom, |name| owned_log_name(name, stem))
 }
 
-/// 原地截断活跃日志：插件以 `append(true)` 持有句柄，`remove_file` 在 Windows 会留下
+/// 原地截断活跃日志：日志器以 `append(true)` 持有句柄，`remove_file` 在 Windows 会留下
 /// DELETE_PENDING 墓碑；`write(true)` + `set_len(0)` 既清空内容又不产生 `\0` 空洞。
 /// 只接受普通文件（符号链接 / 目录拒绝，绝不跟随链接）。
 fn truncate_active_log(path: &Path) -> std::io::Result<u64> {
@@ -134,6 +134,15 @@ pub fn log_open_dir(app: tauri::AppHandle) -> Result<String, String> {
     Ok(storage_stats::display_path(&dir))
 }
 
+/// 把 WebView 侧的启动失败诊断写进本地运行日志。
+///
+/// 启动脚本出错时用户只看到停在静态骨架的空窗口，诊断必须落盘才能事后排查。
+/// 级别固定为 Error（日志器只收警告及以上），来源统一记为 `webview`，与 Rust 侧日志区分。
+#[tauri::command]
+pub fn log_startup_failure(message: String) {
+    log::error!(target: "webview", "{message}");
+}
+
 #[cfg(test)]
 mod log_tests {
     use super::*;
@@ -149,7 +158,7 @@ mod log_tests {
         ))
     }
 
-    /// 活跃日志被插件以 append(true) 持有：原地截断后继续写入必须从偏移 0 开始，且无 `\0` 空洞。
+    /// 活跃日志被日志器以 append(true) 持有：原地截断后继续写入必须从偏移 0 开始，且无 `\0` 空洞。
     #[test]
     fn append_opened_log_truncate_leaves_no_nul_hole() {
         let dir = fixture("truncate");

@@ -578,6 +578,7 @@ pub fn run() {
             commands::misc::log_stats,
             commands::misc::log_clear,
             commands::misc::log_open_dir,
+            commands::misc::log_startup_failure,
             commands::misc::font_read,
             commands::csv::csv_records,
             commands::csv::csv_find,
