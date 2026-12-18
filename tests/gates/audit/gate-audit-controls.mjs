@@ -109,7 +109,7 @@ const SIG = `(() => {
     sidebarHidden: !vis(document.querySelector('#sidebar')),
     segEdit: document.querySelector('#toolbar [data-action="view.tabEdit"]')?.classList.contains('active') ?? null,
     segLock: document.querySelector('#toolbar [data-action="view.tabLock"]')?.classList.contains('active') ?? null,
-    wrapActive: document.querySelector('#toolbar [data-action="view.wrap"]')?.classList.contains('active') ?? null,
+    wrapActive: document.querySelector('#toolbar [data-action="view.wrap"]')?.classList.contains('toggle-on') ?? null,
     columnBadge: !!document.querySelector('#statusbar .col-badge.on'),
     sbClickable: document.querySelectorAll('#statusbar .st-cell.clickable').length,
     sbCells: document.querySelectorAll('#statusbar .st-cell').length,
@@ -119,7 +119,7 @@ const SIG = `(() => {
 const TOOLBAR_ENUM = `(() => [...document.querySelectorAll('#toolbar [data-action]')].map(b => ({
   id: b.dataset.action, disabled: b.classList.contains('disabled'),
   aria: b.getAttribute('aria-disabled'), title: b.getAttribute('title') ?? '',
-  active: b.classList.contains('active'), visible: b.offsetParent !== null,
+  active: b.classList.contains('toggle-on') || b.classList.contains('active'), visible: b.offsetParent !== null,
   seg: b.closest('.seg') ? true : false,
 })))()`;
 
@@ -310,7 +310,7 @@ async function snapshotContext(label) {
 }
 
 /** 在 text 上下文逐项触发目标动作并比对签名。 */
-async function triggerSweep() {
+async function triggerSweep(textFile) {
   const results = [];
   const triggerMenu = async ([menuKey, itemKey]) => {
     const topExpr = `[...document.querySelectorAll('#menubar .menu-item')].find(m => m.textContent.includes(${JSON.stringify(menuKey)}))`;
@@ -335,11 +335,27 @@ async function triggerSweep() {
   await clickSelector(`[...document.querySelectorAll('.cm-content')].find(e => e.offsetParent !== null) ?? document.body`).catch(() => {});
   await sleep(200);
   for (const step of TRIGGER_PLAN) {
-    const before = await sig();
+    let before = await sig();
     let triggered = false, extra = null;
     try {
       if (step.id === 'file.reopen') {
-        // 先真实关闭当前标签（× 按钮），再用菜单重开：可核对「关了能找回」。
+        // 先切到一个真实文件标签，真实关闭它（× 按钮），再用菜单重开：可核对「关了能找回」。
+        // 不关上一步新建的草稿：重开栈只记真实文件，草稿关掉后按约定不可重开。
+        // 关的固定是本阶段自己打开的文本文件，不按标签顺序挑：同一配置目录反复运行会恢复上一轮留下的会话，
+        // 标签数与顺序都不固定，关错对象还会让后面的行连锁判负。
+        const ownTab = `[...document.querySelectorAll('.tab')].find(el => !el.classList.contains('active') && (el.title ?? '').split('\\n')[0].includes(${JSON.stringify(textFile)}))`;
+        const activeIsOwn = `((document.querySelector('.tab.active')?.title ?? '').split('\\n')[0].includes(${JSON.stringify(textFile)}))`;
+        if (!(await evaluate(activeIsOwn)) && await evaluate(`!!(${ownTab})`)) {
+          await evaluate(`(() => { const el = ${ownTab}; el.scrollIntoView({ inline: 'center', block: 'nearest' }); return 1; })()`).catch(() => {});
+          await clickSelector(ownTab);
+          await sleep(450);
+          before = await sig();
+        }
+        if (!(await evaluate(activeIsOwn))) {
+          results.push({ id: step.id, triggered: false, pass: false, expectChange: true, note: 'own tab not activated' });
+          console.log('FAIL trigger file.reopen own-tab-not-activated');
+          continue;
+        }
         await clickSelector(`document.querySelector('.tab.active .tab-close') ?? document.querySelector('.tab .tab-close')`);
         await sleep(500);
         const mid = await sig();
@@ -411,13 +427,18 @@ async function restartPersistence(profile) {
     fontSize: (() => { const sc = document.querySelector('.tv-scroller,[class*=tv-scroller]'); return sc ? (sc.style.getPropertyValue('--tv-fs') || getComputedStyle(sc).getPropertyValue('--tv-fs')) : getComputedStyle(document.querySelector('.cm-content') ?? document.body).fontSize; })(),
     theme: document.documentElement.getAttribute('data-theme') ?? document.documentElement.className,
     headerClassic: !document.getElementById('menubar')?.hasAttribute('data-tauri-drag-region'),
-    wrapActive: document.querySelector('#toolbar [data-action="view.wrap"]')?.classList.contains('active') ?? null,
+    wrapActive: document.querySelector('#toolbar [data-action="view.wrap"]')?.classList.contains('toggle-on') ?? null,
     columnBadge: !!document.querySelector('#statusbar .col-badge.on'),
   }))()`;
   // 归零：字号回默认（Ctrl+0）、折行关（如开着），保证改动能与基线区分
   await press('0', 'Digit0', 48, 2); await sleep(400);
-  if (await evaluate(`document.querySelector('#toolbar [data-action="view.wrap"]')?.classList.contains('active') ?? false`)) {
+  if (await evaluate(`document.querySelector('#toolbar [data-action="view.wrap"]')?.classList.contains('toggle-on') ?? false`)) {
     await clickSelector(`document.querySelector('#toolbar [data-action="view.wrap"]')`); await sleep(300);
+  }
+  // 列模式同理归零：上一轮运行会把它留在开着，不归零就分不出这一轮「从关变开」
+  if (await evaluate(`!!document.querySelector('#statusbar .col-badge.on')`)) {
+    await clickSelector(`document.querySelector('#toolbar [data-action="edit.column"]')`).catch(() => {});
+    await sleep(300);
   }
   const baseline = await evaluate(readState);
   phase.set.baseline = baseline;
@@ -427,7 +448,7 @@ async function restartPersistence(profile) {
   // 折行与列模式：CDP 原生 Alt 组合键实测不可达（probe 实录），改走真实工具栏点击（同量具兜底口径）
   await clickSelector(`document.querySelector('#toolbar [data-action="view.wrap"]')`).catch(e => note('折行点击失败：' + e.message));
   await sleep(600);
-  const wrapAfterClick = await evaluate(`document.querySelector('#toolbar [data-action="view.wrap"]')?.classList.contains('active') ?? null`);
+  const wrapAfterClick = await evaluate(`document.querySelector('#toolbar [data-action="view.wrap"]')?.classList.contains('toggle-on') ?? null`);
   phase.set.wrapAfterClick = wrapAfterClick;
   await clickSelector(`document.querySelector('#toolbar [data-action="edit.column"]')`).catch(e => note('列模式点击失败：' + e.message));
   await sleep(300);
@@ -491,10 +512,10 @@ async function appearanceSweep() {
     const grab = el => { const s = getComputedStyle(el); return { borderRadius: s.borderRadius, borderTopWidth: s.borderTopWidth, borderBottomWidth: s.borderBottomWidth, background: s.backgroundColor }; };
     const vis = el => el && el.offsetParent !== null;
     const out = [];
-    // 只取静止基态：active（点亮）、disabled（置灰）是状态变体，不参与同类比对；primary 按钮单列一类。
+    // 只取静止基态：toggle-on（工具栏与分段控件点亮）、active（标签页点亮）、disabled（置灰）是状态变体，不参与同类比对；primary 按钮单列一类。
     const add = (kind, el) => {
       if (!vis(el)) return;
-      if (el.classList.contains('active') || el.classList.contains('disabled') || el.getAttribute('aria-disabled') === 'true') return;
+      if (el.classList.contains('toggle-on') || el.classList.contains('active') || el.classList.contains('disabled') || el.getAttribute('aria-disabled') === 'true') return;
       if (el.classList.contains('open')) return;
       out.push({ kind, surface: 'ui', cls: el.className.slice(0, 60), ...grab(el) });
     };
@@ -624,7 +645,7 @@ async function main() {
   await openFile(plainTxt, 'text', 'ctl-main');
   report.host.mounted = true;
   await snapshotContext('text');
-  await triggerSweep();
+  await triggerSweep(plainTxt);
 
   // 2) 无文档上下文：逐个点标签 × 关闭（Ctrl+Shift+W 依赖焦点，不作为量具）
   for (let i = 0; i < 16; i++) {
