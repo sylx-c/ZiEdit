@@ -2,9 +2,8 @@ use super::*;
 
 // ---- 轻量运行日志治理（去噪 / 防熵增 / 安全清空）----
 
-/// 日志文件名主干：与 tauri-plugin-log 2.10.1 的命名严格一致——
-/// `TargetKind::LogDir { file_name: None }` 取 `app.package_info().name`
-/// （即 tauri.conf.json 的 `productName`，缺省才回退 Cargo 包名），写入 `<name>.log`；
+/// 日志文件名继续使用产品名，兼容此前写入的文件。
+/// `app.package_info().name` 默认取 `productName`，写入 `<name>.log`；
 /// 轮转文件为 `<name>_<日期>.log`，撞名备份为 `.log.bak`。
 fn log_file_stem(app: &tauri::AppHandle) -> String {
     app.package_info().name.clone()

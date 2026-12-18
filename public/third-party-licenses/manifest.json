@@ -3,8 +3,8 @@
   "generator": "scripts/generate-third-party-licenses.mjs",
   "inputSHA256": {
     "package-lock.json": "2781503bd6fea1af669189aa62e96273f106aaea684dfc9dd17497e6c55a3cb7",
-    "src-tauri/Cargo.lock": "850aaecf93e437e32f9749306d3807e2642d58ef56a7ae379f848c74a9b05ad0",
-    "src-tauri/Cargo.toml": "7dcc7e19bb12aac08b857ee9ce1c634627011e601acfb6ace026f48e55f1b1da"
+    "src-tauri/Cargo.lock": "4d78472b6082cb299c668cf12868a6827aee66099155a6a04d31e6a549e64814",
+    "src-tauri/Cargo.toml": "61c64cf2516d9ff1febe7e6ba0fd64164766f9c31a36dca8daedec3407ead2ec"
   },
   "cargoCommand": [
     "cargo",
@@ -28,11 +28,11 @@
     "npm": 341,
     "npmInstalled": 275,
     "npmDevelopmentOnly": 261,
-    "cargo": 572,
+    "cargo": 566,
     "packagesWithReviewItems": 0,
     "reviewItems": 0,
-    "collectedDocuments": 1402,
-    "collectedTextBytes": 6225210
+    "collectedDocuments": 1390,
+    "collectedTextBytes": 6164522
   },
   "packages": [
     {
@@ -11634,68 +11634,6 @@
     },
     {
       "ecosystem": "cargo",
-      "name": "android_log-sys",
-      "version": "0.3.2",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#android_log-sys@0.3.2",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/android_log-sys/android_log-sys-0.3.2.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/android_log-sys/0.3.2",
-        "repositoryURL": "https://github.com/rust-mobile/android_log-sys-rs"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/android_log-sys-0.3.2-5539c8ff0b/LICENSE-APACHE",
-          "bytes": 10258,
-          "sha256": "4d4c32b31308f5a992434c2cf948205852bb2c7bb85cea4c1ab051f41a3eefb3"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/android_log-sys-0.3.2-5539c8ff0b/LICENSE-MIT",
-          "bytes": 1074,
-          "sha256": "bb3c0c388d2e5efc777ee1a7bc4671188447d5fbbad130aecac9fd52e0010b76"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "android_logger",
-      "version": "0.15.1",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#android_logger@0.15.1",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/android_logger/android_logger-0.15.1.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/android_logger/0.15.1",
-        "repositoryURL": "https://github.com/rust-mobile/android_logger-rs"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/android_logger-0.15.1-2bc67b62c5/LICENSE-APACHE",
-          "bytes": 10257,
-          "sha256": "99938c5864dd33decb62ab20fd883a9b00181d768ae887a4f19b2d0015c41dc9"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/android_logger-0.15.1-2bc67b62c5/LICENSE-MIT",
-          "bytes": 1073,
-          "sha256": "35043211d1b7be8f7e3f9cad27d981f2189ba9a39d9527b275b3c9740298dfe2"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
       "name": "android_system_properties",
       "version": "0.1.6",
       "location": "registry+https://github.com/rust-lang/crates.io-index#android_system_properties@0.1.6",
@@ -15073,37 +15011,6 @@
     },
     {
       "ecosystem": "cargo",
-      "name": "env_filter",
-      "version": "0.1.4",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#env_filter@0.1.4",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/env_filter/env_filter-0.1.4.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/env_filter/0.1.4",
-        "repositoryURL": "https://github.com/rust-cli/env_logger"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-APACHE",
-          "path": "texts/cargo/env_filter-0.1.4-f3e7de5d7e/LICENSE-APACHE",
-          "bytes": 11358,
-          "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/env_filter-0.1.4-f3e7de5d7e/LICENSE-MIT",
-          "bytes": 1062,
-          "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
       "name": "equivalent",
       "version": "1.0.2",
       "location": "registry+https://github.com/rust-lang/crates.io-index#equivalent@1.0.2",
@@ -15396,31 +15303,6 @@
           "path": "texts/cargo/fdeflate-0.3.7-cb6370aba6/LICENSE-MIT",
           "bytes": 1036,
           "sha256": "c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "fern",
-      "version": "0.7.1",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#fern@0.7.1",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/fern/fern-0.7.1.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/fern/0.7.1",
-        "repositoryURL": "https://github.com/daboross/fern"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE",
-          "path": "texts/cargo/fern-0.7.1-62c024892e/LICENSE",
-          "bytes": 1059,
-          "sha256": "618bcda011fe31b4710082efc2785b51da642e236ed99fc1b5e34229836c915e"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -19614,37 +19496,6 @@
           "path": "texts/cargo/num_enum_derive-0.7.6-f6c8ac35fa/LICENSE-MIT",
           "bytes": 1023,
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "num_threads",
-      "version": "0.1.7",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#num_threads@0.1.7",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "MIT OR Apache-2.0",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/num_threads/num_threads-0.1.7.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/num_threads/0.1.7",
-        "repositoryURL": "https://github.com/jhpratt/num_threads"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE-Apache",
-          "path": "texts/cargo/num_threads-0.1.7-c4b84cff08/LICENSE-Apache",
-          "bytes": 11342,
-          "sha256": "c69b72788ec261765e460532016b4bb78372f238e449b5e70e3268ec1e18fd15"
-        },
-        {
-          "originalPath": "LICENSE-MIT",
-          "path": "texts/cargo/num_threads-0.1.7-c4b84cff08/LICENSE-MIT",
-          "bytes": 1055,
-          "sha256": "b4bf94a9fceb8846320fda938ee53fc16b506572609da5cf1d2d289a5597a8f8"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
@@ -24575,43 +24426,6 @@
         {
           "originalPath": "LICENSE_MIT",
           "path": "texts/cargo/tauri-plugin-fs-2.7.0-1110b3ddce/LICENSE_MIT",
-          "bytes": 1089,
-          "sha256": "89ff9689dcf9dd53968785d05a26f7898bb169dbfcada8d032b3e68cf0d55607"
-        }
-      ],
-      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
-    },
-    {
-      "ecosystem": "cargo",
-      "name": "tauri-plugin-log",
-      "version": "2.10.1",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#tauri-plugin-log@2.10.1",
-      "dependencyClass": "all-targets-conservative-superset",
-      "license": "Apache-2.0 OR MIT",
-      "licenseEvidence": "upstream Cargo.toml via cargo metadata",
-      "source": {
-        "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/tauri-plugin-log/tauri-plugin-log-2.10.1.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/tauri-plugin-log/2.10.1",
-        "repositoryURL": "https://github.com/tauri-apps/plugins-workspace"
-      },
-      "review": [],
-      "documents": [
-        {
-          "originalPath": "LICENSE.spdx",
-          "path": "texts/cargo/tauri-plugin-log-2.10.1-48b19a82c7/LICENSE.spdx",
-          "bytes": 888,
-          "sha256": "eb8a6c84630461b352badcab1dbe5d0168c56d377358b2b8c86b51003272d5ef"
-        },
-        {
-          "originalPath": "LICENSE_APACHE-2.0",
-          "path": "texts/cargo/tauri-plugin-log-2.10.1-48b19a82c7/LICENSE_APACHE-2.0",
-          "bytes": 10173,
-          "sha256": "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9"
-        },
-        {
-          "originalPath": "LICENSE_MIT",
-          "path": "texts/cargo/tauri-plugin-log-2.10.1-48b19a82c7/LICENSE_MIT",
           "bytes": 1089,
           "sha256": "89ff9689dcf9dd53968785d05a26f7898bb169dbfcada8d032b3e68cf0d55607"
         }

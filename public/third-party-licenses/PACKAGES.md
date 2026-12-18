@@ -350,8 +350,6 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | alloc-no-stdlib | 3.0.0 | all-targets-conservative-superset | BSD-3-Clause | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | alloc-stdlib | 0.3.0 | all-targets-conservative-superset | BSD-3-Clause | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | allocator-api2 | 0.2.21 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | android_log-sys | 0.3.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | android_logger | 0.15.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | android_system_properties | 0.1.6 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | anyhow | 1.0.104 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | arboard | 3.6.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
@@ -458,7 +456,6 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | endi | 1.1.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | enumflags2 | 0.7.12 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | enumflags2_derive | 0.7.12 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | env_filter | 0.1.4 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | equivalent | 1.0.2 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | erased-serde | 0.4.10 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | errno | 0.3.14 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
@@ -469,7 +466,6 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | fastrand | 2.5.0 | all-targets-conservative-superset | Apache-2.0 OR MIT | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | fax | 0.2.7 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | fdeflate | 0.3.7 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
-| cargo | fern | 0.7.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | field-offset | 0.3.6 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | find-msvc-tools | 0.1.14 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | fixedbitset | 0.5.7 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
@@ -603,7 +599,6 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | num-traits | 0.2.19 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | num_enum | 0.7.6 | all-targets-conservative-superset | BSD-3-Clause OR MIT OR Apache-2.0 | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | num_enum_derive | 0.7.6 | all-targets-conservative-superset | BSD-3-Clause OR MIT OR Apache-2.0 | 3 | LOCAL_TEXT_COLLECTED |
-| cargo | num_threads | 0.1.7 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | objc2-app-kit | 0.3.2 | all-targets-conservative-superset | Zlib OR Apache-2.0 OR MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | objc2-cloud-kit | 0.3.2 | all-targets-conservative-superset | Zlib OR Apache-2.0 OR MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | objc2-core-data | 0.3.2 | all-targets-conservative-superset | Zlib OR Apache-2.0 OR MIT | 1 | LOCAL_TEXT_COLLECTED |
@@ -748,7 +743,6 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | tauri-plugin-clipboard-manager | 2.4.2 | all-targets-conservative-superset | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | tauri-plugin-dialog | 2.8.2 | all-targets-conservative-superset | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | tauri-plugin-fs | 2.7.0 | all-targets-conservative-superset | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
-| cargo | tauri-plugin-log | 2.10.1 | all-targets-conservative-superset | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | tauri-plugin-opener | 2.7.1 | all-targets-conservative-superset | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | tauri-plugin-single-instance | 2.5.4 | all-targets-conservative-superset | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | tauri-plugin | 2.7.1 | all-targets-conservative-superset | Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |

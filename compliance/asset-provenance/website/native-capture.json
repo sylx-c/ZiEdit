@@ -1,6 +1,7 @@
 {
   "schema": 1,
   "capturedAt": "2026-12-15T16:31:37.221Z",
+  "buildInventoryScope": "Historical inventory of the capture build, which still included tauri-plugin-log. See public/third-party-licenses/manifest.json for the current dependency inventory.",
   "origin": "New light- and dark-theme capture in this remediation session; historical screenshots are replaced, not retroactively attributed.",
   "authorship": "Sample text and code newly written for ZiEdit in this session; no external article, sample code, image or real personal/project data was copied. Project MIT license applies to these new contributions; depicted application components retain their own notices.",
   "script": {

@@ -48,7 +48,6 @@ tauri-plugin-single-instance = "2"
 # 深度对比（ADR 010）：similar、unicode-normalization
 similar = { version = "2", features = ["bytes"] }
 unicode-normalization = "0.1"
-tauri-plugin-log = "2.10.1"
 log = "0.4"
 # 图片查看守护——仅解析文件头取尺寸，不解码像素
 imagesize = "0.13"

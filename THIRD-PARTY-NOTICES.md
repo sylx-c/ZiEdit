@@ -94,7 +94,7 @@ THE SOFTWARE.
 
 生成方式：`node scripts/gen-rust-notices.mjs`（执行 `cargo metadata --format-version 1 --locked`，不修改锁文件）。
 
-直接依赖（含构建依赖）：`arboard`、`calamine`、`chardetng`、`core-foundation`、`crc32fast`、`encoding_rs`、`flate2`、`gtk`、`image`、`imagesize`、`log`、`md-5`、`objc2-app-kit`、`objc2-foundation`、`objc2-web-kit`、`ooxml-numfmt`、`quick-xml`、`regex`、`reqwest`、`rustls`、`rwml`、`serde`、`serde_json`、`sha1`、`sha2`、`similar`、`tauri`、`tauri-build`、`tauri-plugin-clipboard-manager`、`tauri-plugin-dialog`、`tauri-plugin-log`、`tauri-plugin-opener`、`tauri-plugin-single-instance`、`thiserror`、`trash`、`unicode-normalization`、`webkit2gtk`、`webview2-com`、`windows-core`、`windows-sys`、`zbus`、`zip`。
+直接依赖（含构建依赖）：`arboard`、`calamine`、`chardetng`、`core-foundation`、`crc32fast`、`encoding_rs`、`flate2`、`gtk`、`image`、`imagesize`、`log`、`md-5`、`objc2-app-kit`、`objc2-foundation`、`objc2-web-kit`、`ooxml-numfmt`、`quick-xml`、`regex`、`reqwest`、`rustls`、`rwml`、`serde`、`serde_json`、`sha1`、`sha2`、`similar`、`tauri`、`tauri-build`、`tauri-plugin-clipboard-manager`、`tauri-plugin-dialog`、`tauri-plugin-opener`、`tauri-plugin-single-instance`、`thiserror`、`trash`、`unicode-normalization`、`webkit2gtk`、`webview2-com`、`windows-core`、`windows-sys`、`zbus`、`zip`。
 
 EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendored 清单及随附许可。
 
@@ -182,7 +182,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - tauri-plugin-clipboard-manager 2.4.2
 - tauri-plugin-dialog 2.8.2
 - tauri-plugin-fs 2.7.0
-- tauri-plugin-log 2.10.1
 - tauri-plugin-opener 2.7.1
 - tauri-plugin-single-instance 2.5.4
 - tauri-runtime 2.12.1
@@ -290,7 +289,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - embed-resource 3.0.12
 - endi 1.1.1
 - fax 0.2.7
-- fern 0.7.1
 - gdk 0.18.2
 - gdk-pixbuf 0.18.5
 - gdk-pixbuf-sys 0.18.0
@@ -408,8 +406,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 ### MIT OR Apache-2.0
 
 - allocator-api2 0.2.21
-- android_log-sys 0.3.2
-- android_logger 0.15.1
 - android_system_properties 0.1.6
 - anyhow 1.0.104
 - arboard 3.6.1
@@ -454,7 +450,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - embed_plist 1.2.2
 - enumflags2 0.7.12
 - enumflags2_derive 0.7.12
-- env_filter 0.1.4
 - erased-serde 0.4.10
 - errno 0.3.14
 - fast-float2 0.2.4
@@ -513,7 +508,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - ndk 0.9.0
 - ndk-context 0.1.1
 - ndk-sys 0.6.0+11769913
-- num_threads 0.1.7
 - num-conv 0.2.2
 - num-traits 0.2.19
 - once_cell 1.21.4
