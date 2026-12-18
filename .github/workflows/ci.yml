@@ -180,7 +180,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb dbus-daemon
       - run: npm ci
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
@@ -205,9 +205,12 @@ jobs:
           home=$(mktemp -d)
           set +e
           started=$(date +%s)
+          # 在带 D-Bus 会话总线的环境里启动（与真实桌面一致）：runner 镜像 2026-12 起 WebKitGTK 2.52 与 xdg-desktop-portal
+          # 没有会话总线时启动流程停在日志插件初始化之前——进程活着、却始终不写 ZiEdit.log（实测对照：加上总线即正常落盘）。
+          # dbus-run-session 原样返回子进程的退出码，timeout 的 124 不受影响。
           HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
             WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
-            xvfb-run -a --server-args="-screen 0 1280x800x24" \
+            dbus-run-session -- xvfb-run -a --server-args="-screen 0 1280x800x24" \
             timeout --signal=SIGTERM --kill-after=5s 15s "$bin"
           code=$?
           elapsed=$(( $(date +%s) - started ))
@@ -216,24 +219,13 @@ jobs:
             echo "应用未能在无头环境稳定运行满 15 秒（退出码 $code）" >&2; exit 1
           fi
           if [ "$elapsed" -lt 14 ]; then echo "应用提前退出（只运行了 ${elapsed} 秒，退出码 $code）" >&2; exit 1; fi
+          # 失败时把隔离目录内容与会话总线 / 关键库版本一并打出来，下一次环境变化不用再加诊断提交
           log=$(find "$home" -type f -name 'ZiEdit.log' | head -n 1)
           if [ -z "$log" ]; then
-            # 诊断（不改变判据，仍然失败）：进程活着却没有日志 = 卡在日志插件初始化之前。记录会话总线 / 显示环境、
-            # 关键库版本与隔离目录内容，并在带会话总线的环境里再跑一次，用来区分「缺会话总线」与其它启动期阻塞。
-            echo "::group::无头冒烟诊断：进程存活但未生成运行日志"
-            echo "exit=$code elapsed=${elapsed}s"
-            echo "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-<unset>} XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>} DISPLAY=${DISPLAY:-<unset>}"
-            command -v dbus-run-session dbus-launch dbus-daemon xvfb-run || true
-            dpkg-query -W -f='${Package} ${Version}\n' 'libwebkit2gtk-4.1-*' 'libgtk-3-0*' 'libjavascriptcoregtk-4.1-*' 'dbus*' 'at-spi2-core' 'xvfb' 2>/dev/null || true
-            echo "--- 隔离目录内容 ---"; find "$home" -maxdepth 7 | head -80
-            echo "--- 带会话总线再跑一次 ---"
-            home2=$(mktemp -d); set +e
-            HOME="$home2" XDG_CONFIG_HOME="$home2/.config" XDG_DATA_HOME="$home2/.local/share" \
-              WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
-              dbus-run-session -- xvfb-run -a --server-args="-screen 0 1280x800x24" \
-              timeout --signal=SIGTERM --kill-after=5s 15s "$bin" 2>&1 | tail -20
-            echo "second-run exit=${PIPESTATUS[0]}"; set -e
-            echo "--- 第二次的日志文件 ---"; find "$home2" -type f -name 'ZiEdit.log' | head -3
+            echo "::group::无头冒烟诊断：进程存活但未生成运行日志（exit=$code elapsed=${elapsed}s）"
+            echo "DBUS_SESSION_BUS_ADDRESS=${DBUS_SESSION_BUS_ADDRESS:-<unset>} XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-<unset>}"
+            dpkg-query -W -f='${Package} ${Version}\n' 'libwebkit2gtk-4.1-0' 'libgtk-3-0t64' 'dbus-daemon' 2>/dev/null || true
+            find "$home" -maxdepth 7 | head -40
             echo "::endgroup::"
             echo "隔离目录里没有生成运行日志 ZiEdit.log" >&2; exit 1
           fi
