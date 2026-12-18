@@ -136,18 +136,26 @@ describe('DOCX DOM navigation', () => {
 describe('DOM 文本查找的命中上限', () => {
   it('长文本里搜常见字：到上限即停并标 truncated，耗时不随命中总数线性增长', () => {
     const root = document.createElement('div');
-    // 约 30 万字符、十几万处命中
-    root.textContent = 'the quick brown fox '.repeat(15000);
     document.body.append(root);
-    const search = new DomTextSearch(root, root, 2000);
-    const started = performance.now();
-    const result = search.find('e');
-    const elapsed = performance.now() - started;
-    expect(result.truncated).toBe(true);
-    expect(result.matches.length).toBe(2000);
-    expect(result.matches[0]).toEqual({ start: 2, end: 3 });
-    // 全量收集要为十几万条命中各数一遍列号（审查实测 20 秒以上）；带上限后只扫到第 2001 处
-    expect(elapsed).toBeLessThan(500);
+    // 对照组：同样约 30 万字符，但 e 只出现在开头（1300 处，到不了上限）。两者折叠全文的成本相同，
+    // 差的只有「命中总数」——用同一进程里先后两次耗时之比来判定，与 runner 快慢无关
+    //（固定毫秒预算在托管 macOS runner 上同样的代码要跑 1 秒以上，快机器只要几十毫秒）。
+    const timed = (text: string) => {
+      root.textContent = text;
+      const search = new DomTextSearch(root, root, 2000);
+      const started = performance.now();
+      const result = search.find('e');
+      return { ms: performance.now() - started, result };
+    };
+    const sparse = timed('the quick brown fox '.repeat(1300) + 'quick brown fox '.repeat(14100));
+    const dense = timed('the quick brown fox '.repeat(15000));
+    expect(sparse.result.truncated).toBe(false);
+    expect(dense.result.truncated).toBe(true);
+    expect(dense.result.matches.length).toBe(2000);
+    expect(dense.result.matches[0]).toEqual({ start: 2, end: 3 });
+    // 全量收集要为十几万条命中各数一遍列号（审查实测 20 秒以上）；带上限后只收前 2001 条，
+    // 密集文本的耗时应与稀疏文本同量级（留 4 倍与 100ms 余量给同机抖动）
+    expect(dense.ms).toBeLessThan(sparse.ms * 4 + 100);
   });
   it('findAllIn：带上限时到数即停且不数列号；不带上限时行为不变（仍给出列号）', () => {
     const line = 'ab ab ab ab';
