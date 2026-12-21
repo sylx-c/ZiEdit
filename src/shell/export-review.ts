@@ -1,7 +1,8 @@
 // export-review —— 导出前离线预检、版本冻结与远程图片逐项授权。
-// 检查与预览全程零网络请求；下一次导出默认空选远程图片；任何文稿/格式/版式/资源变化使旧审查失效。
+// 检查与预览全程零网络请求；下一次导出默认空选远程图片；任何文稿/格式/资源变化使旧审查失效。
 import { inspectDocumentAssets } from '../markdown-view/asset-refs';
-import type { ExportFormat, LayoutPreset } from '../common/export-layout';
+
+export type ExportFormat = 'docx' | 'pdf' | 'html';
 
 export type ExportIssueSeverity = 'blocking' | 'degradable' | 'notice';
 
@@ -27,7 +28,6 @@ export interface ExportReviewSnapshot {
   readonly exportId: string;
   readonly revision: number;
   readonly format: ExportFormat;
-  readonly layout: LayoutPreset;
   readonly sourceDigest: string;
   readonly assetVersionKey: string;
   readonly issues: readonly ExportIssue[];
@@ -69,7 +69,6 @@ export interface ReviewExportInput {
   readonly source: string;
   readonly baseDir: string | null;
   readonly format: ExportFormat;
-  readonly layout: LayoutPreset;
   readonly assetVersionKey?: string;
   readonly exists?: (path: string) => boolean;
   readonly isOwned?: (src: string) => boolean;
@@ -213,7 +212,6 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
     exportId: input.exportId,
     revision: input.revision,
     format: input.format,
-    layout: input.layout,
     sourceDigest: quickDigest(input.source),
     assetVersionKey: input.assetVersionKey ?? '',
     issues: Object.freeze(issues),
@@ -224,14 +222,13 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
   });
 }
 
-/** 核验旧预检结果是否仍有效（文稿、修订、格式、版式或资源任一变化均返回失效）。 */
+/** 核验旧预检结果是否仍有效（文稿、修订、格式或资源任一变化均返回失效）。 */
 export function isExportReviewValid(
   review: ExportReviewSnapshot,
-  current: { revision: number; source: string; format: ExportFormat; layout: LayoutPreset; assetVersionKey?: string },
+  current: { revision: number; source: string; format: ExportFormat; assetVersionKey?: string },
 ): boolean {
   if (review.revision !== current.revision) return false;
   if (review.format !== current.format) return false;
   if (review.sourceDigest !== quickDigest(current.source)) return false;
-  if (review.assetVersionKey !== (current.assetVersionKey ?? '')) return false;
-  return JSON.stringify(review.layout) === JSON.stringify(current.layout);
+  return review.assetVersionKey === (current.assetVersionKey ?? '');
 }

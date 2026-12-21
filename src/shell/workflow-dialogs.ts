@@ -5,7 +5,6 @@ import {
   type ChangePreview,
   type ChangeSourceRef,
 } from '../common/change-preview';
-import { BUILTIN_LAYOUT_PRESETS, DEFAULT_LAYOUT_PRESET, type ExportFormat, type LayoutPreset } from '../common/export-layout';
 import { t, tf } from '../common/i18n';
 import type { AssetInspectionReport } from '../markdown-view/asset-refs';
 import { planChapterSplit, type ChapterSplitPlan } from '../markdown-view/chapters';
@@ -19,7 +18,7 @@ import {
 } from '../text-view/transform';
 import type { RemoteImageDecision } from './adapters/remote-image-prompt';
 import { overlayDialog, type OverlayMask } from './chrome';
-import { buildExportReview, type ExportReviewSnapshot } from './export-review';
+import { buildExportReview, type ExportFormat, type ExportReviewSnapshot } from './export-review';
 
 function mkBtn(label: string, primary: boolean, onClick: () => void): HTMLButtonElement {
   const btn = document.createElement('button');
@@ -237,22 +236,20 @@ export function openChapterSplitDialog(
   return mask;
 }
 
-/** 6) 导出前离线审查与排版预设对话框（远程图片默认严格空选）。 */
+/** 6) 导出前离线审查对话框（远程图片默认严格空选）。 */
 export function openExportReviewDialog(input: {
   source: string;
   baseDir: string | null;
   revision: number;
   format: ExportFormat;
   allowFormatSelect?: boolean;
-  onConfirm: (result: { format: ExportFormat; review: ExportReviewSnapshot; layout: LayoutPreset; chosenRemoteRefs: string[] }) => void;
+  onConfirm: (result: { format: ExportFormat; review: ExportReviewSnapshot; chosenRemoteRefs: string[] }) => void;
 }): OverlayMask {
   let format: ExportFormat = input.format;
-  let layout: LayoutPreset = DEFAULT_LAYOUT_PRESET;
   const chosenRemote = new Set<string>();
   const body = document.createElement('div');
   body.className = 'ov-body export-review-dlg';
-  const controls = document.createElement('div');
-  controls.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px';
+  const controls: HTMLElement[] = [];
   const formatSel = document.createElement('select');
   if (input.allowFormatSelect) {
     for (const fmt of ['html', 'docx', 'pdf'] as const) {
@@ -265,19 +262,11 @@ export function openExportReviewDialog(input: {
     const fmtLabel = document.createElement('label');
     fmtLabel.style.cssText = 'display:flex;gap:4px;align-items:center';
     fmtLabel.append(document.createTextNode(t('wf.exportFormat')), formatSel);
-    controls.appendChild(fmtLabel);
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px';
+    row.appendChild(fmtLabel);
+    controls.push(row);
   }
-  const presetSel = document.createElement('select');
-  for (const p of BUILTIN_LAYOUT_PRESETS) {
-    const o = document.createElement('option');
-    o.value = p.presetId;
-    o.textContent = p.name;
-    presetSel.appendChild(o);
-  }
-  const presetLabel = document.createElement('label');
-  presetLabel.style.cssText = 'display:flex;gap:4px;align-items:center';
-  presetLabel.append(document.createTextNode(t('wf.exportLayout')), presetSel);
-  controls.appendChild(presetLabel);
   const issuesEl = document.createElement('ul');
   issuesEl.className = 'er-issues';
   const remotesEl = document.createElement('div');
@@ -288,7 +277,6 @@ export function openExportReviewDialog(input: {
     source: input.source,
     baseDir: input.baseDir,
     format,
-    layout,
   });
   let review = rebuild();
   const render = () => {
@@ -329,18 +317,13 @@ export function openExportReviewDialog(input: {
     review = rebuild();
     render();
   });
-  presetSel.addEventListener('change', () => {
-    layout = BUILTIN_LAYOUT_PRESETS.find(p => p.presetId === presetSel.value) ?? DEFAULT_LAYOUT_PRESET;
-    review = rebuild();
-    render();
-  });
   render();
   let mask: OverlayMask | null = null;
   const confirmBtn = mkBtn(t('common.confirm'), true, () => {
-    input.onConfirm({ format, review, layout, chosenRemoteRefs: Array.from(chosenRemote) });
+    input.onConfirm({ format, review, chosenRemoteRefs: Array.from(chosenRemote) });
     mask?.close();
   });
-  body.append(controls, issuesEl, remotesEl, mkActions(mkBtn(t('common.cancel'), false, () => mask?.close()), confirmBtn));
+  body.append(...controls, issuesEl, remotesEl, mkActions(mkBtn(t('common.cancel'), false, () => mask?.close()), confirmBtn));
   mask = overlayDialog(tf('wf.exportReviewTitle', format.toUpperCase()), body, () => void 0);
   document.body.appendChild(mask);
   return mask;

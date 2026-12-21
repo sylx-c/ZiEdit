@@ -1336,7 +1336,7 @@ export const EN_US: Record<string, string> = {
   'err.mdWriteBlocked': 'Unexpected changes were detected in untouched content or document structure. Both the original file and your edits were kept. Switch to source mode to inspect or Save As a copy. ({0})',
   // Document workflow direct entries
   'export.html': 'Export as HTML (.html)…',
-  'export.review': 'Export Review & Layout…',
+  'export.review': 'Export Review…',
   'act.assetInventory': 'Asset Inventory…',
   'act.chapterDivide': 'Divide into Chapters…',
   'chapter.saved': 'Wrote {0} chapter files',
@@ -1387,9 +1387,8 @@ export const EN_US: Record<string, string> = {
   'wf.transformDupes': 'Extract duplicate lines',
   'wf.transformReverse': 'Reverse lines',
   'wf.chapterTitle': 'Divide by H{0} Preview',
-  'wf.exportReviewTitle': 'Export Review & Layout ({0})',
+  'wf.exportReviewTitle': 'Export Review ({0})',
   'wf.exportFormat': 'Format',
-  'wf.exportLayout': 'Layout preset',
   'wf.exportNoIssues': 'Offline review found no issues',
   'wf.exportRemoteNote': 'Remote images are unchecked by default. Check only those you want to allow:',
 };

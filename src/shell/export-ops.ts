@@ -2,8 +2,7 @@ import { isSourceView } from './view-capabilities';
 // export-ops —— Markdown 导出（DOCX / PDF）按需模块：仅在用户触发导出时动态加载。
 
 import { exportMarkdownDocx, exportMarkdownHtml, exportMarkdownPdf, revealInDir, textReadAll, type ExportResult } from '../common/ipc';
-import { DEFAULT_LAYOUT_PRESET, type ExportFormat, type LayoutPreset } from '../common/export-layout';
-import { buildExportReview } from './export-review';
+import { buildExportReview, type ExportFormat } from './export-review';
 import { errorText, getLang, t as $t, tf as $tf } from '../common/i18n';
 import { dirOf, isRealFilePath, joinPath } from '../common/paths';
 import { dlgAlert, flash, overlayDialog, type OverlayMask } from './chrome';
@@ -109,7 +108,7 @@ export async function runExportMarkdown(
   kind: ExportFormat,
   path: string,
   session: DocumentSession,
-  opts: { layout?: LayoutPreset; sourceOverride?: string } = {},
+  opts: { sourceOverride?: string } = {},
 ): Promise<boolean> {
   // 允许切到其他标签，但改名或关闭后同路径重开都不能接管这次导出。
   const current = () => ctx.docs.store.get(path) === session;
@@ -156,7 +155,6 @@ export async function runExportMarkdown(
       source,
       baseDir: real ? dirOf(path) : null,
       format: kind,
-      layout: opts.layout ?? DEFAULT_LAYOUT_PRESET,
     });
     let ir = await irMod.buildExportIr(source, { title: stem, docPath: real ? path : null, renderFigures: figMod.createExportFigureRenderer() });
     if (kind === 'docx') ir = await figMod.rasterizeIrForDocx(ir);
@@ -189,9 +187,9 @@ export async function runExportMarkdownReview(
       revision: session.revision,
       format: initialFormat,
       allowFormatSelect: true,
-      onConfirm: ({ format, layout }) => {
+      onConfirm: ({ format }) => {
         confirmed = true;
-        void runExportMarkdown(ctx, format, path, session, { layout, sourceOverride: loaded.source }).then(resolve, () => resolve(false));
+        void runExportMarkdown(ctx, format, path, session, { sourceOverride: loaded.source }).then(resolve, () => resolve(false));
       },
     });
     // 若对话框被取消关闭则不再挂起；监听节点移出只做兜底不抢占 confirm 回调。

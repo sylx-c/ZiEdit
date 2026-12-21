@@ -5,7 +5,6 @@ import { shell, startShell, settle } from './shell-behavior-harness';
 import { buildMenus } from '../src/shell/menu-layout';
 import type { MenuEntry } from '../src/shell/chrome';
 import { changeList, exportMarkdownHtml, openFile } from '../src/common/ipc';
-import { t } from '../src/common/i18n';
 
 const visibleActions = (entries: MenuEntry[]): string[] => {
   const out: string[] = [];
@@ -67,8 +66,7 @@ describe('新增工作流菜单入口', () => {
     shell.actions.run('file.exportReview');
     await vi.waitFor(() => expect(document.querySelector('.export-review-dlg')).not.toBeNull(), { timeout: 10000 });
     const dlg = document.querySelector('.export-review-dlg')!;
-    expect(dlg.querySelectorAll('select').length).toBeGreaterThanOrEqual(2);
-    expect(dlg.textContent).toContain(t('wf.exportLayout'));
+    expect(dlg.querySelectorAll('select')).toHaveLength(1);
   }, 15000);
 
   it('tools.assetInventory 与 tools.chapterDivide 打开对应弹窗', async () => {

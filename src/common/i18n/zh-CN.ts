@@ -1372,7 +1372,7 @@ export const ZH_CN: Record<string, string> = {
   'err.mdWriteBlocked': '检测到未编辑内容或文档结构出现意外变化，已保留原件与当前编辑。请切换到源码检查或另存为副本。（{0}）',
   // —— 文档工作流直达入口 ——
   'export.html': '导出为 HTML (.html)…',
-  'export.review': '导出审查与排版…',
+  'export.review': '导出审查…',
   'act.assetInventory': '文档附件清单…',
   'act.chapterDivide': '按章节拆分为文件…',
   'chapter.saved': '已写入 {0} 个章节文件',
@@ -1423,9 +1423,8 @@ export const ZH_CN: Record<string, string> = {
   'wf.transformDupes': '仅保留重复行',
   'wf.transformReverse': '反转行序',
   'wf.chapterTitle': '按 H{0} 章节拆分预览',
-  'wf.exportReviewTitle': '导出审查与排版（{0}）',
+  'wf.exportReviewTitle': '导出审查（{0}）',
   'wf.exportFormat': '导出格式',
-  'wf.exportLayout': '排版预设',
   'wf.exportNoIssues': '离线检查未发现问题',
   'wf.exportRemoteNote': '远程图片默认不勾选；仅勾选确认需要加载的项：',
 };
