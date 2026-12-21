@@ -1,6 +1,12 @@
 // replace —— 查找替换引擎：列范围限定 + 列表批量，纯函数便于单测
 // 供编辑缓冲（EditView）调用：逐行计算替换后的整行文本，由调用方映射为 CM6 changes。
-import { escapeRegExp } from '../common/escape';
+import { buildFindRegex, findAllIn } from '../common/findall';
+import {
+  createChangePreview,
+  type ChangePreview,
+  type ChangePreviewItem,
+  type ChangeSourceRef,
+} from '../common/change-preview';
 
 export interface ReplaceOpts {
   find: string;
@@ -35,79 +41,62 @@ export function expandReplacement(template: string, m: RegExpExecArray): string 
   });
 }
 
-/** 全字的「词字符」：与查找 / 高亮（common/findall）同一规则——字母、数字、汉字等算词字符，下划线算 */
-const isWordChar = (ch: string | undefined): boolean => !!ch && /[\p{Alphabetic}\p{Number}_]/u.test(ch);
-
 /**
- * 替换用正则：标志与查找 / 高亮（common/findall buildFindRegex）同一口径——恒带 u。
- * 全字模式与查找同样包 Unicode 环视边界。非法表达式抛错，不退化为字面量。
+ * 替换用正则：复用 buildFindRegex（恒带 u、Unicode 环视全字边界、拒绝跨端不支持的环视/反向引用）。
+ * 非法或不支持的表达式抛错，不退化为字面量。
  */
 export function buildReplaceRegex(o: Pick<ReplaceOpts, 'find' | 'caseSensitive' | 'wholeWord' | 'regex'>): RegExp {
-  const source = o.wholeWord
-    ? `(?<![\\p{Alphabetic}\\p{Number}_])(?:${o.find})(?![\\p{Alphabetic}\\p{Number}_])`
-    : o.find;
-  return new RegExp(source, 'g' + (o.caseSensitive ? '' : 'i') + 'u');
+  const re = buildFindRegex(o.find, o);
+  return new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
 }
 
 /**
- * 单行替换：在 [colStart-1, colEnd)（0-based 半开，缺省全行）窗口内执行。
- * 返回 null 表示无变化；text 为替换后的**整行**文本（不含换行符），count 为命中次数。
+ * 单行替换：先在整行上按统一规则（与查找/高亮同源）确定原文半开范围与全字边界，
+ * 再筛选完整落在 [colStart-1, colEnd) 窗口内的命中；正则捕获保留整行原文上下文。
+ * 返回 null 表示无变化；text 为替换后的整行文本（不含换行符），count 为命中次数。
  */
 export function replaceInLine(line: string, o: ReplaceOpts): { text: string; count: number } | null {
   if (!o.find) return null;
   const w0 = Math.max(0, (o.colStart ?? 1) - 1);
   const w1 = Math.min(line.length, o.colEnd ?? line.length);
-  if (w0 >= w1) return null;
-  const head = line.slice(0, w0);
-  const win = line.slice(w0, w1);
-  const tail = line.slice(w1);
-  let out: string;
+  if (w0 >= w1 && (o.colStart !== undefined || o.colEnd !== undefined)) return null;
+  const scoped = o.colStart !== undefined || o.colEnd !== undefined;
+  let rebuilt = '';
+  let last = 0;
   let count = 0;
 
   if (o.regex) {
-    // 正则模式：支持 $1 反向引用；limit 截断。全字与查找 / 高亮同一规则（同样的环视边界），
-    // 否则「全部替换」会改掉从未显示为命中的词内出现
-    let re: RegExp;
-    try {
-      re = buildReplaceRegex(o);
-    } catch {
-      return null;
-    }
-    let rebuilt = '';
-    let last = 0;
-    for (const m of win.matchAll(re)) {
-      rebuilt += win.slice(last, m.index);
+    // 非法或跨端不支持的正则显式抛错，不静默吞掉。
+    const re = buildReplaceRegex(o);
+    for (const m of line.matchAll(re)) {
+      const from = m.index;
+      const to = from + m[0].length;
+      if (scoped && (from < w0 || to > w1)) continue;
+      if (from < last) continue;
+      rebuilt += line.slice(last, from);
       rebuilt += expandReplacement(o.replaceWith, m);
-      last = m.index + m[0].length;
+      last = to;
       count++;
       if (o.limit && count >= o.limit) break;
     }
-    rebuilt += win.slice(last);
     if (!count) return null;
-    out = rebuilt;
-  } else {
-    // 字面量模式：转义后按原文匹配（不区分大小写用 i + u，按 Unicode 简单折叠），命中偏移直接落在
-    // 原文上。不能先 toLowerCase 再拿它的偏移切原文——折叠改变 UTF-16 长度时（İ → i + U+0307）
-    // 会错位：既漏替换又误报计数。替换串按字面写入（不做 $ 展开）。
-    const re = new RegExp(escapeRegExp(o.find), o.caseSensitive ? 'gu' : 'giu');
-    let rebuilt = '';
-    let last = 0;
-    for (let m = re.exec(win); m !== null; m = re.exec(win)) {
-      // 全字校验按整行上下文（窗口边界不人为造词边界）
-      const wordOk = !o.wholeWord
-        || (!isWordChar(line[w0 + m.index - 1]) && !isWordChar(line[w0 + m.index + m[0].length]));
-      rebuilt += win.slice(last, m.index);
-      rebuilt += wordOk ? o.replaceWith : m[0];
-      last = m.index + m[0].length;
-      if (wordOk) count++;
-      // find 非空 → 命中非零宽，exec 必然前进
-      if (o.limit && count >= o.limit) break;
-    }
-    if (!count) return null;
-    rebuilt += win.slice(last);
-    out = rebuilt;
+    rebuilt += line.slice(last);
+    return { text: rebuilt, count };
   }
-  return { text: head + out + tail, count };
+
+  // 字面量模式直接复用 findAllIn（逐码点折叠、ς/σ 归一、İ 展开映射与代理对全字边界完全一致）。
+  for (const m of findAllIn(line, o.find, o)) {
+    if (scoped && (m.from < w0 || m.to > w1)) continue;
+    if (m.from < last) continue;
+    rebuilt += line.slice(last, m.from);
+    rebuilt += o.replaceWith;
+    last = m.to;
+    count++;
+    if (o.limit && count >= o.limit) break;
+  }
+  if (!count) return null;
+  rebuilt += line.slice(last);
+  return { text: rebuilt, count };
 }
 
 /** 多行执行：返回有变化的行（1-based 行号 + 整行新文本）与合计命中数 */
@@ -136,4 +125,116 @@ export function parsePairs(src: string): { find: string; replaceWith: string }[]
     if (find) out.push({ find, replaceWith });
   }
   return out;
+}
+
+/** 计算 UTF-16 偏移对应的 1-based 行列。 */
+function offsetToLineCol(text: string, offset: number): { line: number; col: number } {
+  let line = 1;
+  let lastNl = -1;
+  const end = Math.min(offset, text.length);
+  for (let i = 0; i < end; i++) {
+    if (text.charCodeAt(i) === 10) {
+      line++;
+      lastNl = i;
+    }
+  }
+  return { line, col: end - lastNl };
+}
+
+/**
+ * 为单文档生成冻结替换差异预览：逐处计算原文、替换文字与行列号。
+ * 正则模式保留完整捕获组展开；非法/不支持的正则显式抛错。
+ */
+export function buildReplacePreview(
+  text: string,
+  sourceRef: ChangeSourceRef,
+  o: ReplaceOpts & { previewId: string; readOnly?: boolean },
+): ChangePreview {
+  const items: ChangePreviewItem[] = [];
+  if (!o.find) {
+    return createChangePreview({
+      previewId: o.previewId,
+      direction: 'applyReplace',
+      sourceRefs: [sourceRef],
+      items,
+      targetPolicy: o.readOnly ? 'readonly' : 'singleDoc',
+      reason: 'EMPTY_PATTERN',
+    });
+  }
+  const hasRange = o.colStart !== undefined || o.colEnd !== undefined;
+  const lineBounds: { start: number; end: number }[] = [];
+  if (hasRange) {
+    let start = 0;
+    while (start <= text.length) {
+      const nl = text.indexOf('\n', start);
+      const end = nl === -1 ? text.length : nl;
+      lineBounds.push({ start, end });
+      if (nl === -1) break;
+      start = nl + 1;
+    }
+  }
+  const inColRange = (from: number, to: number): boolean => {
+    if (!hasRange) return true;
+    const w0Off = Math.max(0, (o.colStart ?? 1) - 1);
+    const w1Off = o.colEnd;
+    for (const lb of lineBounds) {
+      if (from >= lb.start && to <= lb.end) {
+        const w0 = lb.start + w0Off;
+        const w1 = w1Off === undefined ? lb.end : Math.min(lb.end, lb.start + w1Off);
+        return w0 < w1 && from >= w0 && to <= w1;
+      }
+    }
+    return false;
+  };
+  let seq = 0;
+  let last = 0;
+  if (o.regex) {
+    const re = buildReplaceRegex(o);
+    for (const m of text.matchAll(re)) {
+      const from = m.index;
+      const to = from + m[0].length;
+      if (from < last || !inColRange(from, to)) continue;
+      const pos = offsetToLineCol(text, from);
+      items.push({
+        id: `${o.previewId}-${++seq}`,
+        filePath: sourceRef.path,
+        from,
+        to,
+        line: pos.line,
+        col: pos.col,
+        beforeText: m[0],
+        afterText: expandReplacement(o.replaceWith, m),
+        selectable: !o.readOnly,
+        ...(o.readOnly ? { reason: 'TARGET_READONLY' } : {}),
+      });
+      last = to;
+      if (o.limit && seq >= o.limit) break;
+    }
+  } else {
+    for (const m of findAllIn(text, o.find, o)) {
+      if (m.from < last || !inColRange(m.from, m.to)) continue;
+      const pos = offsetToLineCol(text, m.from);
+      items.push({
+        id: `${o.previewId}-${++seq}`,
+        filePath: sourceRef.path,
+        from: m.from,
+        to: m.to,
+        line: pos.line,
+        col: pos.col,
+        beforeText: text.slice(m.from, m.to),
+        afterText: o.replaceWith,
+        selectable: !o.readOnly,
+        ...(o.readOnly ? { reason: 'TARGET_READONLY' } : {}),
+      });
+      last = m.to;
+      if (o.limit && seq >= o.limit) break;
+    }
+  }
+  return createChangePreview({
+    previewId: o.previewId,
+    direction: 'applyReplace',
+    sourceRefs: [sourceRef],
+    items,
+    targetPolicy: o.readOnly ? 'readonly' : 'singleDoc',
+  });
 }

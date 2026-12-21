@@ -15,7 +15,7 @@ export interface ModeMeta {
   language: string | null;
   /** 草稿伪标签（draft://）：恒可编辑 */
   isDraft: boolean;
-  /** 只读（磁盘属性 / 打开探测）——不再阻止编辑（缓冲内照常编辑，Ctrl+S 报 E1003/另存为可用） */
+  /** 磁盘只读时缓冲内仍可编辑、另存副本，但不可写回原件。 */
   readonly: boolean;
   /** 字节数（> EDIT_LIMIT 走流式查看面） */
   size: number;
@@ -28,6 +28,8 @@ export interface ModeSettings {
 
 /** 编辑缓冲上限（字节；与 app 的 EDIT_LIMIT 同值，收口于此） */
 export const EDIT_LIMIT = 10 * 1024 * 1024;
+/** 表格索引上限与后端 CSV_INDEX_LIMIT 一致。表格可读不代表可编辑。 */
+export const CSV_TABLE_LIMIT = 256 * 1024 * 1024;
 /** 两种渲染模式共享同一个原始字节上限（恰好允许，多 1 个字节拒绝；菜单、会话恢复与实际挂载三处同源）。
  *  曾因统一 ProseMirror 内核把整篇文档放进 DOM（结构密集的大文档在挂载与形态切换时产生数秒长任务）
  *  由 4 MiB 下调为 512 KiB，后恢复为 4 MiB：阅读面改为按视口窗口呈现（视口外只留等高占位），
@@ -35,8 +37,7 @@ export const EDIT_LIMIT = 10 * 1024 * 1024;
  *  （CodeMirror 虚拟化）。 */
 export const WYSIWYG_LIMIT = 4 * 1024 * 1024;
 
-/** 是否可进编辑面（草稿恒可；真实文件 ≤10MB 即可——磁盘只读不再阻止，
- *  只读文件缓冲内照常编辑，Ctrl+S 报 E1003、另存为可用，编辑缓冲的崩溃快照照常保护） */
+/** 草稿和不超过 10 MiB 的文本可进源码编辑面。磁盘只读不影响编辑缓冲与恢复快照。 */
 export function editableFile(meta: ModeMeta): boolean {
   if (meta.isDraft) return true;
   return meta.size <= EDIT_LIMIT;
@@ -51,6 +52,32 @@ export function wysiwygEligibleFile(meta: ModeMeta): boolean {
 /** 未知大小可暂显示入口，挂载前再查实际文件大小。 */
 export function menuWysiwygEligible(language: string | null, size: number | undefined): boolean {
   return language === 'Markdown' && (size ?? 0) <= WYSIWYG_LIMIT;
+}
+
+function isDelimitedFile(meta: ModeMeta): boolean {
+  return !meta.isDraft && (meta.language === 'CSV' || meta.language === 'TSV');
+}
+
+function tableEligibleFile(meta: ModeMeta): boolean {
+  return isDelimitedFile(meta) && meta.size <= CSV_TABLE_LIMIT;
+}
+
+/** 仅供真实文本类文件与草稿。只读文件可在内存编辑，标签锁、全局锁与渲染预览只允许另存。 */
+export function modeAccess(meta: ModeMeta, mode: ViewMode, locked = false) {
+  const tableAvailable = tableEligibleFile(meta);
+  const sourceAvailable = editableFile(meta);
+  const rendered = mode === 'md' || mode === 'wysiwyg';
+  let editReasonKey: string | undefined;
+  if (isDelimitedFile(meta) && !tableAvailable) editReasonKey = 'csv.tooLarge';
+  else if (!sourceAvailable) editReasonKey = isDelimitedFile(meta) ? 'csv.editTooLarge' : 'action.tooLarge';
+  else if (rendered && meta.language === 'Markdown' && !wysiwygEligibleFile(meta)) editReasonKey = 'msg.mdIrTooLarge';
+  else if (locked || mode === 'view' || mode === 'md' || (mode === 'csv' && !tableAvailable)
+    || (rendered && meta.language !== 'Markdown')) editReasonKey = 'action.readOnly';
+  const canEdit = !editReasonKey;
+  return {
+    tableAvailable, sourceAvailable, canEdit, editReasonKey,
+    canSaveAs: sourceAvailable, canWriteBack: canEdit && !meta.readonly && !meta.isDraft,
+  };
 }
 
 /** 行批处理适用矩阵：Markdown 与结构化格式（JSON/XML/CSV/TSV）不启用
@@ -74,7 +101,7 @@ export function lineBatchAllowed(language: string | null): boolean {
  */
 export function defaultModeFor(meta: ModeMeta, settings: ModeSettings): ViewMode {
   if (meta.isDraft && meta.language !== 'Markdown') return 'edit';
-  if (meta.language === 'CSV' || meta.language === 'TSV') return 'csv';
+  if (tableEligibleFile(meta)) return 'csv';
   if (wysiwygEligibleFile(meta)) {
     if (settings.mdDefaultMode === 'source') return 'edit';
     return settings.mdDefaultMode === 'ir' ? 'wysiwyg' : 'md';
@@ -133,7 +160,13 @@ export function sanitize(request: unknown, meta: ModeMeta): ViewMode | null {
     if (meta.language !== 'Markdown') return null;
     return wysiwygEligibleFile(meta) ? mode : editableFile(meta) ? 'edit' : 'view';
   }
-  if (mode === 'csv') return meta.language === 'CSV' || meta.language === 'TSV' ? 'csv' : null;
+  if (mode === 'csv') return isDelimitedFile(meta) ? tableEligibleFile(meta) ? 'csv' : 'view' : null;
   if (mode === 'view') return meta.isDraft ? null : mode;
   return null;
+}
+
+/** 打开、显式切换和恢复共用。原来在源码面的 CSV 增大后仍看源码，不切回默认表格。 */
+export function resolveMode(meta: ModeMeta, settings: ModeSettings, request?: unknown): ViewMode {
+  if (request === 'edit' && !editableFile(meta)) return 'view';
+  return sanitize(request, meta) ?? defaultModeFor(meta, settings);
 }

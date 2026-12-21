@@ -136,6 +136,17 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     expect(plan.nativeGates.map(g => g.id)).toEqual(['release-formats']);
   });
 
+  it('CSV 恢复代码或专用量具改动触发一轮原生恢复门禁', () => {
+    for (const file of [
+      'src/csv-view/edit-session.ts', 'src/common/mode.ts',
+      'src-tauri/src/commands/csv.rs', 'tests/gates/recovery-tables.mjs',
+    ]) {
+      expect(computeImpactPlan([file]).nativeGates.map(g => g.id)).toContain('recovery');
+    }
+    const together = computeImpactPlan(['src-tauri/src/file_engine/csv_edit.rs', 'tests/gates/gate-recovery.mjs', 'tests/gates/recovery-tables.mjs']);
+    expect(together.nativeGates.filter(g => g.script === 'gate-recovery.mjs')).toHaveLength(1);
+  });
+
   it('改共享量具 / 矩阵脚本 / 验收脚本 / 依赖清单都不会零验证：静态契约测试必跑，共享量具再加一个最便宜的原生冒烟', () => {
     const lib = computeImpactPlan(['tests/gates/gate-lib.mjs']);
     expect(lib.runVitest).toBe(true);

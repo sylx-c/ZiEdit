@@ -1,9 +1,11 @@
 import type { Node as MarkdownDocument } from 'prosemirror-model';
 import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
-import { FindBar, buildNeedleRe } from '../../text-view/findbar';
+import { FindBar } from '../../text-view/findbar';
+import { findAllIn } from '../../common/findall';
 import type { FindRunResult } from '../../text-view/findbar';
 import type { FindOptions } from '../../common/ipc';
+export { applyChapterEdit, buildChapterTree, planChapterMerge, planChapterSplit } from '../chapters';
 
 export interface MarkdownHeading {
   readonly level: number;
@@ -136,8 +138,8 @@ interface MarkdownMatch { from: number; to: number; block: number; column: numbe
 
 export function* findMarkdownText(doc: MarkdownDocument, needle: string, opts: FindOptions): IterableIterator<MarkdownMatch> {
   if (!needle) return;
-  const query = buildNeedleRe(needle, opts);
-  const pattern = new RegExp(query.source, query.flags + 'g');
+  // 先校验表达式，避免空文档吞掉非法正则错误。
+  findAllIn('', needle, opts);
   yield* scan(doc, -1, { block: 0 });
 
   function* scan(node: MarkdownDocument, position: number, cursor: { block: number }): IterableIterator<MarkdownMatch> {
@@ -148,11 +150,11 @@ export function* findMarkdownText(doc: MarkdownDocument, needle: string, opts: F
       node.forEach(child => {
         text += child.isText ? child.text ?? '' : child.type.name === 'hard_break' ? '\n' : '\ufffc'.repeat(child.nodeSize);
       });
-      for (const match of text.matchAll(pattern)) {
-        if (!match[0]) continue;
-        if (match[0].includes('\ufffc')) continue;
-        const from = position + 1 + match.index;
-        yield { from, to: from + match[0].length, block, column: match.index + 1 };
+      for (const match of findAllIn(text, needle, opts)) {
+        if (match.to === match.from) continue;
+        if (text.slice(match.from, match.to).includes('\ufffc')) continue;
+        const from = position + 1 + match.from;
+        yield { from, to: position + 1 + match.to, block, column: match.col };
       }
       return;
     }
@@ -160,10 +162,10 @@ export function* findMarkdownText(doc: MarkdownDocument, needle: string, opts: F
       const title = String(node.attrs.title ?? '');
       if (title) {
         const block = ++cursor.block;
-        for (const match of title.matchAll(pattern)) {
-          if (!match[0]) continue;
+        for (const match of findAllIn(title, needle, opts)) {
+          if (match.to === match.from) continue;
           // 提示块自定义标题存于节点属性，无独立文本偏移：落点指向块首，由跳转侧用 TextSelection.near 安全定位。
-          yield { from: position + 1, to: position + 1, block, column: match.index + 1 };
+          yield { from: position + 1, to: position + 1, block, column: match.col };
         }
       }
     }

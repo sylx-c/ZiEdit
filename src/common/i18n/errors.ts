@@ -60,6 +60,25 @@ const BACKEND_LIMIT_RE = new RegExp(
   `\\b(${Object.keys(BACKEND_LIMIT_KEYS).join('|')})(?![A-Z0-9_])(?::([^\\s]*))?`, 'g');
 /** 整条消息匹配的规则：第 1 个捕获组是带进文案的明细（没有分组的规则不取明细）。 */
 const BACKEND_MESSAGE_RULES: readonly (readonly [RegExp, string])[] = [
+  [/^HISTORY_EXPIRED(?::.*)?$/, 'backend.historyExpired'],
+  [/^HISTORY_CHANGED(?::.*)?$/, 'backend.historyChanged'],
+  [/^PROTECTION_CONSENT_REQUIRED(?::.*)?$/, 'backend.protectionConsentRequired'],
+  [/^PROTECTION_SETTINGS_CHANGED(?::.*)?$/, 'backend.protectionSettingsChanged'],
+  [/^PROTECTION_FAILED(?::.*)?$/, 'backend.protectionFailed'],
+  [/^PROTECTION_UNAVAILABLE(?::.*)?$/, 'backend.protectionUnavailable'],
+  [/^PROTECTION_CLEANUP_FAILED(?::.*)?$/, 'backend.protectionCleanupFailed'],
+  [/^PROTECTION_RECORD_FAILED(?::.*)?$/, 'backend.protectionRecordFailed'],
+  [/^PROTECTION_REVIEW_REQUIRED(?::.*)?$/, 'backend.protectionReviewRequired'],
+  [/^PROTECTION_REVIEW_BLOCKED(?::.*)?$/, 'backend.protectionReviewBlocked'],
+  [/^PROTECTION_RETENTION_INVALID(?::.*)?$/, 'backend.protectionRetentionInvalid'],
+  [/^BACKUP_NOT_OWNED(?::.*)?$/, 'backend.backupNotOwned'],
+  [/^BACKUP_FAILED(?::.*)?$/, 'backend.backupFailed'],
+  [/^WRITE_UNVERIFIED(?::.*)?$/, 'backend.writeUnverified'],
+  [/^TEMP_CLEANUP_FAILED(?::.*)?$/, 'backend.cleanupFailed'],
+  [/^SAME_FILE(?::.*)?$/, 'backend.sameFile'],
+  [/^INVALID_WRITE_TARGET(?::.*)?$/, 'backend.invalidWriteTarget'],
+  [/^UNSAFE_CREATE(?::.*)?$/, 'backend.unsafeCreate'],
+  [/^CANCELLED$/, 'operation.cancelled'],
   [/^Unknown encoding: (.+)$/, 'backend.unknownEncoding'],
   [/^Unsupported encoding: (.+)$/, 'backend.unsupportedEncoding'],
   [/^UNMAPPABLE:(.+)$/, 'backend.unmappableAs'],
@@ -68,6 +87,7 @@ const BACKEND_MESSAGE_RULES: readonly (readonly [RegExp, string])[] = [
   [/^CSV_UTF32_PATCH$/, 'backend.csvUtf32Patch'],
   [/^LOSSY_DECODE_SAVE:/, 'backend.lossyDecodeSave'],
   [/^CSV_EDIT_DISABLED$/, 'backend.csvEditDisabled'],
+  [/^CSV_PENDING_INPUT$/, 'csv.pendingInput'],
   [/^CMP_SEARCH_NEEDLE$/, 'backend.cmpSearchNeedle'],
   [/^Regex error:\s*([\s\S]+)$/, 'backend.regexError'],
   [/^E6011:vault-locked$/, 'ih.E6011Locked'],
@@ -99,6 +119,22 @@ const S3_ERROR_RE = /^E(60\d{2})(?::\s*([\s\S]*))?$/;
 /** 把后端返回的错误串里的大写哨兵与编码写回错误换成人话（哨兵夹在句中时只替换哨兵本身）；
  *  未命中的消息原样返回。 */
 export function humanizeBackendError(bridge: I18nTextBridge, message: string): string {
+  // 清理告警可跟在主错误后。分开翻译，避免多出的一行破坏主错误的整串匹配。
+  const cleanup = '\nTEMP_CLEANUP_FAILED';
+  if (message.endsWith(cleanup)) {
+    return `${translateError(bridge, message.slice(0, -cleanup.length))}\n${bridge.t('backend.cleanupFailed')}`;
+  }
+  return translateError(bridge, message);
+}
+
+/** 已检查的部分没有命中，不代表整个范围没有结果。 */
+export function resultLabelKey(count: number, complete: boolean, limited: boolean): string {
+  if (limited) return 'operation.limited';
+  if (!complete) return 'fif.incomplete';
+  return count === 0 ? 'fif.noResult' : 'operation.results';
+}
+
+function translateError(bridge: I18nTextBridge, message: string): string {
   const text = message.replace(BACKEND_LIMIT_RE, (_match, name: string, detail?: string) => {
     const key = detail ? BACKEND_LIMIT_KEYS[name] : 'backend.limitGeneric';
     return bridge.tf(key ?? 'backend.limitGeneric', detail ?? '');

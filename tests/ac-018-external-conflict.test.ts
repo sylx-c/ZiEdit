@@ -80,7 +80,6 @@ vi.mock('../src/csv-view/table', async importOriginal => {
 });
 
 import { shell, startShell, settle, tabNames, clickText } from './shell-behavior-harness';
-import type { ShellEditDouble } from './shell-behavior-harness';
 import {
   compareSnapshotClose, compareSnapshotOpen, fileStat, openFile, recoveryDiscard, recoverySnapshot,
   textReadAll, textRefresh, textSave,
@@ -508,8 +507,9 @@ describe('冲突条：CSV 表格的未保存修改', () => {
     shell.actions.run('tbcsv.source');
     await settleUntil(() => shell.edit?.filePath === table);
     shell.edit.opts.onStatus({ dirty: true, line: 1, col: 1 });
-    // 壳层在这段重载判定路径只读 doc.toString()（长度门槛对源码缓冲的驻留检查不生效）：替身按实际用法给最小形状
-    shell.edit.view = { state: { doc: { toString: () => 'a,b\nold,old\n' } }, scrollDOM: { scrollTop: 0 } } as unknown as ShellEditDouble['view'];
+    // 源码切换表格时由真实状态提供原文，旧缓冲不能充当后续单元格修改的快照。
+    const { EditorState } = await import('@codemirror/state');
+    shell.edit.view = { state: EditorState.create({ doc: 'a,b\nold,old\n' }), scrollDOM: { scrollTop: 0 } };
     shell.actions.run('tbcsv.table');
     await settleUntil(() => csv.views.length > 1);
     const view = required(csv.views.at(-1));

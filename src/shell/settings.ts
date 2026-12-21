@@ -344,6 +344,15 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const keep = number('backupKeep', initial.backupKeep ?? 3, 0, 10);
   keep.disabled = !backup.checked;
   backup.addEventListener('change', () => { keep.disabled = !backup.checked; });
+  const maxDays = () => Math.floor((8.64e15 - Date.now()) / 86_400_000);
+  const validDays = (value: number | undefined): value is number =>
+    value !== undefined && Number.isInteger(value) && value > 0 && value <= maxDays();
+  const days = initial.protectionRetentionDays;
+  const retention = number('protectionRetentionDays', validDays(days) ? days : 7, 1, maxDays());
+  const retentionError = errorLine();
+  const retentionRow = row('set.protectionDays', retention, retentionError);
+  addHint(retentionRow, t('set.protectionFuture'));
+  retention.addEventListener('input', () => { retentionError.hidden = true; });
 
   let snapshotDir = initial.snapshotDir;
   let snapshotStats: StorageDirStats | null = null;
@@ -506,6 +515,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     row('settings.closeAutoSave', closeAutoSave),
     row('set.backupOn', backup),
     row('set.backupKeep', keep),
+    retentionRow,
     snapshotRow,
     backupRow);
 
@@ -664,6 +674,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     logDir: logDir || undefined,
     closeAutoSave: closeAutoSave.checked,
     backupKeep: Math.min(10, Math.max(0, parseInt(keep.value, 10) || 0)),
+    protectionRetentionDays: retention.valueAsNumber,
     backupEnabled: backup.checked,
     theme: theme.value as Settings['theme'],
     mdDefaultMode: markdown.value as Settings['mdDefaultMode'],
@@ -693,6 +704,15 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     ctx.switchLanguage(picked, collectDraft);
   });
   const saveSettings = (): void => {
+    if (!validDays(retention.valueAsNumber)) {
+      retentionError.textContent = t('backend.protectionRetentionInvalid');
+      retentionError.hidden = false;
+      search.value = '';
+      filterSettings();
+      showGroup(retentionRow.closest<HTMLElement>('.settings-group') ?? initialFieldset);
+      retention.focus();
+      return;
+    }
     const next: Record<string, unknown> = { ...ctx.getSettings(), ...collect() };
     // 已下线的设置字段不再随设置写回（凭据字段由壳层落盘前剔除）。
     for (const key of RETIRED_SETTING_KEYS) delete next[key];

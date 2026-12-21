@@ -5,9 +5,11 @@ import { parseError } from '../common/errors';
 // Alt+拖拽任何时候产生矩形选区；列模式开启后普通拖拽也矩形化；
 // 列命令收进编辑右键「列操作」子菜单，行批处理进编辑菜单「行批处理」子菜单。
 import { bufferHistory, ReadOnlyControl, restoreBufferScroll } from '../common/cm-editor-buffer';
-import type { EditorBuffer } from '../common/editor-buffer';
+import type { DiskBaseline, EditorBuffer } from '../common/editor-buffer';
+import type { SaveStat } from '../common/ipc';
 // 伴生再出口：壳层（view-router 停靠缓冲快照）经 loadEdit() 的伴生绑定取用，不得静态 import cm-editor-buffer
 export { snapshotEditorBufferState } from '../common/cm-editor-buffer';
+export { cleanLines, dedupeLinesKeepFirst, extractDuplicateLines, reverseLines, sortLinesNatural, transformDelimitedColumns } from './transform';
 import { startParseWarmup } from '../common/parse-warmup';
 import { background } from '../common/background';
 import { yieldToBrowser } from '../common/yield';
@@ -41,7 +43,7 @@ import { columnVirtualSpace } from './column-decor';
 // 缩略图组件不再由源码编辑面自行挂接；编辑面只实现 RailParticipant.railAdapter() 提供数据。
 import type { MinimapAdapter } from '../common/rail-surface';
 import { cancelCmRestore, cmCaptureAnchor, cmRestoreAnchor, cmScrollToLine, cmScrollToRailRatio, cmVisibleLines, type ScrollAnchor } from '../common/scroll-anchor';
-import { FindBar, buildNeedleRe, type FindRunResult } from './findbar';
+import { FindBar, type FindRunResult } from './findbar';
 import { findAllIn } from '../common/findall';
 import { serializeSaveText } from '../common/text';
 import { readClipboardText, writeClipboardText } from '../common/clipboard';
@@ -49,7 +51,7 @@ import { hasHighlightParser, highlightLines, loadHighlightParser, type Span } fr
 import { snapshotDocument } from '../common/snapshot';
 import { ColumnSession } from './edit-column-session';
 import { ColumnCommands } from './edit-column-commands';
-import { findQueryChanged, matchHighlighter, MATCH_LINE_CHARS, MATCH_LINE_HITS, posInRect, scopedReplaceAll, scopedReplaceOne, type FindQueryState } from './edit-search-decor';
+import { findQueryChanged, matchHighlighter, posInRect, scopedReplaceAll, scopedReplaceOne, type FindQueryState } from './edit-search-decor';
 // 懒绑定再出口：app.ts 启动图不静态引 scroll-surface（携 codemirror），编辑模块就位时同步取用。
 export { cmScrollSurface } from '../common/scroll-surface';
 
@@ -163,11 +165,18 @@ export class EditView {
   private overwrite = false;
   private dirty = false;
   private saveQueue: Promise<void> = Promise.resolve();
+  private queuedPath?: string;
   private locationHistory: number[] = [];
   private locationIndex = -1;
   private encoding: string;
   private path: string | null;
-  private expectedDisk: { len: number; modifiedMs: number } | null = null; // null = 草稿标签
+  private expectedDisk: DiskBaseline | null = null;
+  private readonly prepareSave?: (path: string) => {
+    begin(): boolean;
+    baseline(): DiskBaseline | null;
+    finish(stat: SaveStat, clean: boolean): boolean;
+    review(error: unknown): boolean;
+  };
   /** 持久化路径（只读暴露；app 侧脏缓冲守卫据此判定草稿/真实文件） */
   get filePath(): string | null {
     return this.path;
@@ -204,7 +213,9 @@ export class EditView {
     opts: {
       path: string | null;
       /** 打开时的磁盘版本。保存时带回后端，外部改写不得被覆盖。 */
-      expectedDisk?: { len: number; modifiedMs: number } | null;
+      expectedDisk?: DiskBaseline | null;
+      prepareSave?: EditView['prepareSave'];
+      onLoadedVersion?: (baseline: DiskBaseline) => void;
       language: string | null;
       encoding: string;
       initialDoc?: string;
@@ -266,6 +277,8 @@ export class EditView {
   ) {
     this.path = opts.path;
     this.expectedDisk = opts.expectedDisk ?? null;
+    this.prepareSave = opts.prepareSave;
+    this.onLoadedVersion = opts.onLoadedVersion;
     this.syntaxEnabled = opts.syntax !== false;
     this.encoding = opts.encoding;
     this.fontSize = opts.fontSize ?? 12;
@@ -333,6 +346,7 @@ export class EditView {
   private onToggleInstant?: () => void;
   private onRailSync?: () => void;
   private onSaved: (path: string, stat?: { len: number; modifiedMs: number }, clean?: boolean) => void;
+  private readonly onLoadedVersion?: (baseline: DiskBaseline) => void;
   private onReady?: (view: EditView) => void;
   private onDocChange?: (update: ViewUpdate) => void;
   private onColumnNumbering?: () => Promise<ColumnNumberingOptions | null>;
@@ -377,7 +391,13 @@ export class EditView {
         // ensureFileMeta 就绪后即刻重挂流式面；尺寸已知就别发起注定超 EDIT_LIMIT 的整读。
         if (tooLarge) return;
         try {
-          text = await textReadAll(this.path, this.encoding);
+          const read = textReadAll(this.path, this.encoding);
+          text = await read;
+          if (read.version && !this.destroyed) {
+            const { len, modifiedMs } = read.version;
+            this.expectedDisk = { len, modifiedMs, version: read.version };
+            this.onLoadedVersion?.(this.expectedDisk);
+          }
         } catch (err) {
           // 挂载竞态闸：恢复 >10MB 文件时 fileSizes 未就绪会先误挂编辑面，
           // 元数据就绪后 destroy 本视图重挂流式面；迟到的拒绝不得再写 host——host 即共享
@@ -408,51 +428,59 @@ export class EditView {
         if (!this.view) return false;
         const scope = this.findBar?.scopeEnabled ? this.colSession.columnRect : null;
         if (scope) {
-          const one = scopedReplaceOne(n => this.colSession.lineRef(n), needle, replacement, opts, scope);
-          if (!one) return false;
-          this.applyLineChanges([one]);
-          return true;
-        }
-        // 替换「当前/下一个」命中并前进，与查找导航共用选区游标。
-        const state = this.view.state;
-        const docText = state.doc.toString();
-        const sel = state.selection.main;
-        const base = buildNeedleRe(needle, opts);
-        const g = new RegExp(base.source, base.flags.includes('g') ? base.flags : base.flags + 'g');
-        let target: RegExpExecArray | null = null;
-        for (const m of docText.matchAll(g)) {
-          if (m.index >= sel.from) {
-            target = m; // 光标处/之后的首个命中（选区恰为当前命中时 m.index === sel.from，即替换当前）
-            break;
+          try {
+            const one = scopedReplaceOne(n => this.colSession.lineRef(n), needle, replacement, opts, scope);
+            if (!one) return false;
+            this.applyLineChanges([one]);
+            return true;
+          } catch (e) {
+            this.alertBox(tf('err.findFail', e instanceof Error ? e.message : String(e)));
+            return false;
           }
         }
-        if (!target) {
-          // 光标已越过末个命中：环绕替换第一个
-          target = g.exec(docText);
+        // 替换「当前/下一个」命中并前进：与查找导航共用 findAllIn 与选区游标。
+        const state = this.view.state;
+        const doc = state.doc;
+        const sel = state.selection.main;
+        const findLineHit = (docState: typeof doc, startFrom: number, wrapBefore?: number): { from: number; to: number; replaced: string } | null => {
+          let wrapped: { from: number; to: number; replaced: string } | null = null;
+          const base = opts.regex ? buildReplaceRegex({ find: needle, ...opts }) : null;
+          for (let n = 1; n <= docState.lines; n++) {
+            const line = docState.line(n);
+            if (base) {
+              for (const m of line.text.matchAll(base)) {
+                const from = line.from + m.index;
+                const to = from + m[0].length;
+                const replaced = expandReplacement(replacement, m);
+                if (from >= startFrom) return { from, to, replaced };
+                if (!wrapped && (wrapBefore === undefined || to <= wrapBefore && from < wrapBefore)) wrapped = { from, to, replaced };
+              }
+            } else {
+              for (const m of findAllIn(line.text, needle, opts)) {
+                const from = line.from + m.from;
+                const to = line.from + m.to;
+                if (from >= startFrom) return { from, to, replaced: replacement };
+                if (!wrapped && (wrapBefore === undefined || to <= wrapBefore && from < wrapBefore)) wrapped = { from, to, replaced: replacement };
+              }
+            }
+          }
+          return wrapped;
+        };
+        let target: { from: number; to: number; replaced: string } | null;
+        try {
+          target = findLineHit(doc, sel.from);
+        } catch (e) {
+          this.alertBox(tf('err.findFail', e instanceof Error ? e.message : String(e)));
+          return false;
         }
         if (!target) return false;
-        const replaced = opts.regex ? expandReplacement(replacement, target) : replacement;
-        const from = target.index;
-        const to = from + target[0].length;
-        // 替换后的新文本里找「替换点起的首个命中」（无则环绕首个）选中之——后续「替换」/Enter 自然步进；
-        // 新文本位置与 dispatch 后文档位置一一对应；单次 dispatch = 单步撤销。
-        const newText = docText.slice(0, from) + replaced + docText.slice(to);
-        const g2 = new RegExp(base.source, base.flags.includes('g') ? base.flags : base.flags + 'g');
-        let next: { from: number; to: number } | null = null;
-        let wrapped: { from: number; to: number } | null = null;
-        // 从替换后的新文本末尾起找：替换串本身就含查找词时，不能把刚写入的替换内容当成「下一处」
+        const { from, to, replaced } = target;
+        const tr = state.update({ changes: { from, to, insert: replaced } });
         const after = from + replaced.length;
-        for (const mm of newText.matchAll(g2)) {
-          if (mm.index >= after) {
-            next = { from: mm.index, to: mm.index + mm[0].length };
-            break;
-          }
-          if (!wrapped && mm.index + mm[0].length <= from && mm.index < from) wrapped = { from: mm.index, to: mm.index + mm[0].length };
-        }
-        next ??= wrapped;
+        const next = findLineHit(tr.state.doc, after, from);
         this.view.dispatch({
           changes: { from, to, insert: replaced },
-          selection: next ? { anchor: next.from, head: next.to } : { anchor: from + replaced.length },
+          selection: next ? { anchor: next.from, head: next.to } : { anchor: after },
           scrollIntoView: true,
         });
         return true;
@@ -460,14 +488,19 @@ export class EditView {
       onReplaceAll: (needle, replacement, opts) => {
         if (!this.view) return 0;
         const scope = this.findBar?.scopeEnabled ? this.colSession.columnRect : null;
-        if (scope) {
-          const { changes, count } = scopedReplaceAll(n => this.colSession.lineRef(n), needle, replacement, opts, scope);
+        try {
+          if (scope) {
+            const { changes, count } = scopedReplaceAll(n => this.colSession.lineRef(n), needle, replacement, opts, scope);
+            if (changes.length) this.applyLineChanges(changes);
+            return count;
+          }
+          const { changes, count } = replaceDocLines(this.docLines(), { find: needle, replaceWith: replacement, ...opts });
           if (changes.length) this.applyLineChanges(changes);
           return count;
+        } catch (e) {
+          this.alertBox(tf('err.findFail', e instanceof Error ? e.message : String(e)));
+          return 0;
         }
-        const { changes, count } = replaceDocLines(this.docLines(), { find: needle, replaceWith: replacement, ...opts });
-        if (changes.length) this.applyLineChanges(changes);
-        return count;
       },
     });
     this.host.appendChild(this.findBar.el);
@@ -832,8 +865,8 @@ export class EditView {
     const scope = this.findBar?.scopeEnabled ? this.colSession.columnRect : null;
     for (let n = 1; n <= doc.lines; n++) {
       const line = doc.line(n);
-      // 超长单行只取前若干处：查找计数与步进不被一条数 MB 的行拖死
-      for (const m of findAllIn(line.text, needle, opts, line.length > MATCH_LINE_CHARS ? MATCH_LINE_HITS : Infinity)) {
+      // 计数与导航不受绘制限额（MATCH_LINE_HITS）截断；高亮装饰层仍独立保留绘制保护。
+      for (const m of findAllIn(line.text, needle, opts)) {
         const from = line.from + m.from, to = line.from + m.to;
         if (!scope || posInRect(doc, from, to, scope)) all.push({ from, to });
       }
@@ -1203,25 +1236,44 @@ export class EditView {
   }
 
   save(): Promise<void> {
-    const task = this.saveQueue.then(() => this.saveCurrent());
+    if (this.destroyed || !this.view || this.isReadOnly || isComposing(this.view)) return Promise.resolve();
+    const doc = this.view.state.doc;
+    const path = this.queuedPath ?? this.path;
+    const moving = this.queuedPath !== undefined;
+    const binding = path && !moving ? this.prepareSave?.(path) : undefined;
+    const task = this.saveQueue.then(() => {
+      const afterMove = moving && path && path === this.path ? this.prepareSave?.(path) : binding;
+      return this.saveCurrent(doc, path, afterMove);
+    });
     this.saveQueue = task.catch(() => {});
     return task;
   }
 
   relocate(path: string, move: () => Promise<void>): Promise<void> {
-    const task = this.saveQueue.then(async () => { await move(); this.path = path; });
+    this.queuedPath = path;
+    const task = this.saveQueue.then(async () => {
+      try {
+        await move();
+        this.path = path;
+        if (this.expectedDisk?.version) this.expectedDisk.relocated = true;
+      } finally {
+        if (this.queuedPath === path) this.queuedPath = undefined;
+      }
+    });
     this.saveQueue = task.catch(() => {});
     return task;
   }
 
-  private async saveCurrent(): Promise<void> {
+  private async saveCurrent(savedDoc: EditorState['doc'], savedPath: string | null, binding?: ReturnType<NonNullable<EditView['prepareSave']>>): Promise<void> {
     if (this.destroyed || !this.view || this.isReadOnly) return;
-    if (!this.path) {
-      this.onSaveAsNeeded(this.view.state.doc.toString());
+    if (this.path !== savedPath || (binding && !binding.begin())) {
+      this.onFlash?.(t('err.saveStale'));
       return;
     }
-    const savedDoc = this.view.state.doc;
-    const savedPath = this.path;
+    if (!savedPath) {
+      this.onSaveAsNeeded(savedDoc.toString());
+      return;
+    }
     // CM 文档以 LF 连接；仅在写盘时按打开时主行尾回写。
     const content = serializeSaveText(savedDoc.toString(), this.newline);
     if (this.newlineMixed && !this.mixedNoticed) {
@@ -1229,16 +1281,18 @@ export class EditView {
       this.onFlash?.(t('msg.nlMixedSaved'));
     }
     try {
-      const stat = await textSave(savedPath, content, this.encoding, undefined, this.expectedDisk);
-      // 自己的写入也会改变磁盘基线（len/mtime）；原地刷新共享基线，避免下一次保存被冲突守卫误拒。
-      if (this.expectedDisk) { this.expectedDisk.len = stat.len; this.expectedDisk.modifiedMs = stat.modifiedMs; }
+      const stat = await textSave(savedPath, content, this.encoding, undefined, binding?.baseline() ?? this.expectedDisk);
       const clean = !this.destroyed && this.path === savedPath && this.view.state.doc === savedDoc;
-      if (clean) this.dirty = false;
+      const accepted = binding ? binding.finish(stat, clean) : clean;
+      // 编辑面自行持有本次读取版本。会话切换后不能就地修改新标签持有的对象。
+      if (stat && !this.destroyed && this.path === savedPath) this.expectedDisk = { len: stat.len, modifiedMs: stat.modifiedMs, version: stat.version };
+      if (accepted) this.dirty = false;
       if (!this.destroyed) this.report();
-      this.onSaved(savedPath, stat, clean);
+      if (!binding) this.onSaved(savedPath, stat, clean);
     } catch (err) {
+      if (binding?.review(err)) return;
       const failure = parseError(err);
-      const msg = failure.message;
+      const msg = errorText(err);
       if (failure.code === 'UNMAPPABLE') {
         // 「另存为」路径的收口在 shell 的 saveTextAs 内（同一处，见 app.ts 注释）
         if (await this.confirmBox(t('ed.unmappableAsk')) && !this.destroyed) {

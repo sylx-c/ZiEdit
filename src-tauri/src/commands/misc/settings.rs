@@ -1,4 +1,13 @@
 use super::*;
+use crate::file_engine::protection::{DEFAULT_DAYS, error, expiration, now_ms};
+
+pub(crate) fn retention_days(settings: &serde_json::Value, now: u64) -> u64 {
+    settings
+        .get("protectionRetentionDays")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|days| expiration(now, *days).is_some())
+        .unwrap_or(DEFAULT_DAYS)
+}
 
 // ---- 设置 ----
 
@@ -15,6 +24,14 @@ fn settings_value_or_object(v: serde_json::Value) -> serde_json::Value {
 
 /// 写入侧的形状校验：调用方误传字符串 / 标量时在落盘之前拒绝，不留下让下次启动读不回对象的坏文件。
 fn require_settings_object(settings: &serde_json::Value) -> Result<(), ZiEditError> {
+    if let Some(days) = settings.get("protectionRetentionDays")
+        && days
+            .as_u64()
+            .and_then(|days| expiration(now_ms(), days))
+            .is_none()
+    {
+        return Err(error("PROTECTION_RETENTION_INVALID"));
+    }
     if settings.is_object() {
         Ok(())
     } else {
@@ -42,9 +59,12 @@ pub fn settings_load(app: tauri::AppHandle) -> Result<serde_json::Value, ZiEditE
     let dir = crate::paths::config_dir(&app)?;
     // 读取失败（权限 / 共享冲突等）原样报错，交前端决定回落与后续写回——不在此吞成空对象，
     // 否则「读不到」与「尚无设置文件」对前端无从区分。
-    Ok(settings_value_or_object(crate::store::load(
-        &crate::store::config_file(&dir, "settings.json"),
-    )?))
+    let mut settings = settings_value_or_object(crate::store::load(&crate::store::config_file(
+        &dir,
+        "settings.json",
+    ))?);
+    settings["protectionRetentionDays"] = retention_days(&settings, now_ms()).into();
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -74,6 +94,27 @@ pub fn settings_save(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_retention_rejects_invalid_days_before_persisting_settings() {
+        for days in [
+            serde_json::json!(0),
+            serde_json::json!(0.5),
+            serde_json::json!(-1),
+            serde_json::json!(100_000_000),
+            serde_json::json!("7"),
+        ] {
+            let result =
+                require_settings_object(&serde_json::json!({"protectionRetentionDays": days}));
+            assert!(
+                matches!(result, Err(e) if e.to_string()=="PROTECTION_RETENTION_INVALID"),
+                "{days}"
+            );
+        }
+        assert!(
+            require_settings_object(&serde_json::json!({"protectionRetentionDays":14})).is_ok()
+        );
+    }
 
     #[test]
     fn settings_load_normalizes_non_object_to_empty_object() {

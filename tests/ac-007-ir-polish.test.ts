@@ -50,7 +50,8 @@ describe('007 AC：形态正名（规则 1 v2.0；统一 PM 面）', () => {
     for (const lang of ['zh-CN', 'en-US'] as const) {
       const d = dict(lang);
       for (const [key, value] of Object.entries(d)) {
-        expect(/split/i.test(key), key).toBe(false);
+        // 排除大文件拆分工具（textJob.split*），仍严禁分屏词条回潮。
+        expect(/split/i.test(key) && !key.startsWith('textJob.'), key).toBe(false);
         expect(/分屏|split preview/i.test(value), key).toBe(false);
       }
       expect(d['act.mdSource']).toBeTruthy();

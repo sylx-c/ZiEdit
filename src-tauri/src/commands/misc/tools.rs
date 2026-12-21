@@ -348,3 +348,83 @@ mod tests {
         );
     }
 }
+
+/// 保键、保数字原词的 JSON 压缩（仅剥离字符串外空白）。
+#[tauri::command]
+pub async fn json_minify(text: String) -> Result<String, ZiEditError> {
+    if text.len() > FORMAT_MAX_BYTES {
+        return Err(ZiEditError::Msg("TOO_LARGE".into()));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::file_engine::text_transform::minify_json_preserve_tokens(&text)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// JSON 简单路径提取（对象键 / 数组下标），遇重复键返回全部位置并停止。
+#[tauri::command]
+pub async fn json_extract_path(
+    text: String,
+    segments: Vec<serde_json::Value>,
+) -> Result<crate::file_engine::text_transform::JsonPathResult, ZiEditError> {
+    if text.len() > FORMAT_MAX_BYTES {
+        return Err(ZiEditError::Msg("TOO_LARGE".into()));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        use crate::file_engine::text_transform::{PathSegment, extract_json_path};
+        let mut owned: Vec<(bool, String, usize)> = Vec::with_capacity(segments.len());
+        for seg in segments {
+            if let Some(s) = seg.as_str() {
+                owned.push((true, s.to_string(), 0));
+            } else if let Some(n) = seg.as_u64() {
+                owned.push((false, String::new(), n as usize));
+            } else {
+                return Err(ZiEditError::Msg("INVALID_JSON_PATH_SEGMENT".into()));
+            }
+        }
+        let refs: Vec<PathSegment<'_>> = owned
+            .iter()
+            .map(|(is_key, k, idx)| {
+                if *is_key {
+                    PathSegment::Key(k.as_str())
+                } else {
+                    PathSegment::Index(*idx)
+                }
+            })
+            .collect();
+        extract_json_path(&text, &refs)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// XML 离线语法校验（零外部实体、带行列错误定位）。
+#[tauri::command]
+pub async fn xml_validate(text: String) -> Result<(), ZiEditError> {
+    if text.len() > FORMAT_MAX_BYTES {
+        return Err(ZiEditError::Msg("TOO_LARGE".into()));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::file_engine::text_transform::validate_xml(&text)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+/// 提取 URL / Email / IPv4 / 自定义正则（保留原序、重复与位置）。
+#[tauri::command]
+pub async fn text_extract_patterns(
+    text: String,
+    kind: String,
+    custom_regex: Option<String>,
+) -> Result<Vec<crate::file_engine::text_transform::ExtractMatch>, ZiEditError> {
+    if text.len() > FORMAT_MAX_BYTES {
+        return Err(ZiEditError::Msg("TOO_LARGE".into()));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::file_engine::text_transform::extract_patterns(&text, &kind, custom_regex.as_deref())
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}

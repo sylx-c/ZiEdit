@@ -49,7 +49,7 @@ export function createViewParking(runtime: MountState, mountView: (tab: TabState
   const viewHosts = new ViewHostRegistry();
   /** CSV 表格视图的包装层（挂载点局部变量，暂存时要整块摘下） */
   const csvHosts = new WeakMap<object, HTMLElement>();
-  /** 暂存的脏 CSV 表格视图：未保存的单元格修改只存在于视图实例里，离开时销毁即丢（切标签免确认，也不写原文件）。
+  /** 暂存脏 CSV 表格视图以保留选区与滚动。已确认内容由文档会话持有。
    *  暂存经活动登记表 park 让出壳层、恢复经 reactivate 换新代次，关闭 / 淘汰由登记表唯一释放一次。 */
   interface ParkedCsv {
     view: CsvViewT; host: HTMLElement; path: string;
@@ -92,7 +92,11 @@ export function createViewParking(runtime: MountState, mountView: (tab: TabState
     table?.commitPendingEdit();
     const entry = table ? csvActivity.get(table) : undefined;
     const host = table ? csvHosts.get(table) : undefined;
-    if (!table || !host || !entry || !table.dirty) return false;
+    if (!table || !host || !entry || (!table.dirty && !table.session?.pendingInput)) return false;
+    if (table.session && ctx.state.store.active()?.path !== path
+      && (ctx.state.settings.autoSaveTarget ?? 'sidecar') === 'sidecar' && ctx.state.settings.autoSaveSec !== 0) {
+      void ctx.docs.snapshotTable(path);
+    }
     const scroll = [...host.querySelectorAll<HTMLElement>('*')].filter(el => el.scrollTop > 0 || el.scrollLeft > 0).map(el => ({ el, top: el.scrollTop, left: el.scrollLeft }));
     host.remove();
     ctx.state.currentView = null; // destroyView 不再碰它
@@ -111,7 +115,8 @@ export function createViewParking(runtime: MountState, mountView: (tab: TabState
     if (!oldest) return;
     const [key, p] = oldest;
     parkedCsv.delete(key);
-    const edits = p.view.pendingEdits();
+    // 新会话本身持有补丁和撤销栈。仅独立视图需要由壳层暂存一份补丁。
+    const edits = p.view.session ? [] : p.view.pendingEdits();
     if (edits.length) csvEvictedEdits.set(p.path, edits);
     ctx.state.activity.release(p.activity);
     void csvClose(p.path).catch(err => console.warn('csv_close', String(err)));
@@ -122,6 +127,11 @@ export function createViewParking(runtime: MountState, mountView: (tab: TabState
     const tab = ctx.state.store.tabs.find(t => t.path === p.path);
     if (!tab) return false;
     parkedCsv.delete(key);
+    if (p.view.session && p.view.session !== ctx.docs.store.csv.get(p.path)) {
+      ctx.state.activity.release(p.activity);
+      return false;
+    }
+    ctx.docs.store.ensure(p.path).surface = 'csv';
     ctx.chrome.viewarea.appendChild(p.host);
     for (const s of p.scroll) { s.el.scrollTop = s.top; s.el.scrollLeft = s.left; }
     // 恢复为当前代次的活动实例（原实例、原描述）：迟到的恢复由登记表释放这一份。
@@ -143,6 +153,7 @@ export function createViewParking(runtime: MountState, mountView: (tab: TabState
       return false;
     }
     p.host.hidden = false;
+    ctx.docs.store.ensure(p.path).surface = 'edit';
     ctx.state.currentView = p.view;
     ctx.state.editStatus = p.editStatus;
     switchAnchor.delete(p.path); // 暂存的编辑面带着自己的位置回来：此前登记、没用上的切换锚不再生效

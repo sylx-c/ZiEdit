@@ -30,9 +30,15 @@ describe('002 查找 Rust 黄金向量', () => {
     // 展开路径（İ）照旧逐字符建表：折叠后下标映射回原串（İ = i + 上点，带上点的针才能命中，终点落在原串的 1 个码元）
     expect(findAllIn('İab İab', 'i̇ab', o).map(m => [m.from, m.to])).toEqual([[0, 3], [4, 7]]);
     expect(findAllIn('İab', 'iab', o)).toEqual([]);
-    // 词尾 Σ：整串 toLowerCase 会按上下文给出 ς，这里必须保持逐字符口径的 σ（σ 命中、ς 不命中）
+    // 词尾 Σ 与 ς 统一逐码点折叠为 σ（SC-001）：ΟΔΟΣ Σ 搜 ς 命中 [3,4)、[5,6)，Σ σ ς 搜 σ 命中三处。
     expect(findAllIn('ΟΔΟΣ Σ', '\u03bf\u03b4\u03bf\u03c3 \u03c3', o).map(m => [m.from, m.to, m.col])).toEqual([[0, 6, 1]]);
-    expect(findAllIn('ΟΔΟΣ Σ', '\u03c2', o)).toEqual([]);
+    expect(findAllIn('ΟΔΟΣ Σ', '\u03c2', o).map(m => [m.from, m.to])).toEqual([[3, 4], [5, 6]]);
+    expect(findAllIn('Σ σ ς', '\u03c3', o).map(m => [m.from, m.to])).toEqual([[0, 1], [2, 3], [4, 5]]);
+    expect(findAllIn('ΟΔΟΣ', 'ΟΔΟΣ', o).map(m => [m.from, m.to])).toEqual([[0, 4]]);
+    expect(findAllIn('ΟΔΟΣ Σ', '\u03c2', opts)).toEqual([]);
+    // İ i 搜 i 命中 [0,1)、[2,3)；𠮷a a 全字搜 a 只命中最后一个 a
+    expect(findAllIn('İ i', 'i', o).map(m => [m.from, m.to])).toEqual([[0, 1], [2, 3]]);
+    expect(findAllIn('𠮷a a', 'a', { ...o, wholeWord: true }).map(m => [m.from, m.to])).toEqual([[4, 5]]);
     // 大小写敏感同样走 1:1：原串即折叠串
     expect(findAllIn('😀X😀x', 'x', opts).map(m => [m.from, m.to])).toEqual([[5, 6]]);
     // 上限：快速路径同样到数即停、不数列号
@@ -51,9 +57,12 @@ describe('002 查找 Rust 黄金向量', () => {
     expect(findAllIn('中文 文 文_ 文-字', '文', { ...opts, regex: true, wholeWord: true }).map(m => m.col)).toEqual([4, 9]);
     expect(findAllIn('😀x', 'x', opts)[0]).toEqual({ from: 2, to: 3, col: 2 });
   });
-  it('非法正则不退化', () => {
+  it('非法正则与跨端不支持的环视/反向引用显式报错不退化', () => {
     expect(() => findAllIn('[', '[', { ...opts, regex: true })).toThrow('Regex error:');
     expect(() => buildNeedleRe('[', { ...opts, regex: true })).toThrow('Regex error:');
+    expect(() => buildNeedleRe('(?=a)a', { ...opts, regex: true })).toThrow('Regex error:');
+    expect(() => buildNeedleRe('(a)\\1', { ...opts, regex: true })).toThrow('Regex error:');
+    expect(() => buildNeedleRe('\\(\?=a\\)', { ...opts, regex: true })).not.toThrow();
   });
   it('编辑 fbRun 实例直调：字符列、行内正则、错误与导航', async () => {
     const edit: { view: { state: EditorState }; navigateTo: () => void; fbRun: import('../src/text-view/findbar').FindBarCfg['run'] } = Object.create(EditView.prototype);

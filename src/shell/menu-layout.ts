@@ -92,7 +92,9 @@ export function buildMenus(
         // 命令面板入口只保留工具栏图标与 Ctrl+Shift+P（去重：菜单项与图标重复）
         // 独立工作流类工具（双文件比较/图床/备份）与面板入口
         { action: 'file.compare' },
+        { action: 'tools.textJobs' },
         { action: 'tools.snapshotHistory' },
+        { action: 'tools.protectionCopies' },
         { action: 'tools.imageHost' },
         { action: 'tools.openBackup' },
         { sep: true },

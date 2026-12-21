@@ -120,7 +120,7 @@ export function scopedReplaceAll(
   return { changes, count };
 }
 
-/** 位置区间是否落在视觉矩形内（查找范围）：行在矩形内且与该行字符窗口相交 */
+/** 位置区间是否完整落在视觉矩形内（查找与替换共用同一范围判定） */
 export function posInRect(
   doc: { lineAt: (p: number) => { from: number; to: number; number: number; text: string } },
   from: number,
@@ -131,5 +131,5 @@ export function posInRect(
   if (rect.lines ? !rect.lines.includes(l.number) : l.number < rect.fromLine || l.number > rect.toLine) return false;
   const a = charAtVisualCol(l.text, rect.colStart);
   const b = charAtVisualCol(l.text, rect.colEnd);
-  return from < l.from + b && to > l.from + a; // 窗口相交
+  return from >= l.from + a && to <= l.from + b;
 }

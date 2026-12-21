@@ -1,10 +1,16 @@
 import { listen } from '@tauri-apps/api/event';
 import { pollingPaused, setTrayHidden } from '../common/webview-idle';
 import { isSourceView, isTableView } from './view-capabilities';
-import { backupListForFile, backupReadSnapshot, fileStat, textReadAll, type TabState } from '../common/ipc';
+import {
+  backupListForFile, backupReadSnapshot, fileStat, historyApply, historyPrepare, textReadAll, textTargetVersion,
+  type HistoryRef, type HistoryRevision, type TabState,
+} from '../common/ipc';
+import { captureDocument } from './document-revision';
+import type { PreparedHistory, ProtectionActions } from './snapshot-history';
+import { writeReceipt } from '../common/operation-state';
 import type { DiskBaseline } from '../common/editor-buffer';
 import { flash } from './chrome';
-import { t as $t } from '../common/i18n';
+import { errorText, t as $t } from '../common/i18n';
 import { isRealFilePath } from '../common/paths';
 import { CONFLICT_COMPARE_PREFIX } from '../common/tab-title';
 import { ConflictBar } from './conflict-bar';
@@ -49,8 +55,8 @@ export function createExternalChangeController(ctx: ActionRegistryCtx, tools: Re
     reload: reloadDocument,
   });
 
-  function noteLoaded(path: string, { len, modifiedMs }: DiskBaseline): void {
-    externalChanges.recordLoaded(path, { len, modifiedMs });
+  function noteLoaded(path: string, { len, modifiedMs, version }: DiskBaseline): void {
+    externalChanges.recordLoaded(path, { len, modifiedMs, ...(version && { version }) });
     ctx.docs.store.mtimes.set(path, modifiedMs);
     ctx.docs.store.sizes.set(path, len);
   }
@@ -108,8 +114,7 @@ export function createExternalChangeController(ctx: ActionRegistryCtx, tools: Re
     ctx.chrome.renderTabs();
   }
 
-  /** 未保存内容只存在于 CSV 表格的记录补丁里（覆盖在已读基线上；磁盘已被改写时基线无从重建）：
-   *  没有可落盘的全文，也不得拿驻留的源码缓冲顶替——那里面没有单元格修改。 */
+  /** 表格必须从原记录和补丁重新拼装全文，不得使用离场前的源码。 */
   const hasTableEditsOnly = (path: string): boolean =>
     ctx.state.activeTab()?.path === path && isTableView(ctx.state.currentView) && ctx.state.currentView.dirty;
 
@@ -129,17 +134,17 @@ export function createExternalChangeController(ctx: ActionRegistryCtx, tools: Re
   async function reloadConflicting(path: string): Promise<void> {
     const tab = ctx.state.activeTab();
     if (!tab || tab.path !== path) return;
+    if (!ctx.docs.confirmTableInput(path)) return;
     const { isCurrent, dirty } = captureReloadTarget(tab);
-    // 未保存内容只在表格的记录补丁里：没有可落快照的全文（驻留的源码缓冲、旧快照都不含单元格修改），
-    // 不得跳过快照直接重载（契约：失败则中止不丢内容）。提示说明原因，并指向显式放弃的出口 F5（确认后丢弃）。
-    if (hasTableEditsOnly(path)) {
+    const table = hasTableEditsOnly(path);
+    if (table && !await ctx.docs.snapshotTable(path)) {
       flash($t('conflict.tableReloadBlocked'));
       return;
     }
     // 只有未保存的编辑需要先保住；已转净的标签没有可丢内容，不多写一份恢复记录。
-    const content = dirty ? memoryTextOf(path) ?? ctx.docs.store.recovery.get(path)?.content : undefined;
+    const content = dirty && !table ? memoryTextOf(path) ?? ctx.docs.store.recovery.get(path)?.content : undefined;
     // 脏却取不到可落快照的全文：同样是「没保住」，中止。
-    if (dirty && content === undefined) {
+    if (dirty && !table && content === undefined) {
       flash($t('conflict.snapshotFailed'));
       return;
     }
@@ -159,8 +164,15 @@ export function createExternalChangeController(ctx: ActionRegistryCtx, tools: Re
   }
 
   /** 「对比差异」：冻结此刻的内存文本与最新磁盘文本并排展示；无需先保存或放弃任一方。 */
-  function openConflictCompare(path: string): void {
-    const content = memoryTextOf(path);
+  async function openConflictCompare(path: string): Promise<void> {
+    let content = memoryTextOf(path);
+    if (hasTableEditsOnly(path) && ctx.docs.store.csv.has(path)) {
+      try {
+        const value = await ctx.docs.captureTable(path, 'compare');
+        if (ctx.state.activeTab()?.path !== path) return;
+        content = value?.content;
+      } catch { flash($t('conflict.compareUnavailable')); return; }
+    }
     if (content === undefined) {
       // 静默无反应会让用户以为按钮失灵：说明取不到内存文本的原因
       flash($t(hasTableEditsOnly(path) ? 'conflict.tableCompareUnsupported' : 'conflict.compareUnavailable'));
@@ -178,74 +190,172 @@ export function createExternalChangeController(ctx: ActionRegistryCtx, tools: Re
     return !!tab && tab.route === 'text' && isRealFilePath(tab.path) && (ctx.docs.store.sizes.get(tab.path) ?? 0) <= ctx.EDIT_LIMIT;
   }
 
-  /** 历史快照写回文档：源码编辑面整篇替换后走正常保存（保存前自动再滚一份备份，被替换的当前版本仍留在
-   *  历史里，恢复本身可以再被恢复）；原本在渲染 / 表格形态的文档，保存后回到原形态。 */
-  async function restoreSnapshotText(path: string, text: string): Promise<boolean> {
-    const tab = ctx.state.activeTab();
-    if (!tab || tab.path !== path || ctx.state.settings.readOnlyMode === true || ctx.state.tabLock.has(path)) return false;
-    const mode = ctx.state.modeOf(tab);
-    const back = (): void => {
-      if (mode !== 'edit' && ctx.state.activeTab()?.path === path) ctx.state.setMode(tab, mode);
-    };
-    if (mode !== 'edit') ctx.state.setMode(tab, 'edit');
-    // 挂载是异步的：等源码编辑面就位（与「渲染预览发起替换」同一口径），超时如实失败
-    const started = Date.now();
-    while (!(isSourceView(ctx.state.currentView)) && ctx.state.activeTab()?.path === path && Date.now() - started < 2500) {
-      await new Promise<void>(resolve => setTimeout(resolve, 50));
-    }
-    const view = isSourceView(ctx.state.currentView) ? ctx.state.currentView : null;
-    // 文档有未保存修改时先保存一次：确认框承诺「未保存的修改会先留存在历史里」，而写前备份只留磁盘上的
-    // 旧版本——不先保存，这批修改会随整篇替换一起丢掉。保存失败时保存路径已给出提示，这里如实回报。
-    if (view !== null && ctx.docs.store.dirty.get(path) === true) {
-      await view.save();
-      if (ctx.docs.store.dirty.get(path) === true) {
-        back();
-        return false;
+  const pendingHistory = new Set<string>();
+  const isHistoryPending = (path: string) => pendingHistory.has(path);
+  const canRestore = (tab: TabState): boolean => ctx.state.activeTab() === tab && snapshotHistoryAvailable(tab)
+    && !ctx.state.settings.readOnlyMode && !ctx.state.tabLock.has(tab.path) && !ctx.docs.store.readonly.has(tab.path)
+    && !ctx.docs.store.review.has(tab.path);
+
+  /** 一次预检只绑定一个会话。原件与未保存编辑由后端分别保护，绝不对编辑器调用普通保存。 */
+  async function prepareHistory(tab: TabState, historyRef: HistoryRef): Promise<PreparedHistory> {
+    const path = tab.path;
+    if (!canRestore(tab) || isHistoryPending(path) || !ctx.docs.confirmTableInput(path)) throw new Error('HISTORY_CHANGED');
+    const store = ctx.docs.store;
+    const ticket = store.capture(path);
+    const { isCurrent } = captureReloadTarget(tab);
+    const view = ctx.state.currentView;
+    const session = isTableView(view) ? view.session : undefined;
+    const patchRevision = session?.patchRevision;
+    const current = () => isCurrent() && canRestore(tab) && store.bound(ticket) && ctx.state.currentView === view
+      && session?.patchRevision === patchRevision && !session?.pendingInput
+      && !(isSourceView(view) && view.view.composing) && !ctx.state.currentMarkdown?.kernel.view?.composing;
+    pendingHistory.add(path);
+    try {
+      const table = session ? await ctx.docs.captureTable(path, 'copy') : null;
+      if (!current() || (session && !table)) throw new Error('HISTORY_CHANGED');
+      const base = session?.loadedDiskBaseline ?? store.loadedDiskBaselineOf(path);
+      const encoding = table?.encoding ?? base?.version?.encoding ?? await ctx.docs.currentEncoding(path);
+      if (!current()) throw new Error('HISTORY_CHANGED');
+      const source = isSourceView(view) ? view : null;
+      const input = captureDocument(store, path, {
+        purpose: 'restore', live: source ? { text: source.getContent(), composing: source.view.composing } : undefined,
+        table: table ? { committed: table.content, pending: false } : undefined,
+        format: { encoding, newline: source?.primaryNewline, mixed: source?.newlineIsMixed },
+      });
+      if (!input || typeof input.payload !== 'string' || input.source === 'draft' || input.source === 'disk' || input.source === 'history' || input.readOnly) {
+        throw new Error('HISTORY_CHANGED');
       }
+      const revision: HistoryRevision = {
+        sessionId: input.sessionId, path, pathEpoch: input.pathEpoch, revision: input.revision, saveEpoch: input.saveEpoch,
+        dirty: input.dirty, readOnly: input.readOnly, source: input.source, payload: input.payload,
+        format: { ...input.format, delimiter: table?.delimiter },
+      };
+      const version = base?.version ?? await textTargetVersion(path, encoding);
+      if (!current() || version.absent || !base || version.modifiedMs !== base.modifiedMs || version.len !== base.len) {
+        throw new Error('EXTERNAL_CHANGED');
+      }
+      const review = await historyPrepare(path, version, historyRef, revision);
+      const cancel = () => historyApply(review.reviewId, revision, 'cancel');
+      if (!current()) {
+        await cancel();
+        throw new Error('HISTORY_CHANGED');
+      }
+      return { ...review, submit: async decision => {
+        let watch: ReturnType<typeof setInterval> | undefined;
+        try {
+          if (decision === 'cancel' || !current()) {
+            await cancel();
+            return decision === 'cancel' ? 'cancelled' : 'blocked';
+          }
+          // 原生保护和回读期间也可能换签或收到新输入。取消仅阻止尚未提交的写入。
+          watch = setInterval(() => {
+            if (current()) return;
+            clearInterval(watch);
+            void cancel().catch(error => console.warn('History cancellation', error));
+          }, 100);
+          const result = await historyApply(review.reviewId, revision, decision);
+          clearInterval(watch);
+          if (!result) return 'cancelled';
+          const receipt = writeReceipt(result.stat, current(), path);
+          if (receipt.message) flash(receipt.message);
+          if (receipt.state === 'review') {
+            if (store.bound(ticket)) store.review.set(path, true);
+            return 'review';
+          }
+          if (receipt.applyToSession) {
+            const previousEncoding = store.encoding.get(path);
+            store.encoding.set(path, review.historyRef.format.encoding);
+            const loaded = await reloadDocument(path, result.stat, current);
+            if (loaded === 'reloaded') return 'restored';
+            if (store.bound(ticket)) {
+              if (previousEncoding) store.encoding.set(path, previousEncoding);
+              else store.encoding.delete(path);
+            }
+          }
+          // 原件已变为历史版，但编辑区有更新或回读失败。保留旧基线，不能自动用新编辑覆盖原件。
+          if (store.bound(ticket)) {
+            store.review.set(path, true);
+            showConflictBar(path);
+          }
+          if (receipt.applyToSession) flash($t('operation.staleWrite'));
+          return 'stale';
+        } catch (error) {
+          if (String(error).includes('PROTECTION_REVIEW_REQUIRED') || ctx.docs.reviewWrite(error, ticket)) {
+            if (store.bound(ticket)) store.review.set(path, true);
+            flash(errorText(error));
+            return 'review';
+          }
+          throw error;
+        } finally {
+          if (watch !== undefined) clearInterval(watch);
+          pendingHistory.delete(path);
+        }
+      } };
+    } catch (error) {
+      pendingHistory.delete(path);
+      throw error;
     }
-    // applyFormatted 在内容完全相同时返回 false：那本身就是「已是该版本」的状态
-    const applied = view !== null && (view.applyFormatted(text) || view.getContent() === text);
-    if (!applied) {
-      back();
-      return false;
-    }
-    await view.save();
-    const saved = ctx.docs.store.dirty.get(path) !== true; // 保存失败时保存路径已给出提示，这里只如实回报结果
-    back();
-    return saved;
   }
+
+  function compareWithDisk(content: string, target: string, a: string, b: string): void {
+    const pseudo = CONFLICT_COMPARE_PREFIX + encodeURIComponent(target);
+    ctx.state.conflictCompareText.set(pseudo, content);
+    ctx.state.compareLabels.set(pseudo, { a, b });
+    ctx.state.store.open({ path: pseudo, route: 'text', language: null, scroll: 0 });
+    ctx.chrome.render();
+  }
+
+  const protectionActions: ProtectionActions = {
+    openDraft: content => {
+      ctx.docs.newDraft(content);
+      const draft = ctx.state.activeTab();
+      if (!draft?.path.startsWith('draft://')) throw new Error($t('rec.openFailed'));
+      draft.draftContent = content;
+      ctx.chrome.setTabDirty(draft.path, true);
+    },
+    compare: (content, target, label) => compareWithDisk(content, target, label, $t('protect.currentDisk')),
+  };
+  reg.add({
+    id: 'tools.protectionCopies', label: 'act.protectionCopies', group: 'tools',
+    run: () => void import('./snapshot-history')
+      .then(({ openProtectionCopies }) => openProtectionCopies(protectionActions))
+      .catch(error => flash(errorText(error))),
+  });
 
   function openSnapshotHistoryPanel(): void {
     const tab = ctx.state.activeTab();
     if (!tab || !snapshotHistoryAvailable(tab)) return;
     const path = tab.path;
+    const session = ctx.docs.store.get(path);
+    const stillOpen = () => ctx.state.activeTab() === tab && tab.path === path && ctx.docs.store.get(path) === session;
     void import('./snapshot-history')
-      .then(({ openSnapshotHistory }) => {
-        if (ctx.state.activeTab()?.path !== path || !snapshotHistoryAvailable(ctx.state.activeTab())) return;
+      .then(({ openSnapshotHistory, openProtectionCopies }) => {
+        if (!stillOpen() || !snapshotHistoryAvailable(tab)) return;
         openSnapshotHistory({
           path,
           list: () => backupListForFile(path),
-          read: backupPath => backupReadSnapshot(path, backupPath),
+          read: backupPath => backupReadSnapshot(path, backupPath, true),
           isDirty: () => ctx.docs.store.dirty.get(path) === true,
-          memoryText: () => memoryTextOf(path),
-          compareFiles: (snapshotPath, currentPath) => openCompare(snapshotPath, currentPath),
-          // 未保存内容与快照文件并排：A 侧是冻结的内存文本，B 侧是磁盘上的快照（复用冻结对比的伪标签通道）
-          compareMemory: (memoryText, snapshotPath, label) => {
-            const pseudo = CONFLICT_COMPARE_PREFIX + encodeURIComponent(snapshotPath);
-            ctx.state.conflictCompareText.set(pseudo, memoryText);
-            ctx.state.compareLabels.set(pseudo, { a: $t('snap.currentEdit'), b: label });
-            ctx.state.store.open({ path: pseudo, route: 'text', language: null, scroll: 0 });
-            ctx.chrome.render();
+          memoryText: async () => {
+            if (!stillOpen()) return;
+            if (isTableView(ctx.state.currentView)) return (await ctx.docs.captureTable(path, 'compare'))?.content;
+            return memoryTextOf(path);
           },
-          canRestore: () => snapshotHistoryAvailable(ctx.state.activeTab()) && ctx.state.settings.readOnlyMode !== true && !ctx.state.tabLock.has(path),
-          restore: text => restoreSnapshotText(path, text),
+          compareFiles: (snapshotPath, currentPath) => openCompare(snapshotPath, currentPath),
+          compareMemory: (text, snapshotPath, label) => compareWithDisk(text, snapshotPath, $t('snap.currentEdit'), label),
+          canRestore: () => stillOpen() && canRestore(tab),
+          prepare: ref => prepareHistory(tab, ref),
+          openProtection: () => openProtectionCopies({ ...protectionActions, target: path }),
+          saveCopy: async ({ content, historyRef }) => {
+            const name = path.split(/[\\/]/).pop() || 'history.txt';
+            await ctx.docs.saveTextAs(content, name, historyRef.format.encoding, path, true, historyRef.format.bom);
+          },
           backupDisabled: () => ctx.state.settings.backupEnabled === false || (ctx.state.settings.backupKeep ?? 3) <= 0,
           openBackupSettings: () => ctx.chrome.openSettings({ group: 'files', focus: 'backupDir' }),
         });
       })
-      .catch(() => flash($t('action.unavailable')));
+      .catch(error => flash(errorText(error)));
   }
-
   async function checkExternal(path: string): Promise<void> {
     const tab = ctx.state.activeTab();
     const session = ctx.docs.store.get(path);
@@ -323,5 +433,5 @@ export function createExternalChangeController(ctx: ActionRegistryCtx, tools: Re
     stopRestore?.();
     stopRestore = undefined;
   }
-  return { deletedPaths, captureReloadTarget, reloadDocument, externalChanges, noteLoaded, keepRecoveryOnReload, showConflictBar, removeConflictBar, syncConflictBars, keepConflictEdits, memoryTextOf, reloadConflicting, openConflictCompare, snapshotHistoryAvailable, openSnapshotHistoryPanel, checkExternal, reloadActiveTab, disposeExternalPoll };
+  return { deletedPaths, captureReloadTarget, reloadDocument, externalChanges, noteLoaded, keepRecoveryOnReload, showConflictBar, removeConflictBar, syncConflictBars, keepConflictEdits, memoryTextOf, reloadConflicting, openConflictCompare, snapshotHistoryAvailable, openSnapshotHistoryPanel, isHistoryPending, checkExternal, reloadActiveTab, disposeExternalPoll };
 }

@@ -169,7 +169,7 @@ pub(crate) fn utf32_byte_order(name: &str) -> Option<bool> {
 }
 
 /// 第一级：BOM。UTF-32 返回其规范名（无 encoding_rs 身份），其余返回规范 `Encoding` 名。
-fn from_bom(head: &[u8]) -> Option<&'static str> {
+pub(crate) fn from_bom(head: &[u8]) -> Option<&'static str> {
     if head.starts_with(&[0xEF, 0xBB, 0xBF]) {
         Some("UTF-8")
     } else if head.starts_with(&BOM_UTF32LE) {
@@ -182,6 +182,34 @@ fn from_bom(head: &[u8]) -> Option<&'static str> {
         Some(encoding_rs::UTF_16BE.name())
     } else {
         None
+    }
+}
+
+/// 读写版本记录同一套规范名。未知名称不能回落成 UTF-8 后用于保存。
+pub(crate) fn canonical_name(name: &str) -> Result<&'static str, EncodeError> {
+    if let Some(little_endian) = utf32_byte_order(name) {
+        return Ok(if little_endian { UTF32LE } else { UTF32BE });
+    }
+    Encoding::for_label(name.as_bytes())
+        .map(Encoding::name)
+        .ok_or_else(|| EncodeError::Unknown(name.into()))
+}
+
+/// 从版本中恢复文件签名。空串明确表示不带签名，不能沿用既有副本目标的 BOM。
+pub(crate) fn bom_bytes(bom: &str, encoding: &str) -> Result<&'static [u8], EncodeError> {
+    if bom.is_empty() {
+        return Ok(&[]);
+    }
+    if bom != canonical_name(encoding)? {
+        return Err(EncodeError::Unknown(bom.into()));
+    }
+    match bom {
+        "UTF-8" => Ok(&[0xef, 0xbb, 0xbf]),
+        "UTF-16LE" => Ok(&[0xff, 0xfe]),
+        "UTF-16BE" => Ok(&[0xfe, 0xff]),
+        UTF32LE => Ok(&BOM_UTF32LE),
+        UTF32BE => Ok(&BOM_UTF32BE),
+        _ => Err(EncodeError::Unknown(bom.into())),
     }
 }
 
@@ -412,6 +440,17 @@ pub fn detect(path: &Path) -> std::io::Result<EncodingInfo> {
     Ok(detect_file(&mut f, len)?.0)
 }
 
+/// 从预览所用的同一份字节探测，避免滚动文件在两次打开之间更换。
+pub(crate) fn detect_bytes(bytes: &[u8]) -> EncodingInfo {
+    if bytes.is_empty() {
+        return fallback();
+    }
+    let head = &bytes[..bytes.len().min(HEAD_SAMPLE as usize)];
+    let tail = (bytes.len() > (HEAD_SAMPLE + TAIL_SAMPLE) as usize)
+        .then(|| &bytes[bytes.len() - TAIL_SAMPLE as usize..]);
+    detect_from_samples(head, tail)
+}
+
 /// 采样级探测核心：返回 (探测结果, 头部采样)。
 /// 头部采样与文件首个 64KB 分块内容一致，调用方可用于预热块缓存
 /// （打开路径一次头部读取同时喂编码探测与换行统计，减少读盘）。
@@ -494,6 +533,22 @@ pub(crate) fn clear_lossy_open(path: &Path) {
 fn head_sample_cache() -> &'static Mutex<ProbeLru<ProbeKey, Arc<[u8]>>> {
     static CACHE: OnceLock<Mutex<ProbeLru<ProbeKey, Arc<[u8]>>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(ProbeLru::new(PROBE_CACHE_CAP)))
+}
+
+/// 版本摘要或文件身份已变化时，旧的长度和时间可能完全相同。连同预热头块一起失效，
+/// 防止下次重开把同一个旧样本再次装进新块缓存。保留独立的有损打开保护登记。
+pub(crate) fn invalidate_probes(path: &Path) {
+    let path = path.to_string_lossy();
+    detect_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .map
+        .retain(|key, _| key.path != path);
+    head_sample_cache()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .map
+        .retain(|key, _| key.path != path);
 }
 
 /// 取共享头部采样：`window` 按文件长度截断后（`need`）已缓存样本足够长则零 I/O 命中；
@@ -934,6 +989,28 @@ mod tests {
             head.as_deref(),
             Some(&[0xFF, 0xFE, b'a', 0x00, b'b', 0x00][..])
         );
+    }
+
+    /// 同长度和修改时间的外部改写被识别后，重开必须重读头部。
+    #[test]
+    fn digest_conflict_invalidates_same_stamp_head_sample_and_encoding() {
+        let p = fixture("cache-same-stamp", b"before");
+        let stamp = p.metadata().unwrap().modified().unwrap();
+        let (first, _) = detect_cached_keep_head(&p).unwrap();
+        assert_eq!(first.name, "UTF-8");
+        let changed = [0xFF, 0xFE, b'a', 0, b'b', 0];
+        std::fs::write(&p, changed).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+        invalidate_probes(&p);
+        let (second, head) = detect_cached_keep_head(&p).unwrap();
+        assert_eq!(second.name, "UTF-16LE");
+        assert_eq!(head.as_deref(), Some(&changed[..]));
+        std::fs::remove_file(p).unwrap();
     }
 
     /// 头部采样 = 文件首个 64KB 分块内容（供块缓存预热的契约）

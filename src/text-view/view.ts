@@ -24,7 +24,8 @@ import type { MinimapAbstractSample, MinimapAdapter } from '../common/rail-surfa
 import { MAX_SAMPLES, sortLineNumbers, summarizeLine } from '../common/rail-samples';
 import { FindBar, type FindRunResult } from './findbar';
 import { markRectCopy, rectPointerPlan, rectSpanOfCells, rectVirtualCells, charAtVisualCol, visualWidth, autoScrollBeyond, type RectSpan } from './rect';
-import { escapeHtml, escapeRegExp } from '../common/escape';
+import { escapeHtml } from '../common/escape';
+import { findAllIn } from '../common/findall';
 import { errorText, t, tf } from '../common/i18n';
 import { clampFontSize } from '../common/fontSize';
 
@@ -926,7 +927,7 @@ export class TextView {
     // 流式查看面无替换（FindBar 不传 onRequestReplace 即隐藏 ▸）
     this.findBar = new FindBar({
       run: (needle, opts, dir, count, jump) => this.runFind(needle, opts, dir, count, jump),
-      onHighlightAll: (needle, opts) => this.setFindNeedle(needle, opts.caseSensitive),
+      onHighlightAll: (needle, opts) => this.setFindNeedle(needle, opts.caseSensitive, opts),
       onClosed: () => this.scroller.focus(),
     });
 
@@ -968,10 +969,10 @@ export class TextView {
     if (!needle || this.opts.language === 'Docx' || this.opts.language === 'Pdf' || this.opts.language === 'Pptx') return { hit: null, counts: noCounts };
     try {
       const base = this.findCurHit ?? this.currentLine();
-      // 游标：命中行 L 之后，正向从 L+1 找（≥），反向从 L 找（<）；未命中过则以当前行为基准
+      // 游标：同一行支持双向续查（正向从当前列+1，反向严格早于当前列）；未命中过则以当前行为基准。
       let r = dir === 1
-        ? await textFind(this.path, needle, opts, this.findCurHit != null ? base + 1 : base, count, false)
-        : await textFind(this.path, needle, opts, this.findCurHit != null ? base : base + 1, false, true);
+        ? await textFind(this.path, needle, opts, base, count, false, this.findCurHit != null ? (this.findCurCol ?? 0) + 1 : undefined)
+        : await textFind(this.path, needle, opts, this.findCurHit != null ? base : base + 1, false, true, this.findCurHit != null ? this.findCurCol ?? 1 : undefined);
       if (!r.hit) {
         // 环绕：正向回文件头；反向取全文最后一个（超大 from_line）
         r = dir === 1
@@ -1042,12 +1043,14 @@ export class TextView {
     // 流式查看面不可编辑：不提供 Alt+C 进列模式与键入即编辑入口
   }
 
-  /** 当前查找词（字符级命中高亮：命中行弱底 + 词强色 + 当前第三色） */
-  setFindNeedle(needle: string, caseSensitive: boolean): void {
+  /** 当前查找词（字符级命中高亮：命中行弱底 + 词强色 + 当前第三色；沿用正则/全字/折叠口径） */
+  setFindNeedle(needle: string, caseSensitive: boolean, opts?: Partial<FindOptions>): void {
     this.findNeedle = needle;
-    // 命中高亮的匹配器随查找词与大小写一次编译；逐行 toLowerCase 的偏移在折叠改变
-    // UTF-16 长度时（İ → i + U+0307）会错位，故按原文匹配
-    this.findRe = needle ? new RegExp(escapeRegExp(needle), caseSensitive ? 'gu' : 'giu') : null;
+    this.findOpts = {
+      caseSensitive,
+      wholeWord: opts?.wholeWord ?? false,
+      regex: opts?.regex ?? false,
+    };
     if (!needle) {
       this.findCurHit = null;
       this.findCurCol = null;
@@ -1056,19 +1059,19 @@ export class TextView {
   }
 
   private findNeedle = '';
+  private findOpts: FindOptions = { caseSensitive: false, wholeWord: false, regex: false };
   /** 当前命中列（runFind 命中时记录，renderLineHtml 标 current 第三色） */
   private findCurCol: number | null = null;
-  /** 当前查找词的匹配器（setFindNeedle 编译；空查找词为 null） */
-  private findRe: RegExp | null = null;
 
   private lineFindRanges(text: string): Array<{ from: number; to: number }> {
-    if (!this.findRe) return [];
-    const re = this.findRe;
-    const out: Array<{ from: number; to: number }> = [];
-    for (let m = re.exec(text); m !== null; m = re.exec(text)) {
-      out.push({ from: m.index, to: m.index + m[0].length });
+    if (!this.findNeedle) return [];
+    try {
+      return findAllIn(text, this.findNeedle, this.findOpts, 5000)
+        .filter(m => m.to > m.from)
+        .map(m => ({ from: m.from, to: m.to }));
+    } catch {
+      return [];
     }
-    return out;
   }
 
   /** 行 n 落在矩形选区内的字符区间（钳到行内实际长度）。列是 posAt 给出的像素格（视觉列），

@@ -10,11 +10,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { shell, startShell, settle, clickText } from './shell-behavior-harness';
-import { recoveryList, recoveryRead, loadSession, saveSession, textSave, openFile, fileStat, textOpen } from '../src/common/ipc';
+import { csvRecords, csvSavePatch, recoveryList, recoveryRead, loadSession, saveSession, textSave, textTargetVersion, openFile, fileStat, textOpen } from '../src/common/ipc';
 import type { OpenedInfo, TextOpenResult } from '../src/common/ipc';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { snapshotHint, INITIAL_SNAP_HINTS, type SnapHintState } from '../src/shell/recovery-hints';
+import { snapshotHint, INITIAL_SNAP_HINTS, tableRecoveryMeta, type SnapHintState } from '../src/shell/recovery-hints';
 import { dict, tf, t } from '../src/common/i18n';
 
 // 流式查看面替身（同 tests/ac-018-modes.test.ts 的做法）：真实 TextView.mount 在 jsdom 挂起，
@@ -37,6 +37,75 @@ const rustSrc = (): string =>
 // 防止前一场景的在途真实定时器落到后续用例的 IPC mock 上。
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+
+describe('表格快照独立预览与恢复', () => {
+  const key = 'C:\\work\\items.tsv';
+  const content = 'k\tv\r\n001\t2\r\n';
+  const ts = 1_800_000_000_000;
+  const meta = tableRecoveryMeta({ content, delimiter: '\t', encoding: 'UTF-8', patchRevision: 3 });
+  const record = { key, content, ts, draft: false, mtime: 100, len: 10, ...meta };
+  const version = { resolvedParent: 'work', parentId: 'root', name: 'items.tsv', fileId: 'id',
+    absent: false, len: 10, modifiedMs: 100, contentDigest: 'first', encoding: 'UTF-8', bom: '', lineEndings: 'CRLF' };
+  beforeEach(() => {
+    vi.mocked(recoveryList).mockResolvedValueOnce({ crashed: true, items: [{ key, ts, bytes: content.length, draft: false, ...meta }] });
+    vi.mocked(recoveryRead).mockResolvedValue(record);
+    vi.mocked(csvRecords).mockClear();
+    vi.mocked(csvSavePatch).mockClear();
+    vi.mocked(textSave).mockClear();
+  });
+
+  it.each([false, true])('展示时间和缺失风险，预览只取快照，恢复后表格以该正文为基线（含版本=%s）', async hasVersion => {
+    await import('../src/csv-view/table');
+    vi.mocked(textTargetVersion).mockClear();
+    if (hasVersion) {
+      vi.mocked(recoveryRead).mockResolvedValue({ ...record, baseVersion: version });
+      vi.mocked(textTargetVersion).mockResolvedValueOnce(version);
+    }
+    vi.mocked(openFile).mockResolvedValueOnce({ path: key, len: 10, modifiedMs: 100, route: 'text', language: 'TSV', readonly: false, binary: false } as OpenedInfo);
+    vi.mocked(csvRecords).mockImplementation(async (_path, _from, _to, delimiter, _encoding, baseText) => {
+      const records = (baseText ?? '').trimEnd().split('\r\n').map((row, i) => ({ no: i + 1, cells: row.split(delimiter) }));
+      return { records, total: records.length, delimiter };
+    });
+    await startShell();
+    expect(document.querySelector('.ov-body')?.textContent).toContain(new Date(ts).toLocaleString());
+    expect(document.querySelector('.ov-body')?.textContent).toContain(t('rec.risk'));
+    clickText('.dlg-btn', t('rec.preview'));
+    await settle();
+    expect(document.querySelector('.ov-body pre')?.textContent).toBe(content);
+    expect(csvRecords).not.toHaveBeenCalled();
+    expect(textTargetVersion).not.toHaveBeenCalled();
+    clickText('.dlg-btn', t('rec.restore'));
+    await settle();
+    await settle();
+    expect(vi.mocked(csvRecords).mock.calls[0]?.slice(3, 6)).toEqual(['\t', 'UTF-8', content]);
+    expect(textTargetVersion).toHaveBeenCalledTimes(hasVersion ? 1 : 0);
+    expect(document.querySelector('.csv-row')?.textContent).toContain('0012');
+    expect(shell.dirtyPaths.get(key)).toBe(true);
+    expect(csvSavePatch).not.toHaveBeenCalled();
+    expect(textSave).not.toHaveBeenCalled();
+  });
+
+  it.each(['stat', 'digest'])('原件变化（%s）后恢复为独立脏草稿，开启定时直写也不覆盖原件', async mismatch => {
+    if (mismatch === 'stat') vi.mocked(fileStat).mockResolvedValueOnce({ len: 11, modifiedMs: 120, isDir: false });
+    else {
+      vi.mocked(recoveryRead).mockResolvedValueOnce({ ...record, baseVersion: version });
+      vi.mocked(textTargetVersion).mockResolvedValueOnce({ ...version, contentDigest: 'modified' });
+    }
+    await startShell();
+    shell.setSettings({ ...shell.getSettings(), autoSaveSec: 1, autoSaveTarget: 'file' });
+    clickText('.dlg-btn', t('rec.restore'));
+    await settle();
+    const restored = shell.store.active()?.path ?? '';
+    expect(restored).toMatch(/^draft:\/\//);
+    expect(shell.edit.opts.initialDoc).toBe(content);
+    expect(shell.dirtyPaths.get(restored)).toBe(true);
+    expect(shell.alert).toHaveBeenCalledWith(tf('rec.tableDraft', key));
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(csvRecords).not.toHaveBeenCalled();
+    expect(csvSavePatch).not.toHaveBeenCalled();
+    expect(textSave).not.toHaveBeenCalled();
+  });
+});
 
 describe('002 AC-29：非 Markdown 所选快照应用到编辑缓冲', () => {
   it.each([false, true])('旧文本已挂载（后台缓存=%s）时，快照覆盖旧缓冲并标脏', async background => {

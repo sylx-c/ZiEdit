@@ -1,30 +1,64 @@
-// CSV/TSV 有界编辑会话：overlay 是唯一未保存内容权威，原始记录只作基线。
-import type { CsvRecordPatch, SaveStat } from '../common/ipc';
-import { csvSavePatch, textOpenMemoInvalidate } from '../common/ipc';
+// CSV/TSV 按逻辑记录编辑。源码基线、确认后的覆盖层和撤销栈都属于文档，不依附网格 DOM。
+import type { DiskBaseline } from '../common/editor-buffer';
+import type { CsvRecordPatch, CsvSavePatchOptions, SaveStat } from '../common/ipc';
+import { csvMaterialize, csvSavePatch, textOpenMemoInvalidate } from '../common/ipc';
+import { writeReceipt } from '../common/operation-state';
 
-export const CSV_EDIT_LIMIT = 10 * 1024 * 1024;
-export interface CsvDiskBaseline { len: number; modifiedMs: number }
+export { EDIT_LIMIT as CSV_EDIT_LIMIT } from '../common/mode';
+export type CsvDiskBaseline = DiskBaseline;
 interface UndoEntry { before: CsvRecordPatch | null; after: CsvRecordPatch }
+function copyBaseline(value: CsvDiskBaseline | null): CsvDiskBaseline | null {
+  return value && { ...value, ...(value.version && { version: { ...value.version } }) };
+}
 
 export class CsvEditSession {
   private readonly overlay = new Map<number, string[]>();
   private readonly undoStack: UndoEntry[] = [];
   private baseline: CsvDiskBaseline | null;
   private saving = false;
+  private revision = 0;
+  private contentChanges = 0;
+  private pathEpoch = 0;
+  private readonly saved = new Set<(patches: readonly CsvRecordPatch[]) => void>();
+  /** 未确认值仅供被淘汰的网格恢复编辑框，绝不进入 patches 和序列化内容。 */
+  pendingCell?: { row: number; col: number; value: string; composing: boolean };
 
   constructor(
-    public path: string,
+    private currentPath: string,
     readonly encoding: string,
-    readonly delimiter: string,
+    public delimiter: string,
     baseline: CsvDiskBaseline | null,
     readonly editable: boolean,
     private readonly savePatch?: typeof csvSavePatch,
-  ) { this.baseline = baseline ? { ...baseline } : null; }
+    private source?: { text: string; dirty: boolean },
+  ) {
+    this.baseline = copyBaseline(baseline);
+    if (source) this.source = { ...source };
+  }
 
-  get dirty(): boolean { return this.overlay.size > 0; }
-  get canEdit(): boolean { return this.editable && this.baseline !== null && !this.saving; }
+  get path(): string { return this.currentPath; }
+  set path(value: string) {
+    if (value === this.currentPath) return;
+    this.currentPath = value;
+    this.pathEpoch++;
+    if (this.baseline?.version) this.baseline.relocated = true;
+  }
+  get baseText(): string | undefined { return this.source?.text; }
+  get sourceDirty(): boolean { return this.source?.dirty === true; }
+  get dirty(): boolean { return this.sourceDirty || this.overlay.size > 0; }
+  get pendingInput(): boolean { return this.pendingCell !== undefined; }
+  get patchRevision(): number { return this.revision; }
+  /** 保存推进补丁基线，不应产生一次文档内容修改。 */
+  get contentRevision(): number { return this.contentChanges; }
+  private changed(): void { this.revision++; this.contentChanges++; }
+  /** 后台保存也从会话发起。已挂载和停放的网格都要同步更新缓存。 */
+  onSaved(update: (patches: readonly CsvRecordPatch[]) => void): () => void {
+    this.saved.add(update);
+    return () => { this.saved.delete(update); };
+  }
+  get canEdit(): boolean { return this.editable && !!(this.baseline || this.source) && !this.saving; }
   get isSaving(): boolean { return this.saving; }
-  get loadedDiskBaseline(): CsvDiskBaseline | null { return this.baseline ? { ...this.baseline } : null; }
+  get loadedDiskBaseline(): CsvDiskBaseline | null { return copyBaseline(this.baseline); }
   get undoDepth(): number { return this.undoStack.length; }
   get patches(): CsvRecordPatch[] {
     return [...this.overlay].map(([recordNo, cells]) => ({ recordNo, cells: [...cells] }));
@@ -39,20 +73,20 @@ export class CsvEditSession {
   }
   /** 该记录是否有完整的本地值（未保存修改自带整条记录）；缓存有无由调用方判断。 */
   has(recordNo: number): boolean { return this.overlay.has(recordNo); }
-  /** 把此前取走的未保存修改（patches 的快照）放回覆盖层，返回恢复的条数。
-   *  暂存的视图实例被淘汰时修改由壳层保管，视图重建后经此恢复——修改只存在于覆盖层，
-   *  实例销毁前不取走就会丢。只回到覆盖层，不重建撤销栈；记录号非法的条目忽略。 */
+  /** 导入旧补丁快照。常规重挂复用会话，保留完整撤销栈。 */
   restore(patches: readonly CsvRecordPatch[]): number {
+    if (!this.canEdit) return 0;
     let restored = 0;
     for (const { recordNo, cells } of patches) {
       if (!Number.isInteger(recordNo) || recordNo < 1 || !Array.isArray(cells)) continue;
       this.overlay.set(recordNo, [...cells]);
       restored += 1;
     }
+    if (restored) this.changed();
     return restored;
   }
   edit(recordNo: number, base: readonly string[], col: number, value: string): boolean {
-    if (!this.canEdit || recordNo < 1 || col < 0 || !Number.isInteger(col)) return false;
+    if (!this.canEdit || !Number.isInteger(recordNo) || recordNo < 1 || col < 0 || !Number.isInteger(col)) return false;
     // 没有基准记录（未保存修改里也没有这一行）时拒绝：真实记录至少一个单元（空行解析为 [""]），
     // length 0 只可能是调用方没拿到原始行——放行会生成只含被编辑列的补丁，保存后其余字段全丢。
     if (base.length === 0 && !this.overlay.has(recordNo)) return false;
@@ -63,6 +97,7 @@ export class CsvEditSession {
     cells[col] = value;
     this.undoStack.push({ before: before ? { recordNo, cells: [...before] } : null, after: { recordNo, cells: [...cells] } });
     this.overlay.set(recordNo, cells);
+    this.changed();
     return true;
   }
   undo(baseFor: (recordNo: number) => readonly string[]): CsvRecordPatch | null {
@@ -71,26 +106,50 @@ export class CsvEditSession {
     if (!entry) return null;
     if (entry.before) this.overlay.set(entry.before.recordNo, [...entry.before.cells]);
     else this.overlay.delete(entry.after.recordNo);
-    // 让调用方以同一基准重绘；返回撤销后仍存在的记录，删除时返回原始记录。
-    return this.overlay.get(entry.after.recordNo)
-      ? { recordNo: entry.after.recordNo, cells: [...this.overlay.get(entry.after.recordNo)!] }
-      : { recordNo: entry.after.recordNo, cells: [...baseFor(entry.after.recordNo)] };
+    this.changed();
+    const { recordNo } = entry.after;
+    return { recordNo, cells: [...(this.overlay.get(recordNo) ?? baseFor(recordNo))] };
+  }
+  private options(write = false): CsvSavePatchOptions {
+    const baseline = this.loadedDiskBaseline;
+    if (!baseline && !this.source) throw new Error('CSV_EDIT_DISABLED');
+    return {
+      encodingName: this.encoding || 'UTF-8', delim: this.delimiter,
+      expectedLen: baseline?.len ?? 0, expectedModifiedMs: baseline?.modifiedMs ?? 0,
+      ...(baseline?.version && { expectedVersion: baseline.version }),
+      ...(baseline?.relocated && { relocated: true }),
+      // 写回磁盘基线时使用原始字节，避免把未改动的旧编码区间重新编码。
+      ...(this.source && (!write || this.source.dirty) && { baseText: this.source.text }),
+      patchRevision: this.revision,
+    };
+  }
+  /** 在发起时冻结基线与补丁。快照允许取最后确认值，主动写入另行检查 pendingInput。 */
+  async materialize() {
+    const options = this.options();
+    const result = await csvMaterialize(this.path, this.patches, options);
+    if (result.patchRevision !== options.patchRevision) throw new Error('EXTERNAL_CHANGED');
+    return result;
   }
   async save(backupKeep?: number): Promise<SaveStat | null> {
+    if (this.pendingInput) throw new Error('CSV_PENDING_INPUT');
     if (!this.dirty) return null;
     if (!this.canEdit || !this.baseline) throw new Error('CSV_EDIT_DISABLED');
-    const expected = { ...this.baseline };
+    const path = this.path;
+    const epoch = this.pathEpoch;
+    const options = this.options(true);
+    const patches = this.patches;
     this.saving = true;
     try {
       const save = this.savePatch ?? csvSavePatch;
-      const stat = await save(this.path, this.patches, {
-        encodingName: this.encoding || 'UTF-8', expectedLen: expected.len, expectedModifiedMs: expected.modifiedMs,
-        delim: this.delimiter, backupKeep,
-      });
-      this.baseline = { len: stat.len, modifiedMs: stat.modifiedMs };
+      const stat = await save(path, patches, { ...options, backupKeep });
+      textOpenMemoInvalidate(path);
+      if (this.pathEpoch !== epoch || !writeReceipt(stat, true).applyToSession) return stat;
+      this.baseline = copyBaseline({ len: stat.len, modifiedMs: stat.modifiedMs, ...(stat.version && { version: stat.version }) });
+      this.source = stat.baseText !== undefined ? { text: stat.baseText, dirty: false } : undefined;
       this.overlay.clear();
       this.undoStack.length = 0;
-      textOpenMemoInvalidate(this.path);
+      this.revision++;
+      for (const update of this.saved) update(patches);
       return stat;
     } finally { this.saving = false; }
   }

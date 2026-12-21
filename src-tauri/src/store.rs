@@ -55,29 +55,82 @@ fn atomic_write_with_privacy(path: &Path, bytes: &[u8], private: bool) -> std::i
         }
         _ => path,
     };
-    let permissions = match std::fs::metadata(path) {
-        Ok(meta) if meta.permissions().readonly() => {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "File is read-only",
-            ));
-        }
-        Ok(meta) => Some(meta.permissions()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
-    let name = path
-        .file_name()
-        .ok_or_else(|| std::io::Error::other("Missing file name"))?;
-    let mut temp_name = name.to_os_string();
-    temp_name.push(format!(
-        ".{}.{}.tmp",
-        std::process::id(),
-        WRITE_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    let tmp = path.with_file_name(temp_name);
-    let mut created = false;
-    let result = (|| {
+    let mut staged = StagedFile::write(path, bytes, private, std::fs::File::sync_all)?;
+    staged.replace(path)
+}
+
+/// 同目录下以独占方式创建的临时文件。只清理本次创建且仍指向同一实体的目录项。
+pub(crate) struct StagedFile {
+    path: PathBuf,
+    pub(crate) id: String,
+    owned: bool,
+}
+
+impl StagedFile {
+    pub(crate) fn write(
+        path: &Path,
+        bytes: &[u8],
+        private: bool,
+        sync: impl FnOnce(&std::fs::File) -> std::io::Result<()>,
+    ) -> std::io::Result<Self> {
+        let permissions = match std::fs::metadata(path) {
+            Ok(meta) if meta.permissions().readonly() => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "File is read-only",
+                ));
+            }
+            Ok(meta) => Some(meta.permissions()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e),
+        };
+        Self::create(
+            path,
+            private,
+            permissions,
+            |file| file.write_all(bytes),
+            sync,
+        )
+    }
+
+    /// 滚动备份复用相同的独占暂存和同步，目录里碰巧同名的旧临时文件不会被覆盖。
+    pub(crate) fn copy(path: &Path, source: &Path) -> std::io::Result<Self> {
+        let input = std::fs::File::open(source)?;
+        let meta = input.metadata()?;
+        Self::create(
+            path,
+            false,
+            Some(meta.permissions()),
+            |file| {
+                let mut bounded = std::io::Read::take(input, meta.len());
+                if std::io::copy(&mut bounded, file)? != meta.len() {
+                    return Err(std::io::Error::other(
+                        "EXTERNAL_CHANGED: backup source changed",
+                    ));
+                }
+                Ok(())
+            },
+            std::fs::File::sync_all,
+        )
+    }
+
+    fn create(
+        path: &Path,
+        private: bool,
+        permissions: Option<std::fs::Permissions>,
+        write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+        sync: impl FnOnce(&std::fs::File) -> std::io::Result<()>,
+    ) -> std::io::Result<Self> {
+        let name = path
+            .file_name()
+            .ok_or_else(|| std::io::Error::other("Missing file name"))?;
+        let mut temp_name = name.to_os_string();
+        temp_name.push(format!(
+            ".{}.{}.tmp",
+            std::process::id(),
+            WRITE_ID.fetch_add(1, Ordering::Relaxed)
+        ));
+        let tmp = path.with_file_name(temp_name);
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
         #[cfg(unix)]
@@ -86,25 +139,79 @@ fn atomic_write_with_privacy(path: &Path, bytes: &[u8], private: bool) -> std::i
             options.mode(0o600);
         }
         let mut file = options.open(&tmp)?;
-        created = true;
-        #[cfg(unix)]
-        if private {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        }
-        file.write_all(bytes)?;
-        if let Some(permissions) = permissions.filter(|_| !private) {
-            file.set_permissions(permissions)?;
-        }
-        file.sync_all()?;
+        // 不能取得临时文件身份时，尚未写入正文，也不能贸然按文件名删除。
+        let mut staged = Self {
+            id: crate::file_engine::version::file_id(&file)
+                .map_err(|e| std::io::Error::new(e.kind(), format!("{e}\nTEMP_CLEANUP_FAILED")))?,
+            path: tmp,
+            owned: true,
+        };
+        let result = (|| {
+            #[cfg(unix)]
+            if private {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            }
+            write(&mut file)?;
+            if let Some(permissions) = permissions.filter(|_| !private) {
+                file.set_permissions(permissions)?;
+            }
+            sync(&file)
+        })();
         drop(file);
-        std::fs::rename(&tmp, path)
-    })();
-    // 只清理由本次操作创建的文件，不触及碰巧同名的外部文件。
-    if result.is_err() && created {
-        let _ = std::fs::remove_file(&tmp);
+        if let Err(e) = result {
+            if staged.cleanup().is_err() {
+                return Err(std::io::Error::new(
+                    e.kind(),
+                    format!("{e}\nTEMP_CLEANUP_FAILED"),
+                ));
+            }
+            return Err(e);
+        }
+        Ok(staged)
     }
-    result
+
+    fn check_owner(&self) -> std::io::Result<()> {
+        let meta = std::fs::symlink_metadata(&self.path)?;
+        if !meta.file_type().is_file()
+            || crate::file_engine::version::path_id(&self.path)? != self.id
+        {
+            return Err(std::io::Error::other(
+                "EXTERNAL_CHANGED: staging file replaced",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn replace(&mut self, path: &Path) -> std::io::Result<()> {
+        self.check_owner()?;
+        std::fs::rename(&self.path, path)?;
+        self.owned = false;
+        Ok(())
+    }
+
+    /// 由文件系统原子判定目标不存在。禁止用 exists + rename 模拟仅新建。
+    pub(crate) fn publish_new(&self, path: &Path) -> std::io::Result<()> {
+        self.check_owner()?;
+        std::fs::hard_link(&self.path, path)
+    }
+
+    pub(crate) fn cleanup(&mut self) -> std::io::Result<()> {
+        if self.owned {
+            self.check_owner()?;
+            std::fs::remove_file(&self.path)?;
+            self.owned = false;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for StagedFile {
+    fn drop(&mut self) {
+        if let Err(e) = self.cleanup() {
+            log::warn!("TEMP_CLEANUP_FAILED: {}", e.kind());
+        }
+    }
 }
 
 /// 原子写入 JSON。
@@ -184,6 +291,8 @@ pub fn config_file(dir: &Path, name: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ZiEditError;
+    use crate::file_engine::{version::FileVersion, write_target::WriteTarget};
     use serde::{Deserialize, Serialize};
 
     #[test]
@@ -209,6 +318,224 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         // 每个测试独立文件名，避免并发互踩
         dir.join(format!("{}-{}.json", name, std::process::id()))
+    }
+
+    #[test]
+    fn target_version_distinguishes_same_size_same_time_rewrites() {
+        let path = tmp_path("same-version");
+        let save = |text: &str| {
+            crate::commands::misc::text_save_impl(
+                path.to_str().unwrap(),
+                text.into(),
+                "UTF-8",
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+        };
+        let before = save("one");
+        let original = std::fs::metadata(&path).unwrap().modified().unwrap();
+        std::fs::write(&path, b"two").unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(original)
+            .unwrap();
+        let after = std::fs::metadata(&path).unwrap();
+        assert_eq!(before.len, after.len());
+        assert_eq!(original, after.modified().unwrap());
+        let receipt = serde_json::to_value(&before).unwrap();
+        assert!(
+            receipt["version"]["contentDigest"]
+                .as_str()
+                .is_some_and(|s| s.len() == 64),
+            "length and mtime cannot distinguish the two versions"
+        );
+        let target = WriteTarget::new(&path, before.version, None);
+        let saved = target.commit(b"new", || Ok(()), || false);
+        assert!(matches!(saved, Err(ZiEditError::ExternalChanged)));
+        assert_eq!(std::fs::read(&path).unwrap(), b"two");
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn target_aliases_and_newly_appearing_files_are_never_replaced() {
+        let root = tmp_path("aliases");
+        std::fs::create_dir(&root).unwrap();
+        let doc = root.join("original");
+        let alias = root.join("link");
+        std::fs::write(&doc, b"old").unwrap();
+        std::fs::hard_link(&doc, &alias).unwrap();
+        for path in [&root.join("./original"), &alias] {
+            let version = FileVersion::capture(path, "UTF-8").unwrap();
+            let target = WriteTarget::new(path, version, Some(&doc));
+            let err = target.commit(b"new", || Ok(()), || false).unwrap_err();
+            assert_eq!(err.to_string(), "SAME_FILE");
+            assert_eq!(std::fs::read(path).unwrap(), b"old");
+        }
+        let output = root.join("new");
+        let absent = FileVersion::capture(&output, "UTF-8").unwrap();
+        assert!(absent.absent);
+        let target = WriteTarget::new(&output, absent, Some(&doc));
+        let result = target.commit(
+            b"mine",
+            || {
+                std::fs::write(&output, b"external")?;
+                Ok(())
+            },
+            || false,
+        );
+        assert!(matches!(result, Err(ZiEditError::Exists)));
+        assert_eq!(std::fs::read(&output).unwrap(), b"external");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 3);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn target_cleanup_refuses_a_substituted_temporary_file() {
+        let root = tmp_path("swapped-temp");
+        std::fs::create_dir(&root).unwrap();
+        let output = root.join("output");
+        let mut staged =
+            StagedFile::write(&output, b"ours", false, std::fs::File::sync_all).unwrap();
+        let stage_path = staged.path.clone();
+        std::fs::rename(&stage_path, root.join("moved")).unwrap();
+        std::fs::write(&stage_path, b"foreign").unwrap();
+        assert!(staged.replace(&output).is_err());
+        assert!(staged.cleanup().is_err());
+        drop(staged);
+        assert!(!output.exists());
+        assert_eq!(std::fs::read(stage_path).unwrap(), b"foreign");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn target_create_only_is_atomic_even_after_last_check() {
+        let root = tmp_path("publish-new");
+        std::fs::create_dir(&root).unwrap();
+        let output = root.join("output");
+        let staged = StagedFile::write(&output, b"ours", false, std::fs::File::sync_all).unwrap();
+        std::fs::write(&output, b"other").unwrap();
+        assert_eq!(
+            staged.publish_new(&output).unwrap_err().kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        drop(staged);
+        assert_eq!(std::fs::read(&output).unwrap(), b"other");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn target_unknown_readback_cannot_report_success_or_undo_external_content() {
+        let doc = tmp_path("unverified");
+        std::fs::write(&doc, b"old").unwrap();
+        let target = WriteTarget::new(&doc, FileVersion::capture(&doc, "UTF-8").unwrap(), None);
+        let result = target.commit_with(
+            b"our",
+            || Ok(()),
+            || false,
+            std::fs::File::sync_all,
+            || std::fs::write(&doc, b"new").unwrap(),
+        );
+        assert_eq!(result.unwrap_err().to_string(), "WRITE_UNVERIFIED");
+        assert_eq!(std::fs::read(&doc).unwrap(), b"new");
+        std::fs::remove_file(doc).unwrap();
+    }
+
+    #[test]
+    fn target_conflicting_writers_only_commit_one_selected_version() {
+        let doc = tmp_path("writers");
+        std::fs::write(&doc, b"old").unwrap();
+        let target = WriteTarget::new(&doc, FileVersion::capture(&doc, "UTF-8").unwrap(), None);
+        let barrier = std::sync::Barrier::new(2);
+        let results = std::thread::scope(|scope| {
+            let (barrier, target) = (&barrier, &target);
+            [b"one", b"two"]
+                .map(|bytes| {
+                    scope.spawn(move || {
+                        barrier.wait();
+                        target.commit(bytes, || Ok(()), || false)
+                    })
+                })
+                .map(|h| h.join().unwrap())
+        });
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert_eq!(
+            results
+                .iter()
+                .filter(|r| matches!(r, Err(ZiEditError::ExternalChanged)))
+                .count(),
+            1
+        );
+        let latest = FileVersion::capture(&doc, "UTF-8").unwrap();
+        assert!(
+            results
+                .into_iter()
+                .flatten()
+                .any(|receipt| receipt.version == latest)
+        );
+        std::fs::remove_file(doc).unwrap();
+    }
+
+    #[test]
+    fn target_sync_failure_and_cancellation_preserve_the_actual_commit_state() {
+        let root = tmp_path("cancel");
+        std::fs::create_dir(&root).unwrap();
+        let doc = root.join("original");
+        std::fs::write(&doc, b"old").unwrap();
+        let foreign = root.join("foreign.tmp");
+        std::fs::write(&foreign, b"keep").unwrap();
+        let unchanged = || {
+            assert_eq!(std::fs::read(&doc).unwrap(), b"old");
+            assert_eq!(std::fs::read(&foreign).unwrap(), b"keep");
+            assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
+        };
+        let target = WriteTarget::new(&doc, FileVersion::capture(&doc, "UTF-8").unwrap(), None);
+        let result = target.commit_with(
+            b"new",
+            || Ok(()),
+            || false,
+            |_| Err(std::io::Error::other("sync failed")),
+            || {},
+        );
+        assert_eq!(result.unwrap_err().to_string(), "sync failed");
+        unchanged();
+        let cancelled = std::cell::Cell::new(false);
+        let result = target.commit_with(
+            b"new",
+            || Ok(()),
+            || cancelled.get(),
+            |file| {
+                file.sync_all()?;
+                cancelled.set(true);
+                Ok(())
+            },
+            || {},
+        );
+        assert_eq!(result.unwrap_err().to_string(), "CANCELLED");
+        unchanged();
+        cancelled.set(false);
+        let receipt = target
+            .commit_with(
+                b"new",
+                || Ok(()),
+                || cancelled.get(),
+                std::fs::File::sync_all,
+                || cancelled.set(true),
+            )
+            .unwrap();
+        assert!(cancelled.get());
+        assert_eq!(
+            receipt.version,
+            FileVersion::capture(&doc, "UTF-8").unwrap()
+        );
+        assert_eq!(std::fs::read(&doc).unwrap(), b"new");
+        assert_eq!(std::fs::read(&foreign).unwrap(), b"keep");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 2);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

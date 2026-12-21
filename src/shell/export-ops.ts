@@ -2,6 +2,8 @@ import { isSourceView } from './view-capabilities';
 // export-ops —— Markdown 导出（DOCX / PDF）按需模块：仅在用户触发导出时动态加载。
 
 import { exportMarkdownDocx, exportMarkdownPdf, revealInDir, textReadAll, type ExportResult } from '../common/ipc';
+import { DEFAULT_LAYOUT_PRESET } from '../common/export-layout';
+import { buildExportReview } from './export-review';
 import { errorText, getLang, t as $t, tf as $tf } from '../common/i18n';
 import { dirOf, isRealFilePath, joinPath } from '../common/paths';
 import { dlgAlert, flash, overlayDialog, type OverlayMask } from './chrome';
@@ -126,11 +128,21 @@ export async function runExportMarkdown(
     }
     const { ensureEmojiTable, hasEmojiShortcode } = await import('../markdown-view/pm/markdown-rules');
     if (hasEmojiShortcode(source)) await ensureEmojiTable(source).catch(() => undefined);
+    // 导出前离线扫描标题跳级与失效锚点（零网络请求）
+    const review = buildExportReview({
+      exportId: `${session.sessionId}-${Date.now()}`,
+      revision: session.revision,
+      source,
+      baseDir: real ? dirOf(path) : null,
+      format: kind,
+      layout: DEFAULT_LAYOUT_PRESET,
+    });
     let ir = await irMod.buildExportIr(source, { title: stem, docPath: real ? path : null, renderFigures: figMod.createExportFigureRenderer() });
     if (kind === 'docx') ir = await figMod.rasterizeIrForDocx(ir);
     ir.language = getLang();
     const result = await (kind === 'docx' ? exportMarkdownDocx : exportMarkdownPdf)(ir, target);
-    exportDoneDialog(target, result);
+    const notices = review.issues.filter(i => i.code === 'HEADING_SKIP' || i.code === 'BROKEN_ANCHOR').map(i => i.message);
+    exportDoneDialog(target, notices.length ? { ...result, warnings: [...result.warnings, ...notices] } : result);
     return true;
   } catch (err) {
     dlgAlert(err instanceof irMod.ExportIrTooLargeError ? $t('export.tooLarge') : $tf('export.fail', errorText(err)), $t('export.failTitle'));

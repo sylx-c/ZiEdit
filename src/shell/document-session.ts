@@ -1,23 +1,28 @@
 import type { CliMarkdownPreview } from '../common/ipc';
+import type { CsvEditSession } from '../csv-view/edit-session';
+import type { ViewMode } from '../common/mode';
 import type { DiskBaseline, EditorBuffer, ExternalChangeState, MarkdownContentState } from '../common/editor-buffer';
 
 export interface RecoveryState {
   content: string;
   diskChanged: boolean;
+  meta?: import('../common/ipc').RecoveryMeta;
 }
 
 interface DocumentFields {
   cliPreview: CliMarkdownPreview;
+  csv: CsvEditSession;
   buffer: EditorBuffer;
   content: MarkdownContentState;
   external: ExternalChangeState;
-  recovery: { content: string; diskChanged: boolean };
+  recovery: RecoveryState;
   draft: string;
   dirty: boolean;
   encoding: string;
   size: number;
   mtime: number;
   saveEpoch: number;
+  review: true;
   readonly: true;
   binary: true;
   deleted: true;
@@ -25,11 +30,17 @@ interface DocumentFields {
 }
 
 export interface DocumentSession {
+  readonly sessionId: number;
+  surface?: ViewMode;
+  readonly draftId?: string;
   path: string;
+  pathEpoch: number;
   revision: number;
   readonly fields: Partial<DocumentFields>;
 }
 export interface DocumentStateSnapshot {
+  surface?: ViewMode;
+  readOnly: boolean;
   dirty: boolean;
   encoding?: string;
   loadedDiskBaseline: DiskBaseline | null;
@@ -40,7 +51,14 @@ export interface DocumentStateSnapshot {
 }
 export interface DocumentTicket {
   readonly session: DocumentSession;
+  readonly path: string;
+  readonly pathEpoch: number;
+  readonly saveEpoch: number;
   readonly revision: number;
+}
+
+function copyBaseline(value?: DiskBaseline | null): DiskBaseline | null {
+  return value ? { ...value, ...(value.version && { version: { ...value.version } }) } : null;
 }
 
 /** 兼容装配层的按字段访问；数据只存放在文档记录中，不维护第二组 Map。
@@ -120,7 +138,9 @@ export class SessionFlag {
 /** 文档生命周期独立于挂载/停放的 DOM；会话身份使关闭前的异步结果失效。 */
 export class DocumentSessionStore {
   private readonly sessions = new Map<string, DocumentSession>();
+  private nextId = 1;
   readonly buffers = new SourceBuffers(this);
+  readonly csv = new SessionField(this, 'csv');
   readonly external = new SessionField(this, 'external');
   readonly recovery = new SessionField(this, 'recovery');
   readonly drafts = new SessionField(this, 'draft');
@@ -132,13 +152,17 @@ export class DocumentSessionStore {
   readonly readonly = new SessionFlag(new SessionField(this, 'readonly'));
   readonly binary = new SessionFlag(new SessionField(this, 'binary'));
   readonly deleted = new SessionFlag(new SessionField(this, 'deleted'));
+  readonly review = new SessionField(this, 'review');
   readonly discarded = new SessionFlag(new SessionField(this, 'discarded'));
 
   get(path: string): DocumentSession | undefined { return this.sessions.get(path); }
   ensure(path: string): DocumentSession {
     let session = this.get(path);
     if (!session) {
-      session = { path, revision: 0, fields: {} };
+      session = {
+        sessionId: this.nextId++, path, pathEpoch: 0, revision: 0, fields: {},
+        get draftId() { return this.path.startsWith('draft://') ? this.path : undefined; },
+      };
       this.sessions.set(path, session);
     }
     return session;
@@ -174,10 +198,12 @@ export class DocumentSessionStore {
     const fields = session?.fields;
     const external = fields?.external;
     return {
+      surface: session?.surface,
+      readOnly: fields?.readonly === true,
       dirty: fields?.dirty === true,
       encoding: fields?.encoding,
-      loadedDiskBaseline: external?.loadedDiskBaseline ? { ...external.loadedDiskBaseline } : null,
-      observedDiskStat: external?.observedDiskStat ? { ...external.observedDiskStat } : null,
+      loadedDiskBaseline: copyBaseline(external?.loadedDiskBaseline),
+      observedDiskStat: copyBaseline(external?.observedDiskStat),
       recovery: fields?.recovery ? { ...fields.recovery } : undefined,
       revision: session?.revision ?? 0,
       saveEpoch: fields?.saveEpoch ?? 0,
@@ -204,7 +230,7 @@ export class DocumentSessionStore {
     else fields.recovery = recovery;
   }
   setLoadedDiskBaseline(path: string, baseline: DiskBaseline | null): void {
-    this.externalState(path).loadedDiskBaseline = baseline ? { ...baseline } : null;
+    this.externalState(path).loadedDiskBaseline = copyBaseline(baseline);
   }
   /** 已读基线本体（不是 snapshot 那样的副本）：EditView 保存成功后会就地推进自己的 expectedDisk，
    *  挂载时传入的 expectedDisk 与这里的已读基线是同一对象——保存回执因此同时成为「已读版本」（行为锁）。 */
@@ -212,9 +238,40 @@ export class DocumentSessionStore {
     return this.get(path)?.fields.external?.loadedDiskBaseline ?? null;
   }
   setObservedDiskStat(path: string, stat: DiskBaseline | null): void {
-    this.externalState(path).observedDiskStat = stat ? { ...stat } : null;
+    this.externalState(path).observedDiskStat = copyBaseline(stat);
   }
-  capture(path: string): DocumentTicket { const session = this.ensure(path); return { session, revision: session.revision }; }
+  capture(path: string): DocumentTicket {
+    const session = this.ensure(path);
+    return Object.freeze({ session, path, pathEpoch: session.pathEpoch, revision: session.revision, saveEpoch: this.getSaveEpoch(path) });
+  }
+  /** 内容可随改名迁移，写入权限和异步结果只能归属原目标。 */
+  bound(ticket: DocumentTicket): boolean {
+    return this.get(ticket.path) === ticket.session && ticket.session.pathEpoch === ticket.pathEpoch;
+  }
+  canAcknowledge(ticket: DocumentTicket): boolean {
+    return this.bound(ticket) && ticket.saveEpoch === this.getSaveEpoch(ticket.path);
+  }
+  acknowledgeSave(ticket: DocumentTicket, stat: DiskBaseline, clean: boolean, markClean = () => this.setDirty(ticket.path, false)): 'stale' | 'dirty' | 'clean' {
+    if (!this.canAcknowledge(ticket)) return 'stale';
+    this.bumpSaveEpoch(ticket.path);
+    const baseline = this.loadedDiskBaselineOf(ticket.path);
+    const { len, modifiedMs, version } = stat;
+    const committed = { len, modifiedMs, ...(version && { version: { ...version } }) };
+    if (baseline) {
+      delete baseline.relocated;
+      if (!version) delete baseline.version;
+      Object.assign(baseline, committed);
+    } else this.setLoadedDiskBaseline(ticket.path, committed);
+    if (!clean || !this.unchanged(ticket)) return 'dirty';
+    markClean();
+    return 'clean';
+  }
+  reloaded(session: DocumentSession): void {
+    if (!this.isCurrent(session)) return;
+    delete session.fields.review;
+    session.pathEpoch++;
+    session.revision++;
+  }
   unchanged(ticket: DocumentTicket): boolean { return this.isCurrent(ticket.session) && ticket.session.revision === ticket.revision; }
   changed(session: DocumentSession): void { if (this.isCurrent(session)) session.revision++; }
   /** Markdown 内容判别联合的兼容入口：旧调用仍从 buffer 读取，首次访问自动包装为 source。 */
@@ -270,7 +327,11 @@ export class DocumentSessionStore {
     if (!session) return;
     this.dispose(to);
     this.sessions.delete(from);
+    const baseline = session.fields.external?.loadedDiskBaseline;
+    if (baseline?.version) baseline.relocated = true;
     session.path = to;
+    if (session.fields.csv) session.fields.csv.path = to;
+    session.pathEpoch++;
     this.sessions.set(to, session);
   }
   dispose(path: string): void {

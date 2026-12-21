@@ -1,11 +1,78 @@
 import { describe, expect, it } from 'vitest';
 import {
   defaultModeFor, editableFile, lineBatchAllowed, menuWysiwygEligible, migrateLegacySettings, normalizeMdDefaultMode, sanitize,
-  wysiwygEligibleFile, EDIT_LIMIT, WYSIWYG_LIMIT, type ModeMeta,
+  wysiwygEligibleFile, modeAccess, resolveMode, EDIT_LIMIT, WYSIWYG_LIMIT, type ModeMeta,
 } from './mode';
 
 const md = (over: Partial<ModeMeta> = {}): ModeMeta => ({ language: 'Markdown', isDraft: false, readonly: false, size: 1000, ...over });
 const code = (over: Partial<ModeMeta> = {}): ModeMeta => md({ language: 'TypeScript', ...over });
+const MiB = 1024 * 1024;
+
+describe('file size boundaries across open, switch and restore', () => {
+  it.each(['CSV', 'TSV'])('opens %s as a grid up to 256 MiB, then as streamed source', language => {
+    expect(defaultModeFor(code({ language, size: 256 * MiB }), {})).toBe('csv');
+    expect(defaultModeFor(code({ language, size: 256 * MiB + 1 }), {})).toBe('view');
+  });
+
+  it.each(['CSV', 'TSV'])('uses the same %s table limit when switching or restoring', language => {
+    const atLimit = code({ language, size: 256 * MiB });
+    const overLimit = { ...atLimit, size: atLimit.size + 1 };
+    expect(sanitize('csv', atLimit)).toBe('csv');
+    expect(sanitize('csv', overLimit)).toBe('view');
+    expect(resolveMode(atLimit, {}, 'csv')).toBe('csv');
+    expect(resolveMode(overLimit, {}, 'csv')).toBe('view');
+    expect(modeAccess(overLimit, 'view')).toMatchObject({
+      tableAvailable: false, editReasonKey: 'csv.tooLarge', canSaveAs: false, canWriteBack: false,
+    });
+  });
+
+  it.each(['CSV', 'TSV', 'TypeScript', 'Markdown'])('keeps %s source on the source route after growth', language => {
+    const small = code({ language, size: 10 * MiB });
+    const large = { ...small, size: small.size + 1 };
+    const grid = language === 'CSV' || language === 'TSV';
+    expect(defaultModeFor(small, {})).toBe(grid ? 'csv' : 'edit');
+    expect(defaultModeFor(large, {})).toBe(grid ? 'csv' : 'view');
+    expect(resolveMode(small, {}, 'edit')).toBe('edit');
+    expect(resolveMode(large, {}, 'edit')).toBe('view');
+    expect(modeAccess(small, grid ? 'csv' : 'edit')).toMatchObject({
+      canEdit: true, canSaveAs: true, canWriteBack: true, tableAvailable: grid,
+    });
+    expect(modeAccess(large, grid ? 'csv' : 'view')).toMatchObject({
+      canEdit: false, canSaveAs: false, canWriteBack: false, tableAvailable: grid,
+      editReasonKey: grid ? 'csv.editTooLarge' : 'action.tooLarge',
+    });
+  });
+
+  it.each(['md', 'wysiwyg'] as const)('applies the 4 MiB boundary to %s and explains its fallback', mode => {
+    const small = md({ size: 4 * MiB });
+    const large = { ...small, size: small.size + 1 };
+    const settings = { mdDefaultMode: mode === 'md' ? 'preview' as const : 'ir' as const };
+    expect(defaultModeFor(small, settings)).toBe(mode);
+    expect(defaultModeFor(large, settings)).toBe('edit');
+    expect(resolveMode(small, settings, mode)).toBe(mode);
+    expect(resolveMode(large, settings, mode)).toBe('edit');
+    expect(modeAccess(small, mode).canEdit).toBe(mode === 'wysiwyg');
+    expect(modeAccess(large, mode)).toMatchObject({ canEdit: false, editReasonKey: 'msg.mdIrTooLarge' });
+  });
+
+  it.each([['TypeScript', 'edit'], ['Markdown', 'wysiwyg'], ['CSV', 'csv'], ['TSV', 'csv']] as const)(
+    'distinguishes disk read-only, session locks and Save As in %s', (language, mode) => {
+      const meta = code({ language, readonly: true });
+      expect(modeAccess(meta, mode)).toMatchObject({ canEdit: true, canSaveAs: true, canWriteBack: false });
+      expect(modeAccess({ ...meta, readonly: false }, mode, true)).toMatchObject({
+        canEdit: false, canSaveAs: true, canWriteBack: false, editReasonKey: 'action.readOnly',
+      });
+    },
+  );
+
+  it('keeps drafts in source and never treats a draft as a write-back target', () => {
+    const draft = code({ language: 'CSV', isDraft: true });
+    expect(resolveMode(draft, {}, 'csv')).toBe('edit');
+    expect(modeAccess(draft, 'edit')).toMatchObject({
+      tableAvailable: false, canEdit: true, canSaveAs: true, canWriteBack: false,
+    });
+  });
+});
 
 describe('default open mode', () => {
   it('opens existing Markdown files in the rendered preview and ordinary text in source', () => {

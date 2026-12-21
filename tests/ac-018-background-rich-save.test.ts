@@ -3,19 +3,21 @@ import { describe, expect, it, vi } from 'vitest';
 import { createFileOps } from '../src/shell/file-ops';
 import type { FileOpsCtx } from '../src/shell/file-ops';
 import type { MarkdownSaveRequest } from '../src/shell/markdown-save';
+import { DocumentSessionStore } from '../src/shell/document-session';
 
 const PATH = 'C:\\docs\\a.md';
 
 function build() {
   const kernel = { getMarkdown: () => '# 最新内容\n' };
   const rich = { kind: 'rich', kernel } as unknown as NonNullable<ReturnType<FileOpsCtx['docs']['store']['getMarkdownContent']>>;
-  const session = { path: PATH };
+  const documents = new DocumentSessionStore();
+  documents.setMarkdownContent(PATH, rich);
+  documents.setRecovery(PATH, { content: '# 过期快照\n', diskChanged: false });
   const ctx = {
     activeTab: () => ({ path: 'C:\\docs\\other.md' }),
-    editorBuffers: new Map(),
     // 恢复快照里是过期内容：旧实现会把它写进文件
-    recoveryPending: new Map([[PATH, { content: '# 过期快照\n', diskChanged: false }]]),
-    documents: { getMarkdownContent: (path: string) => (path === PATH ? rich : undefined), get: () => session, isCurrent: () => true, unchanged: () => true },
+    recoveryPending: documents.recovery,
+    documents,
     markdownProfiles: new Map([[kernel, { newline: 'LF', encoding: 'UTF-8' }]]),
     markdownSaves: { save: vi.fn(async (_request: MarkdownSaveRequest) => true) },
     settings: { readOnlyMode: false },
@@ -40,7 +42,7 @@ describe('后台标签保存路由', () => {
       state: ctx,
       docs: {
         ...ctx,
-        store: { ...ctx.documents, buffers: ctx.editorBuffers, recovery: ctx.recoveryPending },
+        store: ctx.documents,
       },
     } as unknown as FileOpsCtx);
     expect(await ops.saveDirtyTab(PATH)).toBe(true);

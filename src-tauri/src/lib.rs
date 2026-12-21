@@ -516,8 +516,14 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(TextRegistry::default())
+        .manage(commands::text::TextJobRegistry::default())
+        .manage(commands::search::SearchPageRegistry::default())
+        .manage(commands::search::BatchReplaceRegistry::default())
+        .manage(commands::export::ExportReviewRegistry::default())
         .manage(cli_preload::CliPreloadCache::default())
         .manage(commands::csv::CsvRegistry::default())
+        .manage(commands::csv::CsvProjectionRegistry::default())
+        .manage(commands::misc::HistoryRegistry::default())
         .manage(commands::ooxml::OoxmlRegistry::default())
         .manage(compare::snapshot::SnapshotRegistry::default())
         .manage(dir_watch::DirWatchState::default())
@@ -558,22 +564,45 @@ pub fn run() {
             commands::text::text_lines,
             commands::text::text_line_segment,
             commands::text::text_find,
+            commands::text::text_job_start,
+            commands::text::text_job_cancel,
+            commands::text::text_job_result,
             commands::text::text_refresh,
             commands::text::text_close,
             commands::misc::text_read_all,
+            commands::misc::text_target_version,
             commands::misc::text_save,
             commands::misc::format_json,
             commands::misc::format_xml,
+            commands::misc::json_minify,
+            commands::misc::json_extract_path,
+            commands::misc::xml_validate,
+            commands::misc::text_extract_patterns,
             commands::misc::checksum,
             commands::misc::delete_to_trash,
             commands::search::find_in_files,
             commands::search::find_cancel,
+            commands::search::search_open,
+            commands::search::search_next,
+            commands::search::search_cancel,
+            commands::search::replace_preview,
+            commands::search::replace_apply,
+            commands::search::change_list,
+            commands::search::change_report,
+            commands::search::change_revert,
             commands::misc::backup_dir,
             commands::misc::backup_stats,
             commands::misc::backup_clear_all,
             commands::misc::backup_ensure_dir,
             commands::misc::backup_list_for_file,
             commands::misc::backup_read_snapshot,
+            commands::misc::history_prepare,
+            commands::misc::history_apply,
+            commands::misc::protection_list,
+            commands::misc::protection_read,
+            commands::misc::protection_export,
+            commands::misc::protection_cleanup,
+            commands::misc::change_resolve,
             commands::misc::validate_user_dir,
             commands::misc::log_stats,
             commands::misc::log_clear,
@@ -582,6 +611,10 @@ pub fn run() {
             commands::misc::font_read,
             commands::csv::csv_records,
             commands::csv::csv_find,
+            commands::csv::csv_materialize,
+            commands::csv::csv_project,
+            commands::csv::csv_project_page,
+            commands::csv::csv_export_view,
             commands::csv::csv_save_patch,
             commands::csv::csv_close,
             commands::ooxml::docx_open,
@@ -630,8 +663,14 @@ pub fn run() {
             commands::s3::s3_get_image,
             commands::misc::image_write,
             commands::misc::image_probe,
+            commands::misc::inspect_assets,
             commands::export::export_markdown_docx,
             commands::export::export_markdown_pdf,
+            commands::export::export_markdown_html,
+            commands::export::export_review,
+            commands::export::export_preview,
+            commands::export::export_commit,
+            commands::export::export_cancel,
         ])
         .manage(std::sync::Mutex::new(CliPending::default()))
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
@@ -814,6 +853,7 @@ pub fn run() {
             commands::recovery::write_marker(app.handle());
             // 清扫上次崩溃留下的原子写临时文件（*.json.tmp）
             commands::recovery::sweep_tmp(app.handle());
+            commands::misc::start_protection_maintenance(app.handle());
             // 系统托盘（ADR 015）：创建失败或桌面没有托盘宿主都只告警降级（不影响主流程）
             let tray_ready = match build_tray(app.handle()) {
                 Ok(()) if tray_host_available() => true,

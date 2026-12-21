@@ -96,7 +96,45 @@ describe('Markdown conversion', () => {
     for (const source of rawParts(doc)) expect(save.text).toContain(source);
     expect(rawParts(parseMarkdown(save.text))).toEqual(rawParts(doc));
     expect(kernel.captureSave().text).toBe(save.text);
-    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledTimes(0);
+  });
+
+  it('只改一个标题时保留未改动正文、空行、引用式链接、脚注与多个尾换行', () => {
+    const source = '# 原标题\n\n\n保留  两空格行尾与 [引用][k] 和脚注[^1]。\n\n[k]: https://example.invalid/ref  "raw"\n\n[^1]: 脚注内容\n\n\n';
+    const doc = parseMarkdown(source);
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc, write: serializeMarkdown });
+    kernel.dispatch(kernel.state.tr.insertText('新', 1));
+    const saved = kernel.captureSave();
+    expect(saved.text).toBe('# 新原标题\n\n\n保留  两空格行尾与 [引用][k] 和脚注[^1]。\n\n[k]: https://example.invalid/ref  "raw"\n\n[^1]: 脚注内容\n\n\n');
+    expect(kernel.reviewSave(saved).status).toBe('ok');
+    // 撤销回初始状态复用原文
+    kernel.dispatch(kernel.state.tr.delete(1, 2));
+    expect(kernel.captureSave().text).toBe(source);
+    kernel.destroy();
+  });
+
+  it('图片说明和链接文本含未配对方括号、嵌套强调时不退化', () => {
+    const img = markdownSchema.nodes.image.create({ src: './图/a.png', alt: '说明]越界' });
+    const p1 = markdownSchema.nodes.doc.create(null, [markdownSchema.nodes.paragraph.create(null, [img])]);
+    const w1 = serializeMarkdown(p1);
+    expect(w1).toContain('<img ');
+    expect(parseMarkdown(w1).toJSON()).toEqual(p1.toJSON());
+
+    const link = markdownSchema.marks.link.create({ href: './文档/测试.md' });
+    const p2 = markdownSchema.nodes.doc.create(null, [markdownSchema.nodes.paragraph.create(null, [markdownSchema.text('标签]风险', [link])])]);
+    const w2 = serializeMarkdown(p2);
+    expect(w2).toContain('<a ');
+    expect(parseMarkdown(w2).toJSON()).toEqual(p2.toJSON());
+
+    const strong = markdownSchema.marks.strong.create();
+    const em = markdownSchema.marks.em.create();
+    const p3 = markdownSchema.nodes.doc.create(null, [markdownSchema.nodes.paragraph.create(null, [
+      markdownSchema.text('粗', [strong]),
+      markdownSchema.text('斜', [strong, em]),
+      markdownSchema.text('尾', [strong]),
+    ])]);
+    const w3 = serializeMarkdown(p3);
+    expect(parseMarkdown(w3).toJSON()).toEqual(p3.toJSON());
   });
 
   it('keeps a failed writer dirty and stops before the persistence callback', () => {

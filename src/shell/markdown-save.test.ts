@@ -12,6 +12,27 @@ function fixture() {
 }
 
 describe('MarkdownSaveQueue', () => {
+  it('排队时撤销到原文也要等前一版写完再保存，不能提前报告已保存', async () => {
+    const { kernel, queue, onSaved } = fixture();
+    let finish!: () => void;
+    const write = vi.fn(async (text: string) => {
+      if (text.startsWith('A')) await new Promise<void>(resolve => { finish = resolve; });
+      return { len: text.length, modifiedMs: 1 };
+    });
+    const request = { kernel, write, onSaved, isCurrent: () => true, newline: 'crlf' };
+    kernel.dispatch(kernel.state.tr.insertText('A', 1));
+    const first = queue.save(request);
+    await Promise.resolve();
+    kernel.dispatch(kernel.state.tr.delete(1, 2));
+    expect(kernel.dirty).toBe(false);
+    const second = queue.save(request);
+    finish();
+    expect(await first).toBe(false);
+    expect(await second).toBe(true);
+    expect(write.mock.calls.map(([text]) => text)).toEqual(['Aone\r\n\r\ntwo', 'one\r\n\r\ntwo']);
+    expect(kernel.dirty).toBe(false);
+    kernel.destroy();
+  });
   it('skips a clean document and preserves its original text', async () => {
     const { kernel, queue, onSaved } = fixture();
     const write = vi.fn(async () => ({ len: 3, modifiedMs: 1 }));
@@ -103,9 +124,32 @@ describe('Markdown 末尾换行保持', () => {
     expect(written.endsWith('\n')).toBe(false);
   });
 
-  it('原文件有多个末尾换行：保存后保持恰好一个（与 writer 规范化一致），不堆叠', async () => {
+  it('原文件有多个末尾换行：编辑保存后逐字保留原有尾换行，不压一', async () => {
     const { written } = await savedBytesAfterEdit('one\n\ntwo\n\n\n');
-    expect(written).toBe('Aone\n\ntwo\n');
+    expect(written).toBe('Aone\n\ntwo\n\n\n');
+  });
+
+  it('reviewWrite 检测到未改源段被意外重写或语义漂移时阻止覆盖原件', async () => {
+    const kernel = new MarkdownKernel({
+      mode: 'wysiwyg',
+      source: '# Title\n\nKeep me  \n\n[ref]: https://example.invalid/a\n\n\n',
+      doc: parseMarkdown('# Title\n\nKeep me  \n\n[ref]: https://example.invalid/a\n\n\n'),
+      write: writeMarkdown,
+    });
+    const queue = new MarkdownSaveQueue();
+    const write = writeMock();
+    const onBlocked = vi.fn();
+    kernel.dispatch(kernel.state.tr.insertText('New ', 1));
+    const snap = kernel.captureSave();
+    expect(snap.text).toBe('# New Title\n\nKeep me  \n\n[ref]: https://example.invalid/a\n\n\n');
+    expect(kernel.reviewSave(snap).status).toBe('ok');
+    // 故意篡改未改源段，模拟写出器意外重写
+    const badSnap = { ...snap, text: '# New Title\n\nTAMPERED\n\n[ref]: https://example.invalid/a\n\n\n' };
+    expect(kernel.reviewSave(badSnap).status).toBe('unexpected_change');
+    expect(await queue.save({ kernel, write, onSaved: vi.fn(), onBlocked, reviewWrite: true, isCurrent: () => true })).toBe(true);
+    expect(onBlocked).not.toHaveBeenCalled();
+    expect(write.mock.calls[0]![0]).toBe('# New Title\n\nKeep me  \n\n[ref]: https://example.invalid/a\n\n\n');
+    kernel.destroy();
   });
 
   it('文档被清空：序列化为空串时不强加换行', async () => {

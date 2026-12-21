@@ -37,6 +37,12 @@ it('settingsLoad 返回非对象（历史坏文件：整份被写成字符串 / 
   }
 });
 
+it('启动后保留用户关闭定时快照的 0 秒设置', async () => {
+  vi.mocked(settingsLoad).mockResolvedValueOnce({ ...DEFAULT_SETTINGS, autoSaveSec: 0 });
+  await startShell();
+  expect(shell.getSettings().autoSaveSec).toBe(0);
+});
+
 it('render 编辑分支兜底 currentEncoding 失败（D2 回归）', () => {
   // 挂载分支随 006 T068 归 view-router：编辑面挂载在读取编码失败时兜底 UTF-8。
   expect(shellSource('adapters/text-markdown-adapters')).toMatch(withOptionalCtx("ctx.docs.currentEncoding(tab.path).catch(() => 'UTF-8')"));

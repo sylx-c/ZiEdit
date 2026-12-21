@@ -1,4 +1,5 @@
-import { isSourceView, viewPath } from './view-capabilities';
+import { isSourceView, isTableView, viewPath } from './view-capabilities';
+import { captureTableRevision, type TablePurpose } from './document-revision';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { relativeToRoot } from '../file-tree/tree-paths';
 import { openFile, zassetAllow, textOpen, textOpenMemoInvalidate, recoverySnapshot, recoveryDiscard, type SessionState, type TabState } from '../common/ipc';
@@ -7,13 +8,15 @@ import type { EditorView } from '@codemirror/view';
 import { flash } from './chrome';
 import { errorText, t as $t, tf as $tf } from '../common/i18n';
 import { normLocal, dirOf, isRealFilePath } from '../common/paths';
-import { snapshotHint, INITIAL_SNAP_HINTS } from './recovery-hints';
+import { snapshotHint, INITIAL_SNAP_HINTS, tableRecoveryMeta } from './recovery-hints';
 import { createFileOps } from './file-ops';
 import { MarkdownSaveQueue } from './markdown-save';
 import { MarkdownKernelCache } from './markdown-kernel-cache';
 import type { EditorView as MarkdownEditorView } from 'prosemirror-view';
 import type { Node as MarkdownNode } from 'prosemirror-model';
-import { DocumentSessionStore } from './document-session';
+import { DocumentSessionStore, type DocumentTicket } from './document-session';
+import { writeErrorReceipt, writeReceipt } from '../common/operation-state';
+import type { SaveStat } from '../common/ipc';
 import { viewModules as vm, ensureImagehost } from './view-modules';
 import type { Workbench } from './app';
 
@@ -247,8 +250,42 @@ export function createDocumentSessionService(workbench: Workbench) {
   // ---- 另存为（返回落盘目标路径，null = 取消/失败；脏关闭守卫依赖其真假语义） ----
   async function saveTextAs(content: string, defaultName: string, encoding = 'UTF-8', sourcePath = workbench.state.activeTab()?.path,
     /** UTF-8 副本语义——目标不得指向原文件（同目标拒绝并提示，原字节不动）。 */
-    forbidSource = false): Promise<string | null> {
-    return fileOps.saveTextAs(content, defaultName, encoding, sourcePath, forbidSource);
+    forbidSource = false, sourceBom?: string): Promise<string | null> {
+    return fileOps.saveTextAs(content, defaultName, encoding, sourcePath, forbidSource, sourceBom);
+  }
+
+  function confirmTableInput(path: string): boolean {
+    const table = documents.csv.get(path);
+    if (!table?.pendingInput) return true;
+    const view = workbench.state.currentView;
+    if (isTableView(view) && view.session === table && view.commitPendingEdit()) return true;
+    flash($t('csv.pendingInput'));
+    return false;
+  }
+
+  async function captureTable(path: string, purpose: TablePurpose) {
+    const view = workbench.state.currentView;
+    const table = documents.csv.get(path);
+    if (!table) return null;
+    if (purpose !== 'snapshot' && isTableView(view) && view.session === table && !view.commitPendingEdit()) {
+      throw new Error('CSV_PENDING_INPUT');
+    }
+    return captureTableRevision(documents, path, purpose);
+  }
+
+  async function snapshotTable(path: string): Promise<boolean> {
+    const table = documents.csv.get(path);
+    if (!table?.dirty) return false;
+    const ticket = documents.capture(path);
+    try {
+      const value = await captureTable(path, 'snapshot');
+      if (!value || !documents.canAcknowledge(ticket) || !documents.unchanged(ticket)
+        || documents.csv.get(path) !== table || table.patchRevision !== value.patchRevision) return false;
+      return writeSnapshot(path, value.content, false, tableRecoveryMeta(value));
+    } catch (error) {
+      if (documents.bound(ticket)) flash($tf('snapshot.failed', errorText(error)));
+      return false;
+    }
   }
 
   /** 草稿另存默认文件名（反馈）：与标签「文本 N / Text N」同源同号、随界面语言——
@@ -276,7 +313,13 @@ export function createDocumentSessionService(workbench: Workbench) {
   async function saveCsvView(view: import('../csv-view/table').CsvView, path: string): Promise<boolean> { return fileOps.saveCsvView(view, path); }
   async function exportMarkdown(kind: 'docx' | 'pdf'): Promise<boolean> { return fileOps.exportMarkdown(kind); }
 
-  async function saveDirtyIfAny(explicit: boolean): Promise<boolean> { return fileOps.saveDirtyIfAny(explicit); }
+  async function saveDirtyIfAny(explicit: boolean): Promise<boolean> {
+    // 切签时 activeTab 已经是下一份文档。整份历史恢复核对中，禁止离开的源码面先直写未保存内容。
+    const view = workbench.state.currentView;
+    if (!explicit && workbench.state.settings.autoSaveTarget === 'file' && isSourceView(view)
+      && view.filePath && workbench.actions.isHistoryPending(view.filePath)) return false;
+    return fileOps.saveDirtyIfAny(explicit);
+  }
 
   /** 非激活/独立预览中的 Markdown 仍可从驻留缓冲保存；失败保持脏标。 */
   async function saveBufferedTab(path: string): Promise<boolean> { return fileOps.saveBufferedTab(path); }
@@ -286,28 +329,39 @@ export function createDocumentSessionService(workbench: Workbench) {
     return documents.loadedDiskBaselineOf(path);
   }
 
-  /** 保存成功后的统一收口：刷新 mtime 基线（防 2s 轮询把自己保存当外部修改而重挂视图）+
-   *  清除该路径的崩溃恢复快照（转净即弃，ADR 012 v2）。
-   *  唯一触发点是 EditView 的 save() 成功回调 onSaved（写盘发生在视图内，
-   *  收口就只能挂在那儿），shell 侧不按调用点补调——只在脏缓冲守卫这一条路上补，会漏掉
-   *  编辑态 Ctrl+S（CM 键位 Mod-s）与即时渲染的 Ctrl+S（host 键位）两条主路径。 */
-  function noteSaved(path: string, stat?: { len: number; modifiedMs: number }, clean = true, session = documents.get(path)): void {
-    if (!session || !documents.isCurrent(session) || session.path !== path) return;
-    documents.bumpSaveEpoch(path);
-    if (!isRealFilePath(path)) return;
+  function reviewWrite(error: unknown, ticket: DocumentTicket): boolean {
+    const receipt = writeErrorReceipt(error, ticket.path);
+    if (!receipt) return false;
+    if (documents.bound(ticket)) documents.review.set(ticket.path, true);
+    if (receipt.message) flash(receipt.message);
+    return true;
+  }
+
+  /** 先报告本次提交结果，再按发起时身份更新基线。新修订不能随之前的回执丢掉恢复快照。 */
+  function noteSaved(path: string, stat?: SaveStat, clean = true, session = documents.get(path), ticket?: DocumentTicket): boolean {
+    const current = !!session && documents.isCurrent(session) && session.path === path
+      && (!ticket || documents.canAcknowledge(ticket));
+    const receipt = writeReceipt(stat, current, path);
+    if (receipt.message) flash(receipt.message);
+    if (!receipt.applyToSession || !stat || !isRealFilePath(path)) {
+      if (current && receipt.state === 'review') documents.review.set(path, true);
+      return false;
+    }
+    const accepted = documents.acknowledgeSave(ticket ?? documents.capture(path), stat, clean,
+      () => workbench.chrome.setTabDirty(path, false));
+    if (accepted === 'stale') return false;
     textOpenMemoInvalidate(path);
-    // text_save 的回执对应写入内容，稍后 stat 可能已探到外部覆盖。
-    if (stat) workbench.actions.noteLoaded(path, stat);
+    workbench.actions.noteLoaded(path, stat);
     documents.deleted.delete(path);
-    // 保存收口解除外部修改冲突状态；带 stat 时 noteLoaded→recordLoaded 已复位，这里兜住无 stat 的调用
-    if (!stat) documents.externalState(path).status = 'idle';
     workbench.actions.removeConflictBar(path);
     workbench.chrome.renderStatus();
     workbench.chrome.renderTabs();
-    if (clean && documents.dirty.get(path) !== true) {
+    if (accepted === 'clean') {
+      if (session?.surface === 'edit') documents.csv.delete(path);
       documents.recovery.delete(path);
       void recoveryDiscard([path]).catch(() => void 0);
     }
+    return accepted === 'clean';
   }
 
   /** 保存指定脏标签（关闭守卫用）；草稿走另存为。返回是否可以安全关闭。 */
@@ -371,17 +425,20 @@ export function createDocumentSessionService(workbench: Workbench) {
   let snapHints = INITIAL_SNAP_HINTS;
   /** 写恢复快照，返回是否**真实落盘**：调用失败或超限跳过都是 false——
    *  以快照为「可恢复」前提的调用方（冲突条重新加载）必须据此中止，不能把跳过当成已保住。 */
-  const writeSnapshot = (path: string, content: string, draft: boolean): Promise<boolean> => {
-    if (!draft) {
+  const writeSnapshot = (path: string, content: string, draft: boolean, meta?: import('../common/ipc').RecoveryMeta): Promise<boolean> => {
+    if (!draft && !meta) {
       // 切换/关闭后重挂时经 recoveryPending 还原内容（sidecar 的内存侧）
       documents.recovery.set(path, { content, diskChanged: false });
     }
+    const baseline = meta && documents.csv.get(path)?.loadedDiskBaseline;
+    const metadata = meta && baseline?.version ? { ...meta, baseVersion: baseline.version } : meta;
     return recoverySnapshot(
       path,
       content,
-      draft ? 0 : (documents.mtimes.get(path) ?? 0),
-      draft ? 0 : (documents.sizes.get(path) ?? 0),
-      draft
+      draft ? 0 : (baseline?.modifiedMs ?? documents.mtimes.get(path) ?? 0),
+      draft ? 0 : (baseline?.len ?? documents.sizes.get(path) ?? 0),
+      draft,
+      ...(metadata ? [metadata] as const : [] as const)
     )
       .then(out => {
         if (!out) return false;
@@ -403,6 +460,7 @@ export function createDocumentSessionService(workbench: Workbench) {
     draftSaveName,
     finishRename,
     noteSaved,
+    reviewWrite,
     openFileIntoTab,
     routeForRenamedPath,
     saveBufferedTab,
@@ -419,6 +477,9 @@ export function createDocumentSessionService(workbench: Workbench) {
     markdownSaves,
     markdownKernels,
     writeSnapshot,
+    captureTable,
+    snapshotTable,
+    confirmTableInput,
     ihEnabled,
     ensureFileMeta,
     ingestPmImageSources,

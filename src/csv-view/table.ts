@@ -4,13 +4,14 @@
 // 并存时构建期恒报 INEFFECTIVE_DYNAMIC_IMPORT，动态化无收益
 import * as ipc from '../common/ipc';
 import type { CsvRecordsResult } from '../common/ipc';
+import { parseError } from '../common/errors';
 import { errorText, t, tf } from '../common/i18n';
 import { clampFontSize } from '../common/fontSize';
 import { writeClipboardTextChecked } from '../common/clipboard';
 import { FindBar, type FindRunResult } from '../text-view/findbar';
 import { TableColumnWidths } from './columns';
 import { CsvSelection, rectangleTsv, rowTsv, type CsvCellAddress, type CsvCellReader, type CsvRectangle } from './selection';
-import { CsvEditSession, CSV_EDIT_LIMIT } from './edit-session';
+import { CsvEditSession, CSV_EDIT_LIMIT, type CsvDiskBaseline } from './edit-session';
 
 export const CSV_ROW_HEIGHT = 24;
 
@@ -46,7 +47,7 @@ export interface TableRecordProvider {
   readonly supportsDelimiter: boolean;
   readonly supportsSource: boolean;
   readonly firstRowHeader: boolean;
-  records(path: string, from: number, to: number, delim: string, encoding: string): Promise<CsvRecordsResult>;
+  records(path: string, from: number, to: number, delim: string, encoding: string, baseText?: string, expectedVersion?: ipc.FileVersion): Promise<CsvRecordsResult>;
   /** 给出时表格查找走它（工作簿）；缺省维持 CSV 的分隔符查找。 */
   find?(path: string, needle: string, opts: ipc.CsvFindOptions): Promise<TableFindResult>;
 }
@@ -58,7 +59,7 @@ const csvRecordProvider: TableRecordProvider = {
   supportsDelimiter: true,
   supportsSource: true,
   firstRowHeader: true,
-  records: (path, from, to, delim, encoding) => ipc.csvRecords(path, from, to, delim, encoding),
+  records: (...args) => ipc.csvRecords(...args),
 };
 /** 父代理在 ipc.ts 粘贴 `xlsxFind` 之前，经此取可选封装，避免本模块直接改共享 IPC 文件。 */
 type XlsxFindFn = (
@@ -162,16 +163,17 @@ export class CsvView {
   private readonly selection = new CsvSelection();
   private editSession?: CsvEditSession;
   private cache?: Map<number, string[]>;
+  private unsubscribeSaved?: () => void;
   private findBar?: FindBar;
   private findResult?: ipc.CsvFindResult;
   private findIndex = -1;
   private findKey = '';
   private draggingSelection = false;
   private draggedSelection = false;
-  /** base = 进入编辑时定格的该行原始单元；composing = 输入法组合中；commitWanted = 保存期间被挡下的提交 */
+  /** 进入编辑时定格基准记录，未确认值由会话保管，提交意愿仅用于保存回执后的续交。 */
   private editing?: {
-    row: number; col: number; cell: HTMLDivElement; input: HTMLTextAreaElement;
-    base: string[]; composing: boolean; commitWanted: boolean;
+    input: HTMLTextAreaElement; pending: NonNullable<CsvEditSession['pendingCell']>;
+    base: string[]; commitWanted: boolean;
   };
   /** 工具栏信息文字（分隔符 · 列数），复制失败等一次性提示也写在这里 */
   private info?: HTMLSpanElement;
@@ -209,9 +211,14 @@ export class CsvView {
     this.delimOverride = delimiter ?? null;
   }
 
-  /** 同类型改名后只换路径，已渲染的表格不重读。 */
+  get session(): CsvEditSession | undefined { return this.editSession; }
   get dirty(): boolean { return this.editSession?.dirty ?? false; }
-  get canEdit(): boolean { return this.editSession?.canEdit ?? false; }
+  /** 暂存期间也可能改变的工作台锁，与记录基线是否可编辑分开。 */
+  isLocked?: () => boolean;
+  get canEdit(): boolean { return !this.isLocked?.() && this.editSession?.canEdit === true; }
+  setReadOnly(locked: boolean): void {
+    if (this.editing) this.editing.input.readOnly = locked;
+  }
   /** 当前未保存的单元格修改（跨标签暂存的实例被淘汰前取走，由壳层保管到视图重建）。 */
   pendingEdits(): ipc.CsvRecordPatch[] { return this.editSession?.patches ?? []; }
   /** 恢复此前被淘汰的暂存实例留下的未保存单元格修改（壳层在 mount 之后调用）：
@@ -233,6 +240,23 @@ export class CsvView {
   get selectionRectangle() { return this.selection.rectangle; }
   get loadedDiskBaseline() { return this.editSession?.loadedDiskBaseline ?? null; }
   get patches() { return this.editSession?.patches ?? []; }
+
+  /** 只有未写回的源码需要随窗口传全文，磁盘窗口绑定首次读取的版本。 */
+  private records(from: number, to: number, delim: string, session?: CsvEditSession, source?: { text: string; baseline: CsvDiskBaseline | null }): Promise<CsvRecordsResult> {
+    const baseline = source ? source.baseline : session?.loadedDiskBaseline;
+    const version = baseline?.version;
+    const text = source?.text ?? (session?.sourceDirty || baseline?.relocated ? session?.baseText : undefined);
+    if (text === undefined && !version) return this.provider.records(this.path, from, to, delim, this.encoding);
+    const frozen = session?.baseText;
+    const path = this.path;
+    const request = this.provider.records(path, from, to, delim, this.encoding, text, version);
+    if (text !== undefined || frozen === undefined) return request;
+    return request.catch((error: unknown) => {
+      // 磁盘缓存被逐出且原件已外改，沿用首次读取时冻结的内容，绝不拼接两个版本。
+      if (parseError(error).code !== 'EXTERNAL_CHANGED') throw error;
+      return this.provider.records(path, from, to, delim, this.encoding, frozen, version);
+    });
+  }
 
   /** extra：复制时补读、尚未进缓存的记录（只供本次复制）。 */
   private readCell(row: number, col: number, extra?: ReadonlyMap<number, string[]>): string {
@@ -312,7 +336,7 @@ export class CsvView {
       if (this.hasRecord(row)) { row++; continue; }
       let got: CsvRecordsResult;
       try {
-        got = await this.provider.records(this.path, row, Math.min(row + CSV_COPY_CHUNK - 1, bottom), this.delim, this.encoding);
+        got = await this.records(row, Math.min(row + CSV_COPY_CHUNK - 1, bottom), this.delim, this.editSession);
       } catch (error) {
         if (generation === this.generation) this.notice(tf('err.readFail', errorText(error)));
         return null;
@@ -392,6 +416,8 @@ export class CsvView {
     else void this.copySelection('selection');
   };
   private readonly gridKeyDown = (event: KeyboardEvent): void => {
+    // Enter 提交时编辑框已经移除，原事件仍会冒泡，不能在选中格上再次打开输入框。
+    if (event.target instanceof HTMLTextAreaElement || event.isComposing) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') {
       event.preventDefault(); void this.copySelection(); return;
     }
@@ -456,7 +482,7 @@ export class CsvView {
     if (!this.editSession || (!this.provider.supportsDelimiter && !providerFind)) {
       return { hit: null, counts: { total: 0, before: null } };
     }
-    const key = JSON.stringify([needle, opts, this.provider.supportsDelimiter ? this.editSession.patches : this.activeSheet]);
+    const key = JSON.stringify([needle, opts, this.provider.supportsDelimiter ? this.editSession.patchRevision : this.activeSheet]);
     if (key !== this.findKey) {
       const query = { ...opts, delim: this.delim, encodingName: this.encoding };
       if (providerFind) {
@@ -467,7 +493,9 @@ export class CsvView {
           scanned: found.scanned,
         };
       } else {
-        this.findResult = await ipc.csvFind(this.path, needle, query, this.editSession.patches);
+        this.findResult = await ipc.csvFind(this.path, needle, {
+          ...query, baseText: this.editSession.baseText, expectedVersion: this.loadedDiskBaseline?.version,
+        }, this.editSession.patches);
       }
       this.findKey = key; this.findIndex = -1;
       if (this.findResult.truncated && this.info) {
@@ -486,57 +514,68 @@ export class CsvView {
     return { hit: null, counts: { total: result.matches.length, before: null } };
   }
 
-  private beginEdit(row: number, col: number): void {
-    if (!this.canEdit || this.editing || (this.provider.firstRowHeader && row === 1)) return;
+  private beginEdit(row: number, col: number, resume = false): void {
+    const session = this.editSession;
+    if (!session || this.editing || (this.provider.firstRowHeader && row === 1)) return;
+    if (!resume && (session.pendingInput || this.isLocked?.() || (!session.canEdit && !session.isSaving))) return;
     const cell = this.host.querySelector<HTMLDivElement>(`.csv-cell[data-row="${row}"][data-col="${col}"]`);
     const base = this.cache?.get(row);
     // 基准记录在进入编辑时定格：缓存是 8MiB LRU，编辑期间滚动会把这一行淘汰，提交时再取就是
     // 空基准——补丁只剩被编辑的这一列，保存后该记录其余字段全丢。格子既然还在 DOM 里，记录必在缓存。
     if (!cell || !base) return;
     const input = document.createElement('textarea');
-    input.className = 'csv-cell-editor'; input.value = this.readCell(row, col);
+    const pending = session.pendingCell ?? { row, col, value: this.readCell(row, col), composing: false };
+    session.pendingCell = pending;
+    input.className = 'csv-cell-editor'; input.value = pending.value;
+    input.readOnly = !!this.isLocked?.();
     input.setAttribute('aria-label', t('csv.editCell'));
     cell.replaceChildren(input); cell.classList.add('csv-editing');
-    const editing = { row, col, cell, input, base: [...base], composing: false, commitWanted: false };
+    const editing = { input, pending, base: session.cellsFor(row, base), commitWanted: false };
     this.editing = editing;
     input.focus(); input.select();
     // 输入法组合中的文字不是最终值：组合期间不提交（保存、失焦都等组合结束），否则半截拼音 / 候选词会被写进文件
-    input.addEventListener('compositionstart', () => { editing.composing = true; });
+    input.addEventListener('input', () => { if (this.editing === editing) pending.value = input.value; });
+    input.addEventListener('compositionstart', () => { if (this.editing === editing) pending.composing = true; });
     input.addEventListener('compositionend', () => {
-      editing.composing = false;
+      if (this.editing !== editing) return;
+      pending.composing = false;
+      pending.value = input.value;
       // 失焦先于组合结束的浏览器：失焦那次提交被组合挡下，这里补上
-      if (this.editing === editing && document.activeElement !== input) this.commitEdit();
+      if (document.activeElement !== input) this.commitEdit();
     });
     input.addEventListener('keydown', event => {
+      if (this.editing !== editing || event.isComposing) return;
       if (event.key === 'Escape') { event.preventDefault(); this.cancelEdit(); }
       else if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); this.commitEdit(); }
     });
     input.addEventListener('blur', () => {
-      if (this.editing?.input !== input) return;
-      if (!editing.composing) { this.commitEdit(); return; }
-      // 组合中被移走焦点：等组合结束事件落定最终文字（见上）。编辑框被移出 DOM 时有的浏览器不再派发它——
-      // 下一轮按编辑框里现有的文字收尾，不留一个提交不了、又挡住表格的僵尸编辑框
-      setTimeout(() => {
-        if (this.editing === editing && editing.composing && document.activeElement !== input) {
-          editing.composing = false;
-          this.commitEdit();
-        }
-      }, 0);
+      if (this.editing !== editing) return;
+      pending.value = input.value;
+      if (!pending.composing) this.commitEdit();
     });
+  }
+
+  /** 主动保存、关闭或换来源前由壳层检查。失焦计时器不能代替输入法确认。 */
+  commitPendingEdit(): boolean {
+    if (this.commitEdit()) return true;
+    this.notice(t('csv.pendingInput'));
+    return false;
   }
 
   /** 提交正在编辑的单元格；返回编辑框是否已收起。
    *  输入法组合中、或保存进行中时返回 false 并原样保留编辑框与输入（不丢、不截断）：
    *  组合结束后照常由 Enter / 失焦提交；保存期间挡下的提交记下，保存一结束就补上。 */
-  /** 切标签 / 暂存 / 销毁前调用：把正在编辑的单元格提交进编辑会话（补丁与未保存状态随即可见）。 */
-  commitPendingEdit(): void { this.commitEdit(); }
-
   private commitEdit(): boolean {
     const editing = this.editing;
-    if (!editing || !this.editSession) return true;
-    if (editing.composing) return false;
-    if (!this.editSession.canEdit) { editing.commitWanted = true; return false; }
-    this.editSession.edit(editing.row, editing.base, editing.col, editing.input.value);
+    if (!editing || !this.editSession) return !this.editSession?.pendingInput;
+    if (editing.pending !== this.editSession.pendingCell) return false;
+    const { row, col, composing } = editing.pending;
+    editing.pending.value = editing.input.value;
+    if (composing) return false;
+    if (!this.canEdit) { editing.commitWanted = true; return false; }
+    const unchanged = (this.editSession.cellsView(row, editing.base)[col] ?? '') === editing.input.value;
+    if (!unchanged && !this.editSession.edit(row, editing.base, col, editing.input.value)) return false;
+    this.editSession.pendingCell = undefined;
     this.editing = undefined;
     this.renderedKey = '';
     this.onDirtyChange?.();
@@ -546,12 +585,13 @@ export class CsvView {
   private cancelEdit(): void {
     const editing = this.editing;
     if (!editing) return;
+    if (this.editSession?.pendingCell === editing.pending) this.editSession.pendingCell = undefined;
     this.editing = undefined;
     this.renderedKey = '';
     void this.renderFn?.();
   }
   undo(): void {
-    if (!this.editSession) return;
+    if (!this.editSession || !this.canEdit || this.editing?.pending.composing) return;
     this.cancelEdit();
     this.editSession.undo(row => this.cache?.get(row) ?? []);
     this.renderedKey = '';
@@ -561,9 +601,8 @@ export class CsvView {
 
   async save(backupKeep?: number) {
     if (!this.editSession) return null;
-    // 保存前先提交正在编辑的单元格：否则这一格不在补丁里，界面却报「已保存」。
-    // 组合输入中的单元格提交不了（见 commitEdit）：保持编辑态留待下一次保存，不截断成半截。
-    this.commitEdit();
+    if (this.isLocked?.()) throw new Error('CSV_EDIT_DISABLED');
+    if (!this.commitPendingEdit()) throw new Error('CSV_PENDING_INPUT');
     try { return await this.editSession.save(backupKeep); }
     finally {
       // 保存期间按 Enter / 失焦被挡下的提交现在补上：这一格重新变脏，而不是静默丢弃
@@ -578,15 +617,20 @@ export class CsvView {
     if (this.editSession) this.editSession.path = path;
   }
 
-  async mount(): Promise<void> {
+  async mount(session?: CsvEditSession, source?: { text: string; baseline: CsvDiskBaseline | null }): Promise<void> {
+    if (session && session.path !== this.path) throw new Error('EXTERNAL_CHANGED');
+    if (session) this.encoding = session.encoding;
+    this.unsubscribeSaved?.();
     const generation = ++this.generation;
+    this.findKey = '';
+    this.findResult = undefined;
     this.findBar?.hide(); this.findBar?.el.remove(); this.findBar = undefined;
     this.host.innerHTML = '';
     const bar = document.createElement('div');
     bar.className = 'csv-bar';
     const back = document.createElement('button');
     back.textContent = t('csv.backToSource');
-    back.addEventListener('click', this.onBack);
+    back.addEventListener('click', () => { if (this.commitPendingEdit()) this.onBack(); });
     back.hidden = !this.provider.supportsSource;
     const info = document.createElement('span');
     this.info = info;
@@ -612,26 +656,38 @@ export class CsvView {
     else this.host.classList.remove('csv-workbook');
 
     // Rust 按完整首记录识别，表头引号内换行不能被首物理行截断。
-    const firstBatch = await this.provider.records(this.path, 1, 40, this.delimOverride ?? '', this.encoding).catch(err => {
+    const delimiter = session && session !== this.editSession ? session.delimiter : this.delimOverride ?? '';
+    const firstBatch = await this.records(1, 40, delimiter, session, source).catch(err => {
       const msg = String(err);
       info.textContent = msg === 'TOO_LARGE' ? t('csv.tooLarge') : tf('err.readFail', msg);
       return null;
     });
-    if (generation !== this.generation) return;
-    if (!firstBatch || firstBatch.records.length === 0) {
-      if (!info.textContent) info.textContent = t(this.workbook ? 'csv.emptySheet' : 'csv.empty');
-      return;
-    }
-    let stat: ipc.FileStatResult | null = null;
-    if (this.provider.supportsDelimiter) {
+    if (generation !== this.generation || !firstBatch) return;
+    const version = firstBatch.version;
+    let baseline: CsvDiskBaseline | null = source ? source.baseline : version
+      ? { len: version.len, modifiedMs: version.modifiedMs, version } : null;
+    if (!session && !source && !version && this.provider.supportsDelimiter) {
       // 纯记录提供器的旧测试/嵌入方可能没有 stat 适配；真实 CSV 路径失败时保持只读。
-      try { stat = await ipc.fileStat(this.path); } catch { stat = null; }
+      try {
+        const { len, modifiedMs } = await ipc.fileStat(this.path);
+        baseline = { len, modifiedMs };
+      } catch { baseline = null; }
     }
     if (generation !== this.generation) return;
     this.delim = firstBatch.delimiter;
-    this.editSession = new CsvEditSession(this.path, this.encoding, this.delim,
-      stat ? { len: stat.len, modifiedMs: stat.modifiedMs } : null,
-      this.provider.supportsDelimiter && !!stat && stat.len <= CSV_EDIT_LIMIT);
+    if (session) {
+      this.editSession = session;
+      session.delimiter = this.delim;
+    } else {
+      const text = source?.text ?? firstBatch.baseText;
+      const editable = this.provider.supportsDelimiter && (baseline ? baseline.len <= CSV_EDIT_LIMIT : !!source);
+      this.editSession = new CsvEditSession(this.path, this.encoding, this.delim, baseline, editable, undefined,
+        text === undefined ? undefined : { text, dirty: !!source });
+    }
+    if (!firstBatch.records.length) {
+      info.textContent = t(this.workbook ? 'csv.emptySheet' : 'csv.empty');
+      return;
+    }
     this.cache = new Map<number, string[]>();
     this.numericSeen.clear();
     this.numericTainted.clear();
@@ -690,6 +746,9 @@ export class CsvView {
         sizes.delete(oldest);
       }
     };
+    this.unsubscribeSaved = this.editSession.onSaved(patches => {
+      for (const { recordNo, cells } of patches) if (cache.has(recordNo)) cacheRecord(recordNo, cells);
+    });
     const firstRecord = this.provider.firstRowHeader ? 2 : 1;
     // 行 DOM 复用池：key = 记录号；每次 mount 私有（与 cache 同生命周期）
     const rowPool = new Map<number, HTMLDivElement>();
@@ -703,7 +762,7 @@ export class CsvView {
     for (const r of firstBatch.records) rememberRecord(r);
     let renderVersion = 0;
     const render = async () => {
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || this.editing?.pending.composing) return;
       const from = Math.max(firstRecord, Math.min(this.total, Math.floor(this.scroller.scrollTop / this.rowH)));
       const visible = Math.ceil(this.scroller.clientHeight / this.rowH) + 10;
       const to = Math.min(this.total, from + visible);
@@ -715,7 +774,7 @@ export class CsvView {
       for (let n = from; n <= to; n++) if (!cache.has(n)) missing.push(n);
       if (missing.length) {
         try {
-          const got = await this.provider.records(this.path, missing[0], missing[missing.length - 1], this.delim, this.encoding);
+          const got = await this.records(missing[0], missing[missing.length - 1], this.delim, this.editSession);
           if (generation !== this.generation || version !== renderVersion) return;
           for (const r of got.records) rememberRecord(r);
           if (got.total !== this.total) {
@@ -882,8 +941,12 @@ export class CsvView {
     this.renderedKey = '';
     // setFontSize 经此引用触发重渲染（render 是挂载点局部闭包，持 cache）
     this.renderFn = render;
+    const pending = session?.pendingCell;
+    if (pending) this.scroller.scrollTop = Math.max(0, (pending.row - firstRecord) * this.rowH);
     await render();
-    if (generation === this.generation) this.applyPendingScroll();
+    if (generation !== this.generation) return;
+    if (pending) this.beginEdit(pending.row, pending.col, true);
+    else this.applyPendingScroll();
   }
 
   destroy(): void {
@@ -891,6 +954,8 @@ export class CsvView {
     // 编辑框随宿主移出 DOM 时不派发 blur：不主动提交，正在输入的这一格就丢了
     this.commitEdit();
     this.renderFn = null;
+    this.unsubscribeSaved?.();
+    this.unsubscribeSaved = undefined;
     this.editing = undefined;
     clearTimeout(this.noticeTimer);
     this.info = undefined;
@@ -1023,13 +1088,12 @@ export class CsvView {
   /** 切换分隔符并整表重析 */
   setDelim(delim: string): void {
     if (!this.supportsDelimiter) return;
-    // 有未保存修改时不重挂：重挂会另起编辑会话，现有修改与撤销栈都会丢（壳层入口另有提示）
-    if (this.dirty) return;
+    if (!this.commitPendingEdit() || this.dirty || this.editSession?.isSaving) return;
     // 先记显式选择再重挂——不能只写 this.delim，mount() 开头的嗅探会把它盖回去，
     // 「分隔符▾」点什么都弹回嗅探值（实测逗号文件选分号后表头/列数纹丝不动）。
     this.delimOverride = delim;
     if (delim === this.delim) return;
-    void this.mount();
+    void this.mount(this.editSession);
   }
 
   /** 设置字号（CSV 行高派生）。

@@ -107,4 +107,43 @@ describe('createRemoteImagePrompter', () => {
     await Promise.all([a, b]);
     expect(confirm).toHaveBeenCalledTimes(1);
   });
+
+  it('仅本次许可不写全局设置、不跨会话生效，关闭标签清除，排队期间关闭不再弹窗', async () => {
+    const prompter = createRemoteImagePrompter();
+    let open = true;
+    const state = { allowed: false, enabled: 0, sessionAllowedCalls: 0 };
+    const deps: RemoteImagePromptDeps = {
+      sessionId: 10,
+      isCurrent: () => open,
+      isAllowed: () => state.allowed,
+      isOwned: () => false,
+      choose: async () => 'session',
+      confirm: async () => false,
+      enable: () => { state.enabled++; state.allowed = true; },
+      onSessionAllow: () => { state.sessionAllowedCalls++; },
+    };
+    await prompter.offer('/docs/s1.md', doc('https://cdn.example/a.png'), deps);
+    expect(state.enabled).toBe(0);
+    expect(state.allowed).toBe(false);
+    expect(state.sessionAllowedCalls).toBe(1);
+    expect(prompter.isSessionAllowed(10)).toBe(true);
+    expect(prompter.isSessionAllowed(11)).toBe(false);
+    prompter.clearSession(10);
+    expect(prompter.isSessionAllowed(10)).toBe(false);
+
+    // 排队期间关闭标签不再弹窗
+    const first = deferred<boolean>();
+    const confirm = vi.fn((message: string) => (message.includes('p1.md') ? first.promise : Promise.resolve(true)));
+    const a = prompter.offer('/docs/p1.md', doc('https://cdn.example/1.png'), { ...harness(confirm).deps });
+    let bOpen = true;
+    const b = prompter.offer('/docs/p2.md', doc('https://cdn.example/2.png'), {
+      ...harness(confirm).deps,
+      isCurrent: () => bOpen,
+    });
+    bOpen = false;
+    first.resolve(false);
+    await Promise.all([a, b]);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    open = false;
+  });
 });

@@ -1,10 +1,10 @@
-import { isSourceView } from './view-capabilities';
+import { isSourceView, isTableView } from './view-capabilities';
 import { isCompositionKey } from '../common/composition-key';
 import { listen } from '@tauri-apps/api/event';
 import { fileStat, onDirChanged, type Settings } from '../common/ipc';
 import { dlgConfirm, flash, initTitlebar } from './chrome';
 import { startAutosaveTimers } from './autosave';
-import { t as $t, tf as $tf } from '../common/i18n';
+import { errorText, t as $t, tf as $tf } from '../common/i18n';
 import { isVirtualTab } from '../common/paths';
 import { viewModules as vm, ensureImagehost } from './view-modules';
 import type { Workbench } from './app';
@@ -34,6 +34,12 @@ export function runGlobalEvents(workbench: Workbench): void { // 本标签编辑
       resizing = false;
     });
   }
+  const activeTable = () => {
+    const view = workbench.state.currentView;
+    const table = isTableView(view) ? view.session : undefined;
+    return table && table.path === workbench.state.store.active()?.path && workbench.docs.store.csv.get(table.path) === table
+      ? table : undefined;
+  };
   startAutosaveTimers({
     snapshotOwner: () => workbench.state.currentMarkdown ?? workbench.state.currentView,
     saveEpoch: () => workbench.docs.store.getSaveEpoch(workbench.state.store.active()?.path ?? ''),
@@ -44,12 +50,33 @@ export function runGlobalEvents(workbench: Workbench): void { // 本标签编辑
       if (isVirtualTab(tab.path)) return null;
       return { path: tab.path, draft: tab.path.startsWith('draft://') };
     },
-    isDirty: () => workbench.state.currentMarkdown?.isDirty === true || (isSourceView(workbench.state.currentView) && !!workbench.state.editStatus?.dirty),
-    content: () => workbench.state.currentMarkdown ? workbench.state.currentMarkdown.getContent() : isSourceView(workbench.state.currentView) ? workbench.state.currentView.snapshotContent() : '',
-    contentRevision: () => workbench.state.currentMarkdown ? workbench.state.currentMarkdown.kernel.revision : isSourceView(workbench.state.currentView) ? workbench.state.currentView.contentRevision() : 0,
+    isDirty: () => workbench.state.currentMarkdown?.isDirty === true || activeTable()?.dirty === true
+      || (isSourceView(workbench.state.currentView) && !!workbench.state.editStatus?.dirty),
+    canAutoWrite: () => {
+      if (workbench.actions.isHistoryPending(workbench.state.store.active()?.path ?? '')) return false;
+      const table = activeTable();
+      return !table || (!table.pendingInput && table.canEdit && !workbench.state.tabLock.has(table.path)
+        && !workbench.docs.store.readonly.has(table.path) && !workbench.docs.store.review.has(table.path));
+    },
+    content: () => {
+      const table = activeTable();
+      if (table) return workbench.docs.captureTable(table.path, 'snapshot');
+      if (workbench.state.currentMarkdown) return workbench.state.currentMarkdown.getContent();
+      const view = workbench.state.currentView;
+      if (!isSourceView(view)) return Promise.resolve(null);
+      // 切到源码后首次改正文才释放表格会话。在此之前仍按原记录拼装，避免 LF 缓冲覆盖格式和版本。
+      const path = view.filePath;
+      if (path && workbench.docs.store.csv.get(path)?.dirty) {
+        return path === workbench.state.store.active()?.path ? workbench.docs.captureTable(path, 'snapshot') : Promise.resolve(null);
+      }
+      return view.snapshotContent();
+    },
+    contentRevision: () => workbench.state.currentMarkdown ? workbench.state.currentMarkdown.kernel.revision
+      : isSourceView(workbench.state.currentView) ? workbench.state.currentView.contentRevision() : activeTable()?.patchRevision ?? 0,
     // 大文档快照降频的体量判据（廉价估计，1.5s 心跳里绝不全文序列化）
     sizeHint: () => workbench.state.currentMarkdown ? workbench.state.currentMarkdown.kernel.state.doc.content.size : isSourceView(workbench.state.currentView) ? workbench.state.currentView.contentSizeHint() : 0,
     snapshot: workbench.docs.writeSnapshot,
+    onSnapshotFailed: error => flash($tf('snapshot.failed', errorText(error))),
     saveNow: () => workbench.docs.saveDirtyIfAny(false),
     onFileSaved: () => flash($t('msg.autoSaved')),
     onSaveFailed: () => flash($t('msg.autoSaveFail')),

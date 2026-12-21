@@ -1,6 +1,7 @@
 import { isSourceView, isTableView } from '../view-capabilities';
 import { treeTarget } from '../../file-tree/target';
 import { lineBatchAllowed } from '../../common/mode';
+import { serializeBufferedSave } from '../../common/editor-buffer';
 import { formatJson, formatXml, textReadAll } from '../../common/ipc';
 import { convertEol, nlSaveName, NL_PRESETS, type NlId } from '../../common/text';
 import { writeClipboardText } from '../../common/clipboard';
@@ -64,6 +65,14 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
       }).catch(error => dlgAlert($tf('err.openFail', errorText(error))));
     },
   });
+  reg.add({
+    id: 'tools.textJobs', label: 'textJob.title', group: 'tools',
+    run: () => {
+      const tab = ctx.state.activeTab();
+      const initial = tab && isRealFilePath(tab.path) ? tab.path : '';
+      void import('../dialogs-forms').then(m => m.openTextJobDialog(initial)).catch(() => flash($t('action.unavailable')));
+    },
+  });
   function openCompare(a: string, b: string): void {
     ctx.state.store.open({
       path: `compare://${encodeURIComponent(a)}|${encodeURIComponent(b)}`,
@@ -118,6 +127,17 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
     run: () => {
       const tab = ctx.state.activeTab();
       if (!tab) return;
+      if (isTableView(ctx.state.currentView) && (tab.language === 'CSV' || tab.language === 'TSV')) {
+        const path = tab.path;
+        const name = ctx.state.activeName() ?? 'untitled.csv';
+        const table = ctx.docs.store.csv.get(path);
+        if (!ctx.state.modeAccessOf(tab).canSaveAs) { flash($t('csv.editTooLarge')); return; }
+        void ctx.docs.captureTable(path, 'copy').then(async value => {
+          if (!value) throw new Error('CSV_EDIT_DISABLED');
+          await ctx.docs.saveTextAs(value.content, name, value.encoding, path, true, table?.loadedDiskBaseline?.version?.bom);
+        }).catch(error => dlgAlert($tf('err.saveAsFail', errorText(error))));
+        return;
+      }
       if (ctx.state.currentMarkdown?.path === tab.path) {
         const content = ctx.state.currentMarkdown.getContent();
         if (tab.path.startsWith('draft://')) void ctx.docs.saveDraftAs(content, tab.path);
@@ -131,12 +151,32 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
         return;
       }
       if (isSourceView(ctx.state.currentView)) {
-        void ctx.docs.saveTextAs(ctx.state.currentView.getContent(), ctx.state.activeName() ?? 'untitled.txt', 'UTF-8', tab.path);
+        const view = ctx.state.currentView;
+        const name = ctx.state.activeName() ?? 'untitled.txt';
+        if (tab.language === 'CSV' || tab.language === 'TSV') {
+          const path = tab.path;
+          const table = ctx.docs.store.csv.get(path);
+          if (table?.dirty) {
+            void ctx.docs.captureTable(path, 'copy').then(async value => {
+              if (!value) throw new Error('CSV_EDIT_DISABLED');
+              await ctx.docs.saveTextAs(value.content, name, value.encoding, path, false, table.loadedDiskBaseline?.version?.bom);
+            }).catch(error => dlgAlert($tf('err.saveAsFail', errorText(error))));
+            return;
+          }
+          const body = serializeBufferedSave({ text: view.getContent(), markdownNewline: view.primaryNewline });
+          const bom = ctx.docs.diskBaseline(path)?.version?.bom;
+          void ctx.docs.currentEncoding(path)
+            .catch(() => ctx.docs.diskBaseline(path)?.version?.encoding ?? 'UTF-8')
+            .then(encoding => ctx.docs.saveTextAs(body, name, encoding, path, false, bom))
+            .catch(error => dlgAlert($tf('err.saveAsFail', errorText(error))));
+          return;
+        }
+        void ctx.docs.saveTextAs(view.getContent(), name, 'UTF-8', tab.path);
         return;
       }
       // 查看模式直接另存：整读 → 另存对话框。超编辑上限的流式查看面没有驻留全文，
       // text_read_all 后端同样拒绝整读：明确禁用这条路径并提示，不静默失败。
-      if ((ctx.docs.store.sizes.get(tab.path) ?? 0) > ctx.EDIT_LIMIT
+      if (!ctx.state.modeAccessOf(tab).canSaveAs
         && !ctx.docs.store.buffers.has(tab.path) && !ctx.docs.store.recovery.has(tab.path)) {
         flash($t('action.tooLarge'));
         return;

@@ -1,4 +1,21 @@
+use super::history::{
+    Decision, HistoryRef, HistoryResult, HistoryReview, HistoryRevision, Snapshot,
+};
 use super::*;
+use crate::file_engine::{
+    change_record::{self, Maintenance, ProtectionPage},
+    protection::{self as private, Format, ProtectionStore, now_ms},
+    version::FileVersion,
+    write_target::WriteTarget,
+};
+use tauri::Manager;
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum BackupReadResult {
+    Text(String),
+    Versioned(Box<Snapshot>),
+}
 
 /// 备份目录裁决：持久化 `settings.backupDir` 经 `paths::validate_storage_dir` 校验，
 /// 空或非法（盘符根 / 系统目录 / 普通文件 / 设备路径）回退 `<配置目录>/backups` 并记 warn。
@@ -70,59 +87,39 @@ pub(super) fn backup_prefix(path: &Path) -> String {
 
 /// 滚动备份核心（纯函数便于单测）：把 path 当前内容复制为 <dir>/<hash>.<name>.1.bak，
 /// 旧 .k 依次右移，超出 keep 的淘汰；path 不存在或 keep=0 不动。
-/// 失败安全：新一份先落到同目录临时文件（复制失败时既有备份链原封不动——keep=1 时不会只剩
-/// 零份），再淘汰 / 右移，最后临时文件改名为 .1；右移被占用挡住而 .1 仍在时返回 Err，新份
-/// 不覆盖它。建目录 / 复制 / 改名失败返回 Err（调用方记日志，保存继续但备份链缺一节可观测）；
-/// 淘汰最旧与右移的 rename 失败记 warn 后继续。
+/// 新一份完整复制并同步后才会轮换。仅用已就绪的下一代替换最旧一份，避免先删再失败。
+/// 右移失败立即停止，较新的备份不会覆盖尚未移走的旧版，调用方按普通保存警告处理。
 pub(crate) fn backup_roll_to(dir: &Path, path: &Path, keep: u32) -> Result<(), ZiEditError> {
-    if keep == 0 || !path.exists() {
+    if keep == 0 || !path.try_exists()? {
         return Ok(());
     }
-    std::fs::create_dir_all(dir).map_err(|e| ZiEditError::Msg(format!("backup dir: {e}")))?;
+    std::fs::create_dir_all(dir).map_err(|e| ZiEditError::ctx("backup dir", e))?;
     let prefix = backup_prefix(path);
     let bak = |k: u32| dir.join(format!("{prefix}{k}.bak"));
-    // 临时名（k=0 + .tmp）不匹配 owned_backup_name：清空备份不会误删，也不会被当成一份备份；
-    // 固定名让中断遗留的临时文件在下一次滚动时被覆盖带走
-    let tmp = bak(0).with_extension("bak.tmp");
-    if let Err(e) = std::fs::copy(path, &tmp) {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(ZiEditError::Msg(format!("backup copy: {e}")));
-    }
-    let rotated = (|| -> Result<(), ZiEditError> {
-        // 淘汰最旧。删不掉（被杀软 / 同步盘占用）时保留它，滚动只推到它前面那一代：
-        // 照常滚动会用新一代覆盖仍占着的最旧一份，备份链静默少一代
-        let oldest_freed = match std::fs::remove_file(bak(keep)) {
-            Ok(()) => true,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => true,
-            Err(e) => {
-                log::warn!("[ZiEdit] 备份淘汰失败，保留最旧一份：{e}");
-                false
+    let mut staged = crate::store::StagedFile::copy(&bak(1), path)
+        .map_err(|e| ZiEditError::ctx("backup copy", e))?;
+    // 在改动任一代之前排除目录、链接及不可访问项。
+    for k in 1..=keep {
+        match std::fs::symlink_metadata(bak(k)) {
+            Ok(meta) if !meta.file_type().is_file() => {
+                return Err(ZiEditError::Msg(
+                    "backup rotate: invalid backup entry".into(),
+                ));
             }
-        };
-        let mut k = keep.saturating_sub(if oldest_freed { 1 } else { 2 });
-        while k >= 1 {
-            let from = bak(k);
-            if from.exists()
-                && let Err(e) = std::fs::rename(&from, bak(k + 1))
-            {
-                log::warn!("[ZiEdit] 备份滚动 rename 失败：{e}");
-            }
-            if k == 1 {
-                break;
-            }
-            k -= 1;
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(ZiEditError::ctx("backup inspect", e)),
         }
-        if bak(1).exists() {
-            return Err(ZiEditError::Msg(
-                "backup rotate: newest backup is in use".into(),
-            ));
-        }
-        std::fs::rename(&tmp, bak(1)).map_err(|e| ZiEditError::Msg(format!("backup rename: {e}")))
-    })();
-    if rotated.is_err() {
-        let _ = std::fs::remove_file(&tmp);
     }
-    rotated
+    for k in (1..keep).rev() {
+        let from = bak(k);
+        if from.try_exists()? {
+            std::fs::rename(from, bak(k + 1)).map_err(|e| ZiEditError::ctx("backup rotate", e))?;
+        }
+    }
+    staged
+        .replace(&bak(1))
+        .map_err(|e| ZiEditError::ctx("backup rename", e))
 }
 
 /// 本地历史快照：滚动备份文件 `{16hex}.{原名}.{k}.bak` 映射出的一条只读记录
@@ -199,37 +196,74 @@ pub(super) fn read_snapshot_in(
     target: &Path,
     backup_path: &Path,
 ) -> Result<String, ZiEditError> {
+    Ok(load_snapshot_in(dir, target, backup_path)?.0)
+}
+
+/// 只打开一次，预览、摘要与恢复共享同一份有界原文。不能用轮换路径替代版本。
+pub(super) fn load_snapshot_in(
+    dir: &Path,
+    target: &Path,
+    backup_path: &Path,
+) -> Result<(String, Vec<u8>, crate::file_engine::version::FileVersion), ZiEditError> {
     let dir = std::fs::canonicalize(dir).map_err(|e| ZiEditError::ctx("backup dir", e))?;
+    let not_owned =
+        || ZiEditError::Msg("BACKUP_NOT_OWNED: snapshot does not belong to this file".into());
+    if !std::fs::symlink_metadata(backup_path)?
+        .file_type()
+        .is_file()
+    {
+        return Err(not_owned());
+    }
     let file =
         std::fs::canonicalize(backup_path).map_err(|e| ZiEditError::ctx("backup snapshot", e))?;
     let name = file
         .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .and_then(|s| s.to_str())
+        .ok_or_else(not_owned)?;
+    let prefix = backup_prefix(target);
+    let index = name
+        .strip_prefix(&prefix)
+        .and_then(|s| s.strip_suffix(".bak"));
     if file.parent() != Some(dir.as_path())
-        || !owned_backup_name(&name)
-        || !name.starts_with(&backup_prefix(target))
+        || !owned_backup_name(name)
+        || !index.is_some_and(|s| s.parse::<u32>().is_ok_and(|i| i > 0))
     {
-        return Err(ZiEditError::Msg(
-            "BACKUP_NOT_OWNED: snapshot does not belong to this file".into(),
-        ));
+        return Err(not_owned());
     }
-    let meta = std::fs::metadata(&file)?;
+    let mut handle = std::fs::File::open(&file)?;
+    let meta = handle.metadata()?;
+    if !meta.is_file() {
+        return Err(not_owned());
+    }
     if meta.len() > SNAPSHOT_READ_LIMIT {
         return Err(ZiEditError::TooLarge);
     }
     let mut bytes = Vec::with_capacity(meta.len() as usize);
-    std::fs::File::open(&file)?
+    (&mut handle)
         .take(SNAPSHOT_READ_LIMIT + 1)
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > SNAPSHOT_READ_LIMIT {
         return Err(ZiEditError::TooLarge);
     }
-    let encoding_name = encoding::detect(&file)
-        .map_err(|e| ZiEditError::Msg(e.to_string()))?
-        .name;
-    let (text, _) = encoding::decode(&bytes, &encoding_name);
-    Ok(text)
+    let encoding = encoding::detect_bytes(&bytes).name;
+    let version = crate::file_engine::version::FileVersion::from_read(
+        backup_path,
+        &handle,
+        &bytes,
+        &encoding,
+    )?;
+    if !std::fs::symlink_metadata(backup_path)?
+        .file_type()
+        .is_file()
+        || std::fs::canonicalize(backup_path)? != file
+    {
+        return Err(not_owned());
+    }
+    let (text, lossy) = encoding::decode(&bytes, &encoding);
+    if lossy {
+        return Err(ZiEditError::Msg(LOSSY_DECODE_SAVE_MESSAGE.into()));
+    }
+    Ok((text, bytes, version))
 }
 
 /// 列出某个文件的本地历史快照（滚动备份映射；只读）。目录不存在或没有备份返回空数组。
@@ -251,12 +285,23 @@ pub async fn backup_read_snapshot(
     app: tauri::AppHandle,
     target_path: String,
     backup_path: String,
-) -> Result<String, ZiEditError> {
+    with_version: Option<bool>,
+) -> Result<BackupReadResult, ZiEditError> {
     crate::paths::reject_device_path(&target_path)?;
     crate::paths::reject_device_path(&backup_path)?;
     let dir = backups_dir(&app);
     tauri::async_runtime::spawn_blocking(move || {
+        if with_version.unwrap_or(false) {
+            let selected = app.state::<HistoryRegistry>().select(
+                &dir,
+                Path::new(&target_path),
+                Path::new(&backup_path),
+                now_ms(),
+            )?;
+            return Ok(BackupReadResult::Versioned(Box::new(selected)));
+        }
         read_snapshot_in(&dir, Path::new(&target_path), Path::new(&backup_path))
+            .map(BackupReadResult::Text)
     })
     .await
     .map_err(|e| ZiEditError::Msg(e.to_string()))?
@@ -311,4 +356,191 @@ pub fn backup_ensure_dir(app: tauri::AppHandle) -> Result<String, ZiEditError> {
 #[tauri::command]
 pub fn validate_user_dir(path: String) -> Result<String, ZiEditError> {
     crate::paths::validate_storage_dir(&path).map(|resolved| storage_stats::display_path(&resolved))
+}
+
+/// 保护目录只取当前应用配置根，不能回退到工作目录或用户的自定义备份目录。
+async fn with_protection<T: Send + 'static>(
+    app: tauri::AppHandle,
+    work: impl FnOnce(&tauri::AppHandle, &Path, &ProtectionStore) -> Result<T, ZiEditError>
+    + Send
+    + 'static,
+) -> Result<T, ZiEditError> {
+    let config = crate::paths::config_dir(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        work(&app, &config, &ProtectionStore::new(&config))
+    })
+    .await
+    .map_err(|_| private::failed())?
+}
+
+#[tauri::command]
+pub async fn history_prepare(
+    app: tauri::AppHandle,
+    target: String,
+    expected_version: FileVersion,
+    history_ref: HistoryRef,
+    revision: HistoryRevision,
+) -> Result<HistoryReview, ZiEditError> {
+    with_protection(app, move |app, config, _| {
+        app.state::<HistoryRegistry>().prepare(
+            config,
+            &target,
+            &expected_version,
+            &history_ref,
+            &revision,
+            now_ms(),
+        )
+    })
+    .await
+}
+
+fn invalidate_document(app: &tauri::AppHandle, path: &str) -> Result<(), ZiEditError> {
+    use crate::commands::{csv, text};
+    encoding::invalidate_probes(Path::new(path));
+    text::invalidate(&app.state::<text::TextRegistry>(), path)?;
+    csv::csv_close_impl(&app.state::<csv::CsvRegistry>(), path)
+}
+
+#[tauri::command]
+pub async fn history_apply(
+    app: tauri::AppHandle,
+    review_id: String,
+    revision: HistoryRevision,
+    decision: Decision,
+) -> Result<Option<HistoryResult>, ZiEditError> {
+    with_protection(app,move |app,config,_|{
+        let outcome=app.state::<HistoryRegistry>().apply(config,&review_id,&revision,decision,now_ms);
+        if matches!(outcome,Ok(Some(_))) || matches!(&outcome,Err(err) if err.to_string().starts_with("PROTECTION_REVIEW_REQUIRED") || err.to_string().starts_with("EXTERNAL_CHANGED")){
+            invalidate_document(app,&revision.path).map_err(|_|private::error("WRITE_UNVERIFIED"))?;
+        }
+        outcome
+    }).await
+}
+
+#[tauri::command]
+pub async fn protection_list(
+    app: tauri::AppHandle,
+    target: Option<String>,
+    operation_id: Option<String>,
+    cursor: Option<usize>,
+    limit: Option<usize>,
+) -> Result<ProtectionPage, ZiEditError> {
+    if let Some(path) = &target {
+        crate::paths::reject_device_path(path)?;
+    }
+    with_protection(app, move |_, _, store| {
+        change_record::list(
+            store,
+            target.as_deref(),
+            operation_id.as_deref(),
+            cursor.unwrap_or(0),
+            limit.unwrap_or(20),
+            now_ms(),
+        )
+    })
+    .await
+}
+
+#[derive(Serialize)]
+pub struct ProtectedContent {
+    content: String,
+    format: Format,
+}
+
+#[tauri::command]
+pub async fn protection_read(
+    app: tauri::AppHandle,
+    operation_id: String,
+    target_id: String,
+    copy_id: String,
+) -> Result<ProtectedContent, ZiEditError> {
+    with_protection(app, move |_, _, store| {
+        let (copy, bytes) =
+            change_record::read_copy(store, &operation_id, &target_id, &copy_id, now_ms())?;
+        Ok(ProtectedContent {
+            content: copy.decode(&bytes)?,
+            format: copy.format,
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn protection_export(
+    app: tauri::AppHandle,
+    operation_id: String,
+    target_id: String,
+    copy_id: String,
+    destination: String,
+    expected_version: FileVersion,
+) -> Result<SaveStat, ZiEditError> {
+    crate::paths::reject_device_path(&destination)?;
+    with_protection(app, move |app, _, store| {
+        let (copy, bytes) =
+            change_record::read_copy(store, &operation_id, &target_id, &copy_id, now_ms())?;
+        if expected_version.parent_id == crate::file_engine::version::path_id(&store.root)? {
+            return Err(private::error("INVALID_WRITE_TARGET"));
+        }
+        let receipt = WriteTarget::new(
+            Path::new(&destination),
+            expected_version,
+            Some(Path::new(&copy.target)),
+        )
+        .with_output_encoding(&copy.format.encoding)
+        .commit(&bytes, || Ok(()), || false)?;
+        invalidate_document(app, &destination).map_err(|_| private::error("WRITE_UNVERIFIED"))?;
+        let version = receipt.version;
+        Ok(SaveStat {
+            len: version.len,
+            modified_ms: version.modified_ms,
+            version,
+            warnings: if receipt.cleanup_failed {
+                vec!["TEMP_CLEANUP_FAILED"]
+            } else {
+                vec![]
+            },
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn protection_cleanup(app: tauri::AppHandle) -> Result<Maintenance, ZiEditError> {
+    with_protection(app, |_, _, store| change_record::cleanup(store, now_ms())).await
+}
+
+#[tauri::command]
+pub async fn change_resolve(
+    app: tauri::AppHandle,
+    operation_id: String,
+    target_id: String,
+    expected_version: FileVersion,
+    confirmed: bool,
+) -> Result<Maintenance, ZiEditError> {
+    with_protection(app, move |_, _, store| {
+        change_record::resolve(
+            store,
+            &operation_id,
+            &target_id,
+            &expected_version,
+            confirmed,
+            now_ms(),
+        )
+    })
+    .await
+}
+
+/// 启动立即核对；挂起后恢复及常驻期间定时重查。访问入口另行按实际时钟判断到期。
+pub(crate) fn start_protection_maintenance(app: &tauri::AppHandle) {
+    let Ok(config) = crate::paths::config_dir(app) else {
+        log::warn!("PROTECTION_RECORD_FAILED");
+        return;
+    };
+    let store = ProtectionStore::new(&config);
+    if let Err(err)=std::thread::Builder::new().name("protection-cleanup".into()).spawn(move ||loop{
+        if !matches!(change_record::cleanup(&store,now_ms()),Ok(status) if status.errors.is_empty()){
+            log::warn!("PROTECTION_CLEANUP_FAILED");
+        }
+        std::thread::sleep(std::time::Duration::from_secs(60));
+    }){log::warn!("PROTECTION_CLEANUP_FAILED: {err}");}
 }

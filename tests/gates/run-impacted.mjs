@@ -112,6 +112,8 @@ export function computeImpactPlan(rawFiles, options = {}) {
       const base = path.basename(f);
       if (base.endsWith('.test.ts')) {
         upgradeVitest('files', f);
+      } else if (base === 'gate-recovery.mjs' || base === 'recovery-tables.mjs') {
+        addGate('recovery', '崩溃恢复与保存门禁', 'gate-recovery.mjs');
       } else if (/^gate-.*\.mjs$/.test(base) && !SHARED_GATE_LIBS.has(base)) {
         // 门禁脚本随功能下线被删除时无从自检：不登记试跑（传入的 fileExists 由命令行接磁盘；默认不查，保持纯函数）
         if (options.fileExists && !options.fileExists(f)) continue;
@@ -144,13 +146,16 @@ export function computeImpactPlan(rawFiles, options = {}) {
     if (f.startsWith('src-tauri/')) {
       touchedRustProd = true;
       plan.runCargoTest = true;
-      if (f.includes('recovery') || f.includes('file_engine') || f.includes('store.rs')) {
-        addGate('recovery', '崩溃恢复与保存门禁', 'run-all.mjs', ['recovery']);
+      if (f.includes('recovery') || f.includes('file_engine') || f.includes('store.rs') || f === 'src-tauri/src/commands/csv.rs') {
+        addGate('recovery', '崩溃恢复与保存门禁', 'gate-recovery.mjs');
       }
       if (f.includes('ooxml') || f.includes('kind_detect')) {
         addGate('release-formats', '多格式阅读门禁', 'run-all.mjs', ['release-formats']);
       }
       continue;
+    }
+    if (f.startsWith('src/csv-view/') || f === 'src/common/mode.ts') {
+      addGate('recovery', '崩溃恢复与保存门禁', 'gate-recovery.mjs');
     }
     if (f.startsWith('src/') || f.startsWith('public/') || f === 'index.html' || f === 'vite.config.ts' || f === 'tsconfig.json') {
       touchedFrontendProd = true;

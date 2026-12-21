@@ -78,6 +78,10 @@ export function createActionTools(ctx: ActionRegistryCtx) {
       if (tab && ctx.modeLock.get(tab.path) && /^(?:edit\.|find\.|tbmd\.|file\.save(?:As)?$)/.test(def.id)) {
         return { enabled: false, reasonKey: 'action.busy' };
       }
+      if (def.id === 'file.save' && tab?.route === 'text' && !tab.path.startsWith('draft://')) {
+        const access = ctx.state.modeAccessOf(tab);
+        if (!access.canWriteBack) return { enabled: false, reasonKey: access.editReasonKey ?? 'action.readOnly' };
+      }
       if (def.enabled?.() !== false) return own ?? { enabled: true };
       let reasonKey = !tab ? 'action.noDocument'
         : ctx.modeLock.get(tab.path) ? 'action.busy'

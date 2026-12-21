@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const call = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke: call }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
-import { csvClose, zassetUrl } from './ipc';
+import { csvClose, textJobCancel, textJobResult, textJobStart, textReadAll, textSave, textTargetVersion, zassetUrl } from './ipc';
 
 type Runtime = { convertFileSrc?: (filePath: string, protocol?: string) => string };
 const setRuntime = (value: Runtime | undefined) => {
@@ -27,7 +27,43 @@ const NATIVE_PATH = 'C:\\docs\\pic a.png';
 const ENCODED_PATH = 'C%3A%5Cdocs%5Cpic%20a.png';
 
 beforeEach(() => setRuntime(undefined));
-afterEach(() => setRuntime(undefined));
+afterEach(() => { setRuntime(undefined); call.mockReset(); });
+
+it('改名后验证实体和内容再续存，拒绝同长度的替换文件', async () => {
+  const old = { resolvedParent: 'folder', parentId: 'p', name: 'before', absent: false, len: 1, modifiedMs: 1,
+    fileId: 'id', contentDigest: 'first', encoding: 'UTF-8', bom: '', lineEndings: 'none' };
+  let current = { ...old, name: 'after', fileId: 'another' };
+  call.mockImplementation(async command => command === 'text_target_version' ? current : undefined);
+  const save = () => textSave('after', '2', 'UTF-8', 3, { len: 1, modifiedMs: 1, version: old, relocated: true });
+  await expect(save()).rejects.toThrow('EXTERNAL_CHANGED');
+  current = { ...old, name: 'after', contentDigest: 'other' };
+  await expect(save()).rejects.toThrow('EXTERNAL_CHANGED');
+  expect(call).not.toHaveBeenCalledWith('text_save', expect.anything());
+  current = { ...old, name: 'after' };
+  await save();
+  expect(call).toHaveBeenCalledWith('text_save', expect.objectContaining({ path: 'after', expectedVersion: current }));
+});
+
+it('同一路径并发读取各自绑定原始版本，副本传递目标预检及来源，警告不丢失', async () => {
+  const version = { resolvedParent: 'folder', parentId: 'p', name: 'a', absent: false, len: 1, modifiedMs: 1,
+    fileId: 'id', contentDigest: 'first', encoding: 'UTF-8', bom: '', lineEndings: 'none' };
+  const newer = { ...version, contentDigest: 'second' };
+  call.mockResolvedValueOnce({ content: '1', version }).mockResolvedValueOnce({ content: '2', version: newer });
+  const first = textReadAll('a');
+  const second = textReadAll('a');
+  expect(await second).toBe('2');
+  expect(await first).toBe('1');
+  expect(first.version).toEqual(version);
+  expect(second.version).toEqual(newer);
+  call.mockResolvedValueOnce(version);
+  const expected = await textTargetVersion('a', 'UTF-8', 'b');
+  expect(call).toHaveBeenCalledWith('text_target_version', { path: 'a', encodingName: 'UTF-8', sourcePath: 'b' });
+  const receipt = { len: 1, modifiedMs: 1, warnings: ['BACKUP_FAILED'], version: newer };
+  call.mockImplementation(async command => command === 'text_save' ? receipt : undefined);
+  expect(await textSave('a', '2', 'UTF-8', 3, { len: 1, modifiedMs: 1, version: expected }, 'b')).toEqual(receipt);
+  expect(call).toHaveBeenCalledWith('text_save', { path: 'a', content: '2', encodingName: 'UTF-8',
+    backupKeep: 3, expectedLen: 1, expectedModifiedMs: 1, expectedVersion: version, sourcePath: 'b' });
+});
 
 it.each([
   ['windows', 'http://zasset.localhost'],
@@ -58,4 +94,47 @@ it('csvClose 以 csv_close(path) 释放后端记录偏移表，并透传后端�
   expect(call).toHaveBeenCalledWith('csv_close', { path: 'D:\\data\\a.csv' });
   call.mockRejectedValueOnce('controlled failure');
   await expect(csvClose('D:\\data\\a.csv')).rejects.toBe('controlled failure');
+});
+
+it('textJobStart / textJobCancel / textJobResult 传递完整契约与进度/部分完成/取消/报错', async () => {
+  call.mockResolvedValueOnce({ jobId: 'job-1' });
+  const started = await textJobStart({
+    kind: 'split',
+    sourcePath: 'D:\\logs\\big.log',
+    outputDir: 'D:\\logs\\out',
+    mode: 'bytes',
+    limit: 1024,
+    allowOversizedSingleLine: false,
+    overwrite: false,
+  });
+  expect(started).toEqual({ jobId: 'job-1' });
+  expect(call).toHaveBeenLastCalledWith('text_job_start', {
+    spec: expect.objectContaining({ kind: 'split', mode: 'bytes', limit: 1024 }),
+  });
+
+  call.mockResolvedValueOnce({
+    jobId: 'job-1', kind: 'split', state: 'partial', phase: 'done',
+    bytesRead: '2048', totalBytes: '4096', linesProcessed: 100, itemsDone: 1, itemsTotal: 2,
+    outputs: [{ index: 1, path: 'D:\\logs\\out\\big.part0001.log', fileName: 'big.part0001.log',
+      startByte: '0', endByte: '2048', lines: 100, bytes: '2048', sha256: 'abc', status: 'completed' }],
+    error: 'DISK_FULL', skipped: [],
+  });
+  const partial = await textJobResult('job-1', false);
+  expect(partial.state).toBe('partial');
+  expect(partial.bytesRead).toBe('2048');
+  expect(partial.outputs).toHaveLength(1);
+  expect(partial.error).toBe('DISK_FULL');
+  expect(call).toHaveBeenLastCalledWith('text_job_result', { jobId: 'job-1', release: false });
+
+  call.mockResolvedValueOnce(true);
+  expect(await textJobCancel('job-1')).toBe(true);
+  expect(call).toHaveBeenLastCalledWith('text_job_cancel', { jobId: 'job-1' });
+
+  call.mockRejectedValueOnce('MERGE_DUPLICATE_PART:a.log');
+  await expect(textJobStart({
+    kind: 'merge',
+    parts: [{ path: 'a.log' }, { path: 'a.log' }],
+    outputPath: 'out.log',
+    overwrite: false,
+  })).rejects.toBe('MERGE_DUPLICATE_PART:a.log');
 });

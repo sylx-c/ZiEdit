@@ -82,7 +82,10 @@ function markEdges(mark: Mark, run: Node[], previous?: Node, following?: Node): 
   const plain = run.every(node => node.isText && !node.marks.some(other => other.type === markdownSchema.marks.code));
   if (mark.type.name === 'link') {
     const target = markdownTarget(mark.attrs.href, mark.attrs.title);
-    if (plain && target !== null) return ['[', `](${target})`];
+    const labelText = run.map(node => node.text ?? '').join('');
+    // 链接文本包含未配对或可能破坏 [label](url) 的方括号时，退回 <a> 保证重解析语义无损
+    const hasBracketRisk = hasUnbalancedBrackets(labelText);
+    if (plain && target !== null && !hasBracketRisk) return ['[', `](${target})`];
     return [`<a href="${attr(mark.attrs.href)}"${mark.attrs.title == null ? '' : ` title="${attr(mark.attrs.title)}"`}>`, '</a>'];
   }
   if (mark.type === markdownSchema.marks.highlight && highlightIsDelimited(run, previous, following)) return ['==', '=='];
@@ -95,11 +98,33 @@ function markEdges(mark: Mark, run: Node[], previous?: Node, following?: Node): 
   const last = run[run.length - 1]?.text ?? '';
   const neighborAllowsDelimiter = (node: Node | undefined, preceding: boolean): boolean => !node
     || (node.isText && (preceding ? ROOM_BEFORE : ROOM_AFTER).test(node.textContent));
+  // 相邻字符直接以同类定界符粘连时退回 HTML 标签，避免误配
+  const boundaryStar = (mark.type.name === 'strong' || mark.type.name === 'em')
+    && ((previous?.isText && previous.textContent.endsWith('*')) || (following?.isText && following.textContent.startsWith('*')));
+  const boundaryTilde = mark.type.name === 'strikethrough'
+    && ((previous?.isText && previous.textContent.endsWith('~')) || (following?.isText && following.textContent.startsWith('~')));
   if (delimiter && plain && ALNUM_START.test(first) && ALNUM_END.test(last)
+    && !boundaryStar && !boundaryTilde
     && (!needsNeighborRoom(delimiter) || (neighborAllowsDelimiter(previous, true) && neighborAllowsDelimiter(following, false)))) {
     return [delimiter, delimiter];
   }
   return [`<${tag}>`, `</${tag}>`];
+}
+
+/** 判断文本内方括号是否未成对（或包含可能提前闭合链接/图片标签的 `]`）。 */
+function hasUnbalancedBrackets(text: string): boolean {
+  if (!text.includes('[') && !text.includes(']')) return false;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\\') { i++; continue; }
+    if (ch === '[') depth++;
+    else if (ch === ']') {
+      depth--;
+      if (depth < 0) return true;
+    }
+  }
+  return depth !== 0;
 }
 
 function mathClose(open: string): string {
@@ -110,9 +135,10 @@ function mathClose(open: string): string {
 
 function image(node: Node, table: boolean): string {
   const { src, alt, title, width, height } = node.attrs;
+  const altStr = String(alt ?? '');
   const target = markdownTarget(src, title);
-  if (width == null && height == null && target !== null && !/[\r\n]/.test(String(alt))) {
-    return `![${escapeText(String(alt ?? ''), table)}](${target})`;
+  if (width == null && height == null && target !== null && !/[\r\n]/.test(altStr) && !hasUnbalancedBrackets(altStr)) {
+    return `![${escapeText(altStr, table)}](${target})`;
   }
   const html = `<img src="${attr(src)}" alt="${attr(alt)}"${title == null ? '' : ` title="${attr(title)}"`}${width == null ? '' : ` width="${attr(width)}"`}${height == null ? '' : ` height="${attr(height)}"`}>`;
   return table ? html.replace(/\|/g, '\\|') : html;
@@ -376,6 +402,11 @@ function block(node: Node, previous?: Node, separator = '\n\n', first = false): 
     case 'raw_block': return node.textContent;
     default: throw new Error(`Cannot write Markdown block ${node.type.name}`);
   }
+}
+
+/** 导出单块序列化供 source-spans 局部复用未改源码段落。 */
+export function serializeBlock(node: Node, previous?: Node, separator = '\n\n', first = false): string {
+  return block(node, previous, separator, first);
 }
 
 /** Serialize an edited document. The kernel owns clean-source reuse and revision caching. */

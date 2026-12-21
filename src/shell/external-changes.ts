@@ -34,7 +34,11 @@ export class ExternalChangeCoordinator {
 
   recordLoaded(path: string, stat: DiskBaseline): void {
     const state = this.state(path);
-    if (state.loadedDiskBaseline) Object.assign(state.loadedDiskBaseline, stat);
+    if (state.loadedDiskBaseline) {
+      delete state.loadedDiskBaseline.relocated;
+      if (!stat.version) delete state.loadedDiskBaseline.version;
+      Object.assign(state.loadedDiskBaseline, stat);
+    }
     else state.loadedDiskBaseline = { ...stat };
     state.observedDiskStat = { ...stat };
     state.status = 'idle';

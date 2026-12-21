@@ -10,9 +10,10 @@ import type { DocumentSessionService } from './document-session-service';
  */
 import { setTrayHidden, syncWebviewBusy } from '../common/webview-idle';
 import { listen } from '@tauri-apps/api/event';
-import { fileStat, saveSession, recoveryList, recoveryRead, recoveryDiscard, recoveryClear, trayAvailable, type RecoveryItem, type TabState } from '../common/ipc';
+import { fileStat, saveSession, recoveryList, recoveryRead, recoveryDiscard, recoveryClear, textTargetVersion, trayAvailable, type RecoveryItem, type TabState } from '../common/ipc';
 import { dlgAlert, brandSvg, flash, overlayDialog, type OverlayMask } from './chrome';
 import { closeActionFor } from './autosave';
+import { matchesRecoveryBase, readTableMeta } from './recovery-hints';
 import { errorText, t as $t, tf as $tf } from '../common/i18n';
 import { fmtSize } from '../common/format';
 import { dirOf } from '../common/paths';
@@ -74,12 +75,26 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
       return; // 非 Tauri 环境（纯浏览器 dev）无恢复通道
     }
     if (!list?.crashed || list.items.length === 0) return;
+    const readListed = async (item: RecoveryItem) => {
+      const record = await recoveryRead(item.key);
+      if (!record) throw new Error($t('rec.missing'));
+      if (record.key !== item.key || record.ts !== item.ts) throw new Error($t('rec.changed'));
+      return record;
+    };
+    // 恢复内容先标脏，避免用户尚未保存就被关签或退出流程丢弃。
+    const restoreDraft = (content: string): void => {
+      ctx.docs.newDraft(content);
+      const restored = ctx.state.store.active();
+      if (!restored?.path.startsWith('draft://')) throw new Error($t('rec.openFailed'));
+      restored.draftContent = content;
+      ctx.docs.store.dirty.set(restored.path, true);
+    };
     const checks = new Map<string, boolean>(list.items.map(it => [it.key, !it.error]));
     const body = document.createElement('div');
     body.className = 'ov-body';
     const info = document.createElement('p');
     info.style.cssText = 'color:var(--muted);font-size:12px';
-    info.textContent = $t('rec.intro');
+    info.textContent = `${$t('rec.intro')} ${$t('rec.risk')}`;
     body.appendChild(info);
     for (const it of list.items) {
       const label = document.createElement('label');
@@ -93,14 +108,46 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
       name.textContent = it.draft ? $tf('rec.draftItem', new Date(it.ts).toLocaleTimeString()) : it.key.split(/[\\/]/).pop() ?? it.key;
       const meta = document.createElement('span');
       meta.style.cssText = 'color:var(--faint);font-size:11px';
-      meta.textContent = `${fmtSize(it.bytes)} · ${new Date(it.ts).toLocaleTimeString()}`;
+      meta.textContent = `${fmtSize(it.bytes)} · ${new Date(it.ts).toLocaleString()}`;
       label.append(cb, name, meta);
       if (it.error) {
         meta.textContent = $tf('rec.unreadable', it.error);
         meta.style.color = 'var(--c-red)';
       }
       label.title = it.key;
-      body.appendChild(label);
+      const entry = document.createElement('div');
+      entry.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px';
+      label.style.minWidth = '0';
+      name.style.overflowWrap = 'anywhere';
+      entry.appendChild(label);
+      body.appendChild(entry);
+      if (it.error) continue;
+      const preview = document.createElement('button');
+      preview.className = 'dlg-btn';
+      preview.textContent = $t('rec.preview');
+      preview.setAttribute('aria-expanded', 'false');
+      preview.setAttribute('aria-label', `${$t('rec.preview')} ${name.textContent}`);
+      entry.appendChild(preview);
+      const excerpt = document.createElement('pre');
+      excerpt.hidden = true;
+      excerpt.style.cssText = 'max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;margin:0';
+      body.appendChild(excerpt);
+      preview.addEventListener('click', async () => {
+        excerpt.hidden = !excerpt.hidden;
+        preview.setAttribute('aria-expanded', String(!excerpt.hidden));
+        excerpt.textContent = '';
+        if (excerpt.hidden) return;
+        preview.disabled = true;
+        try {
+          const { content } = await readListed(it);
+          const limit = 4096;
+          excerpt.textContent = content.length > limit ? `${content.slice(0, limit)}\n${$t('rec.previewLimit')}` : content || $t('rec.empty');
+        } catch (error) {
+          excerpt.textContent = $tf('rec.unreadable', errorText(error));
+        } finally {
+          preview.disabled = false;
+        }
+      });
     }
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:12px';
@@ -125,36 +172,41 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
         const failures: string[] = [];
         for (const it of picked) {
           try {
-            const rec = await recoveryRead(it.key);
-            if (!rec) throw new Error($t('rec.missing'));
+            const rec = await readListed(it);
             // 分岔双保险：除记录自带的 draft 标志外，key 形态（draft://）同样判草稿——
             // 存量快照里可能已有 draft 标志失真的记录（见 maybeRenderView 的
             // writeSnapshot 注释），按 key 兜底让这些记录也能恢复成草稿而不是
             // 拿伪路径去 open_file（E1001 / os error 123）
             if (it.draft || it.key.startsWith('draft://')) {
-              ctx.docs.newDraft(rec.content);
-              // 恢复出来的草稿按「未保存」起步：带上草稿正文并标脏，否则它看起来已保存，
-              // 关标签 / 关窗口都不提示就丢掉刚恢复的文字
-              {
-                const restored = ctx.state.store.active();
-                if (restored?.path.startsWith('draft://')) {
-                  restored.draftContent = rec.content;
-                  ctx.docs.store.dirty.set(restored.path, true);
-                }
-              }
+              restoreDraft(rec.content);
               void recoveryDiscard([it.key]).catch(() => void 0); // 恢复即弃旧草稿快照，防下次崩溃重复出现
               continue;
             }
             const st = await fileStat(it.key).catch(() => null);
             // 快照基线缺失（0=写入时未取到元信息）不误报「磁盘已变化」
-            const known = rec.mtime > 0 && rec.len > 0;
-            const diskChanged = !st || (known && (st.modifiedMs !== rec.mtime || st.len !== rec.len));
-            ctx.docs.store.recovery.set(it.key, { content: rec.content, diskChanged });
+            const meta = readTableMeta(rec);
+            const version = meta?.baseVersion;
+            const known = !!version || (rec.mtime > 0 && rec.len > 0);
+            const diskChanged = !st || st.isDir || (known && (st.modifiedMs !== (version?.modifiedMs ?? rec.mtime)
+              || st.len !== (version?.len ?? rec.len)));
+            if (meta) {
+              // 原件缺失、已变化或当前表格有新输入时，不可把恢复内容置于新文件的写回基线上。
+              const matches = known && !diskChanged && (!version || matchesRecoveryBase(version,
+                await textTargetVersion(it.key, version.encoding).catch(() => null)));
+              const table = ctx.docs.store.csv.get(it.key);
+              if (!matches || table?.dirty || table?.pendingInput || ctx.docs.store.dirty.get(it.key)) {
+                restoreDraft(rec.content);
+                dlgAlert($tf('rec.tableDraft', it.key));
+                continue;
+              }
+              ctx.docs.store.csv.delete(it.key);
+            }
+            ctx.docs.store.recovery.set(it.key, { content: rec.content, diskChanged, meta });
             // 恢复出来的内容立即标脏：本标签的挂载可能被循环里下一次打开作废（没走到「消费快照并标脏」那一步），
             // 否则它看起来是干净的——关闭 / 退出不提示，还会顺手删掉刚恢复的快照
             ctx.docs.store.dirty.set(it.key, true);
             ctx.docs.store.buffers.delete(it.key); // 快照优先于会话恢复时已挂载/缓存的磁盘文本
-            ctx.state.modeMap.set(it.key, 'edit'); // 恢复内容必须落进可编辑面——表格/流式形态不消费 pending 会静默丢恢复（超 10MB 仍回查看面，属能力边界）
+            ctx.state.modeMap.set(it.key, meta ? 'csv' : 'edit');
             if (ctx.state.activeTab()?.path === it.key) ctx.state.currentViewKey = '\u0000recovery';
             // 打开（打开即编辑路径会把 modeMap 置 edit；恢复内容经 recoveryPending 注入缓冲并标脏）
             try {
@@ -165,12 +217,7 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
               // 报失败等于丢数据——把快照内容退回草稿标签保住，与上方草稿分支同一收口。
               ctx.docs.store.recovery.delete(it.key);
               ctx.state.modeMap.delete(it.key);
-              ctx.docs.newDraft(rec.content);
-              const restored = ctx.state.store.active();
-              if (restored?.path.startsWith('draft://')) {
-                restored.draftContent = rec.content;
-                ctx.docs.store.dirty.set(restored.path, true);
-              }
+              restoreDraft(rec.content);
               void recoveryDiscard([it.key]).catch(() => void 0); // 内容已落草稿，弃旧快照防下次崩溃重复出现
             }
           } catch (error) {
@@ -378,6 +425,8 @@ export function createLifecycleGuard(ctx: LifecycleGuardCtx) {
         document.body.appendChild(dlgMask);
       };
       const handleExitRequest = (fromTrayQuit = false): void => {
+        // 尚未上屏的输入可能没有脏标。确认它后再决定是否显示保存对话框。
+        for (const tab of ctx.state.store.tabs) if (!ctx.docs.confirmTableInput(tab.path)) return;
         if (dirtyTabList().length > 0) {
           showDirtyExitDialog();
           return;

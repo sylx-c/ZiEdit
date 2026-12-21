@@ -18,7 +18,7 @@ import { textOpenMemoInvalidate, type TabState } from '../common/ipc';
 
 import type { NlId } from '../common/text';
 
-import { bindStatusHint, closeWordCountPopover, dlgAlert, dlgConfirm, icon, refreshWordCountPopover, setHintDefault, toggleWordCountPopover, type CtxMenuItem } from './chrome';
+import { bindStatusHint, closeWordCountPopover, dlgAlert, dlgConfirm, flash, icon, refreshWordCountPopover, setHintDefault, toggleWordCountPopover, type CtxMenuItem } from './chrome';
 
 import { t as $t, tf as $tf } from '../common/i18n';
 
@@ -101,7 +101,8 @@ export function createStatusbar(ctx: StatusbarCtx) {
         isMd && (ctx.docs.store.sizes.get(tab.path) ?? 0) <= ctx.EDIT_LIMIT ? 'mded' : '', // md 快捷格三形态对称：mode 已在键内，仅随可选格变化
         isMd && ctx.state.wysiwygEligible(tab) ? 'mdsp' : '',
         isMd && ctx.state.wysiwygEligible(tab) ? 'mdok' : '',
-        realText && (tab.language === 'CSV' || tab.language === 'TSV') && mode !== 'csv' ? 'csvq' : '',
+        realText && (tab.language === 'CSV' || tab.language === 'TSV') && mode !== 'csv'
+          ? ctx.state.modeAccessOf(tab, 'csv').tableAvailable ? 'csvq' : 'csv-limit' : '',
         tab && ctx.docs.store.externalState(tab.path).status === 'conflict' ? 'extmod' : '',
         tab && ctx.docs.store.deleted.has(tab.path) ? 'extdel' : '',
         ctx.state.uploadActive > 0 ? 'upload' : '',
@@ -245,7 +246,14 @@ export function createStatusbar(ctx: StatusbarCtx) {
         }
         // CSV 源码包括编辑面与流式查看面，两者都保留返回表格的入口。
         if (realText && (tab.language === 'CSV' || tab.language === 'TSV') && mode !== 'csv') {
-          quick($t('st.quick.table'), $t('st.quick.tableTip'), () => ctx.chrome.toggleMode('csv'));
+          if (ctx.state.modeAccessOf(tab, 'csv').tableAvailable) {
+            quick($t('st.quick.table'), $t('st.quick.tableTip'), () => ctx.chrome.toggleMode('csv'));
+          } else {
+            const disabled = cell('', $t('csv.tooLarge'));
+            disabled.textContent = $t('st.quick.table');
+            disabled.title = $t('csv.tooLarge');
+            disabled.setAttribute('aria-disabled', 'true');
+          }
         }
         // Markdown 快捷格已由「三形态分段」取代（见上方 mdSegTab 分支，梳理）
         // 外部修改提示格（脏缓冲下检测到外部修改 → 三选）
@@ -497,7 +505,9 @@ export function createStatusbar(ctx: StatusbarCtx) {
       const tab = ctx.state.store.active();
       if (!tab) return;
       if (ctx.state.modeOf(tab) === m) {
-        ctx.state.setMode(tab, tab.path.startsWith('draft://') || (ctx.docs.store.sizes.get(tab.path) ?? 0) <= ctx.EDIT_LIMIT ? 'edit' : 'view');
+        ctx.state.setMode(tab, 'edit');
+      } else if (!ctx.state.modeAccessOf(tab, m).tableAvailable) {
+        flash($t('csv.tooLarge'));
       } else {
         ctx.state.setMode(tab, m);
       }

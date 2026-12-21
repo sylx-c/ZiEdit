@@ -157,9 +157,10 @@ export const textFind = (
   opts: FindOptions,
   fromLine: number,
   wantCount = false,
-  backward = false
+  backward = false,
+  fromCol?: number
 ) =>
-  invoke<FindResult>('text_find', { path, needle, opts, fromLine, wantCount, backward });
+  invoke<FindResult>('text_find', { path, needle, opts, fromLine, wantCount, backward, ...(fromCol !== undefined && { fromCol }) });
 
 export interface TextRefreshResult {
   len: number;
@@ -200,8 +201,40 @@ export const onTextIndex = (handler: (e: TextIndexEvent) => void): Promise<Unlis
     handler(ev.payload);
   });
 
-export const textReadAll = (path: string, encodingName?: string) =>
-  invoke<string>('text_read_all', { path, encodingName: encodingName ?? null });
+export interface FileVersion {
+  resolvedParent: string;
+  parentId: string;
+  name: string;
+  fileId?: string | null;
+  absent: boolean;
+  len: number;
+  modifiedMs: number;
+  contentDigest: string;
+  encoding: string;
+  bom: string;
+  lineEndings: string;
+}
+/** 保留 await textReadAll() 的字符串接口。基线仅属于本次读取，不能用按路径缓存的下一次读取代替。 */
+export function textReadAll(path: string, encodingName?: string): Promise<string> & { version?: FileVersion } {
+  const read: Promise<string> & { version?: FileVersion } =
+    invoke<string | { content: string; version: FileVersion }>('text_read_all', {
+      path, encodingName: encodingName ?? null, withVersion: true,
+    }).then(result => {
+      if (typeof result === 'string') return result;
+      read.version = result.version;
+      return result.content;
+    });
+  return read;
+}
+export const textTargetVersion = (path: string, encodingName: string, sourcePath?: string) =>
+  invoke<FileVersion>('text_target_version', { path, encodingName, sourcePath: sourcePath ?? null });
+
+async function relocatedVersion(path: string, version: FileVersion): Promise<FileVersion> {
+  const current = await textTargetVersion(path, version.encoding);
+  if (!version.fileId || current.fileId !== version.fileId || current.contentDigest !== version.contentDigest
+    || current.len !== version.len || current.modifiedMs !== version.modifiedMs) throw new Error('EXTERNAL_CHANGED');
+  return current;
+}
 /** 保存默认值（app 启动/设置变更时经 setSaveDefaults 注入，编辑缓冲与 WYSIWYG 两条保存路径共用） */
 const saveDefaults = { backupKeep: 3 };
 export function setSaveDefaults(d: Partial<typeof saveDefaults>): void {
@@ -209,30 +242,58 @@ export function setSaveDefaults(d: Partial<typeof saveDefaults>): void {
 }
 /** 保存落盘基线：成功即返回——前端同步立大小/修改时间基线，消除轮询 TOCTOU 窗口 */
 export interface SaveStat {
+  /** 表格写回后用于后续补丁的完整基线，普通文本保存不返回。 */
+  baseText?: string;
   len: number;
   modifiedMs: number;
+  warnings?: string[];
+  version?: FileVersion;
 }
 export const textSave = (
   path: string,
   content: string,
   encodingName: string,
   backupKeep = saveDefaults.backupKeep,
-  expected?: { len: number; modifiedMs: number } | null,
+  expected?: import('./editor-buffer').DiskBaseline | null,
+  sourcePath?: string,
+  sourceBom?: string,
 ) =>
-  withWebviewBusy(() => invoke<SaveStat>('text_save', {
-    path, content, encodingName, backupKeep,
-    expectedLen: expected?.len ?? null,
-    expectedModifiedMs: expected?.modifiedMs ?? null,
-  }));
+  withWebviewBusy(async () => {
+    let version = expected?.version;
+    if (version && expected?.relocated) {
+      // 本地改名不改变文件身份或原字节。只接受这两者都与打开版本相符的新路径。
+      version = await relocatedVersion(path, version);
+    }
+    return invoke<SaveStat>('text_save', {
+      path, content, encodingName, backupKeep,
+      expectedLen: expected?.len ?? null,
+      expectedModifiedMs: expected?.modifiedMs ?? null,
+      ...(version && { expectedVersion: version }),
+      ...(sourcePath && { sourcePath }),
+      ...(sourceBom !== undefined && { sourceBom }),
+    });
+  });
 export const backupDir = () => invoke<string>('backup_dir');
 /** 用系统默认程序打开任意用户路径（Rust 侧直调 opener，不走前端 open-path 权限面） */
 export const openWithDefault = (path: string) => invoke<null>('open_with_default', { path });
 export const imageProbe = (path: string): Promise<{ width: number; height: number; format: string } | null> =>
   invoke<{ width: number; height: number; format: string } | null>('image_probe', { path }).catch(() => null);
+export const inspectAssets = (baseDir: string, paths: string[]) =>
+  invoke<{
+    items: Array<{ path: string; state: string; bytes: number; resolvedIdentity?: string | null; insideBase: boolean }>;
+    uniqueCount: number;
+    totalBytes: number;
+  }>('inspect_assets', { baseDir, paths });
 /** 在系统文件管理器中定位(Rust 侧直调） */
 export const revealInDir = (path: string) => invoke<null>('reveal_in_dir', { path });
 export const formatJson = (text: string) => invoke<string>('format_json', { text });
 export const formatXml = (text: string) => invoke<string>('format_xml', { text });
+export const jsonMinify = (text: string) => invoke<string>('json_minify', { text });
+export const jsonExtractPath = (text: string, segments: Array<string | number>) =>
+  invoke<{ found: boolean; rawValue: string | null; isNull: boolean; duplicateKeyLocations: Array<{ line: number; col: number; offset: number }> }>('json_extract_path', { text, segments });
+export const xmlValidate = (text: string) => invoke<void>('xml_validate', { text });
+export const textExtractPatterns = (text: string, kind: 'url' | 'email' | 'ip' | 'regex', customRegex?: string) =>
+  invoke<Array<{ value: string; offset: number; line: number; col: number }>>('text_extract_patterns', { text, kind, customRegex });
 export const checksum = (path: string, algo: 'crc32' | 'md5' | 'sha1' | 'sha256') =>
   invoke<string>('checksum', { path, algo });
 
@@ -307,10 +368,15 @@ export interface CsvRecordsResult {
   records: CsvRecord[];
   total: number;
   delimiter: string;
+  version?: FileVersion;
+  baseText?: string;
 }
 export const csvRecords = (
-  path: string, from: number, to: number, delim: string, encodingName?: string
-) => invoke<CsvRecordsResult>('csv_records', { path, from, to, delim, encodingName: encodingName ?? null });
+  path: string, from: number, to: number, delim: string, encodingName?: string, baseText?: string, expectedVersion?: FileVersion,
+) => invoke<CsvRecordsResult>('csv_records', {
+  path, from, to, delim, encodingName: encodingName ?? null,
+  ...(baseText !== undefined && { baseText }), ...(expectedVersion && { expectedVersion }),
+});
 
 // ---- CSV 全记录查找与记录级补丁保存 ----
 export interface ClipboardImageWriteResult { width: number; height: number; format: string; flattened: boolean }
@@ -318,6 +384,8 @@ export const clipboardWriteImage = (path: string) => invoke<ClipboardImageWriteR
 
 export interface CsvRecordPatch { recordNo: number; cells: string[] }
 export interface CsvFindOptions {
+  baseText?: string;
+  expectedVersion?: FileVersion;
   caseSensitive: boolean; wholeWord: boolean; regex: boolean;
   /** 空串表示按完整首记录嗅探；否则恰好一个字符。 */
   delim: string; encodingName?: string; maxMatches?: number;
@@ -327,11 +395,26 @@ export interface CsvFindResult { matches: CsvMatch[]; truncated: boolean; scanne
 export const csvFind = (path: string, needle: string, opts: CsvFindOptions, overlay: CsvRecordPatch[] = []) =>
   invoke<CsvFindResult>('csv_find', { path, needle, opts, overlay });
 export interface CsvSavePatchOptions {
+  relocated?: boolean;
   encodingName: string; expectedLen: number; expectedModifiedMs: number; delim?: string; backupKeep?: number;
+  baseText?: string;
+  expectedVersion?: FileVersion;
+  patchRevision?: number;
 }
+export interface CsvMaterialized {
+  content: string;
+  patchRevision: number;
+  encoding: string;
+  delimiter: string;
+}
+export const csvMaterialize = (path: string, patches: CsvRecordPatch[], { relocated, ...opts }: CsvSavePatchOptions) =>
+  invoke<CsvMaterialized>('csv_materialize', { path, patches, opts });
 /** 成功返回落盘后的新基线；调用方据此刷新 loaded baseline 并失效 text/CSV 索引。 */
-export const csvSavePatch = (path: string, patches: CsvRecordPatch[], opts: CsvSavePatchOptions) =>
-  withWebviewBusy(() => invoke<SaveStat>('csv_save_patch', { path, patches, opts }));
+export const csvSavePatch = (path: string, patches: CsvRecordPatch[], { relocated, ...opts }: CsvSavePatchOptions) =>
+  withWebviewBusy(async () => {
+    if (relocated && opts.expectedVersion) opts.expectedVersion = await relocatedVersion(path, opts.expectedVersion);
+    return invoke<SaveStat>('csv_save_patch', { path, patches, opts });
+  });
 
 // ---- 冻结内存版 vs 磁盘版对比 ----
 export interface SnapshotDetailLine { no: number; text: string }
@@ -508,6 +591,7 @@ export const ENC_TARGETS = ['UTF-8', 'GBK', 'GB18030', 'Big5', 'Shift_JIS', 'win
 
 /** 首个小型 Markdown 可在取走启动参数时一并交给渲染面，仅用于这次打开。 */
 export interface CliMarkdownPreview {
+  version?: FileVersion;
   info: OpenedInfo;
   meta: TextOpenResult;
   text: string;
@@ -524,7 +608,15 @@ export const onCliMissing = (handler: (args: string[]) => void): Promise<Unliste
   listen<string[]>('cli-open-missing', ev => handler(ev.payload));
 
 // ---- 崩溃恢复（ADR 012 v2）----
-export interface RecoveryItem {
+/** 表格快照包含已确认的完整文本。旧快照没有这些字段，继续按普通文本恢复。 */
+export interface RecoveryMeta {
+  kind: 'table';
+  encoding: string;
+  delimiter: string;
+  lineEndings: 'lf' | 'crlf' | 'cr' | 'mixed' | 'none';
+  baseVersion?: FileVersion;
+}
+export interface RecoveryItem extends Partial<RecoveryMeta> {
   key: string;
   ts: number;
   bytes: number;
@@ -535,7 +627,7 @@ export interface RecoveryList {
   crashed: boolean;
   items: RecoveryItem[];
 }
-export interface RecoveryRecord {
+export interface RecoveryRecord extends Partial<RecoveryMeta> {
   key: string;
   content: string;
   mtime: number;
@@ -556,8 +648,8 @@ function recoveryCommand<T>(command: string, args?: Record<string, unknown>): Pr
   return pending;
 }
 export const recoverySnapshot = (
-  key: string, content: string, mtime: number, len: number, draft: boolean
-) => recoveryCommand<SnapshotOutcome>('recovery_snapshot', { key, content, mtime, len, draft });
+  key: string, content: string, mtime: number, len: number, draft: boolean, meta?: RecoveryMeta
+) => recoveryCommand<SnapshotOutcome>('recovery_snapshot', { key, content, mtime, len, draft, ...(meta && { meta }) });
 export const recoveryList = () => recoveryCommand<RecoveryList>('recovery_list');
 export const recoveryRead = (key: string) => recoveryCommand<RecoveryRecord | null>('recovery_read', { key });
 export const recoveryDiscard = (keys: string[]) => recoveryCommand<void>('recovery_discard', { keys });
@@ -617,8 +709,55 @@ export const backupListForFile = (path: string) =>
   invoke<BackupSnapshotInfo[]>('backup_list_for_file', { path });
 /** 只读读取一份快照的文本内容（预览 / 恢复确认用）。只接受本应用为该文件生成的备份；
  *  超出编辑上限报 TOO_LARGE。 */
-export const backupReadSnapshot = (targetPath: string, backupPath: string) =>
-  invoke<string>('backup_read_snapshot', { targetPath, backupPath });
+export function backupReadSnapshot(targetPath: string, backupPath: string): Promise<string>;
+export function backupReadSnapshot(targetPath: string, backupPath: string, withVersion: true): Promise<HistorySnapshot>;
+export function backupReadSnapshot(targetPath: string, backupPath: string, withVersion?: true) {
+  return invoke<string | HistorySnapshot>('backup_read_snapshot', { targetPath, backupPath, ...(withVersion && { withVersion }) });
+}
+
+export interface HistoryFormat { encoding: string; bom: string; lineEndings: string; delimiter?: string }
+export interface HistoryRef {
+  owner: string; versionId: string; createdAt: number; size: number; digest: string; format: HistoryFormat;
+}
+export interface HistorySnapshot { content: string; historyRef: HistoryRef }
+export interface HistoryRevision {
+  sessionId: number; path: string; pathEpoch: number; revision: number; saveEpoch: number;
+  source: 'source' | 'rich' | 'table' | 'recovery'; dirty: boolean; readOnly: boolean; payload: string;
+  format: { encoding: string; newline?: string | null; mixed?: boolean; delimiter?: string };
+}
+export interface HistoryReview {
+  reviewId: string; historyRef: HistoryRef; disk: FileVersion;
+  edited?: { size: number; digest: string; encoding: string } | null;
+  needsConsent: boolean; protectionDir: string; retentionDays: number; expiresAt: number;
+}
+export type HistoryDecision = 'confirm' | 'allowOnce' | 'cancel';
+export interface HistoryResult {
+  stat: SaveStat; operationId: string; targetId: string; copyIds: string[];
+}
+export const historyPrepare = (target: string, expectedVersion: FileVersion, historyRef: HistoryRef, revision: HistoryRevision) =>
+  invoke<HistoryReview>('history_prepare', { target, expectedVersion, historyRef, revision });
+export const historyApply = (reviewId: string, revision: HistoryRevision, decision: HistoryDecision) =>
+  withWebviewBusy(() => invoke<HistoryResult | null>('history_apply', { reviewId, revision, decision }));
+
+/** 副本只凭后端登记的操作、目标和副本编号访问。 */
+export interface ProtectionKey { operationId: string; targetId: string; copyId: string }
+export interface ProtectionItem extends ProtectionKey {
+  target: string; role: 'disk' | 'edited'; format: HistoryFormat; createdAt: number; expiresAt: number;
+  available: boolean; holdReason?: 'committing' | 'review' | null; error?: string | null; needsReview: boolean;
+}
+export interface ProtectionPage {
+  items: ProtectionItem[]; nextCursor?: number | null; errors: string[]; protectionDir: string;
+  needsReview: boolean; hasWarnings: boolean;
+}
+export const protectionList = (filter: { target?: string; operationId?: string; cursor?: number; limit?: number } = {}) =>
+  invoke<ProtectionPage>('protection_list', { ...filter });
+export const protectionRead = (key: ProtectionKey) =>
+  invoke<{ content: string; format: HistoryFormat }>('protection_read', { ...key });
+export const protectionExport = (request: ProtectionKey & { destination: string; expectedVersion: FileVersion }) =>
+  withWebviewBusy(() => invoke<SaveStat>('protection_export', { ...request }));
+export const protectionCleanup = () => invoke<{ errors: string[] }>('protection_cleanup');
+export const changeResolve = (request: { operationId: string; targetId: string; expectedVersion: FileVersion; confirmed: boolean }) =>
+  invoke<{ errors: string[] }>('change_resolve', { ...request });
 /** 即时校验用户选择的自定义快照 / 备份目录，返回规范化路径；拒绝盘符根 / 系统目录 / 设备路径 / 普通文件
  *  （错误哨兵 DIR_FORBIDDEN_ROOT / DIR_FORBIDDEN_SYSTEM / DIR_NOT_DIRECTORY，经 errorText 本地化）。 */
 export const validateUserDir = (path: string) => invoke<string>('validate_user_dir', { path });
@@ -734,6 +873,16 @@ export const exportMarkdownDocx = (ir: MarkdownExportIr, outputPath: string) =>
   invoke<ExportResult>('export_markdown_docx', { ir, outputPath });
 export const exportMarkdownPdf = (ir: MarkdownExportIr, outputPath: string) =>
   invoke<ExportResult>('export_markdown_pdf', { ir, outputPath });
+export const exportMarkdownHtml = (ir: MarkdownExportIr, outputPath: string) =>
+  invoke<ExportResult>('export_markdown_html', { ir, outputPath });
+export const exportReview = (ir: MarkdownExportIr, format: 'docx' | 'pdf' | 'html', revision: number) =>
+  invoke<{ reviewId: string; format: string; revision: number; issueCount: number; warnings: string[]; paginationApplicable: boolean }>('export_review', { ir, format, revision });
+export const exportPreview = (reviewId: string, chosenRefs: string[], acceptedIssueIds: string[]) =>
+  invoke<{ reviewId: string; format: string; chosenCount: number; acceptedIssueCount: number; warnings: string[]; paginationApplicable: boolean }>('export_preview', { reviewId, chosenRefs, acceptedIssueIds });
+export const exportCommit = (reviewId: string, expectedRevision: number, outputPath: string) =>
+  invoke<ExportResult>('export_commit', { reviewId, expectedRevision, outputPath });
+export const exportCancel = (reviewId: string) =>
+  invoke<boolean>('export_cancel', { reviewId });
 
 // ---- 设置 ----
 export const settingsLoad = () => invoke<Record<string, unknown>>('settings_load');
@@ -824,6 +973,8 @@ export interface Settings {
   logDir?: string;
   /** 备份保留份数（ADR 012：保存时滚动，0=关，默认 3） */
   backupKeep?: number;
+  /** 恢复与回退操作产生的独立保护副本保留期，只影响新副本。 */
+  protectionRetentionDays?: number;
   /** 界面语言（i18n：zh-CN / en-US；缺省跟随系统，见 detectLang） */
   language?: 'zh-CN' | 'en-US';
   /** 字号（10–18，Ctrl+滚轮 / Ctrl+=/-/0，查看与编辑两态一致） */
@@ -914,7 +1065,7 @@ export const RETIRED_SETTING_KEYS = [
   'legacyDocLayout', 'diffColors', 'outlineCur',
   'headerLayout', 'tintedToolbarIcons', 'uiDensity', 'sidebarTabs', 'mdTableHeaderDark', 'mdTableHeaderDarkMigrated',
 ] as const;
-export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, columnMarkers: [], theme: 'paper', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, mdAllowRemoteImages: false, mdReadingWidth: 'standard', minimapAutoHideShort: false, showMinimap: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false };
+export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, columnMarkers: [], theme: 'paper', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, mdAllowRemoteImages: false, mdReadingWidth: 'standard', minimapAutoHideShort: false, showMinimap: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, protectionRetentionDays: 7, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false };
 
 /** 本地受控资源地址。协议形态由平台决定：Windows / Android 的 WebView 把自定义 scheme 映射为
  *  http://<scheme>.localhost，macOS 与 Linux 则是 <scheme>://localhost —— 交给 Tauri 运行时的
@@ -935,3 +1086,236 @@ function zassetMutation(command: string, args: { path: string } | { paths: strin
 }
 export const zassetAllow = (path: string) => zassetMutation('zasset_allow', { path });
 export const zassetReset = (paths: string[]) => zassetMutation('zasset_reset', { paths });
+
+export type TextJobSpec =
+  | {
+    kind: 'extract';
+    sourcePath: string;
+    outputPath: string;
+    encoding?: string;
+    startLine?: number;
+    endLine?: number;
+    mode: 'include' | 'exclude';
+    pattern: string;
+    regex: boolean;
+    caseSensitive: boolean;
+    wholeWord: boolean;
+    before: number;
+    after: number;
+    overwrite: boolean;
+  }
+  | {
+    kind: 'split';
+    sourcePath: string;
+    outputDir: string;
+    prefix?: string;
+    encoding?: string;
+    mode: 'lines' | 'bytes';
+    limit: number;
+    allowOversizedSingleLine: boolean;
+    overwrite: boolean;
+  }
+  | {
+    kind: 'merge';
+    parts: Array<{
+      path: string;
+      expectedSha256?: string;
+      expectedEncoding?: string;
+      bomHex?: string;
+    }>;
+    outputPath: string;
+    expectedGroupId?: string;
+    expectedEncoding?: string;
+    overwrite: boolean;
+  };
+
+export interface JobOutput {
+  index: number;
+  path: string;
+  fileName: string;
+  startByte: string;
+  endByte: string;
+  lines: number;
+  bytes: string;
+  sha256: string;
+  status: string;
+}
+
+export interface TextJobSnapshot {
+  jobId: string;
+  kind: 'extract' | 'split' | 'merge';
+  state: 'running' | 'completed' | 'partial' | 'cancelled' | 'failed';
+  phase: string;
+  bytesRead: string;
+  totalBytes: string;
+  linesProcessed: number;
+  itemsDone: number;
+  itemsTotal?: number | null;
+  outputs: JobOutput[];
+  manifestPath?: string | null;
+  error?: string | null;
+  skipped: string[];
+}
+
+export const textJobStart = (spec: TextJobSpec) =>
+  invoke<{ jobId: string }>('text_job_start', { spec });
+export const textJobCancel = (jobId: string) =>
+  invoke<boolean>('text_job_cancel', { jobId });
+export const textJobResult = (jobId: string, release = false) =>
+  invoke<TextJobSnapshot>('text_job_result', { jobId, release });
+
+export type SearchScope = 'current' | 'openTabs' | 'directory';
+export type SearchOrigin = 'memory' | 'disk';
+export interface SearchSourceRef {
+  path: string;
+  origin: SearchOrigin;
+  content?: string;
+  expectedLen?: number;
+  expectedModifiedMs?: number;
+}
+export interface SearchPageRequest {
+  queryId: string;
+  generation: number;
+  scope: SearchScope;
+  root?: string;
+  sources?: SearchSourceRef[];
+  pattern: string;
+  flags: FindOptions;
+  include: string;
+  exclude: string;
+  respectGitignore: boolean;
+  pageSize?: number;
+}
+export interface SearchHitItem {
+  path: string;
+  origin: SearchOrigin;
+  line: number;
+  col: number;
+  fromByte: number;
+  toByte: number;
+  matchText: string;
+  context: string;
+}
+export interface SearchSkippedItem {
+  path: string;
+  reason: string;
+}
+export interface SearchCursor {
+  token: number;
+  fileIndex: number;
+  lineNo: number;
+  hitInLine: number;
+}
+export interface SearchPage {
+  queryId: string;
+  generation: number;
+  hits: SearchHitItem[];
+  skipped: SearchSkippedItem[];
+  skippedCount: number;
+  filesScanned: number;
+  filesMatched: number;
+  linesMatched: number;
+  hitsMatched: number;
+  limits: string[];
+  complete: boolean;
+  cancelled: boolean;
+  expired: boolean;
+  cursor?: SearchCursor | null;
+}
+export const searchOpen = (request: SearchPageRequest) =>
+  invoke<SearchPage>('search_open', { request });
+export const searchNext = (queryId: string, generation: number, cursor: SearchCursor) =>
+  invoke<SearchPage>('search_next', { queryId, generation, cursor });
+export const searchCancel = (queryId: string, generation?: number) =>
+  invoke<boolean>('search_cancel', { queryId, generation });
+
+export type CsvSortSpec = { col: number; kind: 'text' | 'numeric'; dir: 'asc' | 'desc' };
+export type CsvFilterCondition = {
+  col: number;
+  op: 'eq' | 'contains' | 'empty' | 'numericRange';
+  value?: string;
+  min?: number;
+  max?: number;
+  caseSensitive?: boolean;
+};
+export interface CsvProjectionSummary {
+  viewId: string;
+  baseKey: string;
+  patchRevision: number;
+  hasHeader: boolean;
+  total: number;
+  matched: number;
+  complete: boolean;
+  header?: { no: number; cells: string[] } | null;
+  rowOrderPreview: number[];
+}
+export interface CsvProjectionPage {
+  viewId: string;
+  patchRevision: number;
+  total: number;
+  matched: number;
+  complete: boolean;
+  records: Array<{ no: number; cells: string[] }>;
+}
+export const csvProject = (req: {
+  path: string;
+  encodingName: string;
+  delim?: string;
+  hasHeader?: boolean;
+  sort?: CsvSortSpec;
+  filters?: CsvFilterCondition[];
+  patchRevision?: number;
+  baseText?: string;
+  expectedVersion?: FileVersion;
+  overlay?: CsvRecordPatch[];
+}) => invoke<CsvProjectionSummary>('csv_project', { req });
+export const csvProjectPage = (
+  viewId: string,
+  expectedPatchRevision: number,
+  offset: number,
+  limit: number,
+) => invoke<CsvProjectionPage>('csv_project_page', { viewId, expectedPatchRevision, offset, limit });
+export const csvExportView = (
+  viewId: string,
+  expectedPatchRevision: number,
+  outputPath: string,
+  sourcePath?: string,
+  includeHeader = true,
+  overwrite = false,
+) => invoke<number>('csv_export_view', { viewId, expectedPatchRevision, outputPath, sourcePath, includeHeader, overwrite });
+
+export const replacePreview = (
+  sources: Array<{ path: string; unsaved?: boolean }>,
+  query: { pattern: string; replacement: string; caseSensitive?: boolean; wholeWord?: boolean; regex?: boolean },
+) => invoke<{
+  previewId: string;
+  needsConsent: boolean;
+  retentionDays: number;
+  files: Array<{
+    path: string;
+    selectable: boolean;
+    skipReason?: string | null;
+    duplicateOf?: string | null;
+    hitCount: number;
+    items: Array<{ id: string; path: string; line: number; col: number; fromByte: number; toByte: number; before: string; after: string; selectable: boolean; reason?: string | null }>;
+  }>;
+}>('replace_preview', { sources, query });
+export const replaceApply = (
+  previewId: string,
+  selectedByFile: Record<string, string[]>,
+  allowOnce = false,
+) => invoke<{
+  previewId: string;
+  results: Array<{ path: string; status: string; operationId?: string | null; targetId?: string | null; selectedCount: number; actualCount: number; reason?: string | null }>;
+}>('replace_apply', { previewId, selectedByFile, allowOnce });
+export const changeList = () =>
+  invoke<Array<{ operationId: string; createdAt: number; expiresAt: number; targetCount: number; needsReview: boolean }>>('change_list');
+export const changeReport = (operationId: string) =>
+  invoke<{
+    operationId: string;
+    createdAt: number;
+    expiresAt: number;
+    targets: Array<{ targetId: string; target: string; phase: string; selectedCount: number; actualCount?: number | null; committedAt?: number | null; expiresAt: number; error?: string | null; copyIds: string[] }>;
+  }>('change_report', { operationId });
+export const changeRevert = (operationId: string, targetId: string, allowOnce = false) =>
+  invoke<string>('change_revert', { operationId, targetId, allowOnce });

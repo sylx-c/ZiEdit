@@ -41,7 +41,8 @@ const clickText = (selector: string, text: string): void => {
 
 let ctx: LifecycleGuardCtx;
 /** 关闭按钮行为默认直接退出（绕开「退出还是托盘」选择框），直接走 exitNow。 */
-async function boot(blockSessionWrite = false, closeBehavior: 'exit' | 'tray' = 'exit', settle = false): Promise<void> {
+async function boot(blockSessionWrite = false, closeBehavior: 'exit' | 'tray' = 'exit', settle = false,
+  table?: { paths: string[]; confirm(path: string): boolean }): Promise<void> {
   (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__ = {};
   const session = {
     activeTab: () => null, blockSessionWrite: blockSessionWrite, captureDrafts: (s: SessionState) => s, currentViewKey: '',
@@ -50,12 +51,13 @@ async function boot(blockSessionWrite = false, closeBehavior: 'exit' | 'tray' = 
     recoveryPending: { set: vi.fn(), delete: vi.fn(), clear: vi.fn() },
     saveDirtyTab: vi.fn(async () => true), saveTimer: undefined,
     settings: { closeBehavior }, settingsSave: vi.fn(),
-    store: { tabs: [], session: () => ({ tabs: [], activeIndex: 0 }) },
+    store: { tabs: table?.paths.map(path => ({ path })) ?? [], session: () => ({ tabs: [], activeIndex: 0 }) },
   };
   ctx = {
     state: { ...session, saveSettings: session.settingsSave },
     docs: {
       ...session,
+      confirmTableInput: table?.confirm,
       store: { dirty: session.dirtyPaths, buffers: session.editorBuffers, recovery: session.recoveryPending },
     },
   } as unknown as LifecycleGuardCtx;
@@ -71,6 +73,20 @@ beforeEach(() => {
   mocks.saveSession.mockResolvedValue(undefined);
   mocks.recoveryClear.mockResolvedValue(undefined);
   mocks.trayAvailable.mockResolvedValue(true);
+});
+
+it('表格还在组词时即使没有脏标也中止退出，输入确认后再判定', async () => {
+  const confirm = vi.fn((path: string) => path !== 'pending.tsv');
+  await boot(false, 'exit', false, { paths: ['other.csv', 'pending.tsv'], confirm });
+  await flush();
+  expect(confirm.mock.calls).toEqual([['other.csv'], ['pending.tsv']]);
+  expect(mocks.saveSession).not.toHaveBeenCalled();
+  expect(mocks.recoveryClear).not.toHaveBeenCalled();
+  expect(mocks.destroy).not.toHaveBeenCalled();
+  confirm.mockReturnValue(true);
+  required(mocks.closeHandler)({ preventDefault: vi.fn() });
+  await flush();
+  expect(mocks.destroy).toHaveBeenCalledOnce();
 });
 afterEach(() => {
   delete (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__;

@@ -136,12 +136,18 @@ export function registerToolbarActions(ctx: ActionRegistryCtx, tools: ReturnType
     run: () => {
       const t = ctx.state.activeTab();
       if (!t) return;
-      ctx.state.setMode(t, t.path.startsWith('draft://') || (ctx.docs.store.sizes.get(t.path) ?? 0) <= ctx.EDIT_LIMIT ? 'edit' : 'view');
+      ctx.state.setMode(t, 'edit');
     },
   });
   reg.add({
     id: 'tbcsv.table', label: 'act.csvTable', short: 'tb.csvTable', group: 'view', icon: 'grid', tint: 'teal',
-    enabled: () => { const lang = ctx.state.activeTab()?.language; return lang === 'CSV' || lang === 'TSV'; },
+    availability: () => {
+      const tab = ctx.state.activeTab();
+      if (!tab) return { enabled: false, reasonKey: 'action.noDocument' };
+      const access = ctx.state.modeAccessOf(tab, 'csv');
+      return access.tableAvailable ? { enabled: true }
+        : { enabled: false, reasonKey: access.editReasonKey === 'csv.tooLarge' ? 'csv.tooLarge' : 'action.unsupported' };
+    },
     checked: isCsvMode,
     run: () => ctx.chrome.toggleMode('csv'),
   });

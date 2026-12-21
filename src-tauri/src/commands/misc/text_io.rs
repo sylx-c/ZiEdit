@@ -1,4 +1,5 @@
 use super::*;
+use crate::file_engine::{version::FileVersion, write_target::WriteTarget};
 
 /// 编辑缓冲上限（10MB）
 pub const READ_ALL_LIMIT: u64 = 10 * 1024 * 1024;
@@ -26,17 +27,17 @@ pub(crate) const LOSSY_DECODE_SAVE_MESSAGE: &str =
     "LOSSY_DECODE_SAVE: source bytes could not be fully decoded when the file was opened";
 
 /// 从 reader 读满 `buf` 或到 EOF（单次 `read` 允许短读），返回实际读到的字节数。
-fn read_prefix(mut reader: impl std::io::Read, buf: &mut [u8]) -> usize {
+fn read_prefix(mut reader: impl std::io::Read, buf: &mut [u8]) -> std::io::Result<usize> {
     let mut filled = 0;
     while filled < buf.len() {
         match reader.read(&mut buf[filled..]) {
             Ok(0) => break,
             Ok(n) => filled += n,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
+            Err(e) => return Err(e),
         }
     }
-    filled
+    Ok(filled)
 }
 
 pub(super) fn file_signature(path: &Path) -> Result<Option<FileSignature>, ZiEditError> {
@@ -50,12 +51,32 @@ pub(super) fn file_signature(path: &Path) -> Result<Option<FileSignature>, ZiEdi
     }
 }
 
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), ZiEditError> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    crate::store::atomic_write(path, bytes)?;
-    Ok(())
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum TextReadResult {
+    Text(String),
+    Versioned {
+        content: String,
+        version: Box<FileVersion>,
+    },
+}
+
+/// 另存预检。调用方只可确认这里返回的实际目标版本，不能自行声明覆盖许可。
+#[tauri::command]
+pub async fn text_target_version(
+    path: String,
+    encoding_name: String,
+    source_path: Option<String>,
+) -> Result<FileVersion, ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let version = FileVersion::capture(Path::new(&path), &encoding_name)?;
+        if let Some(source) = source_path {
+            version.reject_alias(Path::new(&source))?;
+        }
+        Ok(version)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 读取全文件为文本（编辑缓冲用；超出上限报错）。async + spawn_blocking：
@@ -69,7 +90,8 @@ pub async fn text_read_all(
     registry: tauri::State<'_, crate::commands::text::TextRegistry>,
     path: String,
     encoding_name: Option<String>,
-) -> Result<String, ZiEditError> {
+    with_version: Option<bool>,
+) -> Result<TextReadResult, ZiEditError> {
     use crate::commands::text::{ensure_open, snapshot, validate_registry_entry};
 
     crate::paths::reject_device_path(&path)?;
@@ -82,7 +104,7 @@ pub async fn text_read_all(
     // 锁内只取 Arc 快照（块缓存 + 打开瞬间长度 + 编码名），组装与解码在阻塞线程
     let snap = snapshot(&registry, &path)?;
     let path_for_lossy = path.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let len = snap.len;
         if len > READ_ALL_LIMIT {
             return Err(ZiEditError::Msg(format!(
@@ -91,7 +113,7 @@ pub async fn text_read_all(
             )));
         }
         let mut out = Vec::with_capacity(len as usize);
-        {
+        let version = {
             let mut cache = snap
                 .cache
                 .lock()
@@ -101,7 +123,17 @@ pub async fn text_read_all(
                 let block = cache.read_chunk(idx)?;
                 out.extend_from_slice(&block);
             }
-        }
+            if with_version == Some(true) {
+                Some(FileVersion::from_loaded(
+                    Path::new(&path_for_lossy),
+                    &cache,
+                    &out,
+                    &snap.encoding_name,
+                )?)
+            } else {
+                None
+            }
+        };
         if out.len() as u64 > READ_ALL_LIMIT {
             return Err(ZiEditError::Msg(
                 "File grew beyond the 10MB edit buffer limit".into(),
@@ -112,10 +144,21 @@ pub async fn text_read_all(
             // 有损解码的打开要与文件版本绑定登记：写盘入口据此拒绝覆盖原始字节
             encoding::register_lossy_open(Path::new(&path_for_lossy));
         }
-        Ok(text)
+        Ok(match version {
+            Some(version) => TextReadResult::Versioned {
+                content: text,
+                version: Box::new(version),
+            },
+            None => TextReadResult::Text(text),
+        })
     })
     .await
-    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+    if matches!(result, Err(ZiEditError::ExternalChanged)) {
+        encoding::invalidate_probes(Path::new(&path));
+        crate::commands::text::invalidate(&registry, &path)?;
+    }
+    result
 }
 
 /// 保存：按编码写回（不可映射字符报错，由 UI 引导另存 UTF-8）；原子写；写前按 backup_keep 滚动备份（ADR 012）。
@@ -132,25 +175,88 @@ pub async fn text_save(
     backup_keep: Option<u32>,
     expected_len: Option<u64>,
     expected_modified_ms: Option<u64>,
+    expected_version: Option<FileVersion>,
+    source_path: Option<String>,
+    source_bom: Option<String>,
     app: tauri::AppHandle,
 ) -> Result<SaveStat, ZiEditError> {
     let path_for_invalidate = path.clone();
     let backup_dir = backups_dir(&app);
+    if expected_len.is_some() != expected_modified_ms.is_some() {
+        return Err(ZiEditError::Msg("INVALID_WRITE_TARGET".into()));
+    }
+    let expected = expected_len.zip(expected_modified_ms);
     let stat = tauri::async_runtime::spawn_blocking(move || {
-        text_save_impl(
-            &path,
+        if expected_version.is_none()
+            && expected.is_some()
+            && source_path.is_none()
+            && source_bom.is_none()
+        {
+            // 已打开原件的旧调用方仍带长度及修改时间，提交期间同样按摘要复核。
+            return text_save_impl(
+                &path,
+                content,
+                &encoding_name,
+                backup_keep,
+                expected,
+                Some(&backup_dir),
+            );
+        }
+        let path = Path::new(&path);
+        let version = checked_target(path, &encoding_name, expected_version, expected)?;
+        save_versioned(
+            path,
             content,
-            &encoding_name,
+            version,
             backup_keep,
-            expected_len.zip(expected_modified_ms),
             Some(&backup_dir),
+            source_path.as_deref().map(Path::new),
+            source_bom.as_deref(),
         )
     })
     .await
-    .map_err(|e| ZiEditError::Msg(e.to_string()))??;
-    // 失效（探测缓存键含 len/mtime，自动跟随）：下次 ensure_open 按新基线重开
-    crate::commands::text::invalidate(&registry, &path_for_invalidate)?;
-    Ok(stat)
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+    if stat.is_ok()
+        || matches!(stat, Err(ZiEditError::ExternalChanged))
+        || matches!(&stat, Err(ZiEditError::Msg(code)) if code.starts_with("WRITE_UNVERIFIED"))
+    {
+        encoding::invalidate_probes(Path::new(&path_for_invalidate));
+        crate::commands::text::invalidate(&registry, &path_for_invalidate).map_err(|error| {
+            if stat.is_ok() {
+                ZiEditError::Msg("WRITE_UNVERIFIED".into())
+            } else {
+                error
+            }
+        })?;
+    }
+    stat
+}
+
+fn checked_target(
+    path: &Path,
+    encoding_name: &str,
+    version: Option<FileVersion>,
+    expected: Option<(u64, u64)>,
+) -> Result<FileVersion, ZiEditError> {
+    crate::paths::reject_device_path(
+        path.to_str()
+            .ok_or_else(|| ZiEditError::Msg("INVALID_WRITE_TARGET".into()))?,
+    )?;
+    let Some(version) = version else {
+        // 无覆盖基线的另存只允许新建。即使预检时不存在，发布时仍须原子保证。
+        let found = FileVersion::capture(path, encoding_name)?;
+        return if found.absent {
+            Ok(found)
+        } else {
+            Err(ZiEditError::Exists)
+        };
+    };
+    if version.encoding != encoding::canonical_name(encoding_name)?
+        || expected.is_some_and(|pair| pair != (version.len, version.modified_ms))
+    {
+        return Err(ZiEditError::Msg("INVALID_WRITE_TARGET".into()));
+    }
+    Ok(version)
 }
 
 pub(crate) fn text_save_impl(
@@ -162,89 +268,110 @@ pub(crate) fn text_save_impl(
     backup_dir: Option<&Path>,
 ) -> Result<SaveStat, ZiEditError> {
     crate::paths::reject_device_path(path)?;
-    let p = PathBuf::from(path);
-    // 保存是基于打开时内容的写回。调用方带来打开基线时，先和当前磁盘对账；
-    // 编码或备份期间若外部程序再改写，后续签名检查把这段可控竞态收口为可恢复错误。
-    // 注：三次 file_signature 各守一个竞态窗口（编码前基线/编码后/备份后），
-    // 合并任两次都会改变竞态检查语义，故保留（stat 本身微秒级，热点在重编码/拷贝/fsync）。
-    let before = file_signature(&p)?;
-    if let Some((expected_len, expected_modified_ms)) = expected {
-        let changed = match &before {
-            Some(signature) => {
-                signature.len != expected_len
-                    || signature.modified.map(system_time_millis).unwrap_or(0)
-                        != expected_modified_ms
-            }
-            None => true,
-        };
-        if changed {
+    let path = Path::new(path);
+    if let Some(pair) = expected {
+        let before = file_signature(path)?.ok_or(ZiEditError::ExternalChanged)?;
+        if (
+            before.len,
+            before.modified.map(system_time_millis).unwrap_or(0),
+        ) != pair
+        {
             return Err(ZiEditError::ExternalChanged);
         }
     }
-    // 有损打开裁决：这一版文件是带着替换字符/消失的残尾解码出来的，
-    // 只改另一行再保存也会把整个原始字节序列覆盖掉——拒绝，引导换编码或先转换。
-    if encoding::opened_lossy(&p) {
+    let version = FileVersion::capture(path, encoding_name)?;
+    if expected.is_some_and(|pair| version.absent || pair != (version.len, version.modified_ms)) {
+        return Err(ZiEditError::ExternalChanged);
+    }
+    save_versioned(path, content, version, backup_keep, backup_dir, None, None)
+}
+
+fn save_versioned(
+    path: &Path,
+    content: String,
+    version: FileVersion,
+    backup_keep: Option<u32>,
+    backup_dir: Option<&Path>,
+    source: Option<&Path>,
+    source_bom: Option<&str>,
+) -> Result<SaveStat, ZiEditError> {
+    if encoding::opened_lossy(path) {
         return Err(ZiEditError::Msg(LOSSY_DECODE_SAVE_MESSAGE.to_string()));
     }
-    // 先编码校验（不可映射字符报错时不得先动备份，ADR 012）。文件头读 4 字节：UTF-32 的 BOM 也是 4 字节，
-    // 只读 3 字节会让它被当成没有 BOM 而在保存时悄悄剥掉。单次 read 允许短读：循环读至填满或 EOF。
     let mut original = [0u8; 4];
-    let original_len = match std::fs::File::open(&p) {
-        Ok(file) => read_prefix(file, &mut original),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => 0,
-        Err(e) => return Err(ZiEditError::Io(e)),
+    let original_len = if version.absent {
+        0
+    } else {
+        let changed_if_missing = |e: std::io::Error| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                ZiEditError::ExternalChanged
+            } else {
+                ZiEditError::Io(e)
+            }
+        };
+        if !std::fs::metadata(path)
+            .map_err(changed_if_missing)?
+            .is_file()
+        {
+            return Err(ZiEditError::ExternalChanged);
+        }
+        let file = std::fs::File::open(path).map_err(changed_if_missing)?;
+        read_prefix(file, &mut original)?
     };
-    let bytes = encoding::encode_preserving_bom(&content, encoding_name, &original[..original_len])
-        .map_err(|e| match e {
-            // 未知编码名不是「字符不可映射」：按写回错误原样透出，前端换成人话
+    // 头部取样也要来自被选版本。即使随后目标又被换回，也不能套用另一份文件的 BOM。
+    if encoding::from_bom(&original[..original_len]).unwrap_or("") != version.bom {
+        return Err(ZiEditError::ExternalChanged);
+    }
+    let bom = match source_bom {
+        Some(name) => encoding::bom_bytes(name, &version.encoding)?,
+        None => &original[..original_len],
+    };
+    let bytes =
+        encoding::encode_preserving_bom(&content, &version.encoding, bom).map_err(|e| match e {
             crate::error::EncodeError::Unmappable => ZiEditError::Unmappable(e.to_string()),
             other => ZiEditError::Encode(other),
         })?;
     if bytes.len() as u64 > SAVE_MAX_BYTES {
         return Err(ZiEditError::TooLarge);
     }
-    if file_signature(&p)? != before {
-        return Err(ZiEditError::ExternalChanged);
-    }
+    let mut warnings = Vec::new();
     let keep = backup_keep.unwrap_or(0);
-    if keep > 0
-        && let Some(dir) = backup_dir
-        && let Err(e) = backup_roll_to(dir, &p, keep)
-    {
-        // ADR 012：备份是保护不是前置——失败不阻断保存，但必须可观测（不能 let _ = 静默失效）
-        log::warn!("[ZiEdit] 滚动备份失败：{e}——本次保存继续，备份链缺一节");
+    let target = WriteTarget::new(path, version, source);
+    let receipt = target.commit(
+        &bytes,
+        || {
+            if keep > 0
+                && let Some(dir) = backup_dir
+                && let Err(e) = backup_roll_to(dir, path, keep)
+            {
+                // 普通保存的滚动备份失败不阻断写入。恢复及批量操作必须另行验证保护。
+                log::warn!("[ZiEdit] 滚动备份失败：{e}——本次保存继续，备份链缺一节");
+                warnings.push("BACKUP_FAILED");
+            }
+            Ok(())
+        },
+        || false,
+    )?;
+    if receipt.cleanup_failed {
+        warnings.push("TEMP_CLEANUP_FAILED");
     }
-    if file_signature(&p)? != before {
-        return Err(ZiEditError::ExternalChanged);
-    }
-    // 最终签名检查与 atomic_write 的 rename 之间，外部进程仍可能改写，
-    // 该更新会被覆盖；已启用且成功的滚动备份保留备份时的版本，但不保证捕获窗口内更新。
-    // 接受此边界：跨进程无协作锁，签名检查并非 CAS；保留原子落盘与可选备份的现有语义。
-    atomic_write(&p, &bytes)?;
-    // 新版本由本次保存完整写出，不再是有损来源
-    encoding::clear_lossy_open(&p);
-    // 返回落盘基线（len/modifiedMs）——前端 onSaved 同步立基线，
-    // 消除「轮询器 stat 发出于写盘前、返回于写盘后」窗口内被误判外部修改的 TOCTOU。
-    let meta =
-        std::fs::metadata(&p).map_err(|e| ZiEditError::Msg(format!("stat after save: {e}")))?;
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
+    encoding::clear_lossy_open(path);
     Ok(SaveStat {
-        len: meta.len(),
-        modified_ms: modified,
+        len: receipt.version.len,
+        modified_ms: receipt.version.modified_ms,
+        version: receipt.version,
+        warnings,
     })
 }
 
-/// 保存落盘基线：text_save 成功即返回，前端据此同步刷新大小/修改时间基线
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveStat {
     pub len: u64,
     pub modified_ms: u64,
+    pub version: FileVersion,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<&'static str>,
 }
 
 #[cfg(test)]
@@ -277,7 +404,8 @@ mod tests {
                     pos: 0
                 },
                 &mut buf
-            ),
+            )
+            .unwrap(),
             4
         );
         assert_eq!(buf, [0xFF, 0xFE, 0x00, 0x00]);
@@ -289,16 +417,140 @@ mod tests {
                     pos: 0
                 },
                 &mut buf
-            ),
+            )
+            .unwrap(),
             3
         );
         assert_eq!(&buf[..3], b"abc");
     }
 
-    /// 滚动备份失败（备份目录不可创建，如路径被同名文件占用）不得阻断保存：
-    /// 备份是保护不是前置（ADR 012）——文件按新内容落盘，失败只留 warn 可观测。
-    /// 与「原子替换失败」（store::replace_failure… 保留原文件）和「保存冲突」
-    /// （expected 失配 → ExternalChanged）相区分：备份失败时保存仍成功。
+    #[test]
+    fn write_requires_the_selected_version_and_rejects_unrepresentable_text() {
+        let root =
+            std::env::temp_dir().join(format!("ziedit-checked-target-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("source.txt");
+        std::fs::write(&path, b"original").unwrap();
+        let selected = FileVersion::capture(&path, "GBK").unwrap();
+        assert!(matches!(
+            checked_target(&path, "GBK", None, None),
+            Err(ZiEditError::Exists)
+        ));
+        assert!(checked_target(&path, "UTF-8", Some(selected.clone()), None).is_err());
+        assert!(checked_target(&path, "GBK", Some(selected.clone()), Some((1, 1))).is_err());
+        let fail = save_versioned(
+            &path,
+            "🌱".into(),
+            selected.clone(),
+            Some(3),
+            Some(&root),
+            None,
+            None,
+        );
+        assert!(matches!(fail, Err(ZiEditError::Unmappable(_))));
+        assert_eq!(std::fs::read(&path).unwrap(), b"original");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        let wire = serde_json::to_value(TextReadResult::Versioned {
+            content: "original".into(),
+            version: Box::new(selected.clone()),
+        })
+        .unwrap();
+        assert_eq!(wire["content"], "original");
+        assert_eq!(wire["version"]["contentDigest"], selected.content_digest);
+        assert_eq!(
+            serde_json::from_value::<FileVersion>(wire["version"].clone()).unwrap(),
+            selected
+        );
+        assert_eq!(
+            serde_json::to_value(TextReadResult::Text("raw".into())).unwrap(),
+            "raw"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn copy_uses_the_source_bom_even_when_the_target_has_a_different_signature() {
+        let root = std::env::temp_dir().join(format!("ziedit-copy-bom-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let source = root.join("source.tsv");
+        let target = root.join("copy.tsv");
+        std::fs::write(&source, b"\xef\xbb\xbfa\t1").unwrap();
+        let absent = FileVersion::capture(&target, "UTF-8").unwrap();
+        let stat = save_versioned(
+            &target,
+            "a\t2".into(),
+            absent,
+            None,
+            None,
+            Some(&source),
+            Some("UTF-8"),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"\xef\xbb\xbfa\t2");
+        assert_eq!(stat.version.bom, "UTF-8");
+        std::fs::write(&source, b"b\t1").unwrap();
+        let stat = save_versioned(
+            &target,
+            "b\t2".into(),
+            stat.version,
+            None,
+            None,
+            Some(&source),
+            Some(""),
+        )
+        .unwrap();
+        assert_eq!(stat.version.bom, "");
+        assert!(
+            save_versioned(
+                &target,
+                "c\t3".into(),
+                stat.version,
+                None,
+                None,
+                Some(&source),
+                Some("UTF-16LE")
+            )
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"b\t2");
+        assert_eq!(std::fs::read(&source).unwrap(), b"b\t1");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn incomplete_rotation_warns_and_preserves_older_copies() {
+        let dir =
+            std::env::temp_dir().join(format!("ziedit-backup-rotation-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("source.txt");
+        std::fs::write(&path, b"second").unwrap();
+        let prefix = backup_prefix(&path);
+        let blocked = dir.join(format!("{prefix}3.bak"));
+        std::fs::create_dir(&blocked).unwrap();
+        std::fs::write(blocked.join("unrelated"), b"retain").unwrap();
+        std::fs::write(dir.join(format!("{prefix}1.bak")), b"first").unwrap();
+        let stat = text_save_impl(
+            path.to_str().unwrap(),
+            "third".into(),
+            "UTF-8",
+            Some(3),
+            None,
+            Some(&dir),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"third");
+        assert_eq!(std::fs::read(blocked.join("unrelated")).unwrap(), b"retain");
+        assert!(
+            list_snapshots_in(&dir, &path)
+                .unwrap()
+                .iter()
+                .any(|copy| std::fs::read(&copy.backup_path).unwrap() == b"first")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(stat.warnings, ["BACKUP_FAILED"]);
+    }
+
+    /// 滚动备份失败时，文件按新内容落盘，同时将警告和新版本交给界面。
     #[test]
     fn backup_failure_does_not_block_save() {
         let dir = std::env::temp_dir().join(format!("ziedit-backup-fail-{}", std::process::id()));
@@ -320,6 +572,8 @@ mod tests {
         .expect("备份失败不得让保存失败");
         assert_eq!(std::fs::read(&p).unwrap(), b"new");
         assert!(stat.len > 0);
+        assert_eq!(stat.warnings, ["BACKUP_FAILED"]);
+        assert_eq!(stat.version, FileVersion::capture(&p, "UTF-8").unwrap());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

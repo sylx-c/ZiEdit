@@ -274,6 +274,10 @@ vi.mock('../src/common/ipc', async importOriginal => {
     openFile: vi.fn(async (path: string) => ({ path, len: 10, modifiedMs: 100, route: 'text', language: null, readonly: false })),
     textOpen: vi.fn(async () => ({ len: 10, encoding: { name: 'UTF-8', source: 'heuristic', verified: true }, newline: 'lf', totalLines: 1, indexReady: true })),
     textReadAll: vi.fn(async () => 'hello'), textSave: vi.fn(async () => ({ len: 20, modifiedMs: 200 })),
+    textTargetVersion: vi.fn(async (path: string, encoding: string) => ({
+      resolvedParent: 'test', parentId: 'root', name: path.split(/[\\/]/).pop(), absent: true,
+      len: 0, modifiedMs: 0, contentDigest: '', encoding, bom: '', lineEndings: 'none',
+    })),
   };
 });
 

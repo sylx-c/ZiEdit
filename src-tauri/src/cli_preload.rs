@@ -116,6 +116,7 @@ pub(crate) struct MarkdownPreview {
     info: crate::commands::OpenedInfo,
     meta: crate::commands::text::TextOpenResult,
     text: String,
+    version: Box<crate::file_engine::version::FileVersion>,
 }
 
 impl CliPreloadCache {
@@ -163,18 +164,30 @@ pub(crate) async fn preview(app: &tauri::AppHandle, files: &[String]) -> Option<
     if meta.len != version.len {
         return None;
     }
-    let text = text_read_all(
+    let crate::commands::misc::TextReadResult::Versioned {
+        content: text,
+        version: baseline,
+    } = text_read_all(
         app.clone(),
         app.state::<TextRegistry>(),
         name.clone(),
         Some(meta.encoding.name.clone()),
+        Some(true),
     )
     .await
-    .ok()?;
+    .ok()?
+    else {
+        return None;
+    };
     if Version::read(Path::new(name))? != version {
         return None;
     }
-    Some(MarkdownPreview { info, meta, text })
+    Some(MarkdownPreview {
+        info,
+        meta,
+        text,
+        version: baseline,
+    })
 }
 
 #[cfg(test)]

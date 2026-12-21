@@ -1,5 +1,6 @@
 import { hasOwnKey } from '../../common/has-own-key';
 import { isSourceView } from '../view-capabilities';
+import { beginQueuedSave } from '../document-revision';
 import { WYSIWYG_LIMIT } from '../../common/mode';
 import { textOpen, textReadAll } from '../../common/ipc';
 import type { EditView as EditViewT, EditStatus } from '../../text-view/edit';
@@ -13,6 +14,7 @@ import type { ViewUpdate } from '@codemirror/view';
 import { isOwnedImageHostUrl } from '../../markdown-view/s3-url';
 import type { ColumnNumberingSource, MountRequest } from '../view-router';
 import { createRemoteImagePrompter } from './remote-image-prompt';
+import { openRemoteImageDecisionDialog } from '../workflow-dialogs';
 
 /** 渲染面挂载时「解析完、挂载前」让出主线程的文档长度下限（字符）：够大时解析与挂载各是一次秒级长任务，值得分开 */
 const PARSE_MOUNT_YIELD_CHARS = 256 * 1024;
@@ -27,6 +29,22 @@ export async function mountSource(req: MountRequest): Promise<void> {
   // 从渲染面切来：先排在途保存前面的保存完成，再取内核里的最新文本。常规顺序下渲染面此刻已经卸载；
   // 延后交换（stage）下它仍在场上，下面另有复核。
   const rich = ctx.docs.store.getMarkdownContent(tab.path);
+  const table = ctx.docs.store.csv.get(tab.path);
+  let fromTable: string | undefined;
+  if (table?.dirty && documentSession.surface === 'csv' && !reloaded) {
+    try {
+      const current = await ctx.docs.captureTable(tab.path, 'copy');
+      if (stale()) return;
+      if (!current) throw new Error('CSV_EDIT_DISABLED');
+      fromTable = current.content;
+    } catch (error) {
+      if (!stale()) {
+        flash($tf('err.openFail', errorText(error)));
+        ctx.state.setMode(tab, 'csv');
+      }
+      return;
+    }
+  }
   let fromMarkdown: { text: string; revision: number } | undefined;
   if (rich?.kind === 'rich') {
     try {
@@ -89,19 +107,43 @@ export async function mountSource(req: MountRequest): Promise<void> {
   const ev = new EditView(editHost, {
     path: tab.path.startsWith('draft://') ? null : tab.path,
     expectedDisk: ctx.docs.diskBaseline(tab.path),
+    onLoadedVersion: baseline => {
+      if (!stale() && ctx.docs.store.isCurrent(documentSession) && documentSession.path === tab.path)
+        ctx.docs.noteLoaded(tab.path, baseline);
+    },
+    prepareSave: path => {
+      const store = ctx.docs.store;
+      const ticket = store.capture(path);
+      let writing = ticket;
+      return {
+        begin() {
+          const start = beginQueuedSave(store, ticket);
+          if (!start || ticket.session !== documentSession || ctx.state.settings.readOnlyMode || ctx.state.tabLock.has(path)) return false;
+          writing = start;
+          return true;
+        },
+        finish: (stat, clean) => ctx.docs.noteSaved(path, stat, clean, documentSession, writing),
+        baseline: () => ctx.docs.diskBaseline(path),
+        review: error => ctx.docs.reviewWrite(error, writing),
+      };
+    },
     language: tab.language,
     encoding: enc,
-    initialDoc: fromMarkdown?.text ?? (tab.path.startsWith('draft://')
+    initialDoc: fromTable ?? fromMarkdown?.text ?? (tab.path.startsWith('draft://')
       ? ctx.docs.store.drafts.get(tab.path) ?? tab.draftContent ?? ''
       : recovered?.content ?? reloaded?.text),
     // 脏标在构造这一刻读内核（等待期间可能有保存刚刚完成）
     startDirty: (fromMarkdown && rich?.kind === 'rich' ? rich.kernel.dirty : undefined)
-      ?? (!!recovered || (tab.path.startsWith('draft://') && typeof tab.draftContent === 'string')),
-    buffer: ctx.docs.store.buffers.get(tab.path),
+      ?? (fromTable !== undefined || !!recovered || (tab.path.startsWith('draft://') && typeof tab.draftContent === 'string')),
+    buffer: fromTable === undefined ? ctx.docs.store.buffers.get(tab.path) : undefined,
     initialLine: anchor === undefined ? undefined : Math.max(1, Math.round(anchor)),
     // 行尾基线随内核带过来：编辑器不必为取它再读一次盘，构造期间没有任何异步等待
     fileMeta: fromMarkdown && profile ? { newline: profile.newline ?? null, mixed: profile.mixed === true } : undefined,
-    onDocChange: (_update: ViewUpdate) => { if (!ctx.docs.store.isCurrent(documentSession)) return; ctx.docs.store.changed(documentSession); },
+    onDocChange: (_update: ViewUpdate) => {
+      if (!ctx.docs.store.isCurrent(documentSession)) return;
+      ctx.docs.store.csv.delete(documentSession.path);
+      ctx.docs.store.changed(documentSession);
+    },
     readOnly: ctx.state.settings.readOnlyMode === true || ctx.state.tabLock.has(tab.path) || tab.oversizedDraft === true,
     wrap: ctx.state.wrapMap.get(tab.path) === true,
     columnMode: ctx.state.settings.columnMode === true,
@@ -223,8 +265,18 @@ export async function mountMarkdown(req: MountRequest): Promise<void> {
             ? Promise.resolve(meta.encoding.name)
             : ctx.docs.currentEncoding(path);
     const needsDiskRead = !buffer && !recovered && !fromReload && !isDraft;
+    let version: import('../../common/ipc').FileVersion | undefined;
     const sourceTextPromise: Promise<string> = needsDiskRead
-      ? encodingPromise.then(enc => preview && enc === preview.meta.encoding.name ? preview.text : textReadAll(path, enc))
+      ? encodingPromise.then(async enc => {
+          if (preview && enc === preview.meta.encoding.name) {
+            version = preview.version;
+            return preview.text;
+          }
+          const read = textReadAll(path, enc);
+          const text = await read;
+          version = read.version;
+          return text;
+        })
       : Promise.resolve(buffer?.state.sliceDoc() ?? recovered?.content ?? fromReload?.text ?? (ctx.docs.store.drafts.get(path) ?? tab.draftContent ?? ''));
     const [pmMod, encoding, sourceText] = await Promise.all([pmViewPromise, encodingPromise, sourceTextPromise]);
     const { createMarkdownKernel, MarkdownSurface } = pmMod;
@@ -236,6 +288,7 @@ export async function mountMarkdown(req: MountRequest): Promise<void> {
       return true;
     };
     if (obsolete()) return;
+    if (version) ctx.docs.noteLoaded(path, { len: version.len, modifiedMs: version.modifiedMs, version });
     // 仅当文本包含表情短码时按需加载离线表情映射表，常规轻量文档零加载
     if (hasOwnKey(pmMod, 'hasEmojiShortcode') && pmMod.hasEmojiShortcode(sourceText)) {
       await pmMod.ensureEmojiTable(sourceText).catch(() => undefined);
@@ -263,11 +316,13 @@ export async function mountMarkdown(req: MountRequest): Promise<void> {
             }))).then(sources => ctx.docs.ingestPmImageSources(tab, editor, sources)).catch(() => flash($t('ih.readFail')));
             return true;
           },
-          // 关闭「允许加载远程图片」时，粘贴的富文本里的远程图片整体剥离（净化本身不产生任何网络请求）
+          // 关闭「允许加载远程图片」时，粘贴的富文本里的远程图片整体剥离（净化本身不产生任何网络请求）；
+          // 仅本次临时显示许可不放宽粘贴净化。
           allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages === true,
         },
         images: {
-          allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages === true,
+          allowRemoteImages: () => ctx.state.settings.mdAllowRemoteImages === true
+            || remoteImagePrompter.isSessionAllowed(documentSession.sessionId),
           // 自有图床图片不受「允许加载远程图片」开关拦截（经受限图床通道 + 本地缓存回显）
           isOwnedImageHostUrl: source => isOwnedImageHostUrl(source, ctx.state.settings),
           resolveImage: source => ctx.docs.resolvePmImageDisplay(tab, source),
@@ -367,13 +422,19 @@ export async function mountMarkdown(req: MountRequest): Promise<void> {
     // 本进程内首次以渲染面打开、且含自有图床之外的远程图片：提示一次，不阻塞文档显示。确认 = 显式开启并
     // 持久化全局设置（现有图片经 applySavedTheme 的 view.updateState 立即重估）；取消 = 继续阻止，不落盘。
     void remoteImagePrompter.offer(path, kernel.state.doc, {
+      sessionId: documentSession.sessionId,
+      isCurrent: () => ctx.docs.store.isCurrent(documentSession),
       isAllowed: () => ctx.state.settings.mdAllowRemoteImages === true,
       isOwned: source => isOwnedImageHostUrl(source, ctx.state.settings),
       confirm: dlgConfirm,
+      choose: openRemoteImageDecisionDialog,
       enable: () => {
         ctx.state.settings = { ...ctx.state.settings, mdAllowRemoteImages: true };
         ctx.state.applySavedTheme(ctx.state.settings);
         ctx.state.saveSettings(ctx.state.settings);
+      },
+      onSessionAllow: () => {
+        if (kernel.view) kernel.view.updateState(kernel.state);
       },
     });
     if (warmSaved && warm) warm.markSaved(warm.captureSave());

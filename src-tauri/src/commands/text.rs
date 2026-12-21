@@ -800,6 +800,7 @@ pub async fn text_find(
     from_line: u64,
     want_count: Option<bool>,
     backward: Option<bool>,
+    from_col: Option<u64>,
 ) -> Result<FindResult, ZiEditError> {
     if needle.is_empty() {
         return Ok(FindResult {
@@ -814,6 +815,7 @@ pub async fn text_find(
         ensure_open(&registry, &app, &path, None)?;
         let want_count = want_count.unwrap_or(false);
         let backward = backward.unwrap_or(false);
+        let start_line = from_line.max(1);
         let re = if opts.regex {
             let pat = if opts.case_sensitive {
                 needle.clone()
@@ -859,6 +861,14 @@ pub async fn text_find(
                 .take(want as usize)
                 .enumerate()
             {
+                let line_no = line + i as u64;
+                if backward && line_no > start_line {
+                    return Ok(FindResult {
+                        hit,
+                        total: None,
+                        before: None,
+                    });
+                }
                 let cols = find_all_in(
                     l,
                     re.as_deref(),
@@ -869,29 +879,50 @@ pub async fn text_find(
                 if cols.is_empty() {
                     continue;
                 }
-                let line_no = line + i as u64;
                 if !backward {
-                    if hit.is_none() && line_no >= from_line.max(1) {
-                        let col = l[..cols[0]].chars().count() as u64 + 1;
-                        hit = Some(FindHit { line: line_no, col });
-                        hit_before = total_seen;
-                        if !want_count {
-                            return Ok(FindResult {
-                                hit,
-                                total: None,
-                                before: None,
-                            });
+                    if hit.is_none() && line_no >= start_line {
+                        let min_col = if line_no == start_line {
+                            from_col.unwrap_or(1)
+                        } else {
+                            1
+                        };
+                        for (k, &byte_at) in cols.iter().enumerate() {
+                            let col = l[..byte_at].chars().count() as u64 + 1;
+                            if col >= min_col {
+                                hit = Some(FindHit { line: line_no, col });
+                                hit_before = total_seen + k as u64;
+                                if !want_count {
+                                    return Ok(FindResult {
+                                        hit,
+                                        total: None,
+                                        before: None,
+                                    });
+                                }
+                                break;
+                            }
                         }
                     }
-                } else if line_no < from_line.max(1) {
-                    // 反向：记录 from_line 之前的最后一个命中（计数统一由正向 count-only 扫描提供）
-                    let col = l[..cols[0]].chars().count() as u64 + 1;
+                } else if line_no < start_line {
+                    // 反向：记录 from_line 之前的最后一个命中（含同一行末列）
+                    let byte_at = *cols.last().unwrap_or(&cols[0]);
+                    let col = l[..byte_at].chars().count() as u64 + 1;
                     hit = Some(FindHit { line: line_no, col });
+                } else if line_no == start_line
+                    && let Some(limit_col) = from_col
+                {
+                    // 反向行内续查：取同一行中严格早于 from_col 的最后一个命中
+                    for &byte_at in cols.iter().rev() {
+                        let col = l[..byte_at].chars().count() as u64 + 1;
+                        if col < limit_col {
+                            hit = Some(FindHit { line: line_no, col });
+                            break;
+                        }
+                    }
                 }
                 total_seen += cols.len() as u64;
             }
-            // 反向模式扫到 from_line 即停；环绕（找全文最后一个）由前端传超大 from_line 实现
-            if backward && line >= from_line.max(1) {
+            // 反向模式扫完 start_line 即停；环绕（找全文最后一个）由前端传超大 from_line 实现
+            if backward && line + want > start_line {
                 return Ok(FindResult {
                     hit,
                     total: None,
@@ -1398,4 +1429,65 @@ mod tests {
         assert_eq!(split_lines("trail\n"), vec!["trail"]);
         assert_eq!(split_lines("trail\r"), vec!["trail"]);
     }
+}
+
+pub use crate::file_engine::text_jobs::{TextJobRegistry, TextJobSnapshot, TextJobSpec};
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TextJobStarted {
+    pub job_id: String,
+}
+
+/// 启动后台流式文本任务（提取 / 拆分 / 合并），立即返回 jobId 供轮询与取消。
+#[tauri::command]
+pub async fn text_job_start(
+    app: AppHandle,
+    registry: tauri::State<'_, TextJobRegistry>,
+    spec: TextJobSpec,
+) -> Result<TextJobStarted, ZiEditError> {
+    let kind = match &spec {
+        TextJobSpec::Extract(_) => "extract",
+        TextJobSpec::Split(_) => "split",
+        TextJobSpec::Merge(_) => "merge",
+    };
+    let total_hint = match &spec {
+        TextJobSpec::Extract(s) => std::fs::metadata(&s.source_path)
+            .map(|m| m.len())
+            .unwrap_or(0),
+        TextJobSpec::Split(s) => std::fs::metadata(&s.source_path)
+            .map(|m| m.len())
+            .unwrap_or(0),
+        TextJobSpec::Merge(s) => s
+            .parts
+            .iter()
+            .filter_map(|p| std::fs::metadata(&p.path).ok().map(|m| m.len()))
+            .sum(),
+    };
+    let job_id = crate::file_engine::protection::new_id()?;
+    let (cancel, snapshot) = registry.register(job_id.clone(), kind, total_hint)?;
+    let _app = app;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::file_engine::text_jobs::execute_job(spec, &cancel, &snapshot);
+    });
+    Ok(TextJobStarted { job_id })
+}
+
+/// 请求取消正在执行的文本任务；已提交的独立输出保留，未完成的临时文件自动清理。
+#[tauri::command]
+pub async fn text_job_cancel(
+    registry: tauri::State<'_, TextJobRegistry>,
+    job_id: String,
+) -> Result<bool, ZiEditError> {
+    registry.cancel(&job_id)
+}
+
+/// 查询文本任务进度或最终结果；完成后传 `release: true` 释放任务句柄。
+#[tauri::command]
+pub async fn text_job_result(
+    registry: tauri::State<'_, TextJobRegistry>,
+    job_id: String,
+    release: Option<bool>,
+) -> Result<TextJobSnapshot, ZiEditError> {
+    registry.snapshot(&job_id, release.unwrap_or(false))
 }

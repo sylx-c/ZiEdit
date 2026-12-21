@@ -16,6 +16,9 @@ import { isStreamView, isTableView, isSourceView } from './view-capabilities';
  * 本模块不保存文档状态：缓冲、脏标、编码、基线都在文档会话（ctx.docs.store），这里只做读写盘与标签生命周期。
  */
 import { parseError } from '../common/errors';
+import { beginQueuedSave, captureDocument, revisionCurrent } from './document-revision';
+import { writeErrorReceipt, writeReceipt } from '../common/operation-state';
+import { confirmWriteTarget } from './save-target';
 import { withWebviewBusy } from '../common/webview-idle';
 import { ooxmlClose, fileRename, pathsRenameRecords, openFile, zassetAllow, recentAdd, textOpen, textOpenMemoInvalidate, textSave, textRefresh, textReadAll, fileStat, fontRead, imageWrite, recoveryDiscard, deleteToTrash, type OpenedInfo, type TabState } from '../common/ipc';
 
@@ -82,21 +85,43 @@ export function createFileOps(ctx: FileOpsCtx) {
         }
       }
       const profile = ctx.docs.markdownProfiles.get(kernel);
-      if (!profile)
+      if (!profile || kernel.view?.composing || ctx.docs.store.review.has(path))
         return false;
+      const blockedNotices = new Set<string>();
+      const ticket = ctx.docs.store.capture(path);
+      let writing: typeof ticket | null = null;
       try {
         return await ctx.docs.markdownSaves.save({
           kernel,
           newline: profile.newline,
-          isCurrent: () => session.path === path && ctx.docs.store.isCurrent(session) && ctx.docs.store.getMarkdownContent(path) === content,
-          write: (body: string) => textSave(path, body, profile.encoding, undefined, ctx.docs.diskBaseline(path)),
+          reviewWrite: true,
+          onBlocked: review => {
+            const key = `${path}:${review.revision}:${review.reason ?? 'UNKNOWN'}`;
+            if (blockedNotices.has(key)) return;
+            blockedNotices.add(key);
+            const first = review.diffs[0];
+            const detail = first ? `${review.reason ?? 'UNKNOWN'}: ${first.message}` : (review.reason ?? 'UNKNOWN');
+            dlgAlert($tf('err.mdWriteBlocked', detail));
+          },
+          isCurrent: () => ctx.docs.store.bound(ticket) && (!writing || ctx.docs.store.canAcknowledge(writing))
+            && ctx.docs.store.getMarkdownContent(path) === content,
+          write: (body: string) => {
+            writing = beginQueuedSave(ctx.docs.store, ticket);
+            if (!writing || ctx.state.settings.readOnlyMode || ctx.state.tabLock.has(path)) throw new Error($t('err.saveStale'));
+            return textSave(path, body, profile.encoding, undefined, ctx.docs.diskBaseline(path));
+          },
+          onDetached: stat => {
+            const result = writeReceipt(stat, false, path);
+            if (result.message) flash(result.message);
+          },
           onSaved: (stat, clean) => {
             onWritten?.();
-            ctx.docs.noteSaved(path, stat, clean, session);
+            ctx.docs.noteSaved(path, stat, clean, session, writing ?? ticket);
           },
         });
       }
       catch (error) {
+        if (ctx.docs.reviewWrite(error, ticket)) return false;
         const failure = parseError(error);
         if (failure.code === 'UNMAPPABLE') {
           // 与源码编辑面同口径：不可映射 → 仅「另存为」（UTF-8），原文件不动、编码绑定不变、脏标保持
@@ -105,22 +130,25 @@ export function createFileOps(ctx: FileOpsCtx) {
           }
           return false;
         }
-        dlgAlert($tf('err.saveFail', failure.message));
+        dlgAlert($tf('err.saveFail', errorText(error)));
         return false;
       }
     },
     saveCsvView: async function saveCsvView(view: InstanceType<typeof CsvView>, path: string): Promise<boolean> {
+      if (view.session && !ctx.docs.confirmTableInput(path)) return false;
+      if (ctx.docs.store.review.has(path) || ctx.state.settings.readOnlyMode || ctx.state.tabLock.has(path)) return false;
+      const ticket = ctx.docs.store.capture(path);
       try {
         // 与文本 / Markdown 保存同口径：关闭「保存前自动备份旧版本」时传 0，不产生新备份
         const stat = await view.save(ctx.state.settings.backupEnabled === false ? 0 : ctx.state.settings.backupKeep ?? 3);
-        if (stat)
-          ctx.docs.noteSaved(path, stat, true, ctx.docs.store.get(path));
+        if (stat && !ctx.docs.noteSaved(path, stat, !view.dirty && !view.session?.pendingInput, ticket.session, ticket)) return false;
+        if (!ctx.docs.store.bound(ticket) || !ctx.docs.store.unchanged(ticket)) return false;
         ctx.chrome.setTabDirty(path, view.dirty);
         ctx.chrome.scheduleStatusRender();
-        return !view.dirty;
+        return !view.dirty && !view.session?.pendingInput;
       }
       catch (error) {
-        dlgAlert($tf('csv.saveFail', errorText(error)));
+        if (!ctx.docs.reviewWrite(error, ticket)) dlgAlert($tf('csv.saveFail', errorText(error)));
         return false;
       }
     },
@@ -152,6 +180,7 @@ export function createFileOps(ctx: FileOpsCtx) {
         encoding: string;
       } | undefined;
       let stat: Awaited<ReturnType<typeof fileStat>> | undefined;
+      let version: DiskBaseline['version'];
       try {
         const refreshed = await textRefresh(path);
         if (!isCurrent())
@@ -163,14 +192,16 @@ export function createFileOps(ctx: FileOpsCtx) {
           const encoding = ctx.docs.store.encoding.get(path) ?? (await textOpen(path)).encoding.name;
           if (!isCurrent())
             return 'busy';
-          loaded = { text: await textReadAll(path, encoding), encoding };
+          const read = textReadAll(path, encoding);
+          loaded = { text: await read, encoding };
+          version = read.version;
           if (!isCurrent())
             return 'busy';
         }
         const finalStat = await fileStat(path);
         if (!isCurrent())
           return 'busy';
-        if (finalStat.isDir || !sameDiskBaseline(observed, finalStat))
+        if (finalStat.isDir || !sameDiskBaseline(observed, finalStat) || (version && !sameDiskBaseline(version, finalStat)))
           return 'readError';
         stat = finalStat;
       }
@@ -183,6 +214,7 @@ export function createFileOps(ctx: FileOpsCtx) {
         if (parked.path === path)
           ctx.chrome.parkedViews.delete(key);
       ctx.docs.store.buffers.delete(path);
+      ctx.docs.store.csv.delete(path);
       ctx.docs.store.clearMarkdownContent(path); // PM 内核随重载销毁：旧文档对象与异步世代一并作废
       ctx.docs.markdownKernels.discard(path); // 寄存在源码面的温内核同样出自重载前的文本，一并作废
       // 「保留」只指盘上快照（冲突条重载前为旧编辑写的那份）；内存里的恢复挂起是旧内容的化身，必须清——
@@ -191,7 +223,7 @@ export function createFileOps(ctx: FileOpsCtx) {
       const keepRecovery = ctx.keepRecoveryOnReload.delete(path);
       ctx.docs.store.recovery.delete(path);
       const session = ctx.docs.store.ensure(path);
-      ctx.docs.store.changed(session);
+      ctx.docs.store.reloaded(session);
       ctx.reloadText.delete(session);
       if (loaded && tab.route === 'text')
         ctx.reloadText.set(session, loaded);
@@ -211,7 +243,7 @@ export function createFileOps(ctx: FileOpsCtx) {
         ctx.docs.store.sizes.set(path, stat.len);
       }
       else
-        ctx.noteLoaded(path, stat);
+        ctx.noteLoaded(path, version ? { ...stat, version } : stat);
       ctx.state.currentViewKey = '\u0000reload';
       ctx.chrome.render();
       return 'reloaded';
@@ -287,6 +319,7 @@ export function createFileOps(ctx: FileOpsCtx) {
       const t0 = ctx.state.store.tabs[i];
       if (!t0)
         return false;
+      if (!ctx.docs.confirmTableInput(t0.path)) return false;
       const dirty = ctx.docs.store.dirty.get(t0.path) === true;
       const discardAndClose = (): boolean => {
         ctx.docs.store.recovery.delete(t0.path); // 放弃 / 保存关闭：内存 pending 与盘上快照一并弃（不清会复活已弃内容）
@@ -343,7 +376,7 @@ export function createFileOps(ctx: FileOpsCtx) {
     },
     /** 另存为（闭环）：返回落盘目标路径，null = 取消/失败——脏关闭守卫依赖其真假语义。
      *  forbidSource=true（规范化 / 编码转换的 UTF-8 副本另存）：UTF-8 副本语义——目标不得指向原文件（同目标拒绝并提示，原字节不动）。 */
-    saveTextAs: async function saveTextAs(content: string, defaultName: string, encoding = 'UTF-8', sourcePath = ctx.state.activeTab()?.path, forbidSource = false): Promise<string | null> {
+    saveTextAs: async function saveTextAs(content: string, defaultName: string, encoding = 'UTF-8', sourcePath = ctx.state.activeTab()?.path, forbidSource = false, sourceBom?: string): Promise<string | null> {
       let target: string | null;
       try {
         let defaultPath = defaultName;
@@ -373,8 +406,9 @@ export function createFileOps(ctx: FileOpsCtx) {
       }
       if (!target)
         return null;
-      if (forbidSource && sourcePath && normLocal(target) === normLocal(sourcePath)) {
-        flash($t('msg.utf8CopySamePath'));
+      const source = sourcePath && isRealFilePath(sourcePath) ? sourcePath : undefined;
+      if (source && normLocal(target) === normLocal(source)) {
+        flash($t(forbidSource ? 'msg.utf8CopySamePath' : 'backend.sameFile'));
         return null;
       }
       if (ctx.state.settings.readOnlyMode && ctx.state.store.tabs.some((t) => normLocal(t.path) === normLocal(target))) {
@@ -382,13 +416,19 @@ export function createFileOps(ctx: FileOpsCtx) {
         return null;
       }
       const other = ctx.state.store.tabs.find((tab) => normLocal(tab.path) === normLocal(target) && tab.path !== sourcePath);
-      const active = ctx.state.activeTab();
+      const targetPath = other?.path ?? target;
       if (other && ctx.docs.store.dirty.get(other.path) === true) {
         dlgAlert($tf('msg.draftTargetDirty', target));
         return null;
       }
-      const targetSession = ctx.docs.store.get(other?.path ?? target);
+      const store = ctx.docs.store;
+      const ticket = store.get(targetPath) ? store.capture(targetPath) : undefined;
+      const validTarget = () => !store.isDirty(targetPath) && !store.review.has(targetPath)
+        && !ctx.state.tabLock.has(targetPath) && !store.readonly.has(targetPath)
+        && (ticket ? store.canAcknowledge(ticket) && store.unchanged(ticket) : !store.get(targetPath));
       try {
+        const expected = await confirmWriteTarget(target, encoding, source);
+        if (!expected) return null;
         let finalContent = content;
         // 搬图先于写盘：这次新写出的图片记下来，写盘失败就撤掉，草稿重试另存时不会攒下一堆带序号的副本
         const copiedImages: string[] = [];
@@ -411,34 +451,43 @@ export function createFileOps(ctx: FileOpsCtx) {
         }
         let stat: Awaited<ReturnType<typeof textSave>>;
         try {
-          stat = await textSave(target, finalContent, encoding);
+          if (!validTarget()) throw new Error($t('err.saveStale'));
+          stat = sourceBom === undefined
+            ? await textSave(target, finalContent, encoding, undefined, expected, source)
+            : await textSave(target, finalContent, encoding, undefined, expected, source, sourceBom);
         } catch (error) {
+          const review = writeErrorReceipt(error, target);
+          if (review) {
+            if (ticket && store.bound(ticket)) store.review.set(targetPath, true);
+            if (review.message) dlgAlert(review.message);
+            return null;
+          }
           for (const image of copiedImages) void deleteToTrash(image).catch(() => {});
           throw error;
         }
+        const result = writeReceipt(stat, validTarget(), target);
+        if (!result.applyToSession) {
+          if (result.message) flash(result.message);
+          return null;
+        }
+        if (ticket) ctx.docs.noteSaved(targetPath, stat, false, ticket.session, ticket);
         if (other) {
           // 目标是另一个已打开的干净标签：盘上内容已被这次另存替换，它的驻留视图 / 缓冲 / 内核还是旧文本，
           // 不作废就会「基线 == 磁盘」而被当成没变，继续显示旧内容、再保存时把刚写出的文件盖掉
           for (const [parkedKey, parked] of ctx.chrome.parkedViews.entriesArray())
             if (parked.path === other.path) ctx.chrome.parkedViews.delete(parkedKey);
           ctx.docs.store.buffers.delete(other.path);
+          ctx.docs.store.csv.delete(other.path);
           ctx.docs.store.clearMarkdownContent(other.path);
           ctx.docs.markdownKernels.discard(other.path);
+          if (ticket) store.reloaded(ticket.session);
+          if (ctx.state.activeTab()?.path === other.path) {
+            ctx.state.currentViewKey = '\u0000reload';
+            ctx.chrome.render();
+          }
         }
-        ctx.docs.noteSaved(other?.path ?? target, stat, false, targetSession); // 另存为新路径也要立基线：否则该路径一旦已开标签，2s 轮询会当成外部修改
-        // 目标就是活动标签自己（另存同名/同路径）：上面的 other 分支不含它——基线刚被推进，
-        // 而活动视图的缓冲 / PM 内核还是旧文本，再保存就会用旧内容盖掉刚写出的文件。
-        // 与重载同口径：哨兵换挂以磁盘为权威（哨兵期不保留缓冲，PM 内核一并作废）。
-        if (active && normLocal(active.path) === normLocal(target)) {
-          for (const [parkedKey, parked] of ctx.chrome.parkedViews.entriesArray())
-            if (parked.path === active.path) ctx.chrome.parkedViews.delete(parkedKey);
-          ctx.docs.store.buffers.delete(active.path);
-          ctx.docs.store.clearMarkdownContent(active.path);
-          ctx.docs.markdownKernels.discard(active.path);
-          ctx.state.currentViewKey = '\u0000reload';
-          ctx.chrome.render();
-        }
-        flash($tf('msg.saved', target));
+        if (!result.message) flash($tf('msg.saved', target));
+        else if (!ticket) flash(result.message);
         return target;
       }
       catch (err) {
@@ -453,7 +502,7 @@ export function createFileOps(ctx: FileOpsCtx) {
       const target = await ctx.docs.saveTextAs(content, ctx.docs.draftSaveName(draftPath, ext), 'UTF-8', draftPath);
       if (!target)
         return;
-      if (!ctx.docs.store.unchanged(ticket)) {
+      if (!ctx.docs.store.bound(ticket) || !ctx.docs.store.unchanged(ticket)) {
         flash($t('msg.savedOlderDraft'));
         return;
       }
@@ -465,7 +514,7 @@ export function createFileOps(ctx: FileOpsCtx) {
       if (dupIdx >= 0)
         ctx.state.store.closeByPath(ctx.state.store.tabs[dupIdx].path);
       await ctx.docs.openPath(target);
-      if (!ctx.docs.store.unchanged(ticket)) {
+      if (!ctx.docs.store.bound(ticket) || !ctx.docs.store.unchanged(ticket)) {
         flash($t('msg.savedOlderDraft'));
         return;
       }
@@ -489,6 +538,7 @@ export function createFileOps(ctx: FileOpsCtx) {
       // 表格的未保存修改还在壳层手里（暂存实例被淘汰，重建后又没能恢复）：存不了，仍算未保存。
       // 关闭 / 退出守卫（explicit）据此不放行并如实提示——不会因为视图自身不脏而被当成已保存、静默关闭
       if (explicit && isTableView(ctx.state.currentView)) {
+        if (!ctx.docs.confirmTableInput(ctx.state.activeTab()?.path ?? '')) return false;
         const held = ctx.csvHeldEdits(ctx.state.activeTab()?.path ?? '');
         if (held > 0) { flash($tf('csv.editsHeld', held)); return false; }
       }
@@ -506,9 +556,13 @@ export function createFileOps(ctx: FileOpsCtx) {
       if (isSourceView(ctx.state.currentView) && ctx.state.editStatus?.dirty) {
         const vpath = ctx.state.currentView.filePath;
         if (vpath && ctx.state.store.tabs.some((t) => t.path === vpath)) {
+          // 切签时活动标签已变。仍由表格会话持有的正文，按离开的路径和表格的自动保存设置处理。
+          const fromTable = ctx.docs.store.csv.get(vpath)?.dirty;
+          if (!explicit && fromTable && ctx.state.settings.autoSaveSec === 0) return false;
           if (!explicit && (ctx.state.settings.autoSaveTarget ?? 'sidecar') === 'sidecar') {
             // sidecar：切换不写原文件——内容进快照，重挂还原
-            ctx.docs.writeSnapshot(vpath, ctx.state.currentView.getContent(), false);
+            if (fromTable) void ctx.docs.snapshotTable(vpath);
+            else ctx.docs.writeSnapshot(vpath, ctx.state.currentView.getContent(), false);
             return false; // 仍脏（正确：从未保存）
           }
           await ctx.state.currentView.save(); // 写盘成功的收口在 save() 内的 onSaved（见 noteSaved 注释）
@@ -530,10 +584,12 @@ export function createFileOps(ctx: FileOpsCtx) {
     },
     saveBufferedTab: async function saveBufferedTab(path: string): Promise<boolean> {
       const buffer = ctx.docs.store.buffers.get(path);
-      if (!buffer || ctx.state.settings.readOnlyMode)
+      if (!buffer || ctx.state.settings.readOnlyMode || ctx.state.tabLock.has(path))
         return false;
       const state = buffer.state;
       const ticket = ctx.docs.store.capture(path);
+      const input = captureDocument(ctx.docs.store, path, { purpose: 'save' });
+      if (input?.source !== 'source') return false;
       try {
         let encoding: string;
         try {
@@ -544,20 +600,22 @@ export function createFileOps(ctx: FileOpsCtx) {
             return false;
           encoding = 'UTF-8';
         }
-        const stat = await textSave(path, serializeBufferedSave({ ...buffer, state }), encoding, undefined, ctx.docs.diskBaseline(path));
+        if (!revisionCurrent(ctx.docs.store, input) || ctx.state.tabLock.has(path) || ctx.state.settings.readOnlyMode) return false;
+        const body = serializeBufferedSave({ text: input.payload, markdownNewline: input.format.newline });
+        const stat = await textSave(path, body, encoding, undefined, input.baseline);
         // 等待写盘期间用户可能切回继续编辑，只有同一缓冲身份才可转净。
         const live = isSourceView(ctx.state.currentView) ? ctx.state.currentView.view : undefined;
         const livePath = isSourceView(ctx.state.currentView) ? ctx.state.currentView.filePath : null;
         const clean = ctx.docs.store.unchanged(ticket) && ctx.docs.store.buffers.get(path)?.state === state && !(livePath === path && live && live.state.doc !== state.doc);
-        if (clean) {
+        if (ctx.docs.noteSaved(path, stat, clean, ticket.session, ticket)) {
           buffer.dirty = false;
           ctx.chrome.setTabDirty(path, false);
+          return true;
         }
-        ctx.docs.noteSaved(path, stat, clean, ticket.session);
-        return clean;
+        return false;
       }
       catch (err) {
-        dlgAlert($tf('err.saveFail', errorText(err)));
+        if (!ctx.docs.reviewWrite(err, ticket)) dlgAlert($tf('err.saveFail', errorText(err)));
         return false;
       }
     },
@@ -565,17 +623,31 @@ export function createFileOps(ctx: FileOpsCtx) {
       if (path.startsWith('draft://')) {
         // 草稿正文取当前权威内容（data-model §1.2 判别联合）：富文本草稿经 PM 内核取，活动源码编辑面取编辑器状态，
         // 其余取驻留缓冲——不得拿上次会话落盘的 draftContent 顶替（编辑后未到节流落盘窗口时它是旧值）。
-        const rich = ctx.docs.store.getMarkdownContent(path);
         const live = ctx.state.activeTab()?.path === path && isSourceView(ctx.state.currentView) ? ctx.state.currentView.getContent() : undefined;
-        const content = rich?.kind === 'rich' ? rich.kernel.getMarkdown()
-          : live ?? ctx.docs.store.buffers.get(path)?.state.doc.toString() ?? ctx.docs.store.drafts.get(path) ?? '';
+        const input = captureDocument(ctx.docs.store, path, { purpose: 'copy', live: live === undefined ? undefined : { text: live } });
+        if (!input || typeof input.payload !== 'string') return false;
+        const content = input.payload;
         const ticket = ctx.docs.store.capture(path);
         const language = ctx.state.store.tabs.find((t) => t.path === path)?.language;
         const ext = ctx.state.LANGUAGE_EXT[language ?? ''] ?? 'txt';
-        return (await ctx.docs.saveTextAs(content, ctx.docs.draftSaveName(path, ext), 'UTF-8', path)) !== null && ctx.docs.store.unchanged(ticket);
+        return (await ctx.docs.saveTextAs(content, ctx.docs.draftSaveName(path, ext), 'UTF-8', path)) !== null
+          && ctx.docs.store.bound(ticket) && ctx.docs.store.unchanged(ticket);
       }
       if (ctx.state.activeTab()?.path === path)
         return await ctx.docs.saveDirtyIfAny(true); // 关闭守卫：必须真实落盘
+      const table = ctx.docs.store.csv.get(path);
+      if (table?.dirty && ctx.docs.store.get(path)?.surface === 'csv') {
+        if (!ctx.docs.confirmTableInput(path) || ctx.state.tabLock.has(path) || ctx.state.settings.readOnlyMode
+          || ctx.docs.store.review.has(path) || ctx.docs.store.readonly.has(path)) return false;
+        const ticket = ctx.docs.store.capture(path);
+        try {
+          const stat = await table.save(ctx.state.settings.backupEnabled === false ? 0 : ctx.state.settings.backupKeep ?? 3);
+          return !!stat && ctx.docs.noteSaved(path, stat, !table.dirty, ticket.session, ticket);
+        } catch (error) {
+          if (!ctx.docs.reviewWrite(error, ticket)) dlgAlert($tf('csv.saveFail', errorText(error)));
+          return false;
+        }
+      }
       if (ctx.docs.store.buffers.has(path))
         return ctx.docs.saveBufferedTab(path);
       // 富文本（ProseMirror）标签：脏内容只在内核里，按内核当前内容走富文本保存队列。
@@ -598,15 +670,16 @@ export function createFileOps(ctx: FileOpsCtx) {
               return false;
             encoding = 'UTF-8';
           }
+          if (!ctx.docs.store.canAcknowledge(ticket) || !ctx.docs.store.unchanged(ticket) || ctx.docs.store.review.has(path)
+            || ctx.state.tabLock.has(path) || ctx.state.settings.readOnlyMode || ctx.docs.store.recovery.get(path) !== pending) return false;
           const stat = await textSave(path, pending.content, encoding, undefined, ctx.docs.diskBaseline(path));
           const clean = ctx.docs.store.unchanged(ticket) && ctx.docs.store.recovery.get(path) === pending;
-          if (clean)
-            ctx.chrome.setTabDirty(path, false);
-          ctx.docs.noteSaved(path, stat, clean, ticket.session);
-          return clean;
+          if (!ctx.docs.noteSaved(path, stat, clean, ticket.session, ticket)) return false;
+          ctx.chrome.setTabDirty(path, false);
+          return true;
         }
         catch (err) {
-          dlgAlert($tf('err.saveFail', errorText(err)));
+          if (!ctx.docs.reviewWrite(err, ticket)) dlgAlert($tf('err.saveFail', errorText(err)));
           return false;
         }
       }
@@ -740,6 +813,7 @@ export function createFileOps(ctx: FileOpsCtx) {
       if (!tab || tab !== ctx.state.activeTab() || !isRealFilePath(tab.path))
         return;
       const path = tab.path;
+      if (!ctx.docs.confirmTableInput(path)) return;
       const { isCurrent, dirty } = ctx.captureReloadTarget(tab);
       try {
         if (confirmDirty && dirty && !await dlgConfirm($t('msg.reloadDirtyConfirm')))

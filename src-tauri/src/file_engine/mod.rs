@@ -6,12 +6,24 @@
 //!   且体积在解码前按文件头预检；
 //! - csv_edit：按单条记录整体处理（阅读路径单记录 ≤4MiB，编辑路径原文件与结果 ≤10MiB），
 //!   文件其余部分始终流式复制/顺序读。
+//! - protection：只冻结编辑范围内的磁盘原件与经确认的编辑缓冲，副本及清单分别有界。
 //!
 //! 以上之外的路径仍遵守红线。
 
+pub mod batch_replace;
+pub mod change_record;
 pub mod csv_edit;
+pub mod csv_projection;
 pub mod image_clipboard;
+pub mod line_ranges;
+pub mod private_store;
+pub mod protection;
+pub mod search_pages;
+pub mod text_jobs;
 pub mod text_match;
+pub mod text_transform;
+pub mod version;
+pub mod write_target;
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -1286,6 +1298,333 @@ mod tests {
                 std::fs::remove_file(&p).unwrap();
             }
         }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn text_jobs_extract_split_merge_preserve_bytes_and_boundaries() {
+        use std::sync::{Mutex, atomic::AtomicBool};
+        use text_jobs::{
+            ExtractMode, ExtractSpec, JobState, MergePart, MergeSpec, SplitMode, SplitSpec,
+            TextJobRegistry, TextJobSpec, execute_job,
+        };
+
+        let dir = std::env::temp_dir().join(format!(
+            "ziedit-text-jobs-{}-{}",
+            std::process::id(),
+            protection::new_id().unwrap()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 1) 提取：第 10、12 行含 MATCH，前后各 2 行仅输出 8–14，且保留 CRLF / 无尾换行 / BOM。
+        let log_path = dir.join("sample.log");
+        let mut raw_log = Vec::new();
+        raw_log.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+        for i in 1..=20 {
+            let tag = if i == 10 || i == 12 { "MATCH" } else { "info" };
+            let eol = if i == 20 { "" } else { "\r\n" };
+            raw_log.extend_from_slice(format!("{i:02} 中文 {tag}{eol}").as_bytes());
+        }
+        std::fs::write(&log_path, &raw_log).unwrap();
+
+        let extract_out = dir.join("extracted.log");
+        let reg = TextJobRegistry::default();
+        let (cancel, snap) = reg.register("job1".into(), "extract", 0).unwrap();
+        execute_job(
+            TextJobSpec::Extract(ExtractSpec {
+                source_path: log_path.to_str().unwrap().into(),
+                output_path: extract_out.to_str().unwrap().into(),
+                encoding: Some("UTF-8".into()),
+                start_line: Some(1),
+                end_line: Some(20),
+                mode: ExtractMode::Include,
+                pattern: "MATCH".into(),
+                regex: false,
+                case_sensitive: true,
+                whole_word: false,
+                before: 2,
+                after: 2,
+                overwrite: false,
+            }),
+            &cancel,
+            &snap,
+        );
+        let done = reg.snapshot("job1", true).unwrap();
+        assert_eq!(done.state, JobState::Completed, "err={:?}", done.error);
+        let extracted = std::fs::read(&extract_out).unwrap();
+        let expected_extract: Vec<u8> = std::iter::once([0xEF, 0xBB, 0xBF].as_slice())
+            .chain((8..=14).map(|i| {
+                let tag = if i == 10 || i == 12 { "MATCH" } else { "info" };
+                Box::leak(format!("{i:02} 中文 {tag}\r\n").into_boxed_str()).as_bytes()
+            }))
+            .flatten()
+            .copied()
+            .collect();
+        assert_eq!(extracted, expected_extract);
+
+        // 2) 排除 + 正则 + 跨块 CRLF（第 0 块末尾为 \r，第 1 块开头为 \n）。
+        let boundary_path = dir.join("boundary.log");
+        let mut boundary = vec![b'a'; CHUNK - 1];
+        boundary.push(b'\r');
+        boundary.extend_from_slice(b"\nsecond\r\nthird");
+        std::fs::write(&boundary_path, &boundary).unwrap();
+        let mut cache = ChunkCache::open(&boundary_path).unwrap();
+        let mut ranges = Vec::new();
+        line_ranges::scan_line_ranges(&mut cache, "UTF-8", |_, r| {
+            ranges.push(r);
+            Ok(true)
+        })
+        .unwrap();
+        assert_eq!(ranges.len(), 3);
+        assert_eq!(ranges[0].eol_bytes, 2);
+        assert_eq!(ranges[2].eol_bytes, 0);
+
+        let exclude_out = dir.join("excluded.log");
+        let (c2, s2) = reg.register("job2".into(), "extract", 0).unwrap();
+        execute_job(
+            TextJobSpec::Extract(ExtractSpec {
+                source_path: log_path.to_str().unwrap().into(),
+                output_path: exclude_out.to_str().unwrap().into(),
+                encoding: Some("UTF-8".into()),
+                start_line: Some(9),
+                end_line: Some(13),
+                mode: ExtractMode::Exclude,
+                pattern: "MATCH".into(),
+                regex: true,
+                case_sensitive: true,
+                whole_word: false,
+                before: 0,
+                after: 0,
+                overwrite: false,
+            }),
+            &c2,
+            &s2,
+        );
+        let excluded = String::from_utf8(std::fs::read(&exclude_out).unwrap()).unwrap();
+        assert!(excluded.contains("09 ") && excluded.contains("11 ") && excluded.contains("13 "));
+        assert!(!excluded.contains("MATCH"));
+
+        // 3) 按行数与按字节拆分 → 原序合并均与原件逐字节相同。
+        for (tag, mode, limit) in [
+            ("lines", SplitMode::Lines, 6u64),
+            ("bytes", SplitMode::Bytes, 60u64),
+        ] {
+            let split_dir = dir.join(format!("split-{tag}"));
+            let (cs, ss) = reg.register(format!("split-{tag}"), "split", 0).unwrap();
+            execute_job(
+                TextJobSpec::Split(SplitSpec {
+                    source_path: log_path.to_str().unwrap().into(),
+                    output_dir: split_dir.to_str().unwrap().into(),
+                    prefix: Some("log".into()),
+                    encoding: Some("UTF-8".into()),
+                    mode,
+                    limit,
+                    allow_oversized_single_line: false,
+                    overwrite: false,
+                }),
+                &cs,
+                &ss,
+            );
+            let sdone = reg.snapshot(&format!("split-{tag}"), true).unwrap();
+            assert_eq!(sdone.state, JobState::Completed, "{tag}: {:?}", sdone.error);
+            assert!(sdone.outputs.len() >= 2);
+            let merged_path = dir.join(format!("merged-{tag}.log"));
+            let (cm, sm) = reg.register(format!("merge-{tag}"), "merge", 0).unwrap();
+            execute_job(
+                TextJobSpec::Merge(MergeSpec {
+                    parts: sdone
+                        .outputs
+                        .iter()
+                        .map(|o| MergePart {
+                            path: o.path.clone(),
+                            expected_sha256: Some(o.sha256.clone()),
+                            expected_encoding: Some("UTF-8".into()),
+                            bom_hex: None,
+                        })
+                        .collect(),
+                    output_path: merged_path.to_str().unwrap().into(),
+                    expected_group_id: None,
+                    expected_encoding: Some("UTF-8".into()),
+                    overwrite: false,
+                }),
+                &cm,
+                &sm,
+            );
+            let mdone = reg.snapshot(&format!("merge-{tag}"), true).unwrap();
+            assert_eq!(mdone.state, JobState::Completed, "{tag}: {:?}", mdone.error);
+            assert_eq!(std::fs::read(&merged_path).unwrap(), raw_log);
+        }
+
+        // 4) 超长单行字节拆分拒绝、重复分片与覆盖原件拒绝、取消回执。
+        let over_dir = dir.join("split-over");
+        let (co, so) = reg.register("over".into(), "split", 0).unwrap();
+        execute_job(
+            TextJobSpec::Split(SplitSpec {
+                source_path: log_path.to_str().unwrap().into(),
+                output_dir: over_dir.to_str().unwrap().into(),
+                prefix: None,
+                encoding: Some("UTF-8".into()),
+                mode: SplitMode::Bytes,
+                limit: 5,
+                allow_oversized_single_line: false,
+                overwrite: false,
+            }),
+            &co,
+            &so,
+        );
+        let odone = reg.snapshot("over", true).unwrap();
+        assert_eq!(odone.state, JobState::Failed);
+        assert!(
+            odone
+                .error
+                .as_deref()
+                .unwrap_or("")
+                .contains("LINE_EXCEEDS_SPLIT_LIMIT:1:")
+        );
+
+        let dup_out = dir.join("dup.log");
+        let (cd, sd) = reg.register("dup".into(), "merge", 0).unwrap();
+        execute_job(
+            TextJobSpec::Merge(MergeSpec {
+                parts: vec![
+                    MergePart {
+                        path: log_path.to_str().unwrap().into(),
+                        expected_sha256: None,
+                        expected_encoding: None,
+                        bom_hex: None,
+                    },
+                    MergePart {
+                        path: log_path.to_str().unwrap().into(),
+                        expected_sha256: None,
+                        expected_encoding: None,
+                        bom_hex: None,
+                    },
+                ],
+                output_path: dup_out.to_str().unwrap().into(),
+                expected_group_id: None,
+                expected_encoding: None,
+                overwrite: false,
+            }),
+            &cd,
+            &sd,
+        );
+        assert!(
+            reg.snapshot("dup", true)
+                .unwrap()
+                .error
+                .unwrap_or_default()
+                .contains("MERGE_DUPLICATE_PART")
+        );
+
+        let (cc, sc) = reg.register("cancel".into(), "extract", 0).unwrap();
+        cc.store(true, std::sync::atomic::Ordering::Release);
+        execute_job(
+            TextJobSpec::Extract(ExtractSpec {
+                source_path: log_path.to_str().unwrap().into(),
+                output_path: dir.join("cancelled.log").to_str().unwrap().into(),
+                encoding: None,
+                start_line: None,
+                end_line: None,
+                mode: ExtractMode::Include,
+                pattern: String::new(),
+                regex: false,
+                case_sensitive: false,
+                whole_word: false,
+                before: 0,
+                after: 0,
+                overwrite: false,
+            }),
+            &cc,
+            &sc,
+        );
+        assert_eq!(
+            reg.snapshot("cancel", true).unwrap().state,
+            JobState::Cancelled
+        );
+
+        // 5) 拒绝覆盖原件。
+        let (same_c, same_s) = reg.register("same".into(), "extract", 0).unwrap();
+        execute_job(
+            TextJobSpec::Extract(ExtractSpec {
+                source_path: log_path.to_str().unwrap().into(),
+                output_path: log_path.to_str().unwrap().into(),
+                encoding: None,
+                start_line: None,
+                end_line: None,
+                mode: ExtractMode::Include,
+                pattern: String::new(),
+                regex: false,
+                case_sensitive: false,
+                whole_word: false,
+                before: 0,
+                after: 0,
+                overwrite: true,
+            }),
+            &same_c,
+            &same_s,
+        );
+        assert_eq!(reg.snapshot("same", true).unwrap().state, JobState::Failed);
+
+        // 6) UTF-16LE 带 BOM 宽编码切行与合并去重 BOM。
+        let utf16_path = dir.join("wide.log");
+        let mut wide = vec![0xFFu8, 0xFE];
+        for ch in "甲1\r\n乙2\n丙3".encode_utf16() {
+            wide.extend_from_slice(&ch.to_le_bytes());
+        }
+        std::fs::write(&utf16_path, &wide).unwrap();
+        let wide_split = dir.join("wide-split");
+        let (wc, ws) = (
+            AtomicBool::new(false),
+            Mutex::new(
+                reg.register("w".into(), "split", 0)
+                    .unwrap()
+                    .1
+                    .lock()
+                    .unwrap()
+                    .clone(),
+            ),
+        );
+        execute_job(
+            TextJobSpec::Split(SplitSpec {
+                source_path: utf16_path.to_str().unwrap().into(),
+                output_dir: wide_split.to_str().unwrap().into(),
+                prefix: Some("wide".into()),
+                encoding: Some("UTF-16LE".into()),
+                mode: SplitMode::Lines,
+                limit: 1,
+                allow_oversized_single_line: false,
+                overwrite: false,
+            }),
+            &wc,
+            &ws,
+        );
+        let ws_snap = ws.lock().unwrap().clone();
+        assert_eq!(ws_snap.state, JobState::Completed, "{:?}", ws_snap.error);
+        assert_eq!(ws_snap.outputs.len(), 3);
+        let wide_merged = dir.join("wide-merged.log");
+        let (mc, ms) = reg.register("wm".into(), "merge", 0).unwrap();
+        execute_job(
+            TextJobSpec::Merge(MergeSpec {
+                parts: ws_snap
+                    .outputs
+                    .iter()
+                    .map(|o| MergePart {
+                        path: o.path.clone(),
+                        expected_sha256: Some(o.sha256.clone()),
+                        expected_encoding: Some("UTF-16LE".into()),
+                        bom_hex: None,
+                    })
+                    .collect(),
+                output_path: wide_merged.to_str().unwrap().into(),
+                expected_group_id: None,
+                expected_encoding: Some("UTF-16LE".into()),
+                overwrite: false,
+            }),
+            &mc,
+            &ms,
+        );
+        assert_eq!(std::fs::read(&wide_merged).unwrap(), wide);
+
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

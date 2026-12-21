@@ -22,6 +22,8 @@ export interface EditorBuffer {
 export interface DiskBaseline {
   len: number;
   modifiedMs: number;
+  version?: import('./ipc').FileVersion;
+  relocated?: boolean;
 }
 
 export type ExternalChangeStatus = 'idle' | 'reloading' | 'conflict' | 'deleted' | 'readError';
@@ -38,7 +40,7 @@ export type MarkdownContentState =
   | { kind: 'source'; buffer: EditorBuffer }
   | { kind: 'rich'; kernel: MarkdownKernel };
 
-export function serializeBufferedSave(buffer: EditorBuffer): string {
-  return serializeSaveText(buffer.state.sliceDoc(), buffer.markdownNewline);
+export function serializeBufferedSave(buffer: EditorBuffer | { text: string; markdownNewline?: string | null }): string {
+  return serializeSaveText('text' in buffer ? buffer.text : buffer.state.sliceDoc(), buffer.markdownNewline);
 }
 

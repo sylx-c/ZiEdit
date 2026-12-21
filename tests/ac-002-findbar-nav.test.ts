@@ -8,7 +8,11 @@
 //   三色高亮的类名分派锁在 renderLineHtml（本文件一并覆盖）。
 import { describe, expect, it, vi } from 'vitest';
 import { FindBar, type FindBarCfg } from '../src/text-view/findbar';
-import { renderLineHtml } from '../src/text-view/view';
+import { TextView, renderLineHtml } from '../src/text-view/view';
+import { EditorState } from '@codemirror/state';
+import { EditView } from '../src/text-view/edit';
+import { posInRect, scopedReplaceAll } from '../src/text-view/edit-search-decor';
+import { replaceDocLines } from '../src/text-view/replace';
 
 function makeCfg(over: Partial<FindBarCfg> = {}): FindBarCfg {
   return {
@@ -157,5 +161,51 @@ describe('002 AC：三色高亮类名分派（renderLineHtml）', () => {
     const html = renderLineHtml('ab ab', undefined, [{ from: 0, to: 2 }, { from: 3, to: 5 }]);
     expect(html).not.toContain('current');
     expect((html.match(/tv-hit-c/g) ?? []).length).toBe(2);
+  });
+});
+
+describe('v1.0.3 SC-001：长行完整计数导航、列窗口一致与流式选项高亮', () => {
+  it('306,000 字符单行 6,000 处命中不受绘制上限截断，首末可达且全部替换可复原', async () => {
+    const docText = ('x'.repeat(50) + 'A').repeat(6000);
+    expect(docText.length).toBe(306_000);
+    const edit: { view: { state: EditorState }; navigateTo: ReturnType<typeof vi.fn>; fbRun: FindBarCfg['run'] } = Object.create(EditView.prototype);
+    edit.view = { state: EditorState.create({ doc: docText }) };
+    edit.navigateTo = vi.fn();
+    const opts = { caseSensitive: true, wholeWord: false, regex: false };
+    const first = await edit.fbRun('A', opts, 1, true, true);
+    expect(first.counts.total).toBe(6000);
+    expect(first.hit).toEqual({ line: 1, col: 51 });
+    expect(edit.navigateTo).toHaveBeenCalledWith(50, 51);
+    const last = await edit.fbRun('A', opts, -1, true, true);
+    expect(last.counts.total).toBe(6000);
+    expect(last.hit).toEqual({ line: 1, col: 306_000 });
+    expect(edit.navigateTo).toHaveBeenLastCalledWith(305_999, 306_000);
+    const replaced = replaceDocLines([docText], { find: 'A', replaceWith: 'B', ...opts });
+    expect(replaced.count).toBe(6000);
+    expect(replaced.changes[0].text[50]).toBe('B');
+    expect(replaced.changes[0].text[305_999]).toBe('B');
+  });
+
+  it('posInRect 与 scopedReplaceAll 使用同一完整落入判定', () => {
+    const doc = EditorState.create({ doc: 'xxAAyyAAzz' }).doc;
+    const rect = { fromLine: 1, toLine: 1, colStart: 3, colEnd: 8 }; // 字符下标 [3, 8) = 'AyyAA'
+    expect(posInRect(doc, 2, 4, rect)).toBe(false); // 跨左边界的 AA 不计入
+    expect(posInRect(doc, 6, 8, rect)).toBe(true);  // 完整落入的 AA 计入
+    const replaced = scopedReplaceAll(n => ({ from: doc.line(n).from, text: doc.line(n).text }), 'AA', 'BB', { caseSensitive: true, wholeWord: false, regex: false }, rect);
+    expect(replaced.count).toBe(1);
+    expect(replaced.changes[0].text).toBe('xxAAyyBBzz');
+  });
+
+  it('流式高亮沿用正则、全字与希腊语折叠选项', () => {
+    const view = Object.create(TextView.prototype) as {
+      findNeedle: string; findOpts: { caseSensitive: boolean; wholeWord: boolean; regex: boolean };
+      lineFindRanges(text: string): Array<{ from: number; to: number }>;
+    };
+    view.findNeedle = 'err-\\d+';
+    view.findOpts = { caseSensitive: false, wholeWord: true, regex: true };
+    expect(view.lineFindRanges('xerr-1 err-2 err-3a')).toEqual([{ from: 7, to: 12 }]);
+    view.findNeedle = 'ς';
+    view.findOpts = { caseSensitive: false, wholeWord: false, regex: false };
+    expect(view.lineFindRanges('ΟΔΟΣ Σ')).toEqual([{ from: 3, to: 4 }, { from: 5, to: 6 }]);
   });
 });

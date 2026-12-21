@@ -737,11 +737,164 @@ pub async fn find_in_files(
     result?
 }
 #[tauri::command]
-pub fn find_cancel(job_id: String) -> Result<(), String> {
+pub fn find_cancel(
+    pages: tauri::State<'_, SearchPageRegistry>,
+    job_id: String,
+) -> Result<(), String> {
     if let Some(cancel) = jobs().lock().map_err(|e| e.to_string())?.get(&job_id) {
         cancel.store(true, Ordering::Relaxed);
     }
+    let _ = pages.cancel(&job_id, None);
     Ok(())
+}
+
+pub use crate::file_engine::search_pages::{
+    SearchCursor, SearchPage, SearchPageRegistry, SearchPageRequest,
+};
+
+/// 启动可续取分页搜索（当前文档 / 已开标签 / 目录）。
+#[tauri::command]
+pub async fn search_open(
+    pages: tauri::State<'_, SearchPageRegistry>,
+    request: SearchPageRequest,
+) -> Result<SearchPage, String> {
+    pages.open(request)
+}
+
+/// 沿游标续取下一页命中，不重报；代次过期或游标不匹配返回 expired=true。
+#[tauri::command]
+pub async fn search_next(
+    pages: tauri::State<'_, SearchPageRegistry>,
+    query_id: String,
+    generation: u64,
+    cursor: SearchCursor,
+) -> Result<SearchPage, String> {
+    pages.next(&query_id, generation, cursor)
+}
+
+/// 取消指定代次的分页搜索，释放后台句柄并保留已得结果供查阅导出。
+#[tauri::command]
+pub fn search_cancel(
+    pages: tauri::State<'_, SearchPageRegistry>,
+    query_id: String,
+    generation: Option<u64>,
+) -> Result<bool, String> {
+    pages.cancel(&query_id, generation)
+}
+
+pub use crate::file_engine::batch_replace::{
+    BatchReplaceRegistry, ReplaceApplyResult, ReplacePreviewResult, ReplaceQuery,
+    ReplaceSourceInput,
+};
+pub use crate::file_engine::change_record::{OperationReport, OperationSummary};
+
+fn load_protection_policy(
+    app: &tauri::AppHandle,
+) -> Result<(bool, u64), crate::error::ZiEditError> {
+    let config = crate::paths::config_dir(app)?;
+    let now = crate::file_engine::protection::now_ms();
+    let settings_val = std::fs::read(config.join("settings.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let enabled = settings_val
+        .get("backupEnabled")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(true);
+    let keep = settings_val
+        .get("backupKeep")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(3);
+    let days = super::misc::retention_days(&settings_val, now);
+    Ok((!enabled || keep == 0, days))
+}
+
+/// 生成跨文件替换冻结预览（识别未保存、只读、超限、重复实体）。
+#[tauri::command]
+pub async fn replace_preview(
+    app: tauri::AppHandle,
+    previews: tauri::State<'_, BatchReplaceRegistry>,
+    sources: Vec<ReplaceSourceInput>,
+    query: ReplaceQuery,
+) -> Result<ReplacePreviewResult, crate::error::ZiEditError> {
+    let (needs_consent, retention_days) = load_protection_policy(&app)?;
+    previews.preview(&sources, &query, needs_consent, retention_days)
+}
+
+/// 按预览标识逐目标保护并原子提交跨文件替换。
+#[tauri::command]
+pub async fn replace_apply(
+    app: tauri::AppHandle,
+    previews: tauri::State<'_, BatchReplaceRegistry>,
+    preview_id: String,
+    selected_by_file: std::collections::HashMap<String, Vec<String>>,
+    allow_once: Option<bool>,
+) -> Result<ReplaceApplyResult, crate::error::ZiEditError> {
+    let config = crate::paths::config_dir(&app)?;
+    let (_, retention_days) = load_protection_policy(&app)?;
+    let store = crate::file_engine::protection::ProtectionStore::new(&config);
+    previews.apply(
+        &store,
+        &preview_id,
+        &selected_by_file,
+        allow_once.unwrap_or(false),
+        retention_days,
+        crate::file_engine::protection::now_ms,
+    )
+}
+
+/// 枚举当前用户的最近变更操作（重启后无需记住操作编号）。
+#[tauri::command]
+pub fn change_list(
+    app: tauri::AppHandle,
+) -> Result<Vec<OperationSummary>, crate::error::ZiEditError> {
+    let store =
+        crate::file_engine::protection::ProtectionStore::new(&crate::paths::config_dir(&app)?);
+    crate::file_engine::change_record::list_operations(
+        &store,
+        crate::file_engine::protection::now_ms(),
+    )
+}
+
+/// 查询某次操作的逐目标报告。
+#[tauri::command]
+pub fn change_report(
+    app: tauri::AppHandle,
+    operation_id: String,
+) -> Result<OperationReport, crate::error::ZiEditError> {
+    let store =
+        crate::file_engine::protection::ProtectionStore::new(&crate::paths::config_dir(&app)?);
+    crate::file_engine::change_record::report_operation(
+        &store,
+        &operation_id,
+        crate::file_engine::protection::now_ms(),
+    )
+}
+
+/// 将指定目标回退至操作前保护副本（遇第三种内容拒绝覆盖并交用户比较）。
+#[tauri::command]
+pub fn change_revert(
+    app: tauri::AppHandle,
+    operation_id: String,
+    target_id: String,
+    allow_once: Option<bool>,
+) -> Result<String, crate::error::ZiEditError> {
+    let (needs_consent, retention_days) = load_protection_policy(&app)?;
+    if needs_consent && !allow_once.unwrap_or(false) {
+        return Err(crate::file_engine::protection::error(
+            "PROTECTION_CONSENT_REQUIRED",
+        ));
+    }
+    let store =
+        crate::file_engine::protection::ProtectionStore::new(&crate::paths::config_dir(&app)?);
+    let done = crate::file_engine::change_record::revert_target(
+        &store,
+        &operation_id,
+        &target_id,
+        retention_days,
+        crate::file_engine::protection::now_ms,
+    )?;
+    Ok(done.operation_id)
 }
 
 #[cfg(test)]
@@ -1482,6 +1635,177 @@ mod tests {
             .map(|s| s.path.replace('\\', "/"))
             .collect();
         assert_eq!(got, expected, "明细保留的是路径最小的条目");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn search_pages_handle_50_boundary_same_line_paging_limits_and_changed_sources() {
+        use crate::file_engine::search_pages::{
+            SearchFlags, SearchOrigin, SearchPageRegistry, SearchPageRequest, SearchScope,
+            SearchSourceRef,
+        };
+        let root = std::env::temp_dir().join(format!(
+            "ziedit-search-pages-{}-{}",
+            std::process::id(),
+            crate::file_engine::protection::new_id().unwrap()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        // 1) 同一行 120 处命中，按 50 条分页需三批续取且不重不漏
+        let same_line = root.join("many.txt");
+        let line = "hit ".repeat(120);
+        std::fs::write(&same_line, &line).unwrap();
+        let reg = SearchPageRegistry::default();
+        let p1 = reg
+            .open(SearchPageRequest {
+                query_id: "q1".into(),
+                generation: 1,
+                scope: SearchScope::Directory,
+                root: Some(root.to_string_lossy().into_owned()),
+                sources: vec![],
+                pattern: "hit".into(),
+                flags: SearchFlags::default(),
+                include: "*".into(),
+                exclude: String::new(),
+                respect_gitignore: true,
+                page_size: Some(50),
+                scan_limit: None,
+                max_files: None,
+            })
+            .unwrap();
+        assert_eq!(p1.hits.len(), 50);
+        assert_eq!(p1.hits_matched, 50);
+        assert_eq!(p1.files_matched, 1);
+        assert_eq!(p1.lines_matched, 1);
+        assert!(!p1.complete);
+        let c1 = p1.cursor.clone().unwrap();
+
+        // 变更旧代次取消不会影响当前代次
+        assert!(!reg.cancel("q1", Some(99)).unwrap());
+        let p2 = reg.next("q1", 1, c1.clone()).unwrap();
+        assert_eq!(p2.hits.len(), 50);
+        assert_eq!(p2.hits_matched, 100);
+        assert_eq!(p2.lines_matched, 1);
+        // 重复使用过期游标返回 expired=true
+        let dup = reg.next("q1", 1, c1).unwrap();
+        assert!(dup.expired);
+        let p3 = reg.next("q1", 1, p2.cursor.unwrap()).unwrap();
+        assert_eq!(p3.hits.len(), 20);
+        assert_eq!(p3.hits_matched, 120);
+        assert!(p3.complete);
+        assert!(p3.cursor.is_none());
+        let all_cols: Vec<u64> = p1
+            .hits
+            .iter()
+            .chain(p2.hits.iter())
+            .chain(p3.hits.iter())
+            .map(|h| h.col)
+            .collect();
+        assert_eq!(all_cols.len(), 120);
+        assert_eq!(all_cols[0], 1);
+        assert_eq!(all_cols[119], 1 + 119 * 4);
+
+        // 2) 扫描上限与命中文件上限显式报 limits
+        for i in 0..4 {
+            std::fs::write(root.join(format!("f{i}.txt")), "hit\n").unwrap();
+        }
+        let limited = reg
+            .open(SearchPageRequest {
+                query_id: "q-lim".into(),
+                generation: 1,
+                scope: SearchScope::Directory,
+                root: Some(root.to_string_lossy().into_owned()),
+                sources: vec![],
+                pattern: "hit".into(),
+                flags: SearchFlags::default(),
+                include: "f*.txt".into(),
+                exclude: String::new(),
+                respect_gitignore: true,
+                page_size: Some(50),
+                scan_limit: Some(2),
+                max_files: Some(1),
+            })
+            .unwrap();
+        assert!(!limited.complete);
+        assert!(limited.limits.iter().any(|l| l == "scanned-files:2"));
+        assert!(limited.limits.iter().any(|l| l == "matching-files:1"));
+
+        // 3) 变更来源检测（磁盘来源 len/mtime 与快照不一致时跳过并报 source-changed）
+        let changed = reg
+            .open(SearchPageRequest {
+                query_id: "q-chg".into(),
+                generation: 1,
+                scope: SearchScope::OpenTabs,
+                root: None,
+                sources: vec![SearchSourceRef {
+                    path: same_line.to_string_lossy().into_owned(),
+                    origin: SearchOrigin::Disk,
+                    content: None,
+                    expected_len: Some(1),
+                    expected_modified_ms: Some(1),
+                }],
+                pattern: "hit".into(),
+                flags: SearchFlags::default(),
+                include: "*".into(),
+                exclude: String::new(),
+                respect_gitignore: true,
+                page_size: Some(50),
+                scan_limit: None,
+                max_files: None,
+            })
+            .unwrap();
+        assert!(changed.hits.is_empty());
+        assert!(changed.skipped.iter().any(|s| s.reason == "source-changed"));
+
+        // 4) 内存来源（未保存编辑）标记 origin=memory
+        let mem = reg
+            .open(SearchPageRequest {
+                query_id: "q-mem".into(),
+                generation: 1,
+                scope: SearchScope::Current,
+                root: None,
+                sources: vec![SearchSourceRef {
+                    path: "draft://1".into(),
+                    origin: SearchOrigin::Memory,
+                    content: Some("alpha hit beta".into()),
+                    expected_len: None,
+                    expected_modified_ms: None,
+                }],
+                pattern: "hit".into(),
+                flags: SearchFlags::default(),
+                include: "*".into(),
+                exclude: String::new(),
+                respect_gitignore: true,
+                page_size: Some(50),
+                scan_limit: None,
+                max_files: None,
+            })
+            .unwrap();
+        assert_eq!(mem.hits.len(), 1);
+        assert_eq!(mem.hits[0].origin, SearchOrigin::Memory);
+        assert_eq!(mem.hits[0].col, 7);
+
+        // 5) 取消释放游标
+        let p_cancel = reg
+            .open(SearchPageRequest {
+                query_id: "q-can".into(),
+                generation: 2,
+                scope: SearchScope::Directory,
+                root: Some(root.to_string_lossy().into_owned()),
+                sources: vec![],
+                pattern: "hit".into(),
+                flags: SearchFlags::default(),
+                include: "many.txt".into(),
+                exclude: String::new(),
+                respect_gitignore: true,
+                page_size: Some(50),
+                scan_limit: None,
+                max_files: None,
+            })
+            .unwrap();
+        assert!(reg.cancel("q-can", Some(2)).unwrap());
+        let after_cancel = reg.next("q-can", 2, p_cancel.cursor.unwrap()).unwrap();
+        assert!(after_cancel.expired);
+
         std::fs::remove_dir_all(root).unwrap();
     }
 }

@@ -1,6 +1,7 @@
 import { serializeSaveText } from '../common/text';
 import type { SaveStat } from '../common/ipc';
 import type { MarkdownKernel } from '../markdown-view/pm/kernel';
+import type { MarkdownWriteReview } from '../markdown-view/pm/write-review';
 
 export interface MarkdownSaveRequest {
   kernel: MarkdownKernel;
@@ -8,24 +9,39 @@ export interface MarkdownSaveRequest {
   /** Invoked inside the queue so the caller reads the latest expected disk version. */
   write(content: string): Promise<SaveStat>;
   onSaved(stat: SaveStat, clean: boolean): void;
+  onDetached?(stat: SaveStat): void;
+  /** 若启用写出前复核（默认关闭以兼容旧调用方测试），遇到意外改写时不覆盖原件并回调此函数。 */
+  reviewWrite?: boolean;
+  onBlocked?(review: MarkdownWriteReview): void;
   newline?: string | null;
 }
 
 /** A single pending write per document. Queuing does not hold DOM or invoke the writer on input. */
 export class MarkdownSaveQueue {
-  // 末尾换行保持（契约 §4.2）：kernel.getMarkdown() 已按原文件特征保证非空文本以单个 \n 结尾；
-  // 这里只按原文件行尾把 LF 转成 CRLF / CR 写盘，不另加减换行。
   private readonly tails = new WeakMap<MarkdownKernel, Promise<boolean>>();
 
   save(request: MarkdownSaveRequest): Promise<boolean> {
     const { kernel } = request;
+    if (!request.isCurrent()) return Promise.resolve(false);
     const previous = this.tails.get(kernel);
+    if (!previous && !kernel.dirty) return Promise.resolve(true);
+    // 点击后继续输入的内容不能随队列中的这次请求一起写出。
+    const snapshot = kernel.captureSave();
     const pending = (previous?.catch(() => false) ?? Promise.resolve()).then(async () => {
       if (!request.isCurrent()) return false;
-      if (!kernel.dirty) return true;
-      const snapshot = kernel.captureSave();
+      if ((kernel.savedRevision ?? -1) >= snapshot.revision) return !kernel.dirty;
+      if (request.reviewWrite) {
+        const review = kernel.reviewSave(snapshot);
+        if (review.status !== 'ok') {
+          request.onBlocked?.(review);
+          return false;
+        }
+      }
       const stat = await request.write(serializeSaveText(snapshot.text, request.newline));
-      if (!request.isCurrent()) return false;
+      if (!request.isCurrent()) {
+        request.onDetached?.(stat);
+        return false;
+      }
       const clean = kernel.markSaved(snapshot);
       request.onSaved(stat, clean);
       return clean;

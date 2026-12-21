@@ -88,10 +88,30 @@ describe('CSV selection and editing', () => {
     mocks.csvSavePatch.mockResolvedValue({ len: 120, modifiedMs: 200 });
     await view.save(3);
     expect(mocks.csvSavePatch).toHaveBeenCalledWith('doc.csv', [{ recordNo: 2, cells: ['row2', 'saved'] }], {
-      encodingName: 'UTF-8', expectedLen: 100, expectedModifiedMs: 100, delim: ',', backupKeep: 3,
+      encodingName: 'UTF-8', expectedLen: 100, expectedModifiedMs: 100, delim: ',', backupKeep: 3, patchRevision: 3,
     });
     expect(view.dirty).toBe(false);
     expect(view.loadedDiskBaseline).toEqual({ len: 120, modifiedMs: 200 });
+  });
+
+  it('honours a changing workbench lock without losing confirmed edits', async () => {
+    const view = await mount(CSV_EDIT_LIMIT);
+    let locked = false;
+    view.isLocked = () => locked;
+    pressEnter(editCell(2, 1, 'before lock'));
+    await vi.waitFor(() => expect(editorOf(2, 1)).toBeNull());
+    locked = true;
+    expect(view.canEdit).toBe(false);
+    cellOf(3, 1).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    expect(editorOf(3, 1)).toBeNull();
+    view.undo();
+    await expect(view.save()).rejects.toThrow('CSV_EDIT_DISABLED');
+    expect(mocks.csvSavePatch).not.toHaveBeenCalled();
+    expect(view.patches).toEqual([{ recordNo: 2, cells: ['row2', 'before lock'] }]);
+    locked = false;
+    expect(view.canEdit).toBe(true);
+    view.undo();
+    expect(view.dirty).toBe(false);
   });
 
   it('keeps dirty content and baseline after a failed save', async () => {
@@ -232,6 +252,68 @@ describe('CSV record reads', () => {
 });
 
 describe('CSV edit base record', () => {
+  it('uses unsaved source on first mount and on later reads, keeping it dirty after undo', async () => {
+    const text = 'name,value\r\n001,"源码\n值"\r\n';
+    const records = vi.fn<TableRecordProvider['records']>(async (_path, _from, _to, _delim, _encoding, baseText) => ({
+      total: 2, delimiter: ',',
+      records: [{ no: 1, cells: ['name', 'value'] }, { no: 2, cells: ['001', baseText === text ? '源码\n值' : '磁盘'] }],
+    }));
+    const { view, host } = create(100, { ...provider(), records });
+    await view.mount(undefined, { text, baseline: { len: 10, modifiedMs: 1 } });
+    expect(mocks.fileStat).not.toHaveBeenCalled();
+    expect(cellOf(2, 1).textContent).toBe('源码\n值');
+    pressEnter(editCell(2, 1, '新值'));
+    view.undo();
+    expect(view.patches).toEqual([]);
+    expect(view.dirty).toBe(true);
+    view.destroy();
+    host.remove();
+    const remounted = create(100, { ...provider(), records });
+    await remounted.view.mount(required(view.session));
+    expect(records).toHaveBeenLastCalledWith('doc.csv', 1, 40, ',', 'UTF-8', text, undefined);
+    expect(cellOf(2, 1).textContent).toBe('源码\n值');
+  });
+
+  it('reuses the frozen bytes after a disk change without marking the original read dirty', async () => {
+    const version = {
+      resolvedParent: 'folder', parentId: 'p', name: 'doc.csv', fileId: 'id', absent: false,
+      len: 10, modifiedMs: 1, contentDigest: 'old', encoding: 'UTF-8', bom: '', lineEndings: 'lf',
+    };
+    const text = 'a,b\n001,1\n';
+    const batch = { delimiter: ',', total: 2, records: [{ no: 1, cells: ['a', 'b'] }, { no: 2, cells: ['001', '1'] }] };
+    const records = vi.fn<TableRecordProvider['records']>()
+      .mockResolvedValueOnce({ ...batch, version, baseText: text })
+      .mockRejectedValueOnce(new Error('EXTERNAL_CHANGED'))
+      .mockResolvedValueOnce(batch);
+    const first = create(100, { ...provider(), records });
+    await first.view.mount();
+    expect(first.view.dirty).toBe(false);
+    expect(first.view.loadedDiskBaseline).toEqual({ len: 10, modifiedMs: 1, version });
+    expect(mocks.fileStat).not.toHaveBeenCalled();
+    first.view.destroy();
+    first.host.remove();
+    const next = create(100, { ...provider(), records });
+    await next.view.mount(required(first.view.session));
+    expect(records).toHaveBeenNthCalledWith(2, 'doc.csv', 1, 40, ',', 'UTF-8', undefined, version);
+    expect(records).toHaveBeenNthCalledWith(3, 'doc.csv', 1, 40, ',', 'UTF-8', text, version);
+    expect(cellOf(2, 0).textContent).toBe('001');
+    expect(next.view.dirty).toBe(false);
+  });
+
+  it.each(['grid', 'session'])('preserves the new sibling column when editing after a save through the %s', async actor => {
+    const view = await mount();
+    view.selectCell(2, 1);
+    pressEnter(editCell(2, 1, '已保存'));
+    expect(editorOf(2, 1)).toBeNull();
+    mocks.csvSavePatch.mockResolvedValueOnce({ len: 120, modifiedMs: 200 });
+    if (actor === 'session') await required(view.session).save();
+    else await view.save();
+    pressEnter(editCell(2, 0, '修改首列'));
+    expect(view.patches).toEqual([{ recordNo: 2, cells: ['修改首列', '已保存'] }]);
+    view.undo();
+    expect(cellOf(2, 1).textContent).toBe('已保存');
+  });
+
   it('keeps every column in the patch after the edited row has been evicted from the cache', async () => {
     // 8MiB LRU：13–17 行与远处窗口撑满缓存，滚动后最早进入的第 2 行被淘汰
     const big: TableRecordProvider = {
@@ -272,42 +354,49 @@ describe('CSV save with an open cell editor', () => {
     mocks.csvSavePatch.mockResolvedValue({ len: 120, modifiedMs: 200 });
     await view.save(3);
     expect(mocks.csvSavePatch).toHaveBeenCalledExactlyOnceWith('doc.csv', [{ recordNo: 2, cells: ['row2', 'typed'] }], {
-      encodingName: 'UTF-8', expectedLen: 100, expectedModifiedMs: 100, delim: ',', backupKeep: 3,
+      encodingName: 'UTF-8', expectedLen: 100, expectedModifiedMs: 100, delim: ',', backupKeep: 3, patchRevision: 1,
     });
     expect(view.dirty).toBe(false);
     expect(editorOf(2, 1)).toBeNull();
   });
 
-  it('leaves a cell mid-composition out of the save instead of committing half-formed text', async () => {
+  it('blocks an explicit save while composing and keeps every confirmed patch', async () => {
     const view = await mount();
-    pressEnter(editCell(3, 0, 'other')); // 另有一处已提交的修改：保存真实发生
+    pressEnter(editCell(3, 0, 'other'));
     await vi.waitFor(() => expect(view.dirty).toBe(true));
     const input = editCell(2, 1, 'ni');
     input.dispatchEvent(new Event('compositionstart', { bubbles: true }));
     mocks.csvSavePatch.mockResolvedValue({ len: 120, modifiedMs: 200 });
-    await view.save();
-    expect(mocks.csvSavePatch).toHaveBeenCalledExactlyOnceWith('doc.csv', [{ recordNo: 3, cells: ['other', '3'] }], expect.anything());
-    expect(view.dirty).toBe(false);
+    await expect(view.save()).rejects.toThrow('CSV_PENDING_INPUT');
+    expect(mocks.csvSavePatch).not.toHaveBeenCalled();
+    expect(view.commitPendingEdit()).toBe(false);
+    expect(view.session?.pendingInput).toBe(true);
+    expect(view.patches).toEqual([{ recordNo: 3, cells: ['other', '3'] }]);
+    expect(view.dirty).toBe(true);
     expect(editorOf(2, 1)).toBe(input); // 编辑框与输入原样保留
-    // 组合结束、回车提交后才成为未保存修改（标签重新变脏），不会丢
+    // 组合结束、回车确认后重试，前后两处一起保存。
     input.value = '你好';
     input.dispatchEvent(new Event('compositionend', { bubbles: true }));
     pressEnter(input);
-    expect(view.patches).toEqual([{ recordNo: 2, cells: ['row2', '你好'] }]);
+    const confirmed = [{ recordNo: 3, cells: ['other', '3'] }, { recordNo: 2, cells: ['row2', '你好'] }];
+    expect(view.patches).toEqual(confirmed);
     expect(view.dirty).toBe(true);
+    expect(view.session?.pendingInput).toBe(false);
+    await view.save();
+    expect(mocks.csvSavePatch).toHaveBeenCalledExactlyOnceWith('doc.csv', confirmed, expect.anything());
+    expect(view.dirty).toBe(false);
   });
 
   it('does not drop an Enter pressed while a save is in flight: the cell turns dirty again once the save settles', async () => {
     const view = await mount();
     pressEnter(editCell(3, 0, 'other'));
     await vi.waitFor(() => expect(view.dirty).toBe(true));
-    // 保存开始时这一格还在输入法组合里：不随本次保存，编辑框保持打开
-    const input = editCell(2, 1, 'zhong');
-    input.dispatchEvent(new Event('compositionstart', { bubbles: true }));
     let finish!: (stat: { len: number; modifiedMs: number }) => void;
     mocks.csvSavePatch.mockReturnValue(new Promise(resolve => { finish = resolve; }));
     const saving = view.save();
     await vi.waitFor(() => expect(mocks.csvSavePatch).toHaveBeenCalledTimes(1));
+    const input = editCell(2, 1, 'zhong');
+    input.dispatchEvent(new Event('compositionstart', { bubbles: true }));
     input.value = '中文';
     input.dispatchEvent(new Event('compositionend', { bubbles: true }));
     pressEnter(input); // 保存仍在途
@@ -324,12 +413,12 @@ describe('CSV save with an open cell editor', () => {
     const view = await mount();
     pressEnter(editCell(3, 0, 'other'));
     await vi.waitFor(() => expect(view.dirty).toBe(true));
-    const input = editCell(2, 1, 'ni');
-    input.dispatchEvent(new Event('compositionstart'));
     let finish!: (stat: { len: number; modifiedMs: number }) => void;
     mocks.csvSavePatch.mockReturnValue(new Promise(resolve => { finish = resolve; }));
     const saving = view.save();
     await vi.waitFor(() => expect(mocks.csvSavePatch).toHaveBeenCalledTimes(1));
+    const input = editCell(2, 1, 'ni');
+    input.dispatchEvent(new Event('compositionstart'));
     input.value = '你好';
     input.dispatchEvent(new Event('compositionend')); // 组合结束但还在输入：没按回车、没失焦
     finish({ len: 120, modifiedMs: 200 });
@@ -354,21 +443,73 @@ describe('CSV cell editor blurred during IME composition', () => {
     expect(editorOf(2, 1)).toBeNull();
   });
 
-  it('still commits the editor when the composition-end event never arrives', async () => {
+  it('does not guess a Chinese value from a blur timer, even if compositionend is delayed', async () => {
+    vi.useFakeTimers();
     const view = await mount();
     const input = editCell(2, 1, 'ni');
     input.dispatchEvent(new Event('compositionstart'));
     input.blur();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(view.patches).toEqual([]);
+    expect(editorOf(2, 1)).toBe(input);
+    expect(view.commitPendingEdit()).toBe(false);
     input.value = '你好';
-    // 等失焦兜底提交移除编辑框。
-    await vi.waitFor(() => expect(editorOf(2, 1)).toBeNull());
-    // 不留一个提交不了、又挡住表格的僵尸编辑框
+    input.dispatchEvent(new Event('compositionend'));
+    expect(view.commitPendingEdit()).toBe(true);
     expect(view.patches).toEqual([{ recordNo: 2, cells: ['row2', '你好'] }]);
     expect(editorOf(2, 1)).toBeNull();
+  });
+
+  it('keeps a missing compositionend recoverable by an explicit cancellation', async () => {
+    const view = await mount();
+    const input = editCell(2, 1, 'ni');
+    input.dispatchEvent(new Event('compositionstart'));
+    input.blur();
+    expect(view.commitPendingEdit()).toBe(false);
+    input.focus();
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(view.commitPendingEdit()).toBe(true);
+    expect(editorOf(2, 1)).toBeNull();
+    expect(view.patches).toEqual([]);
   });
 });
 
 describe('CSV view detached from the document and put back (parked tab)', () => {
+  it('restores unconfirmed IME text across grid disposal without accepting it', async () => {
+    const first = create();
+    await first.view.mount();
+    const input = editCell(2, 1, 'zhong');
+    input.dispatchEvent(new Event('compositionstart'));
+    first.view.destroy();
+    first.host.remove();
+    const next = create();
+    await next.view.mount(required(first.view.session));
+    const restored = required(editorOf(2, 1));
+    expect(restored.value).toBe('zhong');
+    expect(next.view.commitPendingEdit()).toBe(false);
+    expect(next.view.patches).toEqual([]);
+    restored.value = '中';
+    restored.dispatchEvent(new Event('compositionend'));
+    pressEnter(restored);
+    expect(next.view.patches).toEqual([{ recordNo: 2, cells: ['row2', '中'] }]);
+  });
+
+  it('rebuilds from the same edit session and keeps undo after disposing the old grid', async () => {
+    const first = create();
+    await first.view.mount();
+    pressEnter(editCell(2, 1, '确认'));
+    const session = required(first.view.session);
+    first.view.destroy();
+    first.host.remove();
+    const next = create();
+    await next.view.mount(session);
+    expect(next.view.session).toBe(session);
+    expect(cellOf(2, 1).textContent).toBe('确认');
+    next.view.undo();
+    expect(cellOf(2, 1).textContent).toBe('2');
+    expect(next.view.dirty).toBe(false);
+  });
+
   it('keeps the open editor and keeps copy working after the host is removed and re-attached', async () => {
     const { host, view } = create();
     await view.mount();

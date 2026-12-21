@@ -1,6 +1,6 @@
 import { documentDir, homeDir } from '@tauri-apps/api/path';
 import { migrateLegacySettings, WYSIWYG_LIMIT } from '../common/mode';
-import { DEFAULT_SETTINGS, cliTakeMissing, fileStat, loadSession, onCliOpen, onCliMissing, cliTakePending, RETIRED_SETTING_KEYS, saveSession, setSaveDefaults, settingsLoad, traySetLanguage, windowReady, type Settings, type SessionState } from '../common/ipc';
+import { DEFAULT_SETTINGS, cliTakeMissing, fileStat, loadSession, onCliOpen, onCliMissing, cliTakePending, protectionList, RETIRED_SETTING_KEYS, saveSession, setSaveDefaults, settingsLoad, traySetLanguage, windowReady, type Settings, type SessionState } from '../common/ipc';
 import { dlgAlert, flash, normalizeTheme } from './chrome';
 import { applyLangFromSettings, t as $t, tf as $tf, getLang } from '../common/i18n';
 import { logStartupFailure } from '../common/startup-log';
@@ -157,7 +157,7 @@ export async function runBootSequence(workbench: Workbench, startup: ReturnType<
   if (typeof workbench.state.settings.mdTypewriterMode !== 'boolean') workbench.state.settings.mdTypewriterMode = false;
   // 数值 / 数组字段同理：坏值会让每次保存都因后端反序列化失败而报错（备份份数），或让标尺、自动保存失灵
   if (!Number.isInteger(workbench.state.settings.backupKeep) || (workbench.state.settings.backupKeep as number) < 0) workbench.state.settings.backupKeep = DEFAULT_SETTINGS.backupKeep;
-  if (!Number.isFinite(workbench.state.settings.autoSaveSec) || (workbench.state.settings.autoSaveSec as number) <= 0) workbench.state.settings.autoSaveSec = DEFAULT_SETTINGS.autoSaveSec;
+  if (!Number.isFinite(workbench.state.settings.autoSaveSec) || (workbench.state.settings.autoSaveSec as number) < 0) workbench.state.settings.autoSaveSec = DEFAULT_SETTINGS.autoSaveSec;
   if (!Number.isFinite(workbench.state.settings.fontSize)) workbench.state.settings.fontSize = DEFAULT_SETTINGS.fontSize;
   // 列标线的列位同理：坏值会让标尺刻痕与竖线画到非法位置
   if (!Array.isArray(workbench.state.settings.columnMarkers)) workbench.state.settings.columnMarkers = [];
@@ -251,5 +251,12 @@ export async function runBootSequence(workbench: Workbench, startup: ReturnType<
     await workbench.chrome.rebuildTree();
     // 会话恢复不再 reveal 展开定位：自动跟随根默认收起，保持简洁首屏
   })();
+  // 保护副本后台清理与待核对重启提醒：无 protection 目录时零写入、零弹窗。
+  if ('__TAURI_INTERNALS__' in window) {
+    void protectionList({ limit: 1 }).then(page => {
+      if (page.needsReview) flash($t('protect.review'));
+      else if (page.errors.length) flash($t('backend.protectionCleanupFailed'));
+    }).catch(() => undefined);
+  }
   void Promise.all([startupTree, workbench.chrome.refreshRecents()]).catch(err => console.warn('启动侧栏加载失败', err));
 }

@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
+import {verifyTableRecovery} from './recovery-tables.mjs';
 import {EXE,RUN_DIR,waitTargets,connectCDP,waitFor,waitMounted,dismissOverlay,killChild,pressKey,sleep} from './gate-lib.mjs';
 const file=path.join(RUN_DIR,'recovery-native.txt'),output=path.resolve(process.argv[2]??path.join(RUN_DIR,'recovery-native.json'));
 fs.mkdirSync(path.dirname(output),{recursive:true});
@@ -35,6 +36,10 @@ try{
  await cdp.evaluate(`[...document.querySelectorAll('.cm-content')].find(e=>e.offsetParent!==null)?.cmTile.view.focus()`);
  await pressKey(cdp,'s','KeyS',83,2);for(let i=0;i<40&&!fs.readFileSync(file,'utf8').includes('__RELEASE_RECOVER__');i++)await sleep(250);
  check('恢复后显式保存落盘',fs.readFileSync(file,'utf8').includes('__RELEASE_RECOVER__'));
+ await invoke('settings_save',{settings});
+ await invoke('recovery_discard',{keys:[file]});
+ cdp.close();cdp=undefined;await killChild(child);child=undefined;
+ await verifyTableRecovery(check);
  report.verdict=true;
 }catch(e){report.errors.push(String(e.stack??e)); if(cdp) report.debug=await cdp.evaluate(`({body:document.body.innerText.slice(-6000),editors:[...document.querySelectorAll(".cm-content")].map(e=>({visible:e.offsetParent!==null,doc:e.cmTile?.view.state.doc.toString().slice(-500)}))})`).catch(String);}
 finally{if(cdp){if(settings)await invoke('settings_save',{settings}).catch(()=>{});await invoke('recovery_discard',{keys:[file]}).catch(()=>{});cdp.close()}if(child)await killChild(child).catch(()=>{});fs.writeFileSync(output,JSON.stringify(report,null,2));console.log(JSON.stringify(report));process.exitCode=report.verdict?0:1;}

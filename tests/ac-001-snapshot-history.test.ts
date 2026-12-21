@@ -3,7 +3,7 @@
 // 后端的列举 / 读取 / 路径约束由 Rust 单测覆盖（backup_list_for_file、backup_read_snapshot）。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dict, setLang, t, tf } from '../src/common/i18n';
-import type { BackupSnapshotInfo } from '../src/common/ipc';
+import type { BackupSnapshotInfo, HistoryRef } from '../src/common/ipc';
 import { openSnapshotHistory, type SnapshotHistoryDeps } from '../src/shell/snapshot-history';
 import { bindStatusHint } from '../src/shell/dialogs';
 import type { OverlayMask } from '../src/shell/chrome';
@@ -14,6 +14,17 @@ const [r0, r1] = [
   { index: 2, backupPath: 'C:\\bak\\0123456789abcdef.notes.md.2.bak', sizeBytes: 1024, modifiedMs: Date.UTC(2026, 0, 1, 3, 4, 5) },
 ] as [BackupSnapshotInfo, BackupSnapshotInfo];
 const rows = [r0, r1];
+const format = { encoding: 'UTF-8', bom: '', lineEndings: 'none' };
+const ref = (row: BackupSnapshotInfo): HistoryRef => ({
+  owner: PATH, versionId: String(row.index), createdAt: row.modifiedMs, size: row.sizeBytes, digest: 'digest-history', format,
+});
+const disk = { ...format, absent: false, resolvedParent: 'docs', parentId: 'folder', fileId: 'file',
+  name: 'notes.md', len: 10, modifiedMs: 100, contentDigest: 'digest-disk' };
+const submit = vi.fn(async (_decision: string) => 'restored' as const);
+const prepare = async (historyRef: HistoryRef) => ({
+  reviewId: 'review', historyRef, disk, needsConsent: false, protectionDir: 'copies',
+  retentionDays: 7, expiresAt: Date.UTC(2026, 0, 9), submit,
+});
 
 /** 断言用的「必须存在」取值：缺失时抛出带说明的错误，而不是静默把 undefined 传下去 */
 function must<T>(value: T | null | undefined, what: string): T {
@@ -25,13 +36,15 @@ function fixture(over: Partial<SnapshotHistoryDeps> = {}): SnapshotHistoryDeps {
   return {
     path: PATH,
     list: vi.fn(async () => rows),
-    read: vi.fn(async (backupPath: string) => `body of ${backupPath}`),
+    read: vi.fn(async (backupPath: string) => ({
+      content: `body of ${backupPath}`, historyRef: ref(must(rows.find(row => row.backupPath === backupPath), 'row')),
+    })),
     isDirty: vi.fn(() => false),
     memoryText: vi.fn(() => 'unsaved text'),
     compareFiles: vi.fn(),
     compareMemory: vi.fn(),
     canRestore: vi.fn(() => true),
-    restore: vi.fn(async () => true),
+    prepare: vi.fn(prepare),
     ...over,
   };
 }
@@ -56,6 +69,7 @@ const click = async (el: HTMLElement, times = 6): Promise<void> => {
 };
 
 afterEach(() => {
+  submit.mockClear();
   closePanels();
   for (const mask of masks()) mask.remove(); // 确认框等未走句柄关闭的残留
   hint.textContent = '';
@@ -131,31 +145,33 @@ describe('本地历史快照面板', () => {
     expect(dirty.compareFiles).not.toHaveBeenCalled();
     expect(masks()).toHaveLength(0);
 
-    // 只有表格补丁等取不到全文的情况：退回磁盘对比，不凭空造一份内存文本
+    // 未保存的内容暂时不可用时，不能改比磁盘文件冒充当前编辑。
     const noText = fixture({ isDirty: () => true, memoryText: () => undefined });
     open(noText);
     await click(panel());
     await click(buttonOf(rowAt(0), 'snap-compare-btn'));
-    expect(noText.compareFiles).toHaveBeenCalledWith(r0.backupPath, PATH);
+    expect(noText.compareFiles).not.toHaveBeenCalled();
     expect(noText.compareMemory).not.toHaveBeenCalled();
+    expect(masks()).toHaveLength(1);
   });
 
-  it('恢复：先二次确认；确认后读取 → 写回 → 关闭面板并提示已恢复的版本', async () => {
+  it('恢复：只读预检 → 确认 → 提交 → 关闭面板并提示已恢复的版本', async () => {
     const deps = fixture();
     open(deps);
     await click(panel());
     await click(buttonOf(rowAt(0), 'snap-restore-btn'));
     expect(masks()).toHaveLength(2); // 确认框叠在面板上
     expect(confirmMask().textContent).toContain(tf('snap.confirmRestore', 1, new Date(r0.modifiedMs).toLocaleString()));
-    expect(deps.read).not.toHaveBeenCalled(); // 确认之前不读快照
+    expect(deps.prepare).toHaveBeenCalledWith(ref(r0));
+    expect(submit).not.toHaveBeenCalled();
     await click(must(confirmMask().querySelector<HTMLButtonElement>('.dlg-btn.primary'), 'ok'));
     expect(deps.read).toHaveBeenCalledWith(r0.backupPath);
-    expect(deps.restore).toHaveBeenCalledWith(`body of ${r0.backupPath}`);
+    expect(submit).toHaveBeenCalledExactlyOnceWith('confirm');
     expect(masks()).toHaveLength(0);
     expect(hintText()).toBe(tf('snap.restored', 1));
   });
 
-  it('恢复取消：不读快照、不写回，面板留在原地；恢复写回失败时提示原因且面板不关闭', async () => {
+  it('恢复取消：只释放预检，不写回，面板留在原地；提交失败时提示原因且面板不关闭', async () => {
     const deps = fixture();
     open(deps);
     await click(panel());
@@ -163,17 +179,18 @@ describe('本地历史快照面板', () => {
     const cancel = must([...confirmMask().querySelectorAll<HTMLButtonElement>('.dlg-btn')].find(b => b.textContent === t('common.cancel')), 'cancel');
     await click(cancel);
     expect(masks()).toHaveLength(1);
-    expect(deps.read).not.toHaveBeenCalled();
-    expect(deps.restore).not.toHaveBeenCalled();
+    expect(deps.read).toHaveBeenCalledWith(r1.backupPath);
+    expect(submit).toHaveBeenCalledExactlyOnceWith('cancel');
 
-    const failing = fixture({ restore: vi.fn(async () => false) });
+    const blocked = vi.fn(async () => 'blocked' as const);
+    const failing = fixture({ prepare: async historyRef => ({ ...await prepare(historyRef), submit: blocked }) });
     closePanels();
     open(failing);
     await click(panel());
     await click(buttonOf(rowAt(0), 'snap-restore-btn'));
     await click(must(confirmMask().querySelector<HTMLButtonElement>('.dlg-btn.primary'), 'ok'));
     expect(failing.read).toHaveBeenCalledWith(r0.backupPath);
-    expect(failing.restore).toHaveBeenCalledWith(`body of ${r0.backupPath}`);
+    expect(blocked).toHaveBeenCalledExactlyOnceWith('confirm');
     expect(masks()).toHaveLength(1);
     expect(hintText()).toBe(t('snap.restoreBlocked'));
   });
@@ -183,12 +200,12 @@ describe('本地历史快照面板', () => {
     open(unreadable);
     await click(panel());
     await click(buttonOf(rowAt(0), 'snap-restore-btn'));
-    await click(must(confirmMask().querySelector<HTMLButtonElement>('.dlg-btn.primary'), 'ok'));
-    expect(unreadable.restore).not.toHaveBeenCalled();
+    expect(unreadable.prepare).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
     expect(hintText()).toBe(tf('snap.readFailed', 'TOO_LARGE'));
     expect(masks()).toHaveLength(1);
 
-    const throwing = fixture({ restore: vi.fn(async () => { throw new Error('EACCES'); }) });
+    const throwing = fixture({ prepare: async historyRef => ({ ...await prepare(historyRef), submit: async () => { throw new Error('EACCES'); } }) });
     closePanels();
     open(throwing);
     await click(panel());

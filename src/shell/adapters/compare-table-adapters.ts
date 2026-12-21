@@ -1,5 +1,6 @@
 import { isStreamView, isSourceView } from '../view-capabilities';
 import { xlsxOpen } from '../../common/ipc';
+import { serializeBufferedSave } from '../../common/editor-buffer';
 import { flash } from '../chrome';
 import { errorText, t as $t, tf as $tf } from '../../common/i18n';
 import { comparePair } from '../../common/tab-title';
@@ -179,16 +180,41 @@ export async function mountTable(req: MountRequest): Promise<void> {
   const csvHost = document.createElement('div');
   ctx.chrome.viewarea.appendChild(csvHost);
   const sheetState = workbook ? workbookState(tab.path) : null;
+  const store = ctx.docs.store;
+  const held = workbook ? undefined : store.csv.get(tab.path);
+  const recovery = workbook ? undefined : store.getRecovery(tab.path);
+  const buffer = workbook ? undefined : store.buffers.get(tab.path);
+  const sourceText = buffer?.dirty ? serializeBufferedSave(buffer) : recovery?.content;
+  const restored = recovery?.meta?.baseVersion;
+  const source = sourceText === undefined || held ? undefined : {
+    text: sourceText, baseline: restored
+      ? { len: restored.len, modifiedMs: restored.modifiedMs, version: restored }
+      : store.loadedDiskBaselineOf(tab.path),
+  };
+  if (recovery?.meta) enc = recovery.meta.encoding;
+  let revision = held?.contentRevision ?? 0;
   let csv = new csvMod.CsvView(csvHost, tab.path, enc, () => {
     ctx.chrome.toggleMode('csv');
-  }, ctx.state.csvDelimiters.get(tab.path), sheetState ? ctx.xlsxRecordProvider(sheetState.sheet, sheetState.formulas) : undefined);
-  csv.onDirtyChange = () => { ctx.chrome.setTabDirty(tab.path, csv.dirty); ctx.chrome.scheduleStatusRender(); };
+  }, recovery?.meta?.delimiter ?? ctx.state.csvDelimiters.get(tab.path), sheetState ? ctx.xlsxRecordProvider(sheetState.sheet, sheetState.formulas) : undefined);
+  csv.onDirtyChange = () => {
+    if (!store.isCurrent(req.documentSession)) return;
+    const session = csv.session;
+    if (session && store.csv.get(tab.path) !== session) return;
+    if (session && session.contentRevision !== revision) {
+      revision = session.contentRevision;
+      store.changed(req.documentSession);
+      store.buffers.delete(tab.path);
+      store.recovery.delete(tab.path);
+    }
+    ctx.chrome.setTabDirty(tab.path, csv.dirty);
+    ctx.chrome.scheduleStatusRender();
+  };
   // 右键：复制单元格 / 选区 / 整行（菜单由壳层统一组装，主题与其余右键一致）
   csv.onContextMenu = (event, actions) => ctx.csvViewMenu(actions, event.clientX, event.clientY);
   // 实例一创建就登记所有权；挂载完成且代次仍有效才接管壳层
   const csvEntry = openCsvActivity(csv, tab, csvHost, seq);
   try {
-    await csv.mount();
+    await csv.mount(held, source);
   } catch (err) {
     // 记录读取失败：经登记表撤掉自己挂的包装层与视图（不留空壳占着视图区），与模块加载失败同一提示
     ctx.state.activity.release(csvEntry);
@@ -198,6 +224,17 @@ export async function mountTable(req: MountRequest): Promise<void> {
   // 挂载期间已切走：实例已被登记表释放，此时把保管的修改「恢复」进去等于丢掉——先判迟到，再谈恢复
   if (stale()) { ctx.state.activity.release(csvEntry); return; }
   if (!workbook) {
+    if (csv.session && store.isCurrent(req.documentSession)) {
+      store.csv.set(tab.path, csv.session);
+      revision = csv.session.contentRevision;
+      const baseline = csv.session.loadedDiskBaseline;
+      if (!held && (!source || restored) && baseline?.version) ctx.docs.noteLoaded(tab.path, baseline);
+      if (source) {
+        store.buffers.delete(tab.path);
+        store.recovery.delete(tab.path);
+        ctx.chrome.setTabDirty(tab.path, true);
+      }
+    }
     // 上一个暂存实例被淘汰时取走保管的未保存修改：恢复到重建的视图（工作簿只读，没有修改）。
     // 重建的表格接住了才算完：此刻接不住（文件已不可编辑）时修改继续由壳层保管，下次重建再试；
     // 标签照旧算未保存——关标签时存不了，守卫如实提示（见 saveDirtyIfAny），不会被当成已保存

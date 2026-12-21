@@ -431,3 +431,207 @@ fn backup_clear_only_owned_names() {
     }
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn history_rejects_lossy_selection_instead_of_restoring_replacement_characters() {
+    let root = std::env::temp_dir().join(format!("ziedit-history-lossy-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let target = root.join("target.txt");
+    let selected = root.join(format!("{}1.bak", super::backup_prefix(&target)));
+    std::fs::write(&target, b"disk B").unwrap();
+    std::fs::write(&selected, b"\xef\xbb\xbf\xff").unwrap();
+    let result = super::read_snapshot_in(&root, &target, &selected);
+    let bytes = std::fs::read(&target).unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+    assert_eq!(bytes, b"disk B");
+    assert!(matches!(result,Err(e) if e.to_string().starts_with("LOSSY_DECODE_SAVE")));
+}
+
+#[test]
+fn history_freezes_owned_selection_and_protects_disk_and_edit_independently() {
+    use super::history::{Decision, HistoryRegistry, HistoryRevision};
+    use crate::file_engine::{change_record, protection::ProtectionStore, version::FileVersion};
+    let root = std::env::temp_dir().join(format!("ziedit-history-{}", std::process::id()));
+    let dir = root.join("backups");
+    std::fs::create_dir_all(&dir).unwrap();
+    let target = root.join("original.txt");
+    let path = target.to_str().unwrap();
+    let old = b"\xef\xbb\xbfA\r\n";
+    std::fs::write(&target, old).unwrap();
+    backup_roll_to(&dir, &target, 1).unwrap();
+    let selected = dir.join(format!("{}1.bak", super::backup_prefix(&target)));
+    let disk = b"\xff\xfeB\0\n\0";
+    std::fs::write(&target, disk).unwrap();
+    let base = FileVersion::capture(&target, "UTF-16LE").unwrap();
+    let revision: HistoryRevision = serde_json::from_value(serde_json::json!({
+        "sessionId":1, "revision":9, "saveEpoch":2, "pathEpoch":0, "path":path,
+        "source":"source", "dirty":true, "readOnly":false, "payload":"C\n🌱",
+        "format":{"encoding":"UTF-16LE"}
+    }))
+    .unwrap();
+    let state = HistoryRegistry::default();
+    let start = 10_000;
+    let store = ProtectionStore::new(&root);
+    assert!(
+        state
+            .select(&dir, &root.join("other.txt"), &selected, start)
+            .is_err()
+    );
+    let snap = state.select(&dir, &target, &selected, start).unwrap();
+    assert_eq!(snap.content, "A\r\n");
+    let prepare = |now| state.prepare(&root, path, &base, &snap.history_ref, &revision, now);
+    let settings = root.join("settings.json");
+    std::fs::write(&settings, br#"{"backupEnabled":false}"#).unwrap();
+    let refusal = prepare(start).unwrap();
+    assert!(refusal.needs_consent);
+    assert_eq!(refusal.retention_days, 7);
+    assert!(
+        state
+            .apply(
+                &root,
+                &refusal.review_id,
+                &revision,
+                Decision::Cancel,
+                || start
+            )
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        state
+            .apply(
+                &root,
+                &refusal.review_id,
+                &revision,
+                Decision::AllowOnce,
+                || start
+            )
+            .is_err()
+    );
+    let required = prepare(start).unwrap();
+    assert!(
+        state
+            .apply(
+                &root,
+                &required.review_id,
+                &revision,
+                Decision::Confirm,
+                || start
+            )
+            .is_err()
+    );
+    let stale = prepare(start).unwrap();
+    std::fs::write(
+        &settings,
+        br#"{"backupKeep":0,"protectionRetentionDays":14}"#,
+    )
+    .unwrap();
+    assert!(
+        state
+            .apply(
+                &root,
+                &stale.review_id,
+                &revision,
+                Decision::AllowOnce,
+                || start
+            )
+            .is_err()
+    );
+    let expired_state = HistoryRegistry::default();
+    let expired_snap = expired_state
+        .select(&dir, &target, &selected, start)
+        .unwrap();
+    let expired = expired_state
+        .prepare(
+            &root,
+            path,
+            &base,
+            &expired_snap.history_ref,
+            &revision,
+            start,
+        )
+        .unwrap();
+    assert!(
+        expired_state
+            .apply(
+                &root,
+                &expired.review_id,
+                &revision,
+                Decision::AllowOnce,
+                || start + 86_400_000
+            )
+            .is_err()
+    );
+    let changed = prepare(start).unwrap();
+    let mut later = revision.clone();
+    later.payload.push('!');
+    assert!(
+        state
+            .apply(
+                &root,
+                &changed.review_id,
+                &later,
+                Decision::AllowOnce,
+                || start
+            )
+            .is_err()
+    );
+    assert!(!store.root.exists());
+    assert_eq!(std::fs::read(&target).unwrap(), disk);
+    let confirmed = prepare(start).unwrap();
+    assert!(confirmed.needs_consent);
+    assert_eq!(confirmed.retention_days, 14);
+    backup_roll_to(&dir, &target, 1).unwrap();
+    assert_eq!(std::fs::read(&selected).unwrap(), disk);
+    let result = state
+        .apply(
+            &root,
+            &confirmed.review_id,
+            &revision,
+            Decision::AllowOnce,
+            || start,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), old);
+    assert_eq!(
+        result.stat.version,
+        FileVersion::capture(&target, "UTF-8").unwrap()
+    );
+    assert_eq!(result.copy_ids.len(), 2);
+    let page = change_record::list(&store, None, None, 0, 20, start + 8 * 86_400_000).unwrap();
+    assert_eq!(page.items.len(), 2);
+    let mut contents = vec![];
+    for item in &page.items {
+        assert!(item.available);
+        let (_, bytes) = change_record::read_copy(
+            &store,
+            &result.operation_id,
+            &result.target_id,
+            &item.copy.copy_id,
+            start + 8 * 86_400_000,
+        )
+        .unwrap();
+        contents.push(bytes);
+        assert!(
+            change_record::read_copy(
+                &store,
+                &result.operation_id,
+                &result.operation_id,
+                &item.copy.copy_id,
+                start
+            )
+            .is_err()
+        );
+    }
+    assert!(contents.contains(&disk.to_vec()));
+    assert!(contents.contains(&"C\n🌱".as_bytes().to_vec()));
+    assert!(
+        change_record::list(&store, None, None, 0, 20, start + 14 * 86_400_000)
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert_eq!(std::fs::read(&selected).unwrap(), disk);
+    std::fs::remove_dir_all(root).unwrap();
+}

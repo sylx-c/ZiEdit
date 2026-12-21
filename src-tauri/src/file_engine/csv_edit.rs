@@ -1,15 +1,15 @@
 //! CSV 全记录查找与记录级补丁保存。
 //!
-//! 查找复用记录索引，不把可见窗口当作全集；保存只序列化补丁记录，其他字节经
-//! 同目录原子临时文件流式复制。本模块不依赖 Tauri 运行时，可独立单测。
+//! 查找复用记录索引。编辑范围内的副本、恢复快照与写盘共用一次有界拼装，
+//! 只替换被编辑记录的正文，保留其他字节。写盘时另行校验原件版本。
 
+use super::{version::FileVersion, write_target::WriteTarget};
+use crate::encoding;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufReader, Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(test)]
 use sha2::{Digest, Sha256};
@@ -30,7 +30,7 @@ const EXTERNAL_CHANGED: &str = "EXTERNAL_CHANGED: file changed while preparing s
 
 /// 表头前缀（最多 64KiB）猜分隔符：记录界与单元格解析都依赖分隔符——引号只有出现在字段起始处
 /// 才开启引号字段（RFC 4180），字段起始的判定需要知道分隔符字符。
-fn head_delimiter(f: &mut File, len: u64, encoding: &str) -> std::io::Result<char> {
+fn head_delimiter(f: &mut (impl Read + Seek), len: u64, encoding: &str) -> std::io::Result<char> {
     let want = len.min(SCAN_BUF as u64) as usize;
     let mut raw = vec![0u8; want];
     f.seek(SeekFrom::Start(0))?;
@@ -44,7 +44,7 @@ fn head_delimiter(f: &mut File, len: u64, encoding: &str) -> std::io::Result<cha
 
 /// 解析本次操作使用的分隔符：显式给定时照用；否则从表头前缀猜测（记录界与单元格解析同源）。
 pub fn resolve_delimiter(
-    f: &mut File,
+    f: &mut (impl Read + Seek),
     len: u64,
     encoding: &str,
     explicit: &str,
@@ -61,7 +61,7 @@ pub fn resolve_delimiter(
 /// 记录界。引号只在字段起始处开启——未加引号字段里的引号（如 `5"`）是字面字符，不得吞掉后续
 /// 记录界。文件开头的 BOM 不改变字段起始判定。
 pub fn scan_offsets(
-    f: &mut File,
+    f: &mut (impl Read + Seek),
     len: u64,
     encoding: &str,
     delim: char,
@@ -89,6 +89,11 @@ pub fn scan_offsets(
     while pos < len {
         let n = (len - pos).min(SCAN_BUF as u64) as usize;
         f.read_exact(&mut buf[..n])?;
+        let signature = if pos == 0 {
+            bom_len(&buf[..n], encoding)
+        } else {
+            0
+        };
         for (i, unit) in buf[..n].chunks_exact(width).enumerate() {
             let b = match utf16 {
                 Some(true) => u16::from_le_bytes([unit[0], unit[1]]),
@@ -97,11 +102,7 @@ pub fn scan_offsets(
             };
             let next = pos + ((i + 1) * width) as u64;
             // 文件开头的 BOM（UTF-16 的 U+FEFF / UTF-8 的 EF BB BF）不算字段内容
-            let at = (i as u64) * (width as u64);
-            let is_bom = b == 0xFEFF
-                || (pos == 0 && at == 0 && b == 0xEF)
-                || (pos == 0 && at == 1 && b == 0xBB)
-                || (pos == 0 && at == 2 && b == 0xBF);
+            let is_bom = i * width < signature;
             if in_quotes {
                 if b == b'"' as u16 {
                     in_quotes = false;
@@ -161,7 +162,7 @@ pub fn scan_offsets(
     Ok(offsets)
 }
 
-/// 单条记录的字节长度；越界或超限返回既有哨兵（阅读路径 4MiB / 编辑路径 10MiB）。
+/// 单条记录的字节长度；越界或超限返回既有哨兵（阅读与编辑均为 4MiB）。
 /// 阅读与编辑两条路径共用，顺序读取器与逐条读取报出的错误串因此不会漂移。
 fn record_len(start: u64, end: u64, limit: u64) -> std::io::Result<usize> {
     if end < start || end - start > limit {
@@ -173,7 +174,8 @@ fn record_len(start: u64, end: u64, limit: u64) -> std::io::Result<usize> {
     Ok((end - start) as usize)
 }
 
-/// 读取 [start, end)；单记录上限 limit。编辑路径按记录号跳跃访问，仍用逐条 seek。
+/// 与顺序读取结果比对的逐记录读取参考实现。
+#[cfg(test)]
 fn read_at_limited(f: &mut File, start: u64, end: u64, limit: u64) -> std::io::Result<Vec<u8>> {
     let mut out = vec![0u8; record_len(start, end, limit)?];
     f.seek(SeekFrom::Start(start))?;
@@ -184,18 +186,25 @@ fn read_at_limited(f: &mut File, start: u64, end: u64, limit: u64) -> std::io::R
 /// 全记录查找的顺序读取器。记录按偏移升序到达，逐条 seek+read 在数十万行的文件上是
 /// 每条记录两次系统调用；这里改为 64KiB 顺序读，overlay 覆盖的记录（不读盘）用一次 seek
 /// 越过。交付的字节区间与逐条 `read_at_limited` 完全一致，单记录上限哨兵也共用 record_len。
-struct SequentialReader {
-    reader: BufReader<File>,
+struct SequentialReader<R> {
+    reader: BufReader<R>,
     /// 读取器的逻辑游标（已交付的字节数）：seek_relative 不回报位置，由调用方自行跟踪。
     cursor: u64,
 }
 
-impl SequentialReader {
+#[cfg(test)]
+impl SequentialReader<File> {
     fn open(path: &Path) -> std::io::Result<Self> {
-        Ok(Self {
-            reader: BufReader::with_capacity(SCAN_BUF, File::open(path)?),
+        Ok(Self::new(File::open(path)?))
+    }
+}
+
+impl<R: Read + Seek> SequentialReader<R> {
+    fn new(input: R) -> Self {
+        Self {
+            reader: BufReader::with_capacity(SCAN_BUF, input),
             cursor: 0,
-        })
+        }
     }
 
     /// 读取 [start, end) 到 raw（复用其容量）。超限时不移动游标，直接返回哨兵。
@@ -389,6 +398,24 @@ pub fn find_records(
     opts: &CsvFindOptions,
     overlay: &[CsvRecordPatch],
 ) -> Result<CsvFindResult, String> {
+    find_reader(
+        File::open(path).map_err(|e| e.to_string())?,
+        offsets,
+        file_len,
+        needle,
+        opts,
+        overlay,
+    )
+}
+
+pub fn find_reader(
+    mut input: impl Read + Seek,
+    offsets: &[u64],
+    file_len: u64,
+    needle: &str,
+    opts: &CsvFindOptions,
+    overlay: &[CsvRecordPatch],
+) -> Result<CsvFindResult, String> {
     if needle.is_empty() {
         return Ok(CsvFindResult {
             matches: vec![],
@@ -415,14 +442,12 @@ pub fn find_records(
     } else {
         None
     };
-    let mut reader = SequentialReader::open(path).map_err(|e| e.to_string())?;
     let mut raw = Vec::new();
     // 分隔符先于记录界确定（引号只在字段起始处开启，记录界与单元格同源）：表头前缀猜测，
     // 与调用方扫描 offsets 时的口径一致
-    let delim = {
-        let mut head = File::open(path).map_err(|e| e.to_string())?;
-        resolve_delimiter(&mut head, file_len, encoding, &opts.delim)?
-    };
+    let delim = resolve_delimiter(&mut input, file_len, encoding, &opts.delim)?;
+    input.rewind().map_err(|e| e.to_string())?;
+    let mut reader = SequentialReader::new(input);
     let limit = opts
         .max_matches
         .unwrap_or(DEFAULT_MATCH_LIMIT)
@@ -447,7 +472,7 @@ pub fn find_records(
                 truncated = true;
                 break 'records;
             }
-            let (text, _) = crate::encoding::decode(&raw, encoding);
+            let (text, _) = decode_record(&raw, encoding, idx == 0);
             let text = text.strip_suffix('\n').unwrap_or(&text);
             let text = text.strip_suffix('\r').unwrap_or(text);
             owned = split_cells(text, delim);
@@ -487,6 +512,9 @@ pub struct CsvSavePatchOptions {
     pub encoding_name: String,
     pub expected_len: u64,
     pub expected_modified_ms: u64,
+    pub expected_version: Option<FileVersion>,
+    pub patch_revision: Option<u64>,
+    pub base_text: Option<String>,
     /// 空串表示按完整首记录嗅探；通常由编辑会话传入当前分隔符。
     #[serde(default)]
     pub delim: String,
@@ -499,31 +527,136 @@ pub struct CsvSavePatchOptions {
 pub struct CsvSaveStat {
     pub len: u64,
     pub modified_ms: u64,
+    pub version: FileVersion,
+    pub base_text: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<&'static str>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
-struct FileSignature {
-    len: u64,
-    modified: Option<SystemTime>,
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CsvMaterialized {
+    pub content: String,
+    pub patch_revision: u64,
+    pub encoding: String,
+    pub delimiter: String,
 }
 
-fn millis(time: SystemTime) -> u64 {
-    time.duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|duration| duration.as_millis() as u64)
-        .unwrap_or(0)
+/// 编辑会话读取的是首批记录对应的原始字节。源码改动及恢复快照独立于当前磁盘内容。
+pub struct CsvBase {
+    pub bytes: Vec<u8>,
+    pub version: Option<FileVersion>,
+    pub encoding: &'static str,
 }
 
-fn signature(path: &Path) -> Result<FileSignature, String> {
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
-    Ok(FileSignature {
-        len: meta.len(),
-        modified: meta.modified().ok(),
-    })
+fn check_edit_size(len: u64) -> Result<(), String> {
+    if len > CSV_EDIT_LIMIT {
+        return Err("CSV_EDIT_TOO_LARGE:content exceeds 10MiB".into());
+    }
+    Ok(())
 }
 
-fn modified_ms(signature: &FileSignature) -> u64 {
-    signature.modified.map(millis).unwrap_or(0)
+/// 文件签名只能出现在文件开头。记录开头的其他 U+FEFF 是正文的一部分。
+pub(crate) fn decode_record(bytes: &[u8], encoding: &str, first: bool) -> (String, bool) {
+    if !first && let Some(codec) = encoding_rs::Encoding::for_label(encoding.as_bytes()) {
+        let (text, replaced) = codec.decode_without_bom_handling(bytes);
+        return (text.into_owned(), replaced);
+    }
+    encoding::decode(bytes, encoding)
+}
+
+fn decode_lossless(bytes: &[u8], encoding: &str, first: bool) -> Result<String, String> {
+    let (text, replaced) = decode_record(bytes, encoding, first);
+    if replaced {
+        return Err("CSV_RECORD_UNSAFE:decode replacement".into());
+    }
+    Ok(text)
+}
+
+impl CsvBase {
+    pub fn load(
+        path: &Path,
+        encoding_name: &str,
+        base_text: Option<&str>,
+        expected: Option<&FileVersion>,
+    ) -> Result<Self, String> {
+        let encoding =
+            encoding::canonical_name(encoding_name).map_err(encoding::csv_encode_error)?;
+        if encoding::utf32_byte_order(encoding).is_some() {
+            return Err("CSV_UTF32_PATCH".into());
+        }
+        if let Some(version) = expected {
+            if version.encoding != encoding {
+                return Err(EXTERNAL_CHANGED.into());
+            }
+            check_edit_size(version.len)?;
+        }
+        if let Some(text) = base_text {
+            // 旧编码转换到 UTF-8 后可能扩张；以实际写回的字节数为准。
+            if text.len() > 3 * CSV_EDIT_LIMIT as usize {
+                return Err("CSV_EDIT_TOO_LARGE:base text".into());
+            }
+            let bom = encoding::bom_bytes(expected.map_or("", |v| v.bom.as_str()), encoding)
+                .map_err(encoding::csv_encode_error)?;
+            let bytes = encoding::encode_preserving_bom(text, encoding, bom)
+                .map_err(encoding::csv_encode_error)?;
+            check_edit_size(bytes.len() as u64)?;
+            if decode_lossless(&bytes, encoding, true)? != text {
+                return Err("CSV_RECORD_UNSAFE:source does not round-trip".into());
+            }
+            return Ok(Self {
+                bytes,
+                version: expected.cloned(),
+                encoding,
+            });
+        }
+        let mut file = File::open(path).map_err(|e| {
+            if expected.is_some() && e.kind() == std::io::ErrorKind::NotFound {
+                EXTERNAL_CHANGED.into()
+            } else {
+                e.to_string()
+            }
+        })?;
+        let len = file.metadata().map_err(|e| e.to_string())?.len();
+        if expected.is_some_and(|v| v.len != len) {
+            return Err(EXTERNAL_CHANGED.into());
+        }
+        check_edit_size(len)?;
+        let mut bytes = vec![0; len as usize];
+        for part in bytes.chunks_mut(SCAN_BUF) {
+            file.read_exact(part).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::UnexpectedEof {
+                    EXTERNAL_CHANGED.into()
+                } else {
+                    e.to_string()
+                }
+            })?;
+        }
+        let version =
+            FileVersion::from_read(path, &file, &bytes, encoding).map_err(|e| e.to_string())?;
+        if expected.is_some_and(|v| v != &version) {
+            return Err(EXTERNAL_CHANGED.into());
+        }
+        if encoding::utf32_byte_order(&version.bom).is_some() {
+            return Err("CSV_UTF32_PATCH".into());
+        }
+        if !version.bom.is_empty() && version.bom != encoding {
+            return Err("CSV_RECORD_UNSAFE:encoding and signature disagree".into());
+        }
+        Ok(Self {
+            bytes,
+            version: Some(version),
+            encoding,
+        })
+    }
+
+    pub fn cursor(&self) -> Cursor<&[u8]> {
+        Cursor::new(&self.bytes)
+    }
+
+    pub fn text(&self) -> Result<String, String> {
+        decode_lossless(&self.bytes, self.encoding, true)
+    }
 }
 
 fn encoding_width(encoding: &str) -> usize {
@@ -687,14 +820,43 @@ fn normalize_newlines(cell: &str, newline: &str) -> String {
     out
 }
 
-fn serialize_record(cells: &[String], delim: char) -> String {
+/// 严格解析后记录原字段的引号样式。连续两个转义引号的状态切换会抵消。
+fn serialize_record(
+    original: &str,
+    cells: &[String],
+    delim: char,
+    newline: &str,
+    encoding: &str,
+) -> Result<Vec<u8>, String> {
+    let old = parse_record_strict(original, delim)?;
+    if old.len() > cells.len() {
+        return Err("CSV_RECORD_UNSAFE:incomplete record patch".into());
+    }
+    let mut quoted = false;
+    let mut was_quoted = vec![original.starts_with('"')];
+    for (i, ch) in original.char_indices() {
+        if ch == '"' {
+            quoted = !quoted;
+        } else if ch == delim && !quoted {
+            was_quoted.push(original[i + ch.len_utf8()..].starts_with('"'));
+        }
+    }
+    let mut normalized = Vec::with_capacity(cells.len());
     let mut out = String::new();
-    for (index, cell) in cells.iter().enumerate() {
-        if index > 0 {
+    for (i, value) in cells.iter().enumerate() {
+        let cell = if old.get(i) == Some(value) {
+            value.clone()
+        } else {
+            normalize_newlines(value, newline)
+        };
+        if i > 0 {
             out.push(delim);
         }
-        let quoted = cell.contains([delim, '"', '\r', '\n']);
-        if quoted {
+        // 若末行没有换行符，唯一字段清空时也必须保留一条可重新读到的记录。
+        if was_quoted.get(i) == Some(&true)
+            || cell.contains([delim, '"', '\r', '\n'])
+            || (cells.len() == 1 && cell.is_empty() && old.get(i) != Some(value))
+        {
             out.push('"');
             for ch in cell.chars() {
                 if ch == '"' {
@@ -704,214 +866,146 @@ fn serialize_record(cells: &[String], delim: char) -> String {
             }
             out.push('"');
         } else {
-            out.push_str(cell);
+            out.push_str(&cell);
         }
+        normalized.push(cell);
     }
-    out
+    let bytes = encoding::encode(&out, encoding).map_err(encoding::csv_encode_error)?;
+    if parse_record_strict(&decode_lossless(&bytes, encoding, false)?, delim)? != normalized {
+        return Err("CSV_RECORD_UNSAFE:patched record does not round-trip".into());
+    }
+    Ok(bytes)
 }
 
-#[derive(Debug)]
-struct Replacement {
-    body_start: u64,
-    content_end: u64,
-    bytes: Vec<u8>,
+fn check_baseline(version: &FileVersion, opts: &CsvSavePatchOptions) -> Result<(), String> {
+    if version.len != opts.expected_len
+        || version.modified_ms != opts.expected_modified_ms
+        || opts.expected_version.as_ref().is_some_and(|v| v != version)
+    {
+        return Err(EXTERNAL_CHANGED.into());
+    }
+    check_edit_size(version.len)
 }
 
-fn copy_exact(src: &mut File, dst: &mut File, len: u64, buffer: &mut [u8]) -> Result<(), String> {
-    let mut remaining = len;
-    while remaining > 0 {
-        let want = remaining.min(buffer.len() as u64) as usize;
-        let count = src.read(&mut buffer[..want]).map_err(|e| e.to_string())?;
-        if count == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::UnexpectedEof,
-                "CSV source changed while copying",
-            )
-            .to_string());
-        }
-        dst.write_all(&buffer[..count]).map_err(|e| e.to_string())?;
-        remaining -= count as u64;
+/// 只处理已冻结的字节，禁止在拼装过程中重新打开原件。保存与无写入取值必须得到同一内容。
+pub fn materialize(
+    base: &CsvBase,
+    patches: &[CsvRecordPatch],
+    opts: &CsvSavePatchOptions,
+) -> Result<(CsvMaterialized, Vec<u8>), String> {
+    if let Some(version) = &base.version {
+        check_baseline(version, opts)?;
     }
-    Ok(())
+    let patch_map = validate_patches(patches)?;
+    let mut input = base.cursor();
+    let len = base.bytes.len() as u64;
+    let encoding = base.encoding;
+    let delim = resolve_delimiter(&mut input, len, encoding, &opts.delim)?;
+    let offsets = scan_offsets(&mut input, len, encoding, delim).map_err(|e| e.to_string())?;
+    if patch_map.keys().any(|no| *no > offsets.len() as u64) {
+        return Err("CSV_RECORD_UNSAFE:patched record out of range".into());
+    }
+    let mut newlines = NewlineCounts::default();
+    let range = |i: usize| offsets[i] as usize..offsets.get(i + 1).copied().unwrap_or(len) as usize;
+    for i in 0..offsets.len() {
+        let raw = &base.bytes[range(i)];
+        record_len(0, raw.len() as u64, RECORD_READ_LIMIT).map_err(|e| e.to_string())?;
+        newlines.observe(raw, encoding);
+    }
+    let newline = newlines.dominant();
+    let mut bytes = Vec::with_capacity(base.bytes.len());
+    let mut cursor = 0;
+    for (record_no, cells) in patch_map {
+        let span = range(record_no as usize - 1);
+        let raw = &base.bytes[span.clone()];
+        let bom = if record_no == 1 {
+            bom_len(raw, encoding)
+        } else {
+            0
+        };
+        let end = content_end(raw, encoding);
+        let original = decode_lossless(&raw[bom..end], encoding, false)?;
+        let replacement = serialize_record(&original, cells, delim, newline, encoding)?;
+        let record_size = bom + replacement.len() + (raw.len() - end);
+        record_len(0, record_size as u64, RECORD_READ_LIMIT).map_err(|e| e.to_string())?;
+        let prefix = &base.bytes[cursor..span.start + bom];
+        check_edit_size((bytes.len() + prefix.len() + replacement.len()) as u64)?;
+        bytes.extend_from_slice(prefix);
+        bytes.extend_from_slice(&replacement);
+        cursor = span.start + end;
+    }
+    check_edit_size((bytes.len() + base.bytes.len() - cursor) as u64)?;
+    bytes.extend_from_slice(&base.bytes[cursor..]);
+    if bom_len(&bytes, encoding) != bom_len(&base.bytes, encoding) {
+        return Err("CSV_RECORD_UNSAFE:patch changes file signature".into());
+    }
+    let content = decode_lossless(&bytes, encoding, true)?;
+    Ok((
+        CsvMaterialized {
+            content,
+            patch_revision: opts.patch_revision.unwrap_or(0),
+            encoding: encoding.into(),
+            delimiter: delim.to_string(),
+        },
+        bytes,
+    ))
 }
 
-static TEMP_ID: AtomicU64 = AtomicU64::new(1);
-
-fn atomic_write_replacements(
-    path: &Path,
-    source_len: u64,
-    replacements: &BTreeMap<u64, Replacement>,
-) -> Result<(), String> {
-    let permissions = std::fs::metadata(path)
-        .map_err(|e| e.to_string())?
-        .permissions();
-    if permissions.readonly() {
-        return Err(
-            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "File is read-only")
-                .to_string(),
-        );
-    }
-    let name = path
-        .file_name()
-        .ok_or_else(|| "Missing file name".to_string())?;
-    let mut temp_name = name.to_os_string();
-    temp_name.push(format!(
-        ".{}.{}.csv-tmp",
-        std::process::id(),
-        TEMP_ID.fetch_add(1, Ordering::Relaxed)
-    ));
-    let temp_path = path.with_file_name(temp_name);
-    let mut created = false;
-    let result = (|| {
-        let mut src = File::open(path).map_err(|e| e.to_string())?;
-        let mut dst = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp_path)
-            .map_err(|e| e.to_string())?;
-        created = true;
-        let mut cursor = 0u64;
-        let mut buffer = vec![0u8; SCAN_BUF];
-        for replacement in replacements.values() {
-            copy_exact(
-                &mut src,
-                &mut dst,
-                replacement.body_start - cursor,
-                &mut buffer,
-            )?;
-            dst.write_all(&replacement.bytes)
-                .map_err(|e| e.to_string())?;
-            cursor = replacement.content_end;
-            // The patched body was never read from the source; resynchronize the read
-            // cursor so the next copy starts at the end of the replaced record.
-            src.seek(SeekFrom::Start(cursor))
-                .map_err(|e| e.to_string())?;
-        }
-        copy_exact(&mut src, &mut dst, source_len - cursor, &mut buffer)?;
-        dst.set_permissions(permissions)
-            .map_err(|e| e.to_string())?;
-        dst.sync_all().map_err(|e| e.to_string())?;
-        // Windows 上替换原文件之前必须关闭源/目标句柄。
-        drop(dst);
-        drop(src);
-        std::fs::rename(&temp_path, path).map_err(|e| e.to_string())
-    })();
-    if result.is_err() && created {
-        let _ = std::fs::remove_file(&temp_path);
-    }
-    result
-}
-
-/// 记录补丁保存。backup 回调在准备完成、最终原子替换之前执行；IPC 层据此复用
-/// text_save 的滚动备份。回调失败只告警不阻断（契约：备份与 text_save 同义，ADR 012）；
-/// 写盘前的任何校验失败时原文件不变。
+/// 普通备份失败不阻断写入。版本复核、原子替换与发布后回读均复用文本保存的目标保护。
 pub fn save_patch(
     path: &Path,
     patches: &[CsvRecordPatch],
     opts: &CsvSavePatchOptions,
     backup: impl FnOnce() -> Result<(), String>,
 ) -> Result<CsvSaveStat, String> {
-    let patch_map = validate_patches(patches)?;
-    let before = signature(path)?;
-    if before.len != opts.expected_len || modified_ms(&before) != opts.expected_modified_ms {
+    // 先取待写回的原件。若前端回传的是首批原文，沿用原始字节，
+    // 避免旧编码的多种字节表示在未改行被统一编码。
+    let mut base = CsvBase::load(
+        path,
+        &opts.encoding_name,
+        None,
+        opts.expected_version.as_ref(),
+    )?;
+    if let Some(text) = opts.base_text.as_deref()
+        && base.text()? != text
+    {
+        base = CsvBase::load(path, &opts.encoding_name, Some(text), base.version.as_ref())?;
+    }
+    let (document, bytes) = materialize(&base, patches, opts)?;
+    let version = base.version.ok_or(EXTERNAL_CHANGED)?;
+    if version.absent {
         return Err(EXTERNAL_CHANGED.into());
     }
-    if before.len > CSV_EDIT_LIMIT {
-        return Err("CSV_EDIT_TOO_LARGE:original file exceeds 10MiB".into());
-    }
-    crate::encoding::encode("", &opts.encoding_name).map_err(crate::encoding::csv_encode_error)?;
-    if crate::encoding::utf32_byte_order(&opts.encoding_name).is_some() {
-        // 记录边界、行尾与 BOM 的扫描还只按单字节 / UTF-16 码元区分：四字节码元在
-        // 第一个字节后就能切出形似 LF 的字节，放行会把未编辑区域改写坏。升级之前显式拒绝。
-        return Err("CSV_UTF32_PATCH".into());
-    }
-    if patches.is_empty() {
-        return Ok(CsvSaveStat {
-            len: before.len,
-            modified_ms: modified_ms(&before),
-        });
-    }
-    let encoding = opts.encoding_name.as_str();
-    let mut f = File::open(path).map_err(|e| e.to_string())?;
-    // 分隔符先于记录界确定（引号只在字段起始处开启）：扫描与补丁解析同源
-    let delim = resolve_delimiter(&mut f, before.len, encoding, &opts.delim)?;
-    let offsets = scan_offsets(&mut f, before.len, encoding, delim).map_err(|e| e.to_string())?;
-    if patch_map.keys().any(|no| *no > offsets.len() as u64) {
-        return Err("CSV_RECORD_UNSAFE:patched record out of range".into());
-    }
-    let mut newlines = NewlineCounts::default();
-    let mut ranges = BTreeMap::new();
-    for (idx, start) in offsets.iter().copied().enumerate() {
-        let record_no = idx as u64 + 1;
-        let end = offsets.get(idx + 1).copied().unwrap_or(before.len);
-        let raw = read_at_limited(&mut f, start, end, CSV_EDIT_LIMIT).map_err(|e| e.to_string())?;
-        newlines.observe(&raw, encoding);
-        let bom = if idx == 0 { bom_len(&raw, encoding) } else { 0 };
-        let body_end = content_end(&raw, encoding);
-        if patch_map.contains_key(&record_no) {
-            let (text, replaced) = crate::encoding::decode(&raw[bom..body_end], encoding);
-            if replaced {
-                return Err("CSV_RECORD_UNSAFE:decode replacement in edited record".into());
-            }
-            parse_record_strict(&text, delim)?;
-            ranges.insert(record_no, (start + bom as u64, start + body_end as u64));
-        }
-    }
-    let newline = newlines.dominant();
-    let mut result_len = before.len as i128;
-    let mut replacements = BTreeMap::new();
-    for (record_no, cells) in patch_map {
-        let normalized: Vec<String> = cells
-            .iter()
-            .map(|cell| normalize_newlines(cell, newline))
-            .collect();
-        let text = serialize_record(&normalized, delim);
-        let bytes =
-            crate::encoding::encode(&text, encoding).map_err(crate::encoding::csv_encode_error)?;
-        let (roundtrip, replaced) = crate::encoding::decode(&bytes, encoding);
-        if replaced {
-            return Err("CSV_RECORD_UNSAFE:decode replacement after encoding".into());
-        }
-        if parse_record_strict(&roundtrip, delim)? != normalized {
-            return Err("CSV_RECORD_UNSAFE:patched record does not round-trip".into());
-        }
-        let (body_start, body_end) = ranges[&record_no];
-        result_len += bytes.len() as i128 - (body_end - body_start) as i128;
-        if result_len > CSV_EDIT_LIMIT as i128 {
-            return Err("CSV_EDIT_TOO_LARGE:result exceeds 10MiB".into());
-        }
-        replacements.insert(
-            record_no,
-            Replacement {
-                body_start,
-                content_end: body_end,
-                bytes,
+    let mut warnings = Vec::new();
+    let receipt = WriteTarget::new(path, version, None)
+        .commit(
+            &bytes,
+            || {
+                if let Err(e) = backup() {
+                    log::warn!("[ZiEdit] CSV 滚动备份失败：{e}——本次保存继续，备份链缺一节");
+                    warnings.push("BACKUP_FAILED");
+                }
+                Ok(())
             },
-        );
+            || false,
+        )
+        .map_err(|e| e.to_string())?;
+    if receipt.cleanup_failed {
+        warnings.push("TEMP_CLEANUP_FAILED");
     }
-    if signature(path)? != before {
-        return Err(EXTERNAL_CHANGED.into());
-    }
-    // 与 text_save 同义（ADR 012）：备份是保护不是前置——失败可观测（日志）但不阻断保存。
-    if let Err(e) = backup() {
-        log::warn!("[ZiEdit] CSV 滚动备份失败：{e}——本次保存继续，备份链缺一节");
-    }
-    if signature(path)? != before {
-        return Err(EXTERNAL_CHANGED.into());
-    }
-    // 与 text_save 相同：最终签名检查到 rename 之间不是跨进程 CAS。
-    atomic_write_replacements(path, before.len, &replacements)?;
-    let after = signature(path)?;
     Ok(CsvSaveStat {
-        len: after.len,
-        modified_ms: modified_ms(&after),
+        len: receipt.version.len,
+        modified_ms: receipt.version.modified_ms,
+        version: receipt.version,
+        base_text: document.content,
+        warnings,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::SystemTime;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
@@ -928,8 +1022,15 @@ mod tests {
     }
 
     fn baseline(path: &Path) -> (u64, u64) {
-        let sig = signature(path).unwrap();
-        (sig.len, modified_ms(&sig))
+        let meta = path.metadata().unwrap();
+        (
+            meta.len(),
+            meta.modified()
+                .unwrap()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64,
+        )
     }
 
     fn save_options(path: &Path, encoding: &str, delim: &str) -> CsvSavePatchOptions {
@@ -938,6 +1039,9 @@ mod tests {
             encoding_name: encoding.into(),
             expected_len,
             expected_modified_ms,
+            expected_version: None,
+            patch_revision: None,
+            base_text: None,
             delim: delim.into(),
             backup_keep: Some(1),
         }
@@ -1378,6 +1482,176 @@ mod tests {
 
     /// 备份失败不得阻断保存（契约：备份与 text_save 同义——失败可观测但保存继续）。
     /// `backup()?` 会把备份目录建不出来/拷贝失败直接上抛，编辑一直停在 dirty。
+    #[test]
+    fn editing_one_field_keeps_the_other_quoted_fields_and_reports_backup_failure() {
+        let dir = temp_dir("quote-warning");
+        let path = dir.join("quote.csv");
+        std::fs::write(&path, b"id,note,score\r\n\"001\",\"a\nb\",1\r\n").unwrap();
+        let opts = save_options(&path, "UTF-8", ",");
+        let stat = save_patch(&path, &[patch(2, &["001", "a\nb", "2"])], &opts, || {
+            Err("backup error".into())
+        })
+        .unwrap();
+        let saved = std::fs::read(&path).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(saved, b"id,note,score\r\n\"001\",\"a\nb\",2\r\n");
+        assert_eq!(stat.base_text.as_bytes(), saved);
+        assert_eq!(
+            serde_json::to_value(stat).unwrap()["warnings"][0],
+            "BACKUP_FAILED"
+        );
+    }
+
+    #[test]
+    fn frozen_tsv_can_be_materialized_after_equal_length_change_but_cannot_overwrite_it() {
+        let dir = temp_dir("stale-tsv");
+        let path = dir.join("table.tsv");
+        let original = "id\tnote\tscore\r\n\"001\"\t\"a\nb\"\t1\r\n";
+        let external = original.replace("001", "002");
+        let to_bytes =
+            |text: &str| encoding::encode_preserving_bom(text, "UTF-16LE", &[0xff, 0xfe]).unwrap();
+        std::fs::write(&path, to_bytes(original)).unwrap();
+        let mtime = path.metadata().unwrap().modified().unwrap();
+        let base = CsvBase::load(&path, "UTF-16LE", None, None).unwrap();
+        let mut opts = save_options(&path, "UTF-16LE", "\t");
+        opts.expected_version = base.version.clone();
+        opts.patch_revision = Some(7);
+        opts.base_text = Some(base.text().unwrap());
+        let patches = [patch(2, &["001", "a\nb", "2"])];
+        std::fs::write(&path, to_bytes(&external)).unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_modified(mtime)
+            .unwrap();
+        assert_eq!(
+            baseline(&path),
+            (opts.expected_len, opts.expected_modified_ms)
+        );
+        let (document, bytes) = materialize(&base, &patches, &opts).unwrap();
+        assert_eq!(document.content, original.replace("\t1\r\n", "\t2\r\n"));
+        assert_eq!(bytes, to_bytes(&document.content));
+        assert_eq!(document.delimiter, "\t");
+        assert_eq!(document.patch_revision, 7);
+        let wire = serde_json::to_value(document).unwrap();
+        assert_eq!(wire["patchRevision"], 7);
+        assert_eq!(wire["encoding"], "UTF-16LE");
+        assert_eq!(std::fs::read(&path).unwrap(), to_bytes(&external));
+        let err = save_patch(&path, &patches, &opts, || {
+            panic!("changed target must not be backed up")
+        })
+        .unwrap_err();
+        assert!(err.starts_with("EXTERNAL_CHANGED"), "{err}");
+        assert_eq!(std::fs::read(&path).unwrap(), to_bytes(&external));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn patch_keeps_literal_feff_and_an_empty_final_record_without_a_terminator() {
+        let dir = temp_dir("feff");
+        for name in ["UTF-8", "UTF-16LE", "UTF-16BE"] {
+            let path = dir.join(format!("{name}.csv"));
+            let bom = encoding::bom_bytes(name, name).unwrap();
+            let original = "\u{feff}id,v\n\u{feff}01,1\nlast";
+            let data = encoding::encode_preserving_bom(original, name, bom).unwrap();
+            std::fs::write(&path, &data).unwrap();
+            let opts = save_options(&path, name, ",");
+            let stat = save_patch(
+                &path,
+                &[
+                    patch(1, &["\u{feff}id", "value"]),
+                    patch(2, &["\u{feff}01", "2"]),
+                    patch(3, &[""]),
+                ],
+                &opts,
+                || Ok(()),
+            )
+            .unwrap();
+            assert_eq!(stat.base_text, "\u{feff}id,value\n\u{feff}01,2\n\"\"");
+            let saved = std::fs::read(&path).unwrap();
+            assert_eq!(
+                saved,
+                encoding::encode_preserving_bom(&stat.base_text, name, bom).unwrap()
+            );
+            let offsets =
+                scan_offsets(&mut Cursor::new(&saved), saved.len() as u64, name, ',').unwrap();
+            assert_eq!(offsets.len(), 3);
+            let record = &saved[offsets[1] as usize..offsets[2] as usize];
+            assert_eq!(decode_record(record, name, false).0, "\u{feff}01,2\n");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn source_changes_and_record_edits_have_the_same_snapshot_and_save_bytes() {
+        let dir = temp_dir("source");
+        let path = dir.join("source.csv");
+        let original = b"\xef\xbb\xbfkey,value\r\n001,1";
+        std::fs::write(&path, original).unwrap();
+        let mut opts = save_options(&path, "UTF-8", ",");
+        opts.expected_version = Some(FileVersion::capture(&path, "UTF-8").unwrap());
+        opts.base_text = Some("key,value\r\n001,1\r\n\"two\nlines\",3".into());
+        let source = CsvBase::load(
+            &path,
+            "UTF-8",
+            opts.base_text.as_deref(),
+            opts.expected_version.as_ref(),
+        )
+        .unwrap();
+        let patches = [patch(2, &["001", "2"])];
+        let (document, bytes) = materialize(&source, &patches, &opts).unwrap();
+        assert_eq!(document.content, "key,value\r\n001,2\r\n\"two\nlines\",3");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        let stat = save_patch(&path, &patches, &opts, || Ok(())).unwrap();
+        assert_eq!(stat.base_text, document.content);
+        assert_eq!(stat.version, FileVersion::capture(&path, "UTF-8").unwrap());
+        assert_eq!(stat.version.bom, "UTF-8");
+        assert_eq!(bytes, std::fs::read(&path).unwrap());
+        std::fs::remove_file(&path).unwrap();
+        let detached = CsvBase::load(
+            &path,
+            "UTF-8",
+            opts.base_text.as_deref(),
+            opts.expected_version.as_ref(),
+        )
+        .unwrap();
+        assert_eq!(
+            materialize(&detached, &patches, &opts).unwrap().0.content,
+            stat.base_text
+        );
+        assert!(!path.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn bad_encoding_incomplete_record_and_oversized_result_never_touch_the_original() {
+        let dir = temp_dir("invalid-patch");
+        let path = dir.join("original.csv");
+        let original = b"a,b\n1,2";
+        std::fs::write(&path, original).unwrap();
+        for name in ["UTF-32LE", "utf-32be"] {
+            let opts = save_options(&path, name, ",");
+            let error =
+                save_patch(&path, &[patch(2, &["1", "3"])], &opts, || panic!()).unwrap_err();
+            assert_eq!(error, "CSV_UTF32_PATCH");
+        }
+        let opts = save_options(&path, "UTF-8", ",");
+        let error = save_patch(&path, &[patch(2, &["only"])], &opts, || panic!()).unwrap_err();
+        assert!(error.starts_with("CSV_RECORD_UNSAFE"), "{error}");
+        let large_cell = "x".repeat(MAX_CELL_BYTES);
+        let error = save_patch(
+            &path,
+            &[patch(2, &[large_cell.as_str(); 4])],
+            &opts,
+            || panic!(),
+        )
+        .unwrap_err();
+        assert!(error.starts_with("CSV_RECORD_TOO_LARGE"), "{error}");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn backup_failure_warns_but_still_saves() {
         let dir = temp_dir("backup-fail");

@@ -10,7 +10,7 @@ import type { createActionTools } from '../action-registry';
 import type { registerFileEditActions } from '../actions/file-edit-actions';
 
 export function registerViewAppearanceActions(ctx: ActionRegistryCtx, tools: ReturnType<typeof createActionTools>, files: ReturnType<typeof registerFileEditActions>) {
-  const { reg, active, activeInstance, hasMethod, callMethod, editCapable, isEditActive, isTextActive, hasDiffs, isMdActive, mdMode, applyTabLock } = tools;
+  const { reg, active, activeInstance, hasMethod, callMethod, editCapable, editEnabled, isEditActive, isTextActive, hasDiffs, isMdActive, mdMode, applyTabLock } = tools;
   const { loadDialogPlugin } = files;
   // ---- 字号缩放（10–18，Ctrl+滚轮 / Ctrl+=/-/0，两态一致，持久化） ----
   // 字号控件组（步进式）：工具栏数字输入 + ± 步进，与 Ctrl+滚轮/菜单三入口同源
@@ -102,14 +102,39 @@ export function registerViewAppearanceActions(ctx: ActionRegistryCtx, tools: Ret
   // 命中时已 preventDefault（ActionRegistry 对已消费事件短路）。
   reg.add({ id: 'view.prevDiff', label: 'cmp.navPrev', shortcut: NAV_SHORTCUTS.prev, group: 'view', enabled: hasDiffs, run: () => ctx.state.cmpView?.stepDiff(-1) });
   reg.add({ id: 'view.nextDiff', label: 'cmp.navNext', shortcut: NAV_SHORTCUTS.next, group: 'view', enabled: hasDiffs, run: () => ctx.state.cmpView?.stepDiff(1) });
+  let dockedSearch: ReturnType<typeof import('../panels')['createSearchResultsPanel']> | null = null;
   reg.add({
     id: 'find.findInFiles', label: 'act.findInFiles', shortcut: 'Ctrl+Shift+F', group: 'find',
     run: () => {
       const tab = ctx.state.activeTab();
       const root = tab && isRealFilePath(tab.path) ? dirOf(tab.path) : (ctx.state.localRoot ?? ctx.state.homeDirCached);
       void ctx.ensurePanels().then((m) => {
-        const panel = m.findInFilesPanel(root, (p, l) => void ctx.docs.openPath(p, l));
-        document.body.appendChild(overlayDialog($t('fif.title'), panel, () => panel.dispose()));
+        if (!dockedSearch) {
+          dockedSearch = m.createSearchResultsPanel({
+            root,
+            getSources: (scope) => {
+              const active = ctx.state.activeTab();
+              const tabs = ctx.state.store.tabs
+                .filter(t => t.route === 'text')
+                .map(t => {
+                  const dirty = ctx.docs.store.isDirty(t.path);
+                  const buf = ctx.docs.store.buffers.get(t.path);
+                  const rich = ctx.docs.store.getMarkdownContent(t.path);
+                  const content = rich?.kind === 'rich'
+                    ? rich.kernel.getMarkdown()
+                    : buf?.state.sliceDoc() ?? ctx.docs.store.drafts.get(t.path) ?? ctx.docs.store.recovery.get(t.path)?.content;
+                  const base = ctx.docs.diskBaseline(t.path);
+                  return { path: t.path, dirty, content, len: base?.len, modifiedMs: base?.modifiedMs };
+                });
+              return m.buildSearchSources(scope, tabs, active?.path);
+            },
+            onOpen: (p, l) => void ctx.docs.openPath(p, l),
+          });
+        } else {
+          dockedSearch.restore();
+        }
+        const panel = dockedSearch;
+        document.body.appendChild(overlayDialog($t('fif.title'), panel, () => panel.hide()));
       }).catch(err => flash($tf('err.openFail', errorText(err))));
     },
   });
@@ -172,9 +197,9 @@ export function registerViewAppearanceActions(ctx: ActionRegistryCtx, tools: Ret
   const isMdFile = (t: TabState): boolean =>
     t.route === 'text' && t.language === 'Markdown' && !t.path.startsWith('compare://');
   const editLit = (t: TabState): boolean => {
-    if (ctx.state.tabLock.has(t.path) || t.oversizedDraft === true) return false;
+    if (ctx.state.settings.readOnlyMode || ctx.state.tabLock.has(t.path) || t.oversizedDraft === true) return false;
     // Markdown：源码与即时渲染是可编辑形态；渲染预览与流式查看（>10 MiB）不是
-    return isMdFile(t) ? (ctx.state.modeOf(t) === 'edit' || ctx.state.modeOf(t) === 'wysiwyg') : editableSurface();
+    return isMdFile(t) ? (ctx.state.modeOf(t) === 'edit' || ctx.state.modeOf(t) === 'wysiwyg') : editEnabled();
   };
   /** 全局只读开启时，解除标签锁与进入可编辑即时渲染的入口一并禁用，并说明是全局锁。 */
   const globalReadOnly = (): ActionAvailability =>
@@ -184,9 +209,9 @@ export function registerViewAppearanceActions(ctx: ActionRegistryCtx, tools: Ret
     availability: globalReadOnly,
     enabled: () => {
       const t = ctx.state.activeTab();
-      if (!t) return false;
+      if (!t || t.oversizedDraft || (t.route === 'text' && !ctx.state.modeAccessOf(t).sourceAvailable)) return false;
       // Markdown：渲染预览与即时渲染都能一键回源码（>10 MiB 已在流式查看面，置灰并说明体量）；其余视图只在有可编辑面时可用
-      return isMdFile(t) ? (t.path.startsWith('draft://') || (ctx.docs.store.sizes.get(t.path) ?? 0) <= ctx.EDIT_LIMIT) : editableSurface();
+      return isMdFile(t) || editableSurface();
     },
     run: () => {
       const t = ctx.state.activeTab();

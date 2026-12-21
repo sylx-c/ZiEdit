@@ -37,24 +37,25 @@ fn orig_byte(map: &[usize], line: &str, hay_at: usize) -> usize {
     }
 }
 
-/// 行内全部命中的**原文字节偏移**（恒为字符边界；列口径由调用方处理）。
-/// 单一判决：文本查看态查找（text_find）、文件树全项目查找（find_in_files）与 CSV 全记录
-/// 查找（csv_edit）共用本函数，大小写/全字/正则三种口径只此一处，查找路径不可能再各自漂移。
-pub fn find_all_in(
+/// 行内全部命中的**原文字节半开区间**（恒为字符边界；重复映射到同一原区间只计一次）。
+pub fn find_all_ranges_in(
     l: &str,
     re: Option<&regex::Regex>,
     needle: &str,
     case_sensitive: bool,
     whole_word: bool,
-) -> Vec<usize> {
-    let mut out = Vec::new();
+) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    let word = |ch: char| ch.is_alphanumeric() || ch == '_';
     if let Some(re) = re {
         for m in re.find_iter(l) {
-            let word = |ch: char| ch.is_alphanumeric() || ch == '_';
             let before = l[..m.start()].chars().next_back().is_some_and(word);
             let after = l[m.end()..].chars().next().is_some_and(word);
-            if !whole_word || !before && !after {
-                out.push(m.start());
+            if !whole_word || (!before && !after) {
+                let range = (m.start(), m.end());
+                if out.last() != Some(&range) {
+                    out.push(range);
+                }
             }
         }
         return out;
@@ -70,34 +71,54 @@ pub fn find_all_in(
         // 与正文同一套逐字符折叠（str::to_lowercase 带上下文规则，词尾 Σ 会折成 U+03C2 而对不上）
         fold_with_map(needle).0
     };
-    if !whole_word {
-        let mut idx = 0;
-        while let Some(p) = hay[idx..].find(&ned) {
-            let at = idx + p;
-            out.push(orig_byte(&map, l, at)); // 折叠偏移 → 原文边界
-            idx = at + ned.len().max(1);
-        }
-        return out;
-    }
-    // 全字：按字符扫描（与 find_in 同口径）；偏移同样经映射回原文
-    // 全字：线性定位（match_indices），只看命中两侧各一个字符；偏移同样经映射回原文。
-    // 不再逐起点比较整段查找词（长行 + 长词时是 O(n·m)）
     if ned.is_empty() {
         return out;
     }
-    let word = |c: char| c.is_alphanumeric() || c == '_';
-    let mut from = 0usize;
-    while let Some(at) = hay[from..].find(ned.as_str()) {
-        let at = from + at;
-        let ends = at + ned.len();
-        let before_ok = hay[..at].chars().next_back().is_none_or(|c| !word(c));
-        let after_ok = hay[ends..].chars().next().is_none_or(|c| !word(c));
-        if before_ok && after_ok {
-            out.push(orig_byte(&map, l, at));
+    let orig_end = |hay_end: usize| -> usize {
+        if map.is_empty() {
+            hay_end
+        } else if hay_end == 0 {
+            0
+        } else {
+            let start = orig_byte(&map, l, hay_end - 1);
+            start + l[start..].chars().next().map_or(0, char::len_utf8)
         }
-        from = at + ned.len().max(1);
+    };
+    let mut from = 0usize;
+    while let Some(p) = hay[from..].find(ned.as_str()) {
+        let at = from + p;
+        let ends = at + ned.len();
+        let before_ok = !whole_word || hay[..at].chars().next_back().is_none_or(|c| !word(c));
+        let after_ok = !whole_word || hay[ends..].chars().next().is_none_or(|c| !word(c));
+        if before_ok && after_ok {
+            let range = (orig_byte(&map, l, at), orig_end(ends));
+            if out.last() != Some(&range) {
+                out.push(range);
+            }
+        }
+        from = if whole_word {
+            at + hay[at..].chars().next().map_or(1, char::len_utf8)
+        } else {
+            at + ned.len().max(1)
+        };
     }
     out
+}
+
+/// 行内全部命中的**原文字节偏移**（恒为字符边界；列口径由调用方处理）。
+/// 单一判决：文本查看态查找（text_find）、文件树全项目查找（find_in_files）与 CSV 全记录
+/// 查找（csv_edit）共用本函数，大小写/全字/正则三种口径只此一处，查找路径不可能再各自漂移。
+pub fn find_all_in(
+    l: &str,
+    re: Option<&regex::Regex>,
+    needle: &str,
+    case_sensitive: bool,
+    whole_word: bool,
+) -> Vec<usize> {
+    find_all_ranges_in(l, re, needle, case_sensitive, whole_word)
+        .into_iter()
+        .map(|(start, _)| start)
+        .collect()
 }
 
 #[cfg(test)]
@@ -168,5 +189,34 @@ mod tests {
         assert_eq!(cols5, vec![3]);
         // ASCII 快路径回归
         assert_eq!(find_all_in("abcABC", None, "b", false, false), vec![1, 4]);
+    }
+
+    #[test]
+    fn shared_vectors_greek_dotted_i_and_cjk_ext() {
+        // ΟΔΟΣ 搜自身、ΟΔΟΣ Σ 搜 ς、Σ σ ς 搜 σ（大小写不敏感归一 σ/ς）
+        assert_eq!(
+            find_all_ranges_in("ΟΔΟΣ", None, "ΟΔΟΣ", false, false),
+            vec![(0, 8)]
+        );
+        assert_eq!(
+            find_all_ranges_in("ΟΔΟΣ Σ", None, "ς", false, false),
+            vec![(6, 8), (9, 11)]
+        );
+        assert_eq!(
+            find_all_ranges_in("Σ σ ς", None, "σ", false, false),
+            vec![(0, 2), (3, 5), (6, 8)]
+        );
+        // 大小写敏感保持区分
+        assert_eq!(find_all_ranges_in("ΟΔΟΣ Σ", None, "ς", true, false), vec![]);
+        // İ i 搜 i：İ 占 0..2B，i 占 3..4B
+        assert_eq!(
+            find_all_ranges_in("İ i", None, "i", false, false),
+            vec![(0, 2), (3, 4)]
+        );
+        // 𠮷a a 全字搜 a：只命中最后一个 a（4+1+1 = 6）
+        assert_eq!(
+            find_all_ranges_in("𠮷a a", None, "a", false, true),
+            vec![(6, 7)]
+        );
     }
 }

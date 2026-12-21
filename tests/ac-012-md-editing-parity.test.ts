@@ -1104,9 +1104,9 @@ describe('往返保真：零语法丢失、零静默破坏', () => {
       const $caret = TextSelection.near(view.state.doc.resolve(1), 1).$from;
       view.dispatch(view.state.tr.insertText('字', $caret.end()));
       expect(view.state.doc.textContent.startsWith('字') || view.state.doc.textContent.includes('字'), name).toBe(true);
-      const written = kernel.getMarkdown(); // 文档变了：这一次是 writer 现写出来的
+      const written = kernel.getMarkdown(); // 保留未改动源段，仅局部写出修改块
       expect(parseMarkdown(written).eq(view.state.doc), name).toBe(true);
-      expect(written, name).toBe(serializeMarkdown(view.state.doc) + (kernel.hasTrailingNewline ? '\n' : ''));
+      expect(parseMarkdown(serializeMarkdown(view.state.doc)).eq(view.state.doc), name).toBe(true);
       // 撤销之后写回的又是原文
       press(view, 'z', { ctrlKey: true });
       expect(kernel.getMarkdown(), name).toBe(text);

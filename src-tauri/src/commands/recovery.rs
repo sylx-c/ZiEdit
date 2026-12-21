@@ -2,6 +2,7 @@
 //! 快照 = 未保存编辑缓冲的独立落盘（区别于自动保存写原文件、备份存旧版本）；
 //! 存活标记随启动写入、正常退出删除；标记与有效快照同时存在才提示恢复。
 use crate::error::ZiEditError;
+use crate::file_engine::version::FileVersion;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -113,6 +114,48 @@ pub mod storage_stats {
     }
 }
 
+/// 新表格快照的格式说明。正文始终是完整的已确认文本，恢复不再读取原件合并补丁。
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum RecoveryMeta {
+    Table {
+        encoding: String,
+        delimiter: char,
+        #[serde(rename = "lineEndings")]
+        line_endings: String,
+        #[serde(
+            rename = "baseVersion",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        base_version: Option<Box<FileVersion>>,
+    },
+}
+
+impl RecoveryMeta {
+    fn validate(&self) -> std::io::Result<()> {
+        let Self::Table {
+            encoding,
+            delimiter,
+            line_endings,
+            ..
+        } = self;
+        if encoding.len() > 64
+            || crate::encoding::canonical_name(encoding).is_err()
+            || matches!(delimiter, '\n' | '\r' | '"')
+            || !matches!(
+                line_endings.as_str(),
+                "crlf" | "lf" | "cr" | "mixed" | "none"
+            )
+        {
+            return Err(std::io::Error::other(
+                "CSV_RECORD_UNSAFE:invalid snapshot format",
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// 单个恢复快照（磁盘 JSON）
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -125,6 +168,8 @@ pub struct RecoveryRecord {
     pub len: u64,
     pub draft: bool,
     pub ts: u64,
+    #[serde(flatten)]
+    pub meta: Option<RecoveryMeta>,
 }
 
 /// recovery_list 返回的轻量条目（不含内容）
@@ -135,6 +180,8 @@ pub struct RecoveryItem {
     pub ts: u64,
     pub bytes: u64,
     pub draft: bool,
+    #[serde(flatten)]
+    pub meta: Option<RecoveryMeta>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -197,27 +244,12 @@ fn write_marker_at(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::write(path, b"")
 }
 
-/// 仅收紧应用自管目录；已有用户目录可能承载其它文件，不能修改其权限。
-fn prepare_snapshot_dir(dir: &std::path::Path, managed: bool) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-        let existed = dir.try_exists()?;
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)?;
-        if managed || !existed {
-            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = managed;
-        std::fs::create_dir_all(dir)?;
-    }
-    Ok(())
-}
+#[cfg(windows)]
+use crate::file_engine::private_store::dpapi;
+pub(crate) use crate::file_engine::private_store::{
+    DECRYPT_ERROR, ENCRYPTED_MAGIC, encode_snapshot, open_persisted, prepare_snapshot_dir,
+    seal_persisted,
+};
 
 fn write_snapshot_in(
     dir: &std::path::Path,
@@ -227,9 +259,19 @@ fn write_snapshot_in(
     if snapshot_too_large(rec.content.len()) {
         return Err(std::io::Error::other("Snapshot exceeds size limit"));
     }
+    if let Some(meta) = &rec.meta {
+        meta.validate()?;
+    }
     prepare_snapshot_dir(dir, managed)?;
     let path = dir.join(format!("{}.{}.json", key_tag(&rec.key), rec.ts));
-    let protected = encode_snapshot(&serde_json::to_vec(rec)?)?;
+    let json = serde_json::to_vec(rec)?;
+    if json.len() > SNAP_MAX_SERIALIZED {
+        return Err(std::io::Error::other("Snapshot exceeds size limit"));
+    }
+    let protected = encode_snapshot(&json)?;
+    if protected.len() > SNAP_MAX_DISK {
+        return Err(std::io::Error::other("Snapshot exceeds size limit"));
+    }
     crate::store::atomic_write_private(&path, &protected)?;
     // 只有新副本完整落盘后才淘汰旧副本。
     recycle_old(dir, &rec.key, &path, rec.ts).map_err(|e| std::io::Error::other(e.to_string()))
@@ -375,6 +417,7 @@ pub async fn recovery_snapshot(
     mtime: u64,
     len: u64,
     draft: bool,
+    meta: Option<RecoveryMeta>,
 ) -> Result<SnapshotOutcome, ZiEditError> {
     if snapshot_too_large(content.len()) {
         return Ok(SnapshotOutcome {
@@ -393,6 +436,7 @@ pub async fn recovery_snapshot(
             len,
             draft,
             ts,
+            meta,
         };
         // 存活标记只属于应用配置目录，不随用户快照目录切换。
         let marker = marker_path(&app)?;
@@ -477,103 +521,9 @@ fn snapshot_too_large(len: usize) -> bool {
     len > SNAP_MAX_BYTES
 }
 
-const ENCRYPTED_MAGIC: &[u8] = b"ZEDP1\0";
 // JSON escaping can expand each content byte sixfold; reserve metadata and DPAPI overhead.
 const SNAP_MAX_SERIALIZED: usize = SNAP_MAX_BYTES * 6 + 1024 * 1024;
 const SNAP_MAX_DISK: usize = SNAP_MAX_SERIALIZED + 64 * 1024;
-const DECRYPT_ERROR: &str = "无法解密恢复快照（数据损坏或不属于当前 Windows 用户/计算机）";
-
-#[cfg(windows)]
-fn dpapi(bytes: &[u8], protect: bool) -> std::io::Result<Vec<u8>> {
-    use windows_sys::Win32::Foundation::LocalFree;
-    use windows_sys::Win32::Security::Cryptography::{
-        CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
-    };
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: u32::try_from(bytes.len()).map_err(std::io::Error::other)?,
-        pbData: bytes.as_ptr() as *mut u8,
-    };
-    let mut output = CRYPT_INTEGER_BLOB::default();
-    // SAFETY: input lives through the synchronous call; optional arguments are null.
-    // No LOCAL_MACHINE flag: DPAPI binds the ciphertext to the current user.
-    let ok = unsafe {
-        if protect {
-            CryptProtectData(
-                &input,
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut output,
-            )
-        } else {
-            CryptUnprotectData(
-                &input,
-                std::ptr::null_mut(),
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut output,
-            )
-        }
-    };
-    if ok == 0 {
-        return Err(std::io::Error::other(if protect {
-            format!("无法加密恢复快照：{}", std::io::Error::last_os_error())
-        } else {
-            DECRYPT_ERROR.to_string()
-        }));
-    }
-    // SAFETY: successful DPAPI returns cbData readable bytes allocated by LocalAlloc.
-    // Copy before freeing, including the zero-length case (no null slice construction).
-    let result = if output.cbData == 0 {
-        Vec::new()
-    } else {
-        unsafe { std::slice::from_raw_parts(output.pbData, output.cbData as usize) }.to_vec()
-    };
-    unsafe {
-        LocalFree(output.pbData.cast());
-    }
-    Ok(result)
-}
-
-/// 会话与命名会话共用快照的 DPAPI 封装。Unix 保持明文，不写魔数。
-pub(crate) fn seal_persisted(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
-    encode_snapshot(bytes)
-}
-
-/// 没有魔数的旧 JSON 原样返回。魔数存在但解密失败时返回错误，调用方不得写回。
-pub(crate) fn open_persisted(bytes: &[u8], max_plain: usize) -> std::io::Result<Vec<u8>> {
-    if !bytes.starts_with(ENCRYPTED_MAGIC) {
-        if bytes.len() > max_plain {
-            return Err(std::io::Error::other(
-                "persisted payload exceeds size limit",
-            ));
-        }
-        return Ok(bytes.to_vec());
-    }
-    let fail = || std::io::Error::other(DECRYPT_ERROR);
-    let header = ENCRYPTED_MAGIC.len();
-    let length_bytes = bytes.get(header..header + 4).ok_or_else(fail)?;
-    let length = u32::from_le_bytes(length_bytes.try_into().map_err(|_| fail())?) as usize;
-    if length > max_plain {
-        return Err(fail());
-    }
-    #[cfg(windows)]
-    {
-        let plaintext = dpapi(&bytes[header + 4..], false)?;
-        if plaintext.len() != length {
-            return Err(fail());
-        }
-        Ok(plaintext)
-    }
-    #[cfg(not(windows))]
-    {
-        Err(fail())
-    }
-}
 
 #[derive(Debug)]
 pub(crate) enum SealedJson<T> {
@@ -618,26 +568,6 @@ pub(crate) fn write_sealed_json<T: Serialize>(
     }
     crate::store::atomic_write_private(path, &stored)?;
     Ok(())
-}
-
-fn encode_snapshot(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
-    #[cfg(windows)]
-    {
-        let ciphertext = dpapi(bytes, true)?;
-        let mut encoded = ENCRYPTED_MAGIC.to_vec();
-        encoded.extend_from_slice(
-            &u32::try_from(bytes.len())
-                .map_err(std::io::Error::other)?
-                .to_le_bytes(),
-        );
-        encoded.extend_from_slice(&ciphertext);
-        Ok(encoded)
-    }
-    #[cfg(not(windows))]
-    {
-        // Unix 文件与目录权限在写入入口强制；不伪称明文受到加密保护。
-        Ok(bytes.to_vec())
-    }
 }
 
 fn decode_snapshot(bytes: Vec<u8>) -> std::io::Result<String> {
@@ -715,7 +645,7 @@ fn list_in_dir(dir: &std::path::Path, marker: &std::path::Path) -> RecoveryList 
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if !owned_snapshot_name(&name) || !name.ends_with(".json") {
+            if !is_tag_named(&name) || !e.file_type().is_ok_and(|ty| ty.is_file()) {
                 continue;
             }
             let txt = match read_snapshot_bounded(&e.path()) {
@@ -732,6 +662,7 @@ fn list_in_dir(dir: &std::path::Path, marker: &std::path::Path) -> RecoveryList 
                                 .unwrap_or(0),
                             bytes: e.metadata().map(|m| m.len()).unwrap_or(0),
                             draft: false,
+                            meta: None,
                             error: Some(err.to_string()),
                         });
                     }
@@ -746,11 +677,15 @@ fn list_in_dir(dir: &std::path::Path, marker: &std::path::Path) -> RecoveryList 
                 ts: rec.ts,
                 bytes: rec.content.len() as u64,
                 draft: rec.draft,
+                meta: rec.meta,
                 error: None,
             });
         }
     }
     items.sort_by_key(|i| std::cmp::Reverse(i.ts));
+    // 旧记录清理中断会留下同键的多个文件，预览与读取都以最新可用版本为准。
+    let mut seen = std::collections::HashSet::new();
+    items.retain(|item| seen.insert(item.key.clone()));
     // 走到这里 marker 必存在：空快照不触发恢复（空标记不提示）
     let crashed = !items.is_empty();
     RecoveryList { crashed, items }
@@ -785,10 +720,20 @@ fn read_latest_in(dir: &std::path::Path, key: &str) -> std::io::Result<Option<Re
     };
     let mut latest: Option<RecoveryRecord> = None;
     let mut legacy: Vec<PathBuf> = Vec::new();
+    let mut read_error = None;
     for e in rd.flatten() {
+        if !e.file_type().is_ok_and(|ty| ty.is_file()) {
+            continue;
+        }
         let name = e.file_name().to_string_lossy().into_owned();
         if snap_ts_of(&name, &tag).is_some() {
-            let txt = read_snapshot_bounded(&e.path())?;
+            let txt = match read_snapshot_bounded(&e.path()) {
+                Ok(txt) => txt,
+                Err(error) => {
+                    read_error = Some(error);
+                    continue;
+                }
+            };
             let Ok(rec) = serde_json::from_str::<RecoveryRecord>(&txt) else {
                 continue;
             };
@@ -812,7 +757,10 @@ fn read_latest_in(dir: &std::path::Path, key: &str) -> std::io::Result<Option<Re
             }
         }
     }
-    Ok(latest)
+    match (latest, read_error) {
+        (None, Some(error)) => Err(error),
+        (record, _) => Ok(record),
+    }
 }
 
 #[tauri::command]
@@ -909,6 +857,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn protection_uses_strict_private_storage_independent_of_recovery_cleanup() {
+        use crate::file_engine::protection::ProtectionStore;
+        let root = std::env::temp_dir().join(format!("ziedit-private-copy-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let store = ProtectionStore::new(&root);
+        let id = "a".repeat(32);
+        store.write_record(&id, b"private", true).unwrap();
+        assert_eq!(store.read_record(&id).unwrap(), b"private");
+        assert!(store.read_record("../bad").is_err());
+        let path = store.root.join(format!("{id}.change"));
+        #[cfg(windows)]
+        {
+            let raw = std::fs::read(&path).unwrap();
+            assert!(raw.starts_with(ENCRYPTED_MAGIC));
+            std::fs::write(&path, b"private").unwrap();
+            assert!(store.read_record(&id).is_err());
+            std::fs::write(&path, raw).unwrap();
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&store.root).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let other = store.root.join("0123456789abcdef.1.json");
+        std::fs::write(&other, b"ordinary").unwrap();
+        recovery_clear_in(&store.root);
+        assert!(!other.exists());
+        assert_eq!(store.read_record(&id).unwrap(), b"private");
+        let foreign = root.join("foreign");
+        std::fs::write(&foreign, b"keep").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        if try_symlink_file(&foreign, &path) {
+            assert!(store.read_record(&id).is_err());
+            assert!(
+                store
+                    .write_record(&id, b"must not overwrite", false)
+                    .is_err()
+            );
+            assert_eq!(std::fs::read(&foreign).unwrap(), b"keep");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn decrypt_failure_leaves_the_original_file() {
         let dir =
             std::env::temp_dir().join(format!("ziedit-seal-{}-{}", std::process::id(), now_ms()));
@@ -958,6 +957,70 @@ mod tests {
     }
 
     #[test]
+    fn table_snapshot_roundtrip_keeps_previous_version_after_skip_and_failure() {
+        let dir =
+            std::env::temp_dir().join(format!("ziedit-table-{}-{}", std::process::id(), now_ms()));
+        let marker = dir.join("live.marker");
+        write_marker_at(&marker).unwrap();
+        let key = "items.tsv";
+        let mut rec: RecoveryRecord = serde_json::from_str(
+            r#"{"key":"items.tsv","content":"a\t1\r\n","mtime":11,"len":5,"draft":false,"ts":1}"#,
+        )
+        .unwrap();
+        assert!(rec.meta.is_none());
+        write_snapshot_in(&dir, true, &rec).unwrap();
+        let original = dir.join(key);
+        std::fs::write(&original, &rec.content).unwrap();
+        let version = FileVersion::capture(&original, "UTF-8").unwrap();
+        rec.meta = Some(RecoveryMeta::Table {
+            encoding: "UTF-8".into(),
+            delimiter: '\t',
+            line_endings: "crlf".into(),
+            base_version: Some(Box::new(version.clone())),
+        });
+        rec.ts = 2;
+        rec.content = "a\t2\r\n".into();
+        write_snapshot_in(&dir, true, &rec).unwrap();
+        let stored = serde_json::to_value(read_latest_in(&dir, key).unwrap().unwrap()).unwrap();
+        assert_eq!(stored["kind"], "table");
+        assert_eq!(stored["lineEndings"], "crlf");
+        assert_eq!(stored["delimiter"], "\t");
+        assert_eq!(stored["encoding"], "UTF-8");
+        assert_eq!(
+            stored["baseVersion"]["contentDigest"],
+            version.content_digest
+        );
+        let mut legacy = stored.clone();
+        legacy.as_object_mut().unwrap().remove("baseVersion");
+        assert!(matches!(
+            serde_json::from_value::<RecoveryRecord>(legacy)
+                .unwrap()
+                .meta,
+            Some(RecoveryMeta::Table {
+                base_version: None,
+                ..
+            })
+        ));
+
+        rec.ts = 3;
+        rec.content = "文".repeat(SNAP_MAX_BYTES / 3 + 1);
+        assert!(snapshot_too_large(rec.content.len()));
+        assert!(write_snapshot_in(&dir, true, &rec).is_err());
+        rec.content = "a\t3\r\n".into();
+        let collision = dir.join(format!("{}.3.json", key_tag(key)));
+        std::fs::create_dir(&collision).unwrap();
+        assert!(write_snapshot_in(&dir, true, &rec).is_err());
+        let latest = read_latest_in(&dir, key).unwrap().unwrap();
+        assert_eq!(latest.content, "a\t2\r\n");
+        assert_eq!(latest.meta, rec.meta);
+        let list = list_in_dir(&dir, &marker);
+        assert_eq!(list.items.len(), 1);
+        assert_eq!(list.items[0].ts, 2);
+        assert_eq!(list.items[0].meta, rec.meta);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn private_snapshot_write_read_and_failed_replacement() {
         let dir = std::env::temp_dir().join(format!(
             "ziedit-private-{}-{}",
@@ -965,6 +1028,7 @@ mod tests {
             now_ms()
         ));
         let mut rec = RecoveryRecord {
+            meta: None,
             key: "draft://private".into(),
             content: "中文\0\n🔐".into(),
             mtime: 42,
@@ -1026,6 +1090,7 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         let rec = RecoveryRecord {
+            meta: None,
             key: "draft://custom".into(),
             content: String::new(),
             mtime: 0,
@@ -1062,6 +1127,7 @@ mod tests {
             "\0".repeat(SNAP_MAX_BYTES),
         ] {
             let rec = RecoveryRecord {
+                meta: None,
                 key: "draft://encrypted".into(),
                 content,
                 mtime: 0,
@@ -1262,6 +1328,7 @@ mod tests {
         assert!(marker.exists());
         assert!(!custom.join("live.marker").exists());
         let rec = RecoveryRecord {
+            meta: None,
             key: "draft://1".into(),
             content: "unsaved".into(),
             mtime: 0,
@@ -1327,6 +1394,7 @@ mod tests {
         std::fs::write(dir.join("live.marker"), b"live").unwrap();
         assert!(!list_in_dir(&dir, &dir.join("live.marker")).crashed); // 崩溃或清理中断，但无快照
         let rec = RecoveryRecord {
+            meta: None,
             key: "draft://1".into(),
             content: "unsaved".into(),
             mtime: 0,
@@ -1348,6 +1416,7 @@ mod tests {
     #[test]
     fn record_roundtrip() {
         let rec = RecoveryRecord {
+            meta: None,
             key: "/tmp/a.txt".into(),
             content: "hello\nworld".into(),
             mtime: 123,
@@ -1481,6 +1550,7 @@ mod tests {
         let a = "/a.txt";
         let b = "/b.txt";
         let rec = |key: &str, content: &str, ts: u64| RecoveryRecord {
+            meta: None,
             key: key.into(),
             content: content.into(),
             mtime: 0,
@@ -1546,6 +1616,7 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let rec = |key: &str, content: &str, ts: u64| RecoveryRecord {
+            meta: None,
             key: key.into(),
             content: content.into(),
             mtime: 0,

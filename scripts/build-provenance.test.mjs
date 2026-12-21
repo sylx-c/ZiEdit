@@ -94,6 +94,10 @@ test('产品源码指纹与门禁脚本/文档改动解耦：改测试脚本不�
 test('模块域指纹：改版本号或许可只动 metadata 域，改 Markdown 不动 formats/recovery 域，未知路径默认归入 shell', () => {
   assert.deepEqual(domainsForProductPath('src/markdown-view/pm/view.ts'), ['markdown']);
   assert.deepEqual(domainsForProductPath('src/pdf-view/view.ts'), ['formats']);
+  assert.deepEqual(domainsForProductPath('src/csv-view/edit-session.ts'), ['formats', 'recovery']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/commands/csv.rs'), ['formats', 'recovery']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/file_engine/csv_edit.rs'), ['formats', 'recovery']);
+  assert.deepEqual(domainsForProductPath('src/common/mode.ts'), ['markdown', 'recovery']);
   assert.deepEqual(domainsForProductPath('src-tauri/src/ooxml/docx.rs'), ['formats']);
   assert.deepEqual(domainsForProductPath('src-tauri/src/commands/recovery.rs'), ['recovery']);
   assert.deepEqual(domainsForProductPath('THIRD-PARTY-NOTICES.md'), ['metadata']);

@@ -2,7 +2,7 @@ import type { ChromeService } from './chrome-service';
 import type { WorkbenchState } from './workbench-state';
 import type { DocumentSessionService } from './document-session-service';
 import { flash } from './chrome';
-import { errorText, tf as $tf } from '../common/i18n';
+import { errorText, t as $t, tf as $tf } from '../common/i18n';
 import { mountSource, mountMarkdown, mountStream } from './adapters/text-markdown-adapters';
 import { mountConflict, mountCompare, mountTable } from './adapters/compare-table-adapters';
 import { createViewParking } from './view-parking';
@@ -18,8 +18,8 @@ import { isStreamView, isSourceView, viewPath } from './view-capabilities';
  * 依赖方向：app → view-router → 各 *-view 模块（懒加载经 ctx 取绑定）、shell/view-lifecycle、shell/mount-epoch；不 import 其它壳层装配模块。
  * 本模块不保存文档状态：缓冲、脏标、编码、基线都在文档会话（ctx.docs.store），这里只管视图对象的生命周期。
  */
-import type { ViewMode } from '../common/mode';
-import type { TabState } from '../common/ipc';
+import { WYSIWYG_LIMIT, EDIT_LIMIT, type ViewMode } from '../common/mode';
+import { textOpen, type TabState } from '../common/ipc';
 import type { EditView as EditViewT, EditStatus } from '../text-view/edit';
 import { isConflictCompare } from '../common/tab-title';
 import type { ScrollAnchor } from '../common/scroll-anchor';
@@ -248,12 +248,17 @@ function createMountState(ctx: MountViewCtx) {
   /** 表格视图的活动描述：中段按表格语言（CSV/TSV 的源码 | 表格切换与分隔符、Excel 的公式开关），可编辑性读实例
    *  （CSV 按原能力可编辑、Excel 只读）。表格不是右轨参与者、非等宽文本（没有标尺目标）。 */
   const openCsvActivity = (instance: CsvViewT, tab: TabState, host: HTMLElement, epoch: number): WorkbenchViewContract => {
-
+    // 切回暂存表格时全局锁可能已经变化。网格双击、键盘和工作台动作都要读取当前状态。
+    const access = () => ctx.state.modeAccessOf(tab, 'csv');
+    instance.isLocked = () => !access().canEdit;
     const entry = ctx.state.activity.open({
       kind: 'csv', tabKey: viewKey(tab, 'csv'), instance, epoch,
       providers: { table: instance,
         context: () => (tab.language === 'Xlsx' ? xlsxContext() : csvContext()),
-        edit: { get canEdit() { return instance.canEdit; }, reasonKey: 'action.readOnly' },
+        edit: {
+          get canEdit() { return access().canEdit && instance.canEdit; },
+          get reasonKey() { return access().editReasonKey ?? 'action.readOnly'; },
+        },
         zoom: fontZoom(),
       },
       // 登记表保证 release 只调用一次：关闭 / 淘汰 / 迟到都走这一条释放路径（暂存中的实例不在此列）。
@@ -296,10 +301,36 @@ export function createMountView(ctx: MountViewCtx) {
         ctx.state.store.closeByPath(tab.path);
         return;
       }
+      // 会话恢复时 openFile 可能尚未返回。复用编码探测的 textOpen，避免先向超限文件请求表格索引。
+      if (mode === 'csv' && (tab.language === 'CSV' || tab.language === 'TSV') && !ctx.docs.store.sizes.has(tab.path)) {
+        try {
+          const meta = await textOpen(tab.path);
+          if (stale() || !ctx.docs.store.isCurrent(documentSession)) return;
+          if (!ctx.docs.store.sizes.has(tab.path)) ctx.docs.store.sizes.set(tab.path, meta.len);
+        } catch (err) {
+          if (!stale()) flash($tf('err.openFail', errorText(err)));
+          return;
+        }
+      }
+      const size = ctx.docs.store.sizes.get(tab.path);
+      if (tab.route === 'text' && size !== undefined && !tab.path.startsWith('draft://')) {
+        if (tab.language === 'CSV' || tab.language === 'TSV') {
+          const access = ctx.state.modeAccessOf(tab, 'csv');
+          if (mode === 'csv' && !access.tableAvailable) {
+            ctx.state.setMode(tab, 'view');
+            return;
+          }
+          if (!access.tableAvailable) flash($t('csv.tooLarge'));
+          else if (!access.canSaveAs) flash($t('csv.editTooLarge'));
+        } else if (tab.language === 'Markdown' && mode === 'edit' && size > WYSIWYG_LIMIT && size <= EDIT_LIMIT) {
+          flash($t('msg.mdIrTooLarge'));
+        }
+      }
       const req = { runtime, parking, tab, mode, seq, stage, reloaded, documentSession, stale };
       const adapter = VIEW_ADAPTERS.find(candidate => candidate.matches(req));
       if (!adapter) throw new Error('Missing view adapter');
       await adapter.mount(req);
+      if (!stale() && ctx.docs.store.isCurrent(documentSession)) documentSession.surface = mode;
     } finally {
       if (!stale() && reloadText.get(documentSession) === reloaded) reloadText.delete(documentSession);
       modeLock.set(tab.path, false);

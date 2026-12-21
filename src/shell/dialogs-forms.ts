@@ -3,6 +3,7 @@
 
 import { isCompositionKey } from '../common/composition-key';
 import { t, tf } from '../common/i18n';
+import { textJobCancel, textJobResult, textJobStart, type TextJobSnapshot, type TextJobSpec } from '../common/ipc';
 import type { ColumnNumberingOptions } from '../text-view/rect';
 import { flash, overlayDialog, type OverlayMask } from './chrome';
 
@@ -282,3 +283,277 @@ export function newFileDialog() {
     { id: 'log', label: t('fmt.log') },
   ]);
 }
+
+/** 大文件提取、拆分与合并对话框：支持顺序预览、后台进度轮询与安全取消（保持源文件只读）。 */
+export function openTextJobDialog(initialSource = ''): OverlayMask {
+  const body = document.createElement('div');
+  body.className = 'ov-body dlg-form';
+
+  const kindSel = document.createElement('select');
+  kindSel.className = 'dlg-input';
+  for (const [value, label] of [
+    ['extract', t('textJob.extract')],
+    ['split', t('textJob.split')],
+    ['merge', t('textJob.merge')],
+  ] as const) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    kindSel.appendChild(opt);
+  }
+  const sourceInput = document.createElement('input');
+  sourceInput.className = 'dlg-input';
+  sourceInput.type = 'text';
+  sourceInput.value = initialSource;
+
+  const outputInput = document.createElement('input');
+  outputInput.className = 'dlg-input';
+  outputInput.type = 'text';
+
+  const prefixInput = document.createElement('input');
+  prefixInput.className = 'dlg-input';
+  prefixInput.type = 'text';
+
+  const startLineInput = document.createElement('input');
+  startLineInput.className = 'dlg-input';
+  startLineInput.type = 'number';
+  startLineInput.min = '1';
+  const endLineInput = document.createElement('input');
+  endLineInput.className = 'dlg-input';
+  endLineInput.type = 'number';
+  endLineInput.min = '1';
+
+  const modeSel = document.createElement('select');
+  modeSel.className = 'dlg-input';
+  for (const [value, label] of [['include', t('textJob.include')], ['exclude', t('textJob.exclude')]] as const) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    modeSel.appendChild(opt);
+  }
+  const patternInput = document.createElement('input');
+  patternInput.className = 'dlg-input';
+  patternInput.type = 'text';
+
+  const makeCheck = (labelText: string): { el: HTMLLabelElement; input: HTMLInputElement } => {
+    const lab = document.createElement('label');
+    lab.className = 'tv-bar-cb';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    lab.append(cb, document.createTextNode(labelText));
+    return { el: lab, input: cb };
+  };
+  const regexCb = makeCheck(t('textJob.regex'));
+  const caseCb = makeCheck(t('textJob.caseSensitive'));
+  const wordCb = makeCheck(t('textJob.wholeWord'));
+  const flagsRow = document.createElement('div');
+  flagsRow.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap';
+  flagsRow.append(regexCb.el, caseCb.el, wordCb.el);
+
+  const beforeInput = numberControl(0, 0, 10_000);
+  const afterInput = numberControl(0, 0, 10_000);
+
+  const splitModeSel = document.createElement('select');
+  splitModeSel.className = 'dlg-input';
+  for (const [value, label] of [['lines', t('textJob.splitLines')], ['bytes', t('textJob.splitBytes')]] as const) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = label;
+    splitModeSel.appendChild(opt);
+  }
+  const splitLimitInput = numberControl(100_000, 1);
+  const allowOversizedCb = makeCheck(t('textJob.allowOversized'));
+
+  const partsInput = document.createElement('textarea');
+  partsInput.className = 'dlg-input';
+  partsInput.rows = 5;
+  partsInput.spellcheck = false;
+
+  const overwriteCb = makeCheck(t('textJob.overwrite'));
+
+  const extractBox = document.createElement('div');
+  extractBox.className = 'dlg-form';
+  extractBox.append(
+    formField(t('textJob.startLine'), startLineInput),
+    formField(t('textJob.endLine'), endLineInput),
+    formField(t('textJob.mode'), modeSel),
+    formField(t('textJob.pattern'), patternInput),
+    flagsRow,
+    formField(t('textJob.before'), beforeInput),
+    formField(t('textJob.after'), afterInput),
+  );
+
+  const splitBox = document.createElement('div');
+  splitBox.className = 'dlg-form';
+  splitBox.append(
+    formField(t('textJob.prefix'), prefixInput),
+    formField(t('textJob.splitMode'), splitModeSel),
+    formField(t('textJob.splitLimit'), splitLimitInput),
+    allowOversizedCb.el,
+  );
+
+  const mergeBox = document.createElement('div');
+  mergeBox.className = 'dlg-form';
+  const partsLabel = document.createElement('label');
+  partsLabel.className = 'form-field';
+  const partsCap = document.createElement('span');
+  partsCap.textContent = t('textJob.parts');
+  partsLabel.append(partsCap, partsInput);
+  mergeBox.appendChild(partsLabel);
+
+  const sourceField = formField(t('textJob.source'), sourceInput);
+  const outputField = formField(t('textJob.output'), outputInput);
+  const outputCaption = outputField.querySelector('span');
+
+  const syncKind = (): void => {
+    const kind = kindSel.value;
+    sourceField.hidden = kind === 'merge';
+    extractBox.hidden = kind !== 'extract';
+    splitBox.hidden = kind !== 'split';
+    mergeBox.hidden = kind !== 'merge';
+    if (outputCaption) outputCaption.textContent = kind === 'split' ? t('textJob.outputDir') : t('textJob.output');
+  };
+  kindSel.addEventListener('change', syncKind);
+  syncKind();
+
+  const statusEl = document.createElement('div');
+  statusEl.style.cssText = 'font-size:12px;color:var(--muted);min-height:1.5em;white-space:pre-wrap;overflow-wrap:anywhere';
+  const listEl = document.createElement('pre');
+  listEl.hidden = true;
+  listEl.style.cssText = 'max-height:10em;overflow:auto;font-size:11px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere';
+
+  const row = document.createElement('div');
+  row.className = 'ov-row';
+  const cancelBtn = document.createElement('button');
+  cancelBtn.className = 'dlg-btn';
+  cancelBtn.textContent = t('textJob.cancel');
+  cancelBtn.disabled = true;
+  const closeBtn = document.createElement('button');
+  closeBtn.className = 'dlg-btn';
+  closeBtn.textContent = t('textJob.close');
+  const startBtn = document.createElement('button');
+  startBtn.className = 'dlg-btn primary';
+  startBtn.textContent = t('textJob.start');
+  row.append(cancelBtn, closeBtn, startBtn);
+
+  body.append(formField(t('textJob.kind'), kindSel), sourceField, outputField, extractBox, splitBox, mergeBox, overwriteCb.el, statusEl, listEl, row);
+
+  let activeJobId: string | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let closed = false;
+  const stopPoll = (): void => {
+    if (timer) {
+      clearInterval(timer);
+      timer = null;
+    }
+  };
+  const renderSnapshot = (snap: TextJobSnapshot): void => {
+    statusEl.textContent = tf('textJob.progress', snap.state, snap.linesProcessed, snap.bytesRead, snap.totalBytes, snap.itemsDone);
+    if (snap.outputs.length) {
+      listEl.hidden = false;
+      listEl.textContent = snap.outputs.map(o => `${o.index}. ${o.fileName} (${o.bytes} B, sha256=${o.sha256.slice(0, 12)}…)`).join('\n');
+    }
+    if (snap.state === 'completed') statusEl.textContent = tf('textJob.done', snap.outputs.length);
+    else if (snap.state === 'partial') statusEl.textContent = tf('textJob.partial', snap.outputs.length, snap.error ?? '');
+    else if (snap.state === 'cancelled') statusEl.textContent = tf('textJob.cancelled', snap.outputs.length);
+    else if (snap.state === 'failed') statusEl.textContent = tf('textJob.failed', snap.error ?? '');
+  };
+
+  const buildSpec = (): TextJobSpec | null => {
+    const out = outputInput.value.trim();
+    if (!out) return null;
+    if (kindSel.value === 'extract') {
+      const sourcePath = sourceInput.value.trim();
+      if (!sourcePath) return null;
+      const sRaw = startLineInput.value.trim();
+      const eRaw = endLineInput.value.trim();
+      const startLine = sRaw ? integerValue(startLineInput, 0) : undefined;
+      const endLine = eRaw ? integerValue(endLineInput, 0) : undefined;
+      if ((startLine !== undefined && startLine < 1) || (endLine !== undefined && endLine < 1)) return null;
+      if (startLine !== undefined && endLine !== undefined && endLine < startLine) return null;
+      return {
+        kind: 'extract', sourcePath, outputPath: out, startLine, endLine,
+        mode: modeSel.value === 'exclude' ? 'exclude' : 'include',
+        pattern: patternInput.value, regex: regexCb.input.checked,
+        caseSensitive: caseCb.input.checked, wholeWord: wordCb.input.checked,
+        before: Math.max(0, integerValue(beforeInput, 0)),
+        after: Math.max(0, integerValue(afterInput, 0)),
+        overwrite: overwriteCb.input.checked,
+      };
+    }
+    if (kindSel.value === 'split') {
+      const sourcePath = sourceInput.value.trim();
+      const limit = integerValue(splitLimitInput, 0);
+      if (!sourcePath || limit < 1) return null;
+      return {
+        kind: 'split', sourcePath, outputDir: out,
+        prefix: prefixInput.value.trim() || undefined,
+        mode: splitModeSel.value === 'bytes' ? 'bytes' : 'lines',
+        limit, allowOversizedSingleLine: allowOversizedCb.input.checked,
+        overwrite: overwriteCb.input.checked,
+      };
+    }
+    const parts = partsInput.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean).map(path => ({ path }));
+    if (parts.length === 0) return null;
+    return { kind: 'merge', parts, outputPath: out, overwrite: overwriteCb.input.checked };
+  };
+
+  startBtn.addEventListener('click', () => {
+    const spec = buildSpec();
+    if (!spec) { statusEl.textContent = t('textJob.invalid'); return; }
+    startBtn.disabled = true;
+    cancelBtn.disabled = false;
+    listEl.hidden = true;
+    listEl.textContent = '';
+    void textJobStart(spec).then(({ jobId }) => {
+      activeJobId = jobId;
+      timer = setInterval(() => {
+        const currentId = activeJobId;
+        if (closed || !currentId) return;
+        void textJobResult(currentId, false).then(snap => {
+          renderSnapshot(snap);
+          if (snap.state !== 'running') {
+            stopPoll();
+            cancelBtn.disabled = true;
+            startBtn.disabled = false;
+            activeJobId = null;
+            void textJobResult(currentId, true).catch(() => undefined);
+          }
+        }).catch(err => {
+          stopPoll();
+          cancelBtn.disabled = true;
+          startBtn.disabled = false;
+          statusEl.textContent = tf('textJob.failed', String(err));
+        });
+      }, 250);
+    }).catch(err => {
+      cancelBtn.disabled = true;
+      startBtn.disabled = false;
+      statusEl.textContent = tf('textJob.failed', String(err));
+    });
+  });
+
+  cancelBtn.addEventListener('click', () => {
+    if (!activeJobId) return;
+    cancelBtn.disabled = true;
+    void textJobCancel(activeJobId).catch(() => undefined);
+  });
+
+  const mask = overlayDialog(t('textJob.title'), body, () => {
+    closed = true;
+    stopPoll();
+    if (activeJobId) void textJobCancel(activeJobId).catch(() => undefined);
+  });
+  closeBtn.addEventListener('click', () => mask.close());
+  document.body.appendChild(mask);
+  return mask;
+}
+
+export {
+  openAssetInventoryDialog,
+  openChapterSplitDialog,
+  openExportReviewDialog,
+  openRemoteImageDecisionDialog,
+  openReplacePreviewDialog,
+  openTextTransformDialog,
+} from './workflow-dialogs';

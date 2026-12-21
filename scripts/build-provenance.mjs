@@ -74,23 +74,50 @@ export function domainsForProductPath(relPath) {
     || p.startsWith('public/third-party-licenses/')
     || p.startsWith('public/font-licenses/')
   ) return ['metadata'];
+  // 表格记录的拼装、投影和写入同时参与格式阅读与崩溃恢复。
+  if (
+    p.startsWith('src/csv-view/')
+    || p === 'src-tauri/src/commands/csv.rs'
+    || p === 'src-tauri/src/file_engine/csv_edit.rs'
+    || p === 'src-tauri/src/file_engine/csv_projection.rs'
+  ) {
+    return ['formats', 'recovery'];
+  }
+  if (p === 'src/common/mode.ts') return ['markdown', 'recovery'];
   if (
     p.startsWith('src/markdown-view/')
     || p.startsWith('public/renderers/mathjax/')
     || p.startsWith('public/renderers/mermaid/')
     || p.startsWith('public/renderers/font/')
-    || ['src/common/mode.ts', 'src/common/rail-surface.ts', 'src/common/rail-samples.ts', 'src/common/scroll-surface.ts', 'src/common/prose-anchor.ts'].includes(p)
+    || ['src/common/rail-surface.ts', 'src/common/rail-samples.ts', 'src/common/scroll-surface.ts', 'src/common/prose-anchor.ts'].includes(p)
   ) return ['markdown'];
   if (
-    /^src\/(pdf-view|csv-view|docx-rich|pptx-view|prose-view|image-view|compare-view)\//.test(p)
+    /^src\/(pdf-view|docx-rich|pptx-view|prose-view|image-view|compare-view)\//.test(p)
     || /^src-tauri\/src\/(ooxml|kind_detect|compare)\//.test(p)
     || p.startsWith('src-tauri/src/commands/compare/')
-    || ['src-tauri/src/commands/csv.rs', 'src-tauri/src/file_engine/csv_edit.rs', 'src-tauri/src/file_engine/image_clipboard.rs'].includes(p)
+    || p === 'src-tauri/src/file_engine/image_clipboard.rs'
     || p.startsWith('public/pdfjs-assets/')
   ) return ['formats'];
   if (
     p.startsWith('src/text-view/')
-    || ['src-tauri/src/commands/recovery.rs', 'src-tauri/src/commands/text.rs', 'src-tauri/src/file_engine/mod.rs', 'src-tauri/src/store.rs', 'src-tauri/src/vault.rs'].includes(p)
+    || [
+      'src-tauri/src/commands/recovery.rs',
+      'src-tauri/src/commands/text.rs',
+      'src-tauri/src/file_engine/mod.rs',
+      'src-tauri/src/file_engine/batch_replace.rs',
+      'src-tauri/src/file_engine/change_record.rs',
+      'src-tauri/src/file_engine/line_ranges.rs',
+      'src-tauri/src/file_engine/private_store.rs',
+      'src-tauri/src/file_engine/protection.rs',
+      'src-tauri/src/file_engine/search_pages.rs',
+      'src-tauri/src/file_engine/text_jobs.rs',
+      'src-tauri/src/file_engine/text_match.rs',
+      'src-tauri/src/file_engine/text_transform.rs',
+      'src-tauri/src/file_engine/version.rs',
+      'src-tauri/src/file_engine/write_target.rs',
+      'src-tauri/src/store.rs',
+      'src-tauri/src/vault.rs',
+    ].includes(p)
   ) return ['recovery'];
   return ['shell'];
 }

@@ -44,7 +44,9 @@ it.each(['saveAs', 'close', 'ignore'])('删除状态格支持 %s', async action 
   if (action === 'saveAs') {
     shell.saveDialog.mockResolvedValueOnce('C:\\recovered.txt');
     clickText('.ctx-menu > div', t('msg.fileDeletedSaveAs')); await settle();
-    expect(textSave).toHaveBeenCalledWith('C:\\recovered.txt', 'edited', 'UTF-8');
+    expect(textSave).toHaveBeenCalledWith('C:\\recovered.txt', 'edited', 'UTF-8', undefined, {
+      len: 0, modifiedMs: 0, version: expect.objectContaining({ absent: true, name: 'recovered.txt' }),
+    }, 'C:\\a.txt');
   } else {
     clickText('.ctx-menu > div', t(action === 'close' ? 'common.close' : 'msg.fileChangedIgnore'));
     await settle();

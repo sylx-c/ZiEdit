@@ -6,6 +6,9 @@ import { EditorState, Plugin, type Transaction } from 'prosemirror-state';
 import { EditorView, type DirectEditorProps, type NodeViewConstructor } from 'prosemirror-view';
 import { toLf } from '../../common/text';
 import { beginReconfigure, endReconfigure } from './reconfigure-guard';
+import { buildSourceSpans, serializeWithSourceSpans, trailingNewlineRun, type SourceSpan, type SourceSpanIndex } from './source-spans';
+import { serializeBlock } from './markdown-writer';
+import { reviewMarkdownWrite, type MarkdownWriteReview } from './write-review';
 
 export type MarkdownRenderMode = 'md' | 'wysiwyg';
 
@@ -52,6 +55,7 @@ export interface MarkdownSaveSnapshot {
   readonly revision: number;
   readonly doc: MarkdownDocument;
   readonly text: string;
+  readonly unchangedSpans?: readonly SourceSpan[];
 }
 
 /** Owns the rich document and history independently of its mounted DOM. */
@@ -69,8 +73,10 @@ export class MarkdownKernel {
   private writerCache?: MarkdownSaveSnapshot;
   private readonly issuedSnapshots = new WeakSet<MarkdownSaveSnapshot>();
   private windowHost?: WindowRenderHost;
-  /** 加载文本（toLf 后）是否以换行结尾；全新草稿（空源文本）视为带换行。决定保存序列化是否补末尾 \n。 */
-  private trailingNewline: boolean;
+  /** 原文件末尾连续换行串（toLf 后）；全新草稿（空源文本）视为单个 \n。保留多个尾换行，不压一。 */
+  private trailingGap: string;
+  /** 延迟构建的顶层块源码跨度索引（仅编辑后需要局部保真序列化时解析一次，不拖慢打开首屏）。 */
+  private spanIndex?: SourceSpanIndex;
   private transient?: TransientDocController;
   private readonly guardPlugin: Plugin;
   private readonly historyPlugin: Plugin;
@@ -83,7 +89,7 @@ export class MarkdownKernel {
     this.initialDoc = options.doc;
     this.renderMode = options.mode;
     this.locked = options.readOnly === true;
-    this.trailingNewline = options.source === '' || toLf(options.source).endsWith('\n');
+    this.trailingGap = options.source === '' ? '\n' : trailingNewlineRun(options.source);
     this.guardPlugin = new Plugin({ filterTransaction: tr => !tr.docChanged || this.editable });
     this.historyPlugin = history();
     this.basePlugins = [...(options.plugins ?? [])];
@@ -125,8 +131,8 @@ export class MarkdownKernel {
     if (save.revision === this.documentRevision) return false;
     return !save.doc.eq(this.transient?.cleanBaseDoc(this.content) ?? this.content.doc);
   }
-  /** 原文件末尾换行特征（见 trailingNewline）。保存层据此决定写盘字节，无需另行探测。 */
-  get hasTrailingNewline(): boolean { return this.trailingNewline; }
+  /** 原文件末尾换行特征（见 trailingGap）。保存层据此决定写盘字节，无需另行探测。 */
+  get hasTrailingNewline(): boolean { return this.trailingGap.length > 0; }
   /** 两态视图外壳（文档达到窗口化门槛时才有）。 */
   get windowNodeViews(): Record<string, NodeViewConstructor> | undefined { return this.options.window?.nodeViews; }
   /** 挂载时视口窗口是否就接管（与窗口状态插件的初始状态同源）。 */
@@ -238,35 +244,76 @@ export class MarkdownKernel {
   undo(): boolean { return this.editable && undo(this.content, tr => this.dispatch(tr)); }
   redo(): boolean { return this.editable && redo(this.content, tr => this.dispatch(tr)); }
 
+  private ensureSourceSpans(): SourceSpanIndex {
+    if (!this.spanIndex) {
+      this.spanIndex = buildSourceSpans(this.initialText, this.initialDoc, 0);
+    }
+    return this.spanIndex;
+  }
+
   /** Current text is serialized only at an explicit boundary. */
   getMarkdown(): string {
+    return this.serializeCurrent().text;
+  }
+
+  private serializeCurrent(): { text: string; unchangedSpans?: readonly SourceSpan[] } {
     this.collapseTransient();
     const { doc } = this.content;
     const save = this.acceptedSave;
-    // 与保存快照同号（文档没变过）直接用快照文本；变过的按内容比对，再退到写入器
-    if (save && (save.revision === this.documentRevision || save.doc.eq(doc))) return save.text;
-    if (this.initialDoc.eq(doc)) return this.initialText;
-    if (this.writerCache?.revision === this.revision) return this.writerCache.text;
+    // 与保存快照同号（文档没变过）直接用快照文本；变过的按内容比对，再退到局部保真或写入器
+    if (save && (save.revision === this.documentRevision || save.doc.eq(doc))) {
+      return { text: save.text, unchangedSpans: save.unchangedSpans };
+    }
+    if (this.initialDoc.eq(doc)) return { text: this.initialText };
+    if (this.writerCache?.revision === this.revision) {
+      return { text: this.writerCache.text, unchangedSpans: this.writerCache.unchangedSpans };
+    }
+    const isEmpty = doc.childCount === 1 && doc.firstChild?.type.name === 'paragraph' && doc.firstChild.childCount === 0;
+    if (isEmpty) {
+      this.writerCache = { revision: this.revision, doc, text: '' };
+      return { text: '' };
+    }
+    const spans = this.ensureSourceSpans();
+    const partial = serializeWithSourceSpans(spans, doc, serializeBlock);
+    if (partial && partial.unchangedSpans.length > 0) {
+      this.writerCache = { revision: this.revision, doc, text: partial.text, unchangedSpans: partial.unchangedSpans };
+      return { text: partial.text, unchangedSpans: partial.unchangedSpans };
+    }
     const text = this.keepTrailingNewline(this.options.write(doc));
     this.writerCache = { revision: this.revision, doc, text };
-    return text;
+    return { text };
   }
 
   /**
-   * 末尾换行保持：原文件以换行结尾时，writer 产出的非空文本若没有末尾 \n 就补恰好一个
-   * （writer 从不输出末尾换行，原文件的多个末尾空行也因此规范为一个）；原文件没有则不加；
-   * 空文本（整篇删空）不强加。保存层随后按原文件行尾 LF/CRLF/CR 转换写盘。
+   * 末尾换行保持：按原文件末尾连续换行串原样保留（多个尾换行不压一）；
+   * 原文件无尾换行时不添加；空文本（整篇删空）不强加。
    */
   private keepTrailingNewline(text: string): string {
-    if (this.trailingNewline && text && !text.endsWith('\n')) return text + '\n';
+    if (this.trailingGap && text && !text.endsWith('\n')) return text + this.trailingGap;
     return text;
   }
 
   captureSave(): MarkdownSaveSnapshot {
-    this.collapseTransient();
-    const snapshot = Object.freeze({ revision: this.revision, doc: this.content.doc, text: this.getMarkdown() });
+    const serialized = this.serializeCurrent();
+    const snapshot: MarkdownSaveSnapshot = Object.freeze({
+      revision: this.revision,
+      doc: this.content.doc,
+      text: serialized.text,
+      ...(serialized.unchangedSpans ? { unchangedSpans: serialized.unchangedSpans } : {}),
+    });
     this.issuedSnapshots.add(snapshot);
     return snapshot;
+  }
+
+  /** 对即将写盘的快照做独立语义与未改源段复核。 */
+  reviewSave(snapshot: MarkdownSaveSnapshot): MarkdownWriteReview {
+    return reviewMarkdownWrite({
+      revision: snapshot.revision,
+      expectedRevision: this.revision,
+      candidateDoc: snapshot.doc,
+      candidateText: toLf(snapshot.text),
+      unchangedSpans: snapshot.unchangedSpans,
+    });
   }
 
   /** Called after a confirmed write. A newer in-memory edit stays dirty. */

@@ -29,7 +29,7 @@ describe('草稿会话持久化', () => {
     // 源码面的起始脏标：从 PM 富文本面切回时带入内核的脏标（在构造这一刻读）；
     // 草稿内嵌正文 / 恢复快照的脏标语义不变。（源码面挂载归 view-router。）
     expect(shellSource('adapters/text-markdown-adapters')).toContain("rich.kernel.dirty : undefined)");
-    expect(shellSource('adapters/text-markdown-adapters')).toContain("?? (!!recovered || (tab.path.startsWith('draft://') && typeof tab.draftContent === 'string'))");
+    expect(shellSource('adapters/text-markdown-adapters')).toContain("?? (fromTable !== undefined || !!recovered || (tab.path.startsWith('draft://') && typeof tab.draftContent === 'string'))");
     expect(app).toContain('saveSession(workbench.docs.captureDrafts(s))');
     const guard = shellSource('lifecycle-guard');
     expect(guard).toMatch(withOptionalCtx('const session = ctx.docs.captureDrafts(ctx.state.store.session())'));

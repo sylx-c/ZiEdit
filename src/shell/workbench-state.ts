@@ -1,5 +1,5 @@
 import { setClipboardWriteSink } from '../common/clipboard';
-import { defaultModeFor, sanitize, menuWysiwygEligible, type ViewMode } from '../common/mode';
+import { modeAccess, resolveMode, menuWysiwygEligible, type ViewMode } from '../common/mode';
 import { DEFAULT_SETTINGS, zassetReset, saveSession, settingsSave as settingsSaveRaw, type SessionState, type Settings, type TabState } from '../common/ipc';
 import { TabStore } from '../common/state';
 import type { TextView as TextViewT, TextViewStatus } from '../text-view/view';
@@ -65,7 +65,14 @@ export function createWorkbenchState(workbench: Workbench) {
   };
 
   let oversizedDrafts = 0;
-  const store = new TabStore({ onSave: scheduleSave, onChanged: () => workbench.chrome.render(), onNotice: info => { oversizedDrafts += info.oversizedDrafts; } });
+  const finishCell = (): boolean => {
+    const active = store.active();
+    return !active || (active.language !== 'CSV' && active.language !== 'TSV') || workbench.docs.confirmTableInput(active.path);
+  };
+  const store = new TabStore({
+    onSave: scheduleSave, onChanged: () => workbench.chrome.render(),
+    beforeActiveChange: finishCell, onNotice: info => { oversizedDrafts += info.oversizedDrafts; },
+  });
 
   function resetAssetScope(): void {
     void zassetReset([...new Set(store.tabs.filter(t => !isVirtualTab(t.path)).map(t => dirOf(t.path)))]).catch(err => console.warn('zasset_reset', String(err)));
@@ -153,21 +160,25 @@ export function createWorkbenchState(workbench: Workbench) {
   const wysiwygEligible = (tab: TabState): boolean =>
     menuWysiwygEligible(tab.language, workbench.docs.store.sizes.get(tab.path));
 
+  const modeMeta = (tab: TabState) => ({
+    language: tab.language,
+    isDraft: tab.path.startsWith('draft://'),
+    readonly: workbench.docs.store.readonly.has(tab.path),
+    size: workbench.docs.store.sizes.get(tab.path) ?? 0,
+  });
+
   const modeOf = (tab: TabState): ViewMode => {
     if (tab.language === 'Docx' || tab.language === 'Pptx' || tab.language === 'Pdf') return 'view';
     if (tab.language === 'Xlsx') return 'csv';
     if (tab.route !== 'text') return 'view';
     // 状态模型：modeMap 只记用户显式选择；缺省由 settings+元数据推（mode.ts 一个真相源）
-    const meta = {
-      language: tab.language,
-      isDraft: tab.path.startsWith('draft://'),
-      readonly: workbench.docs.store.readonly.has(tab.path),
-      size: workbench.docs.store.sizes.get(tab.path) ?? 0,
-    };
-    const mode = sanitize(modeMap.get(tab.path) ?? tab.mdMode, meta) ?? defaultModeFor(meta, settings);
+    const mode = resolveMode(modeMeta(tab), settings, modeMap.get(tab.path) ?? tab.mdMode);
     if (shellBridge) shellBridge._mode = mode;
     return mode;
   };
+
+  const modeAccessOf = (tab: TabState, mode = modeOf(tab)) =>
+    modeAccess(modeMeta(tab), mode, settings.readOnlyMode === true || tabLock.has(tab.path) || tab.oversizedDraft === true);
 
   /** 统一入口：记录用户显式选择的模式并重渲染（替换散落的 modeMap.set+render）。
    *  切形态免确认，缓冲与脏标随标签驻留。
@@ -178,10 +189,11 @@ export function createWorkbenchState(workbench: Workbench) {
   }
 
   function setMode(tab: TabState, m: ViewMode): void {
+    if (m !== 'csv' && tab === store.active() && !finishCell()) return;
     // 早退比较与存储都用 sanitize 裁决后的形态——若存的是请求值：
     // 被拒的形态滞留 modeMap 导致同菜单项反复点击每次重挂，且文件变小后非法形态会突然生效。
     modeMap.set(tab.path, m);
-    const effective = modeOf(tab); // 裁决入口与读取同源（sanitize ?? default）
+    const effective = modeOf(tab);
     modeMap.set(tab.path, effective);
     if (currentViewKey === `${tab.path}#${tab.route}#${effective}`) return;
     if (tab.language === 'Markdown') {
@@ -223,6 +235,7 @@ export function createWorkbenchState(workbench: Workbench) {
     get explicitRoot() { return explicitRoot; }, set explicitRoot(value) { explicitRoot = value; },
     get localRoot() { return localRoot; }, set localRoot(value) { localRoot = value; },
     modeOf,
+    modeAccessOf,
     activeMode: () => {
       const tab = activeTab();
       return tab ? modeOf(tab) : undefined;

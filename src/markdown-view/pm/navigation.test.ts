@@ -25,6 +25,18 @@ describe('Markdown navigation', () => {
     expect(matches.map(m => [m.from, m.to])).toEqual([[3, 4]]);
   });
 
+  it('共同向量与可见文字位置映射：不把源码标记混入渲染正文，支持同行多处', () => {
+    const doc = parseMarkdown('**ΟΔΟΣ** Σ · Σ σ ς · İ i · 𠮷a a');
+    const sigma = [...findMarkdownText(doc, 'ς', options)];
+    expect(sigma.map(m => doc.textBetween(m.from, m.to))).toEqual(['Σ', 'Σ', 'Σ', 'σ', 'ς']);
+    expect(findMarkdownText(doc, '**', options).next().done).toBe(true);
+    const dotted = [...findMarkdownText(doc, 'i', options)];
+    expect(dotted.map(m => doc.textBetween(m.from, m.to))).toEqual(['İ', 'i']);
+    const wholeA = [...findMarkdownText(doc, 'a', { ...options, wholeWord: true })];
+    expect(wholeA.map(m => doc.textBetween(m.from, m.to))).toEqual(['a']);
+    expect(wholeA[0]?.column).toBeGreaterThan(20);
+  });
+
   it('ignores non-heading text and gives repeated headings unique IDs', () => {
     const heading = (content: string) => schema.node('heading', { level: 2 }, schema.text(content));
     const doc = schema.node('doc', null, [

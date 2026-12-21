@@ -6,9 +6,15 @@ import { DEFAULT_SETTINGS, type Settings } from '../src/common/ipc';
 import { openSettingsDialog } from '../src/shell/settings';
 import { createAppDialogs, type AppDialogsCtx } from '../src/shell/app-dialogs';
 import { createFileOps, type FileOpsCtx } from '../src/shell/file-ops';
+import { DocumentSessionStore } from '../src/shell/document-session';
+import { openProtectionCopies } from '../src/shell/snapshot-history';
 import type { OverlayMask } from '../src/shell/chrome';
 
 const ipcMocks = vi.hoisted(() => ({
+  saveDialog: vi.fn(),
+  protectionList: vi.fn(), protectionRead: vi.fn(), protectionExport: vi.fn(),
+  protectionCleanup: vi.fn(), changeResolve: vi.fn(), textTargetVersion: vi.fn(),
+  recoveryClearAll: vi.fn(),
   recoveryStats: vi.fn(),
   backupStats: vi.fn(),
   backupClearAll: vi.fn(),
@@ -17,6 +23,7 @@ const ipcMocks = vi.hoisted(() => ({
   validateUserDir: vi.fn(),
   logStats: vi.fn(),
 }));
+vi.mock('@tauri-apps/plugin-dialog', () => ({ save: ipcMocks.saveDialog }));
 vi.mock('../src/common/ipc', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/common/ipc')>();
   return { ...actual, ...ipcMocks };
@@ -24,6 +31,10 @@ vi.mock('../src/common/ipc', async importOriginal => {
 
 const masks: OverlayMask[] = [];
 afterEach(() => {
+  vi.useRealTimers();
+  ipcMocks.textTargetVersion.mockReset();
+  ipcMocks.protectionList.mockReset();
+  ipcMocks.protectionRead.mockReset();
   for (const mask of masks.splice(0).reverse()) mask.close();
   document.body.replaceChildren();
   setLang('zh-CN');
@@ -58,6 +69,28 @@ function openSettings(initial: Settings = {}) {
 const selectedOption = (select: HTMLSelectElement): string => select.options[select.selectedIndex].textContent ?? '';
 
 describe('自动保存与备份目录', () => {
+  it('旧配置或无效保护期限使用七天，输入正整数只改变新副本期限', () => {
+    for (const days of [undefined, -1, 1.2, 0, Number.MAX_SAFE_INTEGER]) {
+      const f = openSettings({ protectionRetentionDays: days, backupEnabled: false, backupKeep: 0 });
+      const field = required(f.mask.querySelector<HTMLInputElement>('input[name=protectionRetentionDays]'));
+      expect(field.value).toBe('7');
+      expect(field.disabled).toBe(false);
+      expect(f.row('set.protectionDays').textContent).toContain(t('set.protectionFuture'));
+      const submit = required(f.mask.querySelector<HTMLButtonElement>('button[type=submit]'));
+      for (const invalid of ['', '0', '-1', '0.5', '999999999']) {
+        field.value = invalid;
+        submit.click();
+        expect(f.save).not.toHaveBeenCalled();
+        expect(f.mask.isConnected).toBe(true);
+        expect(f.row('set.protectionDays').textContent).toContain(t('backend.protectionRetentionInvalid'));
+      }
+      field.value = '14';
+      submit.click();
+      expect(f.current()).toMatchObject({ protectionRetentionDays: 14, backupEnabled: false, backupKeep: 0 });
+      expect(ipcMocks.protectionCleanup).not.toHaveBeenCalled();
+    }
+  });
+
   it('自动保存目标文案随间隔输入实时更新（不写死 15 秒）', () => {
     const f = openSettings();
     const interval = required(f.mask.querySelector<HTMLInputElement>('input[name="autoSaveSec"]'));
@@ -99,13 +132,130 @@ describe('自动保存与备份目录', () => {
   });
 });
 
+describe('独立保护副本', () => {
+  const target = 'report.csv';
+  const now = Date.UTC(2026, 3, 21, 8);
+  const day = 86_400_000;
+  const item = {
+    operationId: 'op', targetId: 'target', target, copyId: 'disk', role: 'disk',
+    createdAt: now - 8 * day, expiresAt: now - day, available: true, needsReview: true, holdReason: 'review',
+    format: { encoding: 'UTF-8', bom: '', lineEndings: 'LF' },
+  };
+  const page = { items: [item], errors: [] as string[], protectionDir: 'private-copies' };
+  const show = async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    const openDraft = vi.fn();
+    const compare = vi.fn();
+    const mask = openProtectionCopies({ target, openDraft, compare });
+    masks.push(mask);
+    await flush();
+    return { mask, openDraft, compare };
+  };
+  const click = async (selector: string) => {
+    required(document.querySelector<HTMLButtonElement>(selector)).click();
+    await flush();
+  };
+
+  it('列出原到期时间与暂留原因，拒绝结束核对后仍能比较', async () => {
+    ipcMocks.protectionList.mockResolvedValueOnce(page);
+    ipcMocks.protectionRead.mockResolvedValueOnce({ content: 'original B', format: item.format });
+    ipcMocks.textTargetVersion.mockResolvedValue({ contentDigest: 'current' });
+    const { mask, compare } = await show();
+    expect(ipcMocks.protectionList).toHaveBeenCalledWith(expect.objectContaining({ target }));
+    expect(mask.textContent).toContain(new Date(item.expiresAt).toLocaleString());
+    expect(mask.textContent).toContain(t('protect.holdReview'));
+    expect(mask.textContent).toContain(page.protectionDir);
+    await click('.protect-resolve-btn');
+    await click('.ov-mask:last-child .dlg-btn:not(.primary)');
+    expect(ipcMocks.changeResolve).not.toHaveBeenCalled();
+    expect(mask.textContent).toContain(t('protect.holdReview'));
+    await click('.protect-compare-btn');
+    expect(ipcMocks.protectionRead).toHaveBeenCalledWith({ operationId: 'op', targetId: 'target', copyId: 'disk' });
+    expect(compare).toHaveBeenCalledWith('original B', target, expect.any(String));
+    expect(ipcMocks.protectionExport).not.toHaveBeenCalled();
+    expect(mask.isConnected).toBe(false);
+  });
+
+  it('按游标取下一页后，在第八天仍能以草稿找回期限为十四天的 C', async () => {
+    const edited = { ...item, role: 'edited', copyId: 'edited', needsReview: false, holdReason: undefined, expiresAt: now + 6 * day };
+    ipcMocks.protectionList.mockResolvedValueOnce({ ...page, nextCursor: 1 })
+      .mockResolvedValueOnce({ ...page, items: [edited] });
+    ipcMocks.protectionRead.mockResolvedValueOnce({ content: 'editing C', format: item.format });
+    const { mask, openDraft } = await show();
+    await click('.protect-more-btn');
+    expect(ipcMocks.protectionList).toHaveBeenLastCalledWith(expect.objectContaining({ target, cursor: 1 }));
+    expect(mask.textContent).toContain(new Date(edited.expiresAt).toLocaleString());
+    await click('.protect-draft-btn');
+    expect(openDraft).toHaveBeenCalledExactlyOnceWith('editing C');
+    expect(ipcMocks.backupClearAll).not.toHaveBeenCalled();
+    expect(ipcMocks.recoveryClearAll).not.toHaveBeenCalled();
+  });
+
+  it('暂留的磁盘副本可另存，目标须避开原件并绑定确认版本', async () => {
+    const destination = 'saved-copy.csv';
+    const expectedVersion = { absent: true, len: 0, modifiedMs: 0 };
+    ipcMocks.protectionList.mockResolvedValueOnce(page);
+    ipcMocks.saveDialog.mockResolvedValueOnce(target).mockResolvedValueOnce(destination);
+    ipcMocks.textTargetVersion.mockRejectedValueOnce(new Error('SAME_FILE')).mockResolvedValueOnce(expectedVersion);
+    ipcMocks.protectionExport.mockResolvedValueOnce({ len: 5, modifiedMs: now });
+    const { mask } = await show();
+    await click('.protect-export-btn');
+    await vi.waitFor(() => expect(mask.textContent).toContain(t('backend.sameFile')));
+    expect(ipcMocks.protectionExport).not.toHaveBeenCalled();
+    await click('.protect-export-btn');
+    await vi.waitFor(() => expect(ipcMocks.protectionExport).toHaveBeenCalledOnce());
+    expect(ipcMocks.textTargetVersion).toHaveBeenLastCalledWith(destination, 'UTF-8', target);
+    expect(ipcMocks.protectionExport).toHaveBeenCalledExactlyOnceWith({
+      operationId: 'op', targetId: 'target', copyId: 'disk', destination, expectedVersion,
+    });
+    expect(ipcMocks.changeResolve).not.toHaveBeenCalled();
+  });
+
+  it('明确结束核对前先复核，清理失败保留提示并允许独立重试', async () => {
+    const expectedVersion = { contentDigest: 'current' };
+    ipcMocks.protectionList.mockResolvedValueOnce(page)
+      .mockResolvedValueOnce({ ...page, errors: ['PROTECTION_CLEANUP_FAILED'] })
+      .mockResolvedValue({ ...page, items: [] });
+    ipcMocks.textTargetVersion.mockResolvedValue(expectedVersion);
+    ipcMocks.changeResolve.mockResolvedValue({ errors: ['PROTECTION_CLEANUP_FAILED'] });
+    ipcMocks.protectionCleanup.mockResolvedValue({ errors: [] });
+    const { mask } = await show();
+    await click('.protect-resolve-btn');
+    expect(ipcMocks.changeResolve).not.toHaveBeenCalled();
+    await click('.ov-mask:last-child .dlg-btn.primary');
+    expect(ipcMocks.changeResolve).toHaveBeenCalledExactlyOnceWith({
+      operationId: 'op', targetId: 'target', expectedVersion, confirmed: true,
+    });
+    expect(mask.textContent).toContain(t('backend.protectionCleanupFailed'));
+    await click('.protect-retry-btn');
+    expect(ipcMocks.protectionCleanup).toHaveBeenCalledOnce();
+    expect(mask.querySelector('.protect-row')).toBeNull();
+    expect(ipcMocks.backupClearAll).not.toHaveBeenCalled();
+    expect(ipcMocks.recoveryClearAll).not.toHaveBeenCalled();
+  });
+
+  it('回读失败或仍在提交时不转入错误草稿，不得提前解除暂留', async () => {
+    ipcMocks.protectionList.mockResolvedValue({ ...page, items: [{ ...item, role: 'edited', holdReason: 'committing' }] });
+    ipcMocks.protectionRead.mockRejectedValueOnce(new Error('PROTECTION_UNAVAILABLE'));
+    const { mask, openDraft } = await show();
+    expect(mask.textContent).toContain(t('protect.holdCommit'));
+    expect(mask.querySelector('.protect-resolve-btn')).toBeNull();
+    await click('.protect-draft-btn');
+    expect(openDraft).not.toHaveBeenCalled();
+    expect(mask.textContent).toContain(t('backend.protectionUnavailable'));
+    expect(mask.isConnected).toBe(true);
+  });
+});
+
 describe('CSV 保存遵守备份开关', () => {
   function saveWith(settings: Settings) {
-    const view = { save: vi.fn(async () => ({ size: 1, mtime: 1 })), dirty: false };
+    const view = { save: vi.fn(async () => ({ len: 1, modifiedMs: 1 })), dirty: false };
     const ctx = {
       settings,
-      documents: { get: () => ({}) },
-      noteSaved: vi.fn(),
+      documents: new DocumentSessionStore(),
+      tabLock: new Set<string>(),
+      noteSaved: vi.fn(() => true),
       setTabDirty: vi.fn(),
       scheduleStatusRender: vi.fn(),
       dlgAlert: vi.fn(),

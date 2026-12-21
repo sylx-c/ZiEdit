@@ -4,6 +4,7 @@ mod backup;
 #[cfg(test)]
 mod backup_tests;
 mod base64;
+mod history;
 mod logs;
 mod media;
 mod settings;
@@ -14,8 +15,10 @@ mod tools;
 
 pub use backup::*;
 pub use base64::*;
+pub(crate) use history::HistoryRegistry;
 pub use logs::*;
 pub use media::*;
+pub(crate) use settings::retention_days;
 pub use settings::*;
 pub use text_io::*;
 pub use tools::*;

@@ -1,6 +1,6 @@
 // gate-audit-recovery.mjs — 保存失败与恢复负向路径原生门禁（超限草稿／冲突／删除／拒写／满盘／快照／会话恢复）。
 // 按场景串行运行：node tests/gates/gate-audit-recovery.mjs <scenario|all>
-//   scenario ∈ happy|conflict|conflictdenied|deleted|denydir|readonly|lock|faultfull|faulrename|draft|bigfile|snapshot|session|all
+//   scenario ∈ happy|conflict|conflictdenied|deleted|denydir|readonly|lock|faultfull|faulrename|draft|bigfile|snapshot|session|history|backupwarning|all
 // 每个场景独立的 ZIEDIT_GATE_CONFIG_ROOT 与 WEBVIEW2_USER_DATA_FOLDER（recnat/<场景>-config、…-profile），
 // 语料/另存目标都在 RUN_DIR/recnat/ 下自造；证据 JSON 写审计工作区的 evidence/us5/（路径由 AUDIT 常量给出）。
 // 故障注入：S6/S7 依赖隔离副本 store.rs 的 ZIEDIT_FAULT_DISK_FULL / ZIEDIT_FAULT_RENAME_FAIL 分支
@@ -112,7 +112,8 @@ async function launch({ configRoot, profile, args = [], env = {} }) {
 }
 const bodyText = cdp => cdp.evaluate(`document.body.innerText`);
 const focusEditor = cdp => cdp.evaluate(`(()=>{const e=[...document.querySelectorAll('.cm-content')].find(e=>e.offsetParent!==null);if(!e||!e.cmTile)return false;e.cmTile.view.focus();e.cmTile.view.dispatch({selection:{anchor:e.cmTile.view.state.doc.length}});return true})()`);
-const editorDoc = cdp => cdp.evaluate(`[...document.querySelectorAll('.cm-content')].find(e=>e.offsetParent!==null)?.cmTile?.view?.state?.doc?.toString() ?? null`);
+const editorDocExpression = "[...document.querySelectorAll('.cm-content')].find(e=>e.offsetParent!==null)?.cmTile?.view?.state?.doc?.toString() ?? null";
+const editorDoc = cdp => cdp.evaluate(editorDocExpression);
 
 
 /** 打开文件 → 聚焦 → 追加标记 → Ctrl+S（或按 needSave 跳过）。返回启动与编辑后的句柄。 */
@@ -551,10 +552,153 @@ scenarios.session = async function session(rep) {
   }
 };
 
+scenarios.history = async function history(rep) {
+  const dir = fs.mkdtempSync(path.join(BASE, 'history-'));
+  const cfg = path.join(dir, 'config');
+  const profile = path.join(dir, 'profile');
+  const file = path.join(dir, 'history.txt');
+  const historical = '\uFEFFA: 历史原文\r\n';
+  const disk = historical + 'B: 写盘版本';
+  const edited = disk + '\nC: 未保存编辑';
+  const visible = content => content.replace(/^\ufeff/, '').replaceAll('\r\n', '\n');
+  const protection = path.join(cfg, 'protection');
+  const top = "[...document.querySelectorAll('.ov-mask')].at(-1)";
+  const openTool = (app, labelPattern) => app.cdp.evaluate(`(() => {
+    const tools = document.querySelector('.menu-item[aria-keyshortcuts="Alt+T"]');
+    if (!tools.classList.contains('open')) tools.click();
+    const entries = [...tools.querySelectorAll('.menu-action > .ma-label')];
+    const label = entries.find(entry => ${labelPattern}.test(entry.textContent));
+    if (!label) throw new Error('Missing Tools entry: ' + entries.map(entry => entry.textContent).join(', '));
+    label.parentElement.click();
+  })()`);
+  let app;
+  async function stop() {
+    app?.cdp.close();
+    if (app) await killChild(app.child);
+    app = undefined;
+  }
+  async function review() {
+    await openTool(app, /Local history|本地历史快照/i);
+    await waitFor(app.cdp, "!!document.querySelector('.snap-row .snap-preview-btn')");
+    await app.cdp.evaluate("document.querySelector('.snap-row .snap-preview-btn').click()");
+    await waitFor(app.cdp, "!!document.querySelector('.snap-back-btn')");
+    const preview = await app.cdp.evaluate("document.querySelector('.snap-preview').textContent");
+    check(rep, '历史预览仍为选定 A', visible(preview) === visible(historical));
+    await app.cdp.evaluate("document.querySelector('.snap-back-btn').click()");
+    await app.cdp.evaluate("document.querySelector('.snap-row .snap-restore-btn').click()");
+    await waitFor(app.cdp, `!!${top}?.querySelector('.dlg-btn.primary') && !${top}?.querySelector('.snap-body')`);
+  }
+  function confirm() {
+    return app.cdp.evaluate(`${top}.querySelector('.dlg-btn.primary').click()`);
+  }
+
+  fs.mkdirSync(cfg);
+  fs.writeFileSync(file, historical);
+  fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({
+    autoSaveSec: 0, backupEnabled: true, backupKeep: 3, language: 'en-US',
+  }));
+  try {
+    app = await launch({ configRoot: cfg, profile, args: [file] });
+    await openAndDirty(app.cdp, 'B: 写盘版本');
+    await ctrlS(app.cdp);
+    await waitFor(app.cdp, "!document.querySelector('.tab.active .tab-dot')");
+    check(rep, '普通保存写入 B，滚动历史独立保有 A', fs.readFileSync(file, 'utf8') === disk
+      && (await app.invoke('backup_list_for_file', { path: file })).length === 1);
+    const settings = await app.invoke('settings_load');
+    await app.invoke('settings_save', { settings: { ...settings, backupEnabled: false } });
+    await stop();
+
+    app = await launch({ configRoot: cfg, profile, args: [file] });
+    await openAndDirty(app.cdp, '\nC: 未保存编辑');
+    await review();
+    check(rep, '关闭普通备份时说明本次保护位置和默认期限', await app.cdp.evaluate(`(() => {
+      const text = ${top}.innerText;
+      return /7[ ]*(days|天)/i.test(text) && text.includes(${JSON.stringify(protection)});
+    })()`));
+    await app.cdp.evaluate(`[...${top}.querySelectorAll('.dlg-btn')].find(b => /^(Cancel|取消)$/.test(b.textContent.trim())).click()`);
+    await waitFor(app.cdp, `!!${top}?.querySelector('.snap-body') && window.__tap.ipc.some(call => call.cmd === 'history_apply' && call.args.decision === 'cancel')`);
+    check(rep, '拒绝单次保护不生成副本，磁盘 B 和编辑 C 保持', !fs.existsSync(protection)
+      && fs.readFileSync(file, 'utf8') === disk && await editorDoc(app.cdp) === visible(edited));
+    await dismissOverlay(app.cdp);
+
+    await review();
+    fs.writeFileSync(protection, 'synthetic blocker', { flag: 'wx' });
+    await confirm();
+    await waitFor(app.cdp, "/Restore failed|恢复失败|无法创建或核验保护副本|PROTECTION_FAILED|Could not create.*protect/i.test(document.body.innerText)");
+    check(rep, '保护写入失败时不覆盖 B 或清除 C', fs.readFileSync(file, 'utf8') === disk
+      && await editorDoc(app.cdp) === visible(edited) && fs.readFileSync(protection, 'utf8') === 'synthetic blocker');
+    fs.unlinkSync(protection);
+    await dismissOverlay(app.cdp);
+
+    await review();
+    await confirm();
+    await waitFor(app.cdp, `(${editorDocExpression}) === ${JSON.stringify(visible(historical))} && !document.querySelector('.tab.active .tab-dot')`);
+    check(rep, '同意后原件按原始字节恢复 A', fs.readFileSync(file, 'utf8') === historical);
+    check(rep, '本次授权没有启用普通备份', (await app.invoke('settings_load')).backupEnabled === false);
+    await stop();
+
+    app = await launch({ configRoot: cfg, profile, args: [file] });
+    await dismissOverlay(app.cdp);
+    const listing = await app.invoke('protection_list', { target: file });
+    const records = new Map(listing.items.map(item => [item.role, item]));
+    check(rep, '两个独立副本各自登记默认七天期限', listing.items.length === 2 && listing.errors.length === 0
+      && listing.items.every(item => item.available && item.expiresAt - item.createdAt === 7 * 24 * 60 * 60 * 1000));
+    const read = async role => {
+      const { operationId, targetId, copyId } = records.get(role);
+      return app.invoke('protection_read', { operationId, targetId, copyId });
+    };
+    check(rep, '重启后磁盘 B 与未保存 C 有独立可读副本', records.size === 2
+      && visible((await read('disk')).content) === visible(disk)
+      && visible((await read('edited')).content) === visible(edited));
+    await openTool(app, /Protected copies|保护副本/i);
+    await waitFor(app.cdp, `!!document.querySelector('.protect-row[data-role="disk"] .protect-export-btn')`);
+    const copy = path.join(dir, 'disk-copy.txt');
+    await app.cdp.evaluate(`window.__tap.saveAs = ${JSON.stringify(copy)}; document.querySelector('.protect-row[data-role="disk"] .protect-export-btn').click()`);
+    check(rep, '磁盘 B 另存后保留 BOM 与 CRLF 字节', await waitForFile(copy) && fs.readFileSync(copy, 'utf8') === disk);
+    await waitFor(app.cdp, "/Saved a copy to|已另存至/.test(document.querySelector('.protect-body .snap-status')?.textContent ?? '')");
+    await waitFor(app.cdp, `!!document.querySelector('.protect-row[data-role="edited"] .protect-draft-btn')`);
+    await app.cdp.evaluate("document.querySelector('.protect-row[data-role=\"edited\"] .protect-draft-btn').click()");
+    await waitFor(app.cdp, `(${editorDocExpression}) === ${JSON.stringify(visible(edited))} && !!document.querySelector('.tab.active .tab-dot')`);
+    check(rep, 'C 从副本打开为脏草稿且未覆盖原件 A', fs.readFileSync(file, 'utf8') === historical);
+  } finally {
+    await stop();
+  }
+};
+
+scenarios.backupwarning = async function backupwarning(rep) {
+  const dir = fs.mkdtempSync(path.join(BASE, 'backupwarning-'));
+  const cfg = path.join(dir, 'config');
+  const file = path.join(dir, 'document.txt');
+  fs.mkdirSync(cfg);
+  fs.writeFileSync(file, 'previous');
+  fs.writeFileSync(path.join(cfg, 'backups'), 'synthetic blocker', { flag: 'wx' });
+  fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({
+    autoSaveSec: 0, backupEnabled: true, backupKeep: 3, language: 'en-US',
+  }));
+  const app = await launch({ configRoot: cfg, profile: path.join(dir, 'profile'), args: [file] });
+  try {
+    await openAndDirty(app.cdp, ' saved');
+    await app.cdp.evaluate(`(() => {
+      window.__backupWarnings = [];
+      new MutationObserver(() => {
+        const hint = document.querySelector('.st-hint')?.textContent;
+        if (hint && /backup of the previous version failed|旧版备份失败/i.test(hint)) window.__backupWarnings.push(hint);
+      }).observe(document.body, {subtree:true, childList:true, characterData:true});
+    })()`);
+    await ctrlS(app.cdp);
+    await waitFor(app.cdp, "window.__backupWarnings.length > 0 && !document.querySelector('.tab.active .tab-dot')");
+    check(rep, '普通备份失败可见且本次保存仍已落盘', fs.readFileSync(file, 'utf8') === 'previous saved'
+      && fs.readFileSync(path.join(cfg, 'backups'), 'utf8') === 'synthetic blocker');
+  } finally {
+    app.cdp.close();
+    await killChild(app.child);
+  }
+};
+
 // ---- 运行 ----
 const releaseLock = await acquireGateLock('gate-audit-recovery', { waitMs: 30 * 60 * 1000 });
 await sweepGateProcesses(); await sleep(3000); // 拿到锁后先让上一实例彻底退场（同 run-md-matrix 口径）
-const order = ['happy', 'conflict', 'conflictdenied', 'deleted', 'denydir', 'readonly', 'lock', 'faultfull', 'faulrename', 'draft', 'bigfile', 'snapshot', 'snapshot2', 'session'];
+const order = ['happy', 'conflict', 'conflictdenied', 'deleted', 'denydir', 'readonly', 'lock', 'faultfull', 'faulrename', 'draft', 'bigfile', 'snapshot', 'snapshot2', 'session', 'history', 'backupwarning'];
 const todo = scenario === 'all' ? order : scenario.split(',');
 try {
 for (const name of todo) {

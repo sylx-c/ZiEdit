@@ -60,8 +60,29 @@ describe('replaceInLine 正则与全字', () => {
     expect(r?.text).toBe('X theme there');
     expect(r?.count).toBe(1);
   });
-  it('非法正则安全返回 null', () => {
-    expect(replaceInLine('a', { find: '(', replaceWith: 'x', caseSensitive: true, wholeWord: false, regex: true })).toBeNull();
+  it('非法正则与跨端不支持的环视/反向引用显式报错（SC-001）', () => {
+    expect(() => replaceInLine('a', { find: '(', replaceWith: 'x', caseSensitive: true, wholeWord: false, regex: true })).toThrow('Regex error:');
+    expect(() => replaceInLine('aa', { find: '(a)\\1', replaceWith: 'x', caseSensitive: true, wholeWord: false, regex: true })).toThrow('Regex error:');
+    expect(() => replaceInLine('ab', { find: 'a(?=b)', replaceWith: 'x', caseSensitive: true, wholeWord: false, regex: true })).toThrow('Regex error:');
+  });
+});
+
+describe('replaceInLine 共同向量（希腊语 / İ / 扩展汉字 / 列边界）', () => {
+  it('Σ/ς 归一与大小写敏感分离', () => {
+    expect(replaceInLine('ΟΔΟΣ Σ', { ...base, find: 'ς', replaceWith: 'X', caseSensitive: false })).toEqual({ text: 'ΟΔΟX X', count: 2 });
+    expect(replaceInLine('Σ σ ς', { ...base, find: 'σ', replaceWith: 'X', caseSensitive: false })).toEqual({ text: 'X X X', count: 3 });
+    expect(replaceInLine('ΟΔΟΣ Σ', { ...base, find: 'ς', replaceWith: 'X', caseSensitive: true })).toBeNull();
+  });
+  it('İ 展开映射到原字符且不破坏后续字符', () => {
+    expect(replaceInLine('İ i', { ...base, find: 'i', replaceWith: 'X', caseSensitive: false })).toEqual({ text: 'X X', count: 2 });
+  });
+  it('扩展汉字 𠮷a a 全字替换只命中最后一个 a', () => {
+    expect(replaceInLine('𠮷a a', { ...base, find: 'a', replaceWith: 'X', caseSensitive: false, wholeWord: true })).toEqual({ text: '𠮷a X', count: 1 });
+  });
+  it('列范围只替换完整落入窗口且满足整行词边界的命中', () => {
+    expect(replaceInLine('foo bar baz', { find: 'bar', replaceWith: 'X', caseSensitive: true, wholeWord: true, regex: false, colStart: 5, colEnd: 6 })).toBeNull();
+    expect(replaceInLine('foo bar baz', { find: 'bar', replaceWith: 'X', caseSensitive: true, wholeWord: true, regex: false, colStart: 5, colEnd: 7 })).toEqual({ text: 'foo X baz', count: 1 });
+    expect(replaceInLine('abarc', { find: 'bar', replaceWith: 'X', caseSensitive: true, wholeWord: true, regex: false, colStart: 2, colEnd: 4 })).toBeNull();
   });
 });
 

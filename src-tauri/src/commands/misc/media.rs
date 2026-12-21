@@ -111,9 +111,168 @@ pub async fn image_probe(path: String) -> Result<Option<ImageProbeInfo>, ZiEditE
     })
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectedAsset {
+    pub path: String,
+    pub state: String,
+    pub bytes: u64,
+    pub resolved_identity: Option<String>,
+    pub inside_base: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InspectAssetsResult {
+    pub items: Vec<InspectedAsset>,
+    pub unique_count: usize,
+    pub total_bytes: u64,
+}
+
+/// 批量检查文档引用资源的受控位置、真实身份与去重占用（拒绝设备路径与越界链接）。
+#[tauri::command]
+pub async fn inspect_assets(
+    base_dir: String,
+    paths: Vec<String>,
+) -> Result<InspectAssetsResult, ZiEditError> {
+    crate::paths::reject_device_path(&base_dir)?;
+    tauri::async_runtime::spawn_blocking(move || inspect_assets_impl(&base_dir, &paths))
+        .await
+        .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+fn inspect_assets_impl(
+    base_dir: &str,
+    paths: &[String],
+) -> Result<InspectAssetsResult, ZiEditError> {
+    let base_real = std::fs::canonicalize(base_dir)?;
+    let mut seen_ids = std::collections::HashSet::new();
+    let mut total_bytes = 0u64;
+    let mut items = Vec::with_capacity(paths.len());
+
+    for raw in paths {
+        if crate::paths::reject_device_path(raw).is_err() {
+            items.push(InspectedAsset {
+                path: raw.clone(),
+                state: "invalid".into(),
+                bytes: 0,
+                resolved_identity: None,
+                inside_base: false,
+            });
+            continue;
+        }
+        let candidate = Path::new(raw);
+        let Ok(meta) = std::fs::symlink_metadata(candidate) else {
+            items.push(InspectedAsset {
+                path: raw.clone(),
+                state: "missing".into(),
+                bytes: 0,
+                resolved_identity: None,
+                inside_base: false,
+            });
+            continue;
+        };
+        let Ok(real) = std::fs::canonicalize(candidate) else {
+            items.push(InspectedAsset {
+                path: raw.clone(),
+                state: "missing".into(),
+                bytes: 0,
+                resolved_identity: None,
+                inside_base: false,
+            });
+            continue;
+        };
+        let inside_base = real.starts_with(&base_real);
+        if !inside_base {
+            // 越界路径不泄露文件大小与存在细节
+            items.push(InspectedAsset {
+                path: raw.clone(),
+                state: "outside_base".into(),
+                bytes: 0,
+                resolved_identity: None,
+                inside_base: false,
+            });
+            continue;
+        }
+        if meta.file_type().is_symlink() || !real.is_file() {
+            items.push(InspectedAsset {
+                path: raw.clone(),
+                state: "invalid".into(),
+                bytes: 0,
+                resolved_identity: None,
+                inside_base: true,
+            });
+            continue;
+        }
+        let Ok(file_meta) = std::fs::metadata(&real) else {
+            items.push(InspectedAsset {
+                path: raw.clone(),
+                state: "missing".into(),
+                bytes: 0,
+                resolved_identity: None,
+                inside_base: true,
+            });
+            continue;
+        };
+        let identity = crate::file_engine::version::path_id(&real).ok();
+        let dedup_key = identity
+            .clone()
+            .unwrap_or_else(|| real.to_string_lossy().into_owned());
+        let bytes = file_meta.len();
+        if seen_ids.insert(dedup_key) {
+            total_bytes = total_bytes.saturating_add(bytes);
+        }
+        items.push(InspectedAsset {
+            path: raw.clone(),
+            state: "local".into(),
+            bytes,
+            resolved_identity: identity,
+            inside_base: true,
+        });
+    }
+
+    Ok(InspectAssetsResult {
+        unique_count: seen_ids.len(),
+        total_bytes,
+        items,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inspect_assets_dedups_and_blocks_outside_base() {
+        let root = std::env::temp_dir().join(format!(
+            "ziedit_inspect_assets_{}_{}",
+            std::process::id(),
+            crate::file_engine::protection::now_ms()
+        ));
+        let base = root.join("doc");
+        let outside = root.join("secret.png");
+        std::fs::create_dir_all(&base).unwrap();
+        let img = base.join("a.png");
+        let alias = base.join("a-link.png");
+        std::fs::write(&img, b"123456").unwrap();
+        std::fs::write(&outside, b"999999999").unwrap();
+        let linked = std::fs::hard_link(&img, &alias).is_ok();
+        let mut req = vec![
+            img.to_string_lossy().into_owned(),
+            img.to_string_lossy().into_owned(),
+            outside.to_string_lossy().into_owned(),
+        ];
+        if linked {
+            req.push(alias.to_string_lossy().into_owned());
+        }
+        let res = inspect_assets_impl(&base.to_string_lossy(), &req).unwrap();
+        assert_eq!(res.unique_count, 1);
+        assert_eq!(res.total_bytes, 6);
+        assert_eq!(res.items[2].state, "outside_base");
+        assert_eq!(res.items[2].bytes, 0);
+        assert!(!res.items[2].inside_base);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     /// 写盘中途失败：本次新建的文件被清掉，不在目标名下留截断内容
     #[test]

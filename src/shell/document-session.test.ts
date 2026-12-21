@@ -1,6 +1,126 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EditorState } from '@codemirror/state';
 import { DocumentSessionStore } from './document-session';
+import { captureDocument, revisionCurrent } from './document-revision';
+import { MarkdownSaveQueue } from './markdown-save';
+import { MarkdownKernel } from '../markdown-view/pm/kernel';
+import { parseMarkdown } from '../markdown-view/pm/markdown-parser';
+import { writeMarkdown } from '../markdown-view/pm/markdown-writer';
+
+describe('写入回执归属', () => {
+  it('切签只淘汰前台结果，改名、重开和内容修订都会淘汰原取值', () => {
+    const store = new DocumentSessionStore();
+    const state = EditorState.create({ doc: 'source' });
+    store.buffers.set('a', { state, dirty: true, scrollTop: 0 });
+    store.setLoadedDiskBaseline('a', { len: 6, modifiedMs: 1 });
+    const input = captureDocument(store, 'a', { purpose: 'copy' });
+    const disk = store.loadedDiskBaselineOf('a');
+    if (!input || !disk) throw new Error('Expected a captured source and disk baseline');
+    expect(input.payload).toBe('source');
+    expect(revisionCurrent(store, input, 'b')).toBe(false);
+    expect(revisionCurrent(store, input)).toBe(true);
+    disk.len = 8;
+    expect(input.baseline?.len).toBe(6);
+    store.changed(store.ensure('a'));
+    expect(revisionCurrent(store, input)).toBe(false);
+    const second = captureDocument(store, 'a', { purpose: 'copy' });
+    if (!second) throw new Error('Expected a second revision');
+    store.rename('a', 'b');
+    store.rename('b', 'a');
+    expect(revisionCurrent(store, second)).toBe(false);
+    store.dispose('a');
+    expect(captureDocument(store, 'a', { purpose: 'save' })).toBeNull();
+    expect(store.get('a')).toBeUndefined();
+    store.ensure('a');
+    expect(revisionCurrent(store, input)).toBe(false);
+  });
+
+  it('来源显式区分磁盘、历史与编辑态，未确认输入不覆盖已确认值', () => {
+    const store = new DocumentSessionStore();
+    store.setRecovery('a', { content: 'recovered', diskChanged: true });
+    expect(captureDocument(store, 'a', { purpose: 'compare' })?.payload).toBe('recovered');
+    expect(captureDocument(store, 'a', { purpose: 'search', reference: { source: 'disk', path: 'a' } })?.source).toBe('disk');
+    const history = { source: 'history' as const, owner: 'b', versionId: '1', digest: 'entry' };
+    expect(captureDocument(store, 'a', { purpose: 'restore', reference: history })).toBeNull();
+    history.owner = 'a';
+    const result = captureDocument(store, 'a', { purpose: 'restore', reference: history });
+    history.versionId = '2';
+    expect(result?.payload).toMatchObject({ owner: 'a', versionId: '1' });
+    const table = { pending: true, committed: 'A,2' };
+    expect(captureDocument(store, 'a', { purpose: 'save', table })).toBeNull();
+    expect(captureDocument(store, 'a', { purpose: 'snapshot', table })?.payload).toBe('A,2');
+    store.drafts.set('draft://1', 'old');
+    const live = { text: 'new', composing: true };
+    expect(captureDocument(store, 'draft://1', { purpose: 'copy', live })).toBeNull();
+    live.composing = false;
+    expect(captureDocument(store, 'draft://1', { purpose: 'copy', live })?.payload).toBe('new');
+  });
+  it('改名再改回保留内容身份，但原写入与重载前写入都失效', () => {
+    const store = new DocumentSessionStore();
+    const ticket = store.capture('a');
+    store.rename('a', 'b');
+    store.rename('b', 'a');
+    expect(store.unchanged(ticket)).toBe(true);
+    expect(store.bound(ticket)).toBe(false);
+    const before = store.capture('a');
+    store.reloaded(before.session);
+    expect(store.bound(before)).toBe(false);
+    const draft = store.ensure('draft://8');
+    expect(draft.draftId).toBe('draft://8');
+    store.rename('draft://8', 'saved.md');
+    expect(draft.draftId).toBeUndefined();
+    expect(store.ensure('saved.md').sessionId).toBe(draft.sessionId);
+  });
+
+  it('同路径重开不接受旧回执，迟到的旧结果不倒退基线', () => {
+    const store = new DocumentSessionStore();
+    const stale = store.capture('a');
+    store.dispose('a');
+    const current = store.capture('a');
+    expect(current.session.sessionId).not.toBe(stale.session.sessionId);
+    store.setDirty('a', true);
+    const stat = { len: 2, modifiedMs: 1 };
+    expect(store.acknowledgeSave(stale, stat, true)).toBe('stale');
+    expect(store.isDirty('a')).toBe(true);
+    expect(store.loadedDiskBaselineOf('a')).toBeNull();
+    store.changed(current.session);
+    expect(store.acknowledgeSave(current, stat, true)).toBe('dirty');
+    expect(store.isDirty('a')).toBe(true);
+    expect(store.loadedDiskBaselineOf('a')).toEqual(stat);
+    const newer = { len: 3, modifiedMs: 2 };
+    expect(store.acknowledgeSave(store.capture('a'), newer, true)).toBe('clean');
+    expect(store.isDirty('a')).toBe(false);
+    expect(store.acknowledgeSave(current, stat, true)).toBe('stale');
+    expect(store.loadedDiskBaselineOf('a')).toEqual(newer);
+  });
+
+  it('排队期间冻结发起内容，旧标签已关闭也报告实际提交的结果', async () => {
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source: 'one', doc: parseMarkdown('one'), write: writeMarkdown });
+    const queue = new MarkdownSaveQueue();
+    let finish!: (stat: { len: number; modifiedMs: number }) => void;
+    const write = vi.fn((_body: string) => new Promise<{ len: number; modifiedMs: number }>(resolve => { finish = resolve; }));
+    let current = true;
+    const request = { kernel, write, isCurrent: () => current, onSaved: vi.fn(), onDetached: vi.fn() };
+    kernel.dispatch(kernel.state.tr.insertText('A', 1));
+    const first = queue.save(request);
+    await Promise.resolve();
+    kernel.dispatch(kernel.state.tr.insertText('B', 2));
+    const second = queue.save(request);
+    kernel.dispatch(kernel.state.tr.insertText('C', 3));
+    finish({ len: 4, modifiedMs: 1 });
+    expect(await first).toBe(false);
+    await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    expect(write.mock.calls[1][0]).toBe('ABone');
+    current = false;
+    const stat = { len: 5, modifiedMs: 2 };
+    finish(stat);
+    expect(await second).toBe(false);
+    expect(request.onDetached).toHaveBeenCalledWith(stat);
+    expect(request.onSaved).toHaveBeenCalledTimes(1);
+    expect(kernel.dirty).toBe(true);
+    kernel.destroy();
+  });
+});
 
 describe('文档状态与生命周期', () => {
   it('状态按文档归属；改名保留同一编辑状态和版本，关闭使旧回调失效', () => {

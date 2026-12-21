@@ -3,7 +3,8 @@
 // - 'sidecar'（出厂）：自动保存只写恢复快照旁路文件（recovery/），原文件仅在
 //   Ctrl+S / 切换标签三键确认 / 关闭确认时写——外部工具（git diff、构建 watcher）不会看到半成品
 // - 'file'：自动保存直写原文件（v1 旧行为，显式选项）
-import type { Settings } from '../common/ipc';
+import type { CsvMaterialized, RecoveryMeta, Settings } from '../common/ipc';
+import { tableRecoveryMeta } from './recovery-hints';
 
 /** 关标签/退出共用：save 后必须等待既有 saveNow/text_save，false（含取消另存）中止关闭。
  * saveSucceeded 仅在保存完成后传入；不绕过只读限制，也不影响托盘隐藏或切标签确认。 */
@@ -20,8 +21,10 @@ export interface AutosaveCtx {
   getSettings(): Pick<Settings, 'autoSaveSec' | 'autoSaveTarget'>;
   /** 活动标签路径信息（伪标签/不可编辑返回 null，不参与调度） */
   activeInfo(): { path: string; draft: boolean } | null;
-  /** 当前视图是否脏（EditView.dirty || IR dirty） */
+  /** 当前视图有已确认但未保存的修改。 */
   isDirty(): boolean;
+  /** 编辑框内还有未确认的输入时，定时器只能快照上次已确认版本。 */
+  canAutoWrite?(): boolean;
   /** Complete any native in-cell edit before capturing the snapshot ticket. */
   prepareSnapshot?(): boolean;
   /** Reject results of an unmounted/replaced view even if its path/revision were reused. */
@@ -29,7 +32,7 @@ export interface AutosaveCtx {
   /** Input in the active table cell can change without a main-document transaction. */
   pendingEditVersion?(): number;
   /** 当前视图全文（快照内容）；允许分段取值，把大文档复制拆到多个事件循环。 */
-  content(): string | Promise<string>;
+  content(): string | Promise<string | CsvMaterialized | null>;
   /** 内容版本；快照让出主线程后用它拒绝过期内容覆盖较新的编辑。 */
   contentRevision?(): number;
   /** 当前路径保存代际；保存成功后递增，拒绝保存前发起的快照。 */
@@ -37,7 +40,8 @@ export interface AutosaveCtx {
   /** 当前内容体量的廉价估计（字符数，无序列化：大文档快照降频的判据，缺省按小文档） */
   sizeHint?(): number;
   /** 写恢复快照（内存 pending + 盘 recovery/；mtime/size 基线由实现方取） */
-  snapshot(path: string, content: string, draft: boolean): void;
+  snapshot(path: string, content: string, draft: boolean, meta?: RecoveryMeta): void;
+  onSnapshotFailed?(error: unknown): void;
   /** 显式落盘（'file' 模式的自动保存；成功返回 true） */
   saveNow(): Promise<boolean>;
   onFileSaved(): void;
@@ -69,6 +73,7 @@ export function startAutosaveTimers(
   }
 ): () => void {
   let dirtySince = 0;
+  let dirtyPath: string | undefined;
   let snapSince = 0;
   const failures = new Map<string, number>();
   let saveInFlight = false;
@@ -80,7 +85,11 @@ export function startAutosaveTimers(
     const dirty = !!info && ctx.isDirty();
     if (info && !dirty) failures.delete(info.path);
     const failed = info ? failures.get(info.path) ?? 0 : 0;
-    const pending = dirty && !ctx.isSwitchPending() && failed < 3;
+    if (dirtyPath !== info?.path) {
+      dirtyPath = info?.path;
+      dirtySince = 0;
+    }
+    const pending = dirty && !ctx.isSwitchPending() && failed < 3 && ctx.canAutoWrite?.() !== false;
     const action = autosaveAction(st, pending);
     // sidecar 统一由下方快照时钟调度，避免双时钟重复写且绕过大文档30秒间隔。
     // 草稿没有原文件可写：直写时钟跳过（草稿的崩溃保护由下方快照时钟负责，两种目标下都写）
@@ -146,31 +155,34 @@ export function startAutosaveTimers(
       const pending = ctx.pendingEditVersion?.();
       const epoch = ctx.saveEpoch?.();
       snapshotInFlight = true;
-      const finish = (content: string): void => {
+      const stillCurrent = (): boolean => {
         const current = ctx.activeInfo();
-        const stillCurrent = !!current && current.path === path && ctx.isDirty()
+        return !!current && current.path === path && ctx.isDirty() && !!ctx.getSettings().autoSaveSec
           && ctx.snapshotOwner?.() === owner
           && ctx.pendingEditVersion?.() === pending
           && ctx.saveEpoch?.() === epoch
           && (revision === undefined || ctx.contentRevision?.() === revision);
-        if (stillCurrent) ctx.snapshot(path, content, info.draft);
-        else snapSince = 0;
+      };
+      const finish = (value: string | CsvMaterialized | null): void => {
+        if (!stillCurrent() || value === null) snapSince = 0;
+        else if (typeof value === 'string') ctx.snapshot(path, value, info.draft);
+        else ctx.snapshot(path, value.content, info.draft, tableRecoveryMeta(value));
         snapshotInFlight = false;
+      };
+      const failed = (error: unknown): void => {
+        snapSince = 0;
+        snapshotInFlight = false;
+        if (stillCurrent()) ctx.onSnapshotFailed?.(error);
       };
       try {
         const value = ctx.content();
         if (typeof value === 'string') {
           finish(value);
         } else {
-          void value.then(finish).catch(() => {
-            // 视图销毁或读取失败时保留脏状态，下一次节拍重试。
-            snapSince = 0;
-            snapshotInFlight = false;
-          });
+          void value.then(finish).catch(failed);
         }
-      } catch {
-        snapSince = 0;
-        snapshotInFlight = false;
+      } catch (error) {
+        failed(error);
       }
     }
   }, 1500);

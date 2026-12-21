@@ -1,8 +1,14 @@
 // panels —— 侧栏面板（符号列表 查找文件 Ctrl+Shift+F / 设置）+ 通用覆盖层
 import {
+  changeList,
+  changeReport,
+  changeRevert,
   checksum,
   findInFiles,
   findCancel,
+  searchCancel,
+  searchNext,
+  searchOpen,
   textSave,
   normalizeSave,
   normalizePreview,
@@ -10,12 +16,19 @@ import {
   ENC_TARGETS,
   textLines,
   textOpen,
+  type SearchHitItem,
+  type SearchScope,
+  type SearchSourceRef,
 } from '../common/ipc';
+import { SearchSession } from './search-session';
+export const buildSearchSources = SearchSession.buildSources;
 import { listen } from '@tauri-apps/api/event';
 import { extractTreeSymbols, loadHighlightParser } from '../text-view/highlight';
 import { dlgAlert, overlayDialog, type OverlayMask } from './chrome';
 import { errorText, t, tf } from '../common/i18n';
 import { writeClipboardText } from '../common/clipboard';
+import { confirmWriteTarget } from './save-target';
+import { writeErrorReceipt, writeReceipt } from '../common/operation-state';
 
 /** 保存目标的词法规范化；Windows 路径不区分大小写。 */
 export function sameSavePath(a: string, b: string): boolean {
@@ -405,8 +418,16 @@ export function findInFilesPanel(root: string, onOpen: (path: string, line: numb
     try {
       const { save: saveDialog } = await import('@tauri-apps/plugin-dialog');
       const path = await saveDialog({ defaultPath: 'search-results.txt', filters: [{ name: 'Text', extensions: ['txt'] }] });
-      if (path) await textSave(path, text, 'UTF-8', 0);
-    } catch (e) { if (!disposed) status.textContent = tf('fif.fail', errorText(e)); }
+      if (!path) return;
+      const expected = await confirmWriteTarget(path, 'UTF-8');
+      if (!expected || disposed) return;
+      const receipt = writeReceipt(await textSave(path, text, 'UTF-8', 0, expected), true, path);
+      if (receipt.message) dlgAlert(receipt.message);
+    } catch (e) {
+      const review = writeErrorReceipt(e);
+      if (review?.message) dlgAlert(review.message);
+      else if (!disposed) status.textContent = tf('fif.fail', errorText(e));
+    }
   })());
   const run = async () => {
     if (activeJob || disposed || !needle.value) return;
@@ -535,4 +556,416 @@ function mkCb(label: string, tip?: string): HTMLLabelElement {
   }
   lab.append(cb, document.createTextNode(label));
   return lab;
+}
+
+export interface SearchResultsPanelOptions {
+  root: string;
+  session?: SearchSession;
+  getSources?: (scope: SearchScope) => SearchSourceRef[];
+  onOpen: (path: string, line: number) => void;
+}
+
+/** 可停靠/可收起复用的分页搜索结果面板：保留会话、筛选、折叠分组、续取、复制/导出与不完整标记。 */
+export function createSearchResultsPanel(opts: SearchResultsPanelOptions): HTMLElement & {
+  dispose(): void;
+  hide(): void;
+  restore(): void;
+  readonly session: SearchSession;
+} {
+  const session = opts.session ?? new SearchSession();
+  const rootEl = Object.assign(document.createElement('div'), {
+    session,
+    dispose() {},
+    hide() {},
+    restore() {},
+  });
+  rootEl.className = 'ov-body fif fif-paged';
+
+  const form = document.createElement('div');
+  form.className = 'fif-form';
+  const scopeSel = document.createElement('select');
+  scopeSel.className = 'fif-scope';
+  for (const [value, key] of [
+    ['directory', 'fif.scopeDirectory'],
+    ['openTabs', 'fif.scopeOpenTabs'],
+    ['current', 'fif.scopeCurrent'],
+  ] as const) {
+    const o = document.createElement('option');
+    o.value = value;
+    o.textContent = t(key);
+    scopeSel.appendChild(o);
+  }
+  const rootInput = document.createElement('input');
+  rootInput.className = 'fif-root';
+  rootInput.value = opts.root;
+  const includeInput = document.createElement('input');
+  includeInput.className = 'fif-glob';
+  includeInput.value = '*';
+  includeInput.title = t('fif.glob');
+  const excludeInput = document.createElement('input');
+  excludeInput.className = 'fif-exclude';
+  excludeInput.placeholder = t('fif.excludePh');
+  const needle = document.createElement('input');
+  needle.className = 'fif-needle';
+  needle.placeholder = t('fif.needlePh');
+  const caseCb = mkCb('Aa', t('fb.caseTip'));
+  const wordCb = mkCb('W', t('fb.wordTip'));
+  const reCb = mkCb('.*', t('fb.regexTip'));
+  const gitCb = mkCb(t('fif.respectGitignore'), t('fif.respectGitignoreTip'));
+  (gitCb.querySelector('input') as HTMLInputElement).checked = true;
+  const filterInput = document.createElement('input');
+  filterInput.className = 'fif-filter';
+  filterInput.placeholder = t('fif.filterPh');
+
+  const searchBtn = document.createElement('button');
+  searchBtn.textContent = t('fif.search');
+  const moreBtn = document.createElement('button');
+  moreBtn.textContent = t('fif.loadMore');
+  moreBtn.disabled = true;
+  const cancelBtn = document.createElement('button');
+  cancelBtn.textContent = t('common.cancel');
+  cancelBtn.disabled = true;
+  const copySelBtn = document.createElement('button');
+  copySelBtn.textContent = t('fif.copySelected');
+  copySelBtn.disabled = true;
+  const exportSelBtn = document.createElement('button');
+  exportSelBtn.textContent = t('fif.exportSelected');
+  exportSelBtn.disabled = true;
+  const exportAllBtn = document.createElement('button');
+  exportAllBtn.textContent = t('fif.export');
+  exportAllBtn.disabled = true;
+  const clearHistBtn = document.createElement('button');
+  clearHistBtn.textContent = t('fif.clearHistory');
+
+  form.append(
+    scopeSel, rootInput, includeInput, excludeInput, needle,
+    caseCb, wordCb, reCb, gitCb, searchBtn, moreBtn, cancelBtn,
+    filterInput, copySelBtn, exportSelBtn, exportAllBtn, clearHistBtn,
+  );
+  const status = document.createElement('div');
+  status.className = 'fif-status';
+  status.setAttribute('role', 'status');
+  const result = document.createElement('div');
+  result.className = 'fif-result';
+  result.textContent = t('fif.hint');
+  rootEl.append(form, status, result);
+
+  const selected = new Set<string>();
+  const hitKey = (h: SearchHitItem): string => `${h.origin}:${h.path}:${h.line}:${h.col}:${h.fromByte}`;
+  let disposed = false;
+  let busy = false;
+
+  const renderStatus = (): void => {
+    const snap = session.current;
+    if (!snap) { status.textContent = ''; return; }
+    status.textContent = tf('fif.pagedSummary', snap.filesScanned, snap.filesMatched, snap.linesMatched, snap.hitsMatched, snap.skippedCount)
+      + (snap.cancelled ? ` · ${t('fif.cancelled')}` : '')
+      + (snap.expired ? ` · ${t('fif.expired')}` : '')
+      + ((!snap.complete || snap.limits.length) ? ` · ${t('fif.incomplete')}` : '')
+      + (snap.limits.length ? `: ${snap.limits.join(', ')}` : '');
+  };
+
+  const renderHits = (): void => {
+    const snap = session.current;
+    renderStatus();
+    if (!snap) {
+      result.textContent = t('fif.hint');
+      moreBtn.disabled = true;
+      copySelBtn.disabled = true;
+      exportSelBtn.disabled = true;
+      exportAllBtn.disabled = true;
+      return;
+    }
+    moreBtn.disabled = busy || !snap.cursor || snap.cancelled || snap.expired;
+    exportAllBtn.disabled = snap.hits.length === 0 && snap.skippedCount === 0;
+    const kw = filterInput.value.trim().toLowerCase();
+    const visible = kw
+      ? snap.hits.filter(h => h.path.toLowerCase().includes(kw) || h.context.toLowerCase().includes(kw))
+      : snap.hits;
+    result.innerHTML = '';
+    if (snap.skippedCount > 0) {
+      const details = document.createElement('details');
+      details.className = 'fif-skipped';
+      const sum = document.createElement('summary');
+      sum.textContent = tf('fif.skippedCount', snap.skippedCount);
+      const pre = document.createElement('pre');
+      pre.textContent = snap.skipped.map(s => `${s.path}: ${s.reason}`).join('\n');
+      if (snap.skippedCount > snap.skipped.length) pre.textContent += '\n' + tf('fif.omitted', snap.skippedCount - snap.skipped.length);
+      details.append(sum, pre);
+      result.append(details);
+    }
+    if (visible.length === 0) {
+      result.append(document.createTextNode(t('fif.noResult')));
+      copySelBtn.disabled = true;
+      exportSelBtn.disabled = true;
+      return;
+    }
+    const grouped = new Map<string, SearchHitItem[]>();
+    for (const h of visible) {
+      const list = grouped.get(h.path) ?? [];
+      list.push(h);
+      grouped.set(h.path, list);
+    }
+    for (const [filePath, hits] of grouped) {
+      const details = document.createElement('details');
+      details.className = 'fif-file';
+      details.open = true;
+      const summary = document.createElement('summary');
+      summary.className = 'fif-filehead';
+      const originLabel = hits[0].origin === 'memory' ? t('fif.originMemory') : t('fif.originDisk');
+      summary.textContent = `${tf('fif.fileHits', filePath, hits.length)} [${originLabel}]`;
+      details.append(summary);
+      for (const h of hits) {
+        const row = document.createElement('div');
+        row.className = 'fif-hit';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        const key = hitKey(h);
+        cb.checked = selected.has(key);
+        cb.addEventListener('click', e => e.stopPropagation());
+        cb.addEventListener('change', () => {
+          if (cb.checked) selected.add(key); else selected.delete(key);
+          const has = selected.size > 0;
+          copySelBtn.disabled = !has;
+          exportSelBtn.disabled = !has;
+        });
+        const loc = document.createElement('span');
+        loc.textContent = `${h.line}:${h.col}`;
+        const ctxEl = document.createElement('span');
+        ctxEl.textContent = h.context;
+        row.append(cb, loc, ctxEl);
+        row.addEventListener('click', () => opts.onOpen(h.path, h.line));
+        details.append(row);
+      }
+      result.append(details);
+    }
+    const hasSel = selected.size > 0;
+    copySelBtn.disabled = !hasSel;
+    exportSelBtn.disabled = !hasSel;
+    result.scrollTop = snap.scrollTop;
+  };
+
+  const getSelectedHits = (): SearchHitItem[] => {
+    const snap = session.current;
+    if (!snap) return [];
+    return snap.hits.filter(h => selected.has(hitKey(h)));
+  };
+
+  const runOpen = async (): Promise<void> => {
+    if (disposed || !needle.value) return;
+    selected.clear();
+    const scope = scopeSel.value as SearchScope;
+    const req = session.begin({
+      queryId: crypto.randomUUID(),
+      scope,
+      pattern: needle.value,
+      include: includeInput.value || '*',
+      exclude: excludeInput.value,
+      respectGitignore: (gitCb.querySelector('input') as HTMLInputElement).checked,
+      flags: {
+        caseSensitive: (caseCb.querySelector('input') as HTMLInputElement).checked,
+        wholeWord: (wordCb.querySelector('input') as HTMLInputElement).checked,
+        regex: (reCb.querySelector('input') as HTMLInputElement).checked,
+      },
+    });
+    busy = true;
+    cancelBtn.disabled = false;
+    moreBtn.disabled = true;
+    status.textContent = t('fif.searching');
+    try {
+      const page = await searchOpen({
+        queryId: req.queryId,
+        generation: req.generation,
+        scope,
+        root: scope === 'directory' ? rootInput.value.trim() : undefined,
+        sources: scope === 'directory' ? undefined : opts.getSources?.(scope) ?? [],
+        pattern: req.pattern,
+        flags: req.flags,
+        include: req.include,
+        exclude: req.exclude,
+        respectGitignore: req.respectGitignore,
+      });
+      if (disposed || !session.applyPage(page, false)) return;
+      renderHits();
+    } catch (e) {
+      if (!disposed) status.textContent = tf('fif.fail', errorText(e));
+    } finally {
+      if (!disposed) {
+        busy = false;
+        cancelBtn.disabled = true;
+        const snap = session.current;
+        moreBtn.disabled = !snap?.cursor || snap.cancelled || snap.expired;
+      }
+    }
+  };
+
+  const runNext = async (): Promise<void> => {
+    const snap = session.current;
+    if (disposed || busy || !snap?.cursor || snap.cancelled || snap.expired) return;
+    busy = true;
+    cancelBtn.disabled = false;
+    moreBtn.disabled = true;
+    try {
+      const page = await searchNext(snap.queryId, snap.generation, snap.cursor);
+      if (disposed || !session.applyPage(page, true)) return;
+      renderHits();
+    } catch (e) {
+      if (!disposed) status.textContent = tf('fif.fail', errorText(e));
+    } finally {
+      if (!disposed) {
+        busy = false;
+        cancelBtn.disabled = true;
+        const cur = session.current;
+        moreBtn.disabled = !cur?.cursor || cur.cancelled || cur.expired;
+      }
+    }
+  };
+
+  const exportText = async (onlySelected: boolean): Promise<void> => {
+    const text = session.formatExport(onlySelected ? getSelectedHits() : undefined);
+    try {
+      const { save: saveDialog } = await import('@tauri-apps/plugin-dialog');
+      const path = await saveDialog({ defaultPath: 'search-results.txt', filters: [{ name: 'Text', extensions: ['txt'] }] });
+      if (!path) return;
+      const expected = await confirmWriteTarget(path, 'UTF-8');
+      if (!expected || disposed) return;
+      const receipt = writeReceipt(await textSave(path, text, 'UTF-8', 0, expected), true, path);
+      if (receipt.message) dlgAlert(receipt.message);
+    } catch (e) {
+      const review = writeErrorReceipt(e);
+      if (review?.message) dlgAlert(review.message);
+      else if (!disposed) status.textContent = tf('fif.fail', errorText(e));
+    }
+  };
+
+  searchBtn.addEventListener('click', () => void runOpen());
+  needle.addEventListener('keydown', e => { if (e.key === 'Enter') void runOpen(); });
+  moreBtn.addEventListener('click', () => void runNext());
+  filterInput.addEventListener('input', renderHits);
+  cancelBtn.addEventListener('click', () => {
+    const snap = session.current;
+    if (!snap) return;
+    session.markCancelled();
+    renderHits();
+    void searchCancel(snap.queryId, snap.generation).catch(() => undefined);
+  });
+  copySelBtn.addEventListener('click', () => void writeClipboardText(session.formatExport(getSelectedHits())));
+  exportSelBtn.addEventListener('click', () => void exportText(true));
+  exportAllBtn.addEventListener('click', () => void exportText(false));
+  clearHistBtn.addEventListener('click', () => session.clearHistory());
+  result.addEventListener('scroll', () => session.saveScroll(result.scrollTop));
+
+  rootEl.hide = () => {
+    session.saveScroll(result.scrollTop);
+    rootEl.hidden = true;
+  };
+  rootEl.restore = () => {
+    rootEl.hidden = false;
+    renderHits();
+  };
+  rootEl.dispose = () => {
+    session.saveScroll(result.scrollTop);
+    disposed = true;
+    const snap = session.current;
+    if (snap && busy) void searchCancel(snap.queryId, snap.generation).catch(() => undefined);
+  };
+  return rootEl;
+}
+
+export interface RecentChangesPanelOptions {
+  /** 每次回退前由调用方确认（如备份关闭/零份时确认单次保护），返回 false 取消。 */
+  confirmRevert?: (operationId: string, targetPath: string) => Promise<boolean>;
+  /** 成功回退后通知壳层复查对应打开标签。 */
+  onReverted?: (targetPath: string, newOperationId: string) => void;
+}
+
+/** 最近批量操作与单项回退面板：重启后无需操作编号即可枚举并查看逐目标结果。 */
+export function createRecentChangesPanel(opts: RecentChangesPanelOptions = {}): HTMLElement & { refresh(): Promise<void> } {
+  const root = Object.assign(document.createElement('div'), {
+    refresh: async (): Promise<void> => { /* overridden below */ },
+  });
+  root.className = 'ov-body recent-changes-panel';
+  const toolbar = document.createElement('div');
+  toolbar.className = 'rc-toolbar';
+  const refreshBtn = document.createElement('button');
+  refreshBtn.type = 'button';
+  refreshBtn.textContent = t('tree.refresh');
+  toolbar.appendChild(refreshBtn);
+  const status = document.createElement('div');
+  status.className = 'rc-status';
+  status.setAttribute('role', 'status');
+  const list = document.createElement('div');
+  list.className = 'rc-list';
+  root.append(toolbar, status, list);
+
+  const renderTargets = async (operationId: string, container: HTMLElement): Promise<void> => {
+    container.replaceChildren();
+    try {
+      const report = await changeReport(operationId);
+      for (const item of report.targets) {
+        const row = document.createElement('div');
+        row.className = 'rc-target';
+        const info = document.createElement('span');
+        const actual = item.actualCount ?? '-';
+        info.textContent = `${item.target} · ${item.phase} (${actual}/${item.selectedCount})${item.error ? ` · ${item.error}` : ''}`;
+        row.appendChild(info);
+        if (item.phase === 'committed' && item.copyIds.length > 0) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = t('act.undo');
+          btn.addEventListener('click', async () => {
+            if (opts.confirmRevert && !(await opts.confirmRevert(operationId, item.target))) return;
+            try {
+              const newOpId = await changeRevert(operationId, item.targetId, true);
+              status.textContent = `${item.target} -> ${newOpId}`;
+              opts.onReverted?.(item.target, newOpId);
+              await refresh();
+            } catch (err) {
+              status.textContent = errorText(err);
+            }
+          });
+          row.appendChild(btn);
+        }
+        container.appendChild(row);
+      }
+    } catch (err) {
+      status.textContent = errorText(err);
+    }
+  };
+
+  const refresh = async (): Promise<void> => {
+    list.replaceChildren();
+    status.textContent = '';
+    try {
+      const ops = await changeList();
+      if (ops.length === 0) {
+        status.textContent = t('sb.noRecent');
+        return;
+      }
+      for (const op of ops) {
+        const card = document.createElement('section');
+        card.className = 'rc-op';
+        const head = document.createElement('button');
+        head.type = 'button';
+        head.className = 'rc-op-head';
+        const stamp = new Date(op.createdAt).toLocaleString();
+        head.textContent = `${stamp} · ${op.targetCount}${op.needsReview ? ' (!)' : ''}`;
+        const body = document.createElement('div');
+        body.className = 'rc-op-body';
+        body.hidden = true;
+        head.addEventListener('click', () => {
+          body.hidden = !body.hidden;
+          if (!body.hidden) void renderTargets(op.operationId, body);
+        });
+        card.append(head, body);
+        list.appendChild(card);
+      }
+    } catch (err) {
+      status.textContent = errorText(err);
+    }
+  };
+
+  refreshBtn.addEventListener('click', () => void refresh());
+  root.refresh = refresh;
+  return root;
 }

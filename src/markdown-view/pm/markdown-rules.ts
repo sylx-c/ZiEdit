@@ -277,6 +277,7 @@ function alignedHtml(state: StateBlock, startLine: number, endLine: number, sile
   }
   if (silent) return true;
   const token = state.push('html_align_open', '', 1);
+  token.map = [startLine, closeLine + 1];
   token.meta = { tag: opening.tag, align: opening.align };
   const nested: Token[] = [];
   state.md.block.parse(body, state.md, state.env, nested);
