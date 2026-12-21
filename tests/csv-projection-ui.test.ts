@@ -2,6 +2,7 @@
 // 校验 CSV 视图内排序/筛选/清除视图/导出当前视图操作条与投影分页渲染。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CsvView, type TableRecordProvider } from '../src/csv-view/table';
+import { overlayDialog } from '../src/shell/dialogs';
 import { tf } from '../src/common/i18n';
 
 const mocks = vi.hoisted(() => ({
@@ -84,6 +85,7 @@ describe('CSV 投影操作条', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const view = new CsvView(host, 'doc.csv', 'UTF-8', () => {}, undefined, csvProvider());
+    view.openOverlayDialog = overlayDialog;
     views.push(view);
     await view.mount();
 
@@ -118,6 +120,7 @@ describe('CSV 投影操作条', () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const view = new CsvView(host, 'book.xlsx', '', () => {}, undefined, workbookProvider());
+    view.openOverlayDialog = overlayDialog;
     views.push(view);
     await view.mount();
     expect(host.querySelector('.csv-proj-btn')).toBeNull();

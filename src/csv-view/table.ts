@@ -190,7 +190,7 @@ export class CsvView {
     filters: ipc.CsvFilterCondition[];
     pageCache: Map<number, { no: number; cells: string[] }>;
   };
-  private projDialog?: HTMLDivElement;
+  private projDialog?: HTMLElement & { close(): void };
   private noticeTimer?: ReturnType<typeof setTimeout>;
   /** 工作簿模式：记录提供器不支持分隔符。网格（行号/标签/坐标框）只在此时出现。 */
   private get workbook(): boolean { return !this.provider.supportsDelimiter; }
@@ -213,6 +213,8 @@ export class CsvView {
   private numericCols = new Set<number>();
   /** 壳层右键菜单适配；未提供时使用内置复制动作。 */
   onContextMenu?: (event: MouseEvent, actions: CsvContextAction[]) => void;
+  /** 壳层弹窗适配：排序 / 筛选对话框经共享 overlayDialog 打开，Esc、关闭钮、遮罩点击与焦点恢复和其它弹窗同一套；未接入壳层时不开。 */
+  openOverlayDialog?: (title: string, body: HTMLElement, onClose: () => void) => HTMLElement & { close(): void };
   onDirtyChange?: () => void;
 
   constructor(
@@ -1053,7 +1055,7 @@ export class CsvView {
     this.generation++;
     // 编辑框随宿主移出 DOM 时不派发 blur：不主动提交，正在输入的这一格就丢了
     this.commitEdit();
-    this.projDialog?.remove();
+    this.projDialog?.close();
     this.projDialog = undefined;
     this.projection = undefined;
     this.clearProjBtn = undefined;
@@ -1097,17 +1099,10 @@ export class CsvView {
   }
 
   private openProjectionDialog(): void {
-    if (!this.editSession) return;
-    this.projDialog?.remove();
-    const mask = document.createElement('div');
-    mask.className = 'ov-mask csv-proj-mask';
-    const box = document.createElement('div');
-    box.className = 'ov-box csv-proj-dlg';
-    const title = document.createElement('div');
-    title.className = 'ov-title';
-    title.textContent = t('csv.sortFilter');
+    if (!this.editSession || !this.openOverlayDialog) return;
+    this.projDialog?.close();
     const body = document.createElement('div');
-    body.className = 'ov-body dlg-form';
+    body.className = 'ov-body dlg-form csv-proj-dlg';
     const mkField = (label: string, control: HTMLElement) => {
       const f = document.createElement('label');
       f.className = 'form-field';
@@ -1185,14 +1180,11 @@ export class CsvView {
       mkField(t('csv.filterMax'), maxInput),
       row,
     );
-    box.append(title, body);
-    mask.appendChild(box);
-    const close = () => {
-      mask.remove();
+    const mask = this.openOverlayDialog(t('csv.sortFilter'), body, () => {
       if (this.projDialog === mask) this.projDialog = undefined;
-    };
+    });
+    const close = () => mask.close();
     cancelBtn.addEventListener('click', close);
-    mask.addEventListener('click', e => { if (e.target === mask) close(); });
     applyBtn.addEventListener('click', () => {
       const session = this.editSession;
       if (!session) { close(); return; }

@@ -332,6 +332,7 @@ export async function mountTable(req: MountRequest): Promise<void> {
   let csv = new csvMod.CsvView(csvHost, tab.path, enc, () => {
     ctx.chrome.toggleMode('csv');
   }, recovery?.meta?.delimiter ?? ctx.state.csvDelimiters.get(tab.path), sheetState ? ctx.xlsxRecordProvider(sheetState.sheet, sheetState.formulas) : undefined);
+  csv.openOverlayDialog = overlayDialog;
   csv.onDirtyChange = () => {
     if (!store.isCurrent(req.documentSession)) return;
     const session = csv.session;
@@ -390,6 +391,7 @@ export async function mountTable(req: MountRequest): Promise<void> {
       ctx.state.activity.release(csvActivity.get(csv));
       ctx.state.currentView = null;
       csv = new csvMod.CsvView(csvHost, tab.path, '', () => void 0, undefined, ctx.xlsxRecordProvider(sheet, state.formulas));
+      csv.openOverlayDialog = overlayDialog;
       csv.onContextMenu = (event, actions) => ctx.csvViewMenu(actions, event.clientX, event.clientY);
       ctx.chrome.viewarea.appendChild(csvHost); // 旧表释放时摘下了包装层：接着挂新表
       csv.setFontSize(ctx.state.settings.fontSize ?? 12);
