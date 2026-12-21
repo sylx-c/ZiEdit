@@ -98,7 +98,7 @@ See [docs/CHANGELOG.md](docs/CHANGELOG.md) for version history.
 
 ## Build from Source
 
-Built with Tauri 2, Rust, and CodeMirror 6; Markdown Instant Rendering is powered by ProseMirror. Engineering version 1.0.2.
+Built with Tauri 2, Rust, and CodeMirror 6; Markdown Instant Rendering is powered by ProseMirror. Engineering version 1.0.3.
 
 Requirements:
 
