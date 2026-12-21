@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "generator": "scripts/generate-third-party-licenses.mjs",
   "inputSHA256": {
-    "package-lock.json": "2781503bd6fea1af669189aa62e96273f106aaea684dfc9dd17497e6c55a3cb7",
-    "src-tauri/Cargo.lock": "4d78472b6082cb299c668cf12868a6827aee66099155a6a04d31e6a549e64814",
-    "src-tauri/Cargo.toml": "61c64cf2516d9ff1febe7e6ba0fd64164766f9c31a36dca8daedec3407ead2ec"
+    "package-lock.json": "2d589af4668c0412ded513f1dd76540c08f086775d06530a4bd7f8df8e4f7df5",
+    "src-tauri/Cargo.lock": "ee1efbf75c620c483d8898c1a276340cf6afeabb703e2ef2d5315ad43543c1e2",
+    "src-tauri/Cargo.toml": "c7c7e66cb0db6154f8596d489500ec27ac7ca88449d115b5baf563a9be8fbef7"
   },
   "cargoCommand": [
     "cargo",
