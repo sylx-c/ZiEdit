@@ -60,7 +60,8 @@ export function captureDocument(store: DocumentSessionStore, path: string, optio
     }),
     dirty: store.isDirty(path), readOnly: !!options.readOnly || store.readonly.has(path),
   };
-  if (options.purpose === 'save' && (meta.readOnly || store.review.has(path))) return null;
+  // 只拦「写入结果待核对」；磁盘只读登记只在打开时取一次，不据此拦显式保存，写权限由后端落盘裁决。
+  if (options.purpose === 'save' && store.review.has(path)) return null;
   const ref = options.reference;
   if (ref) {
     if (ref.source === 'history' ? ref.owner !== path : ref.path !== path || session.draftId) return null;

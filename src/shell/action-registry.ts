@@ -78,10 +78,8 @@ export function createActionTools(ctx: ActionRegistryCtx) {
       if (tab && ctx.modeLock.get(tab.path) && /^(?:edit\.|find\.|tbmd\.|file\.save(?:As)?$)/.test(def.id)) {
         return { enabled: false, reasonKey: 'action.busy' };
       }
-      if (def.id === 'file.save' && tab?.route === 'text' && !tab.path.startsWith('draft://')) {
-        const access = ctx.state.modeAccessOf(tab);
-        if (!access.canWriteBack) return { enabled: false, reasonKey: access.editReasonKey ?? 'action.readOnly' };
-      }
+      // 显式保存不按「磁盘只读」登记拦截：该登记只在打开时取一次，文件恢复可写后不会刷新，
+      // 按它禁用会让 Ctrl+S 从此静默无效；写权限由后端落盘裁决（仍只读则报 E1003 并保留脏内容）。
       if (def.enabled?.() !== false) return own ?? { enabled: true };
       let reasonKey = !tab ? 'action.noDocument'
         : ctx.modeLock.get(tab.path) ? 'action.busy'

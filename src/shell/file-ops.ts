@@ -651,7 +651,7 @@ export function createFileOps(ctx: FileOpsCtx) {
       const table = ctx.docs.store.csv.get(path);
       if (table?.dirty && ctx.docs.store.get(path)?.surface === 'csv') {
         if (!ctx.docs.confirmTableInput(path) || ctx.state.tabLock.has(path) || ctx.state.settings.readOnlyMode
-          || ctx.docs.store.review.has(path) || ctx.docs.store.readonly.has(path)) return false;
+          || ctx.docs.store.review.has(path)) return false;
         const ticket = ctx.docs.store.capture(path);
         try {
           const stat = await table.save(ctx.state.settings.backupEnabled === false ? 0 : ctx.state.settings.backupKeep ?? 3);
