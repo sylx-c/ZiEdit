@@ -311,7 +311,8 @@ export function createDocumentSessionService(workbench: Workbench) {
   async function saveRichMarkdown(path: string): Promise<boolean> { return fileOps.saveRichMarkdown(path); }
 
   async function saveCsvView(view: import('../csv-view/table').CsvView, path: string): Promise<boolean> { return fileOps.saveCsvView(view, path); }
-  async function exportMarkdown(kind: 'docx' | 'pdf'): Promise<boolean> { return fileOps.exportMarkdown(kind); }
+  async function exportMarkdown(kind: 'docx' | 'pdf' | 'html'): Promise<boolean> { return fileOps.exportMarkdown(kind); }
+  async function exportMarkdownReview(initialFormat: 'docx' | 'pdf' | 'html' = 'html'): Promise<boolean> { return fileOps.exportMarkdownReview(initialFormat); }
 
   async function saveDirtyIfAny(explicit: boolean): Promise<boolean> {
     // 切签时 activeTab 已经是下一份文档。整份历史恢复核对中，禁止离开的源码面先直写未保存内容。
@@ -466,6 +467,7 @@ export function createDocumentSessionService(workbench: Workbench) {
     saveBufferedTab,
     saveCsvView,
     exportMarkdown,
+    exportMarkdownReview,
     saveDirtyIfAny,
     saveDirtyTab,
     saveDraftAs,

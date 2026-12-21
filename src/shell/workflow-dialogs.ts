@@ -6,7 +6,7 @@ import {
   type ChangeSourceRef,
 } from '../common/change-preview';
 import { BUILTIN_LAYOUT_PRESETS, DEFAULT_LAYOUT_PRESET, type ExportFormat, type LayoutPreset } from '../common/export-layout';
-import { t } from '../common/i18n';
+import { t, tf } from '../common/i18n';
 import type { AssetInspectionReport } from '../markdown-view/asset-refs';
 import { planChapterSplit, type ChapterSplitPlan } from '../markdown-view/chapters';
 import { buildReplacePreview, type ReplaceOpts } from '../text-view/replace';
@@ -143,7 +143,7 @@ export function openAssetInventoryDialog(report: AssetInspectionReport): Overlay
   }
   let mask: OverlayMask | null = null;
   body.append(summary, list, mkActions(mkBtn(t('common.close'), false, () => mask?.close())));
-  mask = overlayDialog('Assets', body, () => void 0);
+  mask = overlayDialog(t('wf.assetsTitle'), body, () => void 0);
   document.body.appendChild(mask);
   return mask;
 }
@@ -159,11 +159,11 @@ export function openTextTransformDialog(
   body.className = 'ov-body text-transform-dlg';
   const sel = document.createElement('select');
   for (const [val, label] of [
-    ['clean', 'clean'],
-    ['sortNatural', 'sortNatural'],
-    ['dedupe', 'dedupe'],
-    ['duplicates', 'duplicates'],
-    ['reverse', 'reverse'],
+    ['clean', t('wf.transformClean')],
+    ['sortNatural', t('wf.transformSort')],
+    ['dedupe', t('wf.transformDedupe')],
+    ['duplicates', t('wf.transformDupes')],
+    ['reverse', t('wf.transformReverse')],
   ] as const) {
     const o = document.createElement('option');
     o.value = val;
@@ -199,7 +199,7 @@ export function openTextTransformDialog(
   });
   applyBtn.disabled = opts.readOnly === true || !opts.onApply;
   body.append(sel, preview, mkActions(mkBtn(t('common.cancel'), false, () => mask?.close()), applyBtn));
-  mask = overlayDialog('Transform', body, () => void 0);
+  mask = overlayDialog(t('wf.transformTitle'), body, () => void 0);
   document.body.appendChild(mask);
   return mask;
 }
@@ -214,10 +214,16 @@ export function openChapterSplitDialog(
   const body = document.createElement('div');
   body.className = 'ov-body chapter-split-dlg';
   const list = document.createElement('ul');
-  for (const f of plan.files) {
-    const li = document.createElement('li');
-    li.textContent = `${f.fileName} · ${f.title}${f.conflict ? ' (!)' : ''}`;
-    list.appendChild(li);
+  if (plan.files.length === 0) {
+    const empty = document.createElement('li');
+    empty.textContent = t('chapter.empty');
+    list.appendChild(empty);
+  } else {
+    for (const f of plan.files) {
+      const li = document.createElement('li');
+      li.textContent = `${f.fileName} · ${f.title}${f.conflict ? ' (!)' : ''}`;
+      list.appendChild(li);
+    }
   }
   let mask: OverlayMask | null = null;
   const confirmBtn = mkBtn(t('common.confirm'), true, () => {
@@ -226,7 +232,7 @@ export function openChapterSplitDialog(
   });
   confirmBtn.disabled = plan.files.length === 0;
   body.append(list, mkActions(mkBtn(t('common.cancel'), false, () => mask?.close()), confirmBtn));
-  mask = overlayDialog(`H${level}`, body, () => void 0);
+  mask = overlayDialog(tf('wf.chapterTitle', level), body, () => void 0);
   document.body.appendChild(mask);
   return mask;
 }
@@ -237,12 +243,30 @@ export function openExportReviewDialog(input: {
   baseDir: string | null;
   revision: number;
   format: ExportFormat;
-  onConfirm: (result: { review: ExportReviewSnapshot; layout: LayoutPreset; chosenRemoteRefs: string[] }) => void;
+  allowFormatSelect?: boolean;
+  onConfirm: (result: { format: ExportFormat; review: ExportReviewSnapshot; layout: LayoutPreset; chosenRemoteRefs: string[] }) => void;
 }): OverlayMask {
+  let format: ExportFormat = input.format;
   let layout: LayoutPreset = DEFAULT_LAYOUT_PRESET;
   const chosenRemote = new Set<string>();
   const body = document.createElement('div');
   body.className = 'ov-body export-review-dlg';
+  const controls = document.createElement('div');
+  controls.style.cssText = 'display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px';
+  const formatSel = document.createElement('select');
+  if (input.allowFormatSelect) {
+    for (const fmt of ['html', 'docx', 'pdf'] as const) {
+      const o = document.createElement('option');
+      o.value = fmt;
+      o.textContent = fmt.toUpperCase();
+      formatSel.appendChild(o);
+    }
+    formatSel.value = format;
+    const fmtLabel = document.createElement('label');
+    fmtLabel.style.cssText = 'display:flex;gap:4px;align-items:center';
+    fmtLabel.append(document.createTextNode(t('wf.exportFormat')), formatSel);
+    controls.appendChild(fmtLabel);
+  }
   const presetSel = document.createElement('select');
   for (const p of BUILTIN_LAYOUT_PRESETS) {
     const o = document.createElement('option');
@@ -250,59 +274,74 @@ export function openExportReviewDialog(input: {
     o.textContent = p.name;
     presetSel.appendChild(o);
   }
+  const presetLabel = document.createElement('label');
+  presetLabel.style.cssText = 'display:flex;gap:4px;align-items:center';
+  presetLabel.append(document.createTextNode(t('wf.exportLayout')), presetSel);
+  controls.appendChild(presetLabel);
   const issuesEl = document.createElement('ul');
   issuesEl.className = 'er-issues';
   const remotesEl = document.createElement('div');
   remotesEl.className = 'er-remotes';
-  let review = buildExportReview({
+  const rebuild = () => buildExportReview({
     exportId: `exp-${Date.now()}`,
     revision: input.revision,
     source: input.source,
     baseDir: input.baseDir,
-    format: input.format,
+    format,
     layout,
   });
+  let review = rebuild();
   const render = () => {
     issuesEl.replaceChildren();
-    for (const issue of review.issues) {
+    if (review.issues.length === 0) {
       const li = document.createElement('li');
-      li.textContent = `[${issue.severity}] L${issue.line}: ${issue.message}`;
+      li.textContent = t('wf.exportNoIssues');
       issuesEl.appendChild(li);
+    } else {
+      for (const issue of review.issues) {
+        const li = document.createElement('li');
+        li.textContent = `[${issue.severity}] L${issue.line}: ${issue.message}`;
+        issuesEl.appendChild(li);
+      }
     }
     remotesEl.replaceChildren();
-    for (const url of review.remoteRefs) {
-      const label = document.createElement('label');
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = chosenRemote.has(url); // 默认严格空选
-      cb.addEventListener('change', () => {
-        if (cb.checked) chosenRemote.add(url);
-        else chosenRemote.delete(url);
-      });
-      label.append(cb, document.createTextNode(url));
-      remotesEl.appendChild(label);
+    if (review.remoteRefs.length > 0) {
+      const note = document.createElement('div');
+      note.textContent = t('wf.exportRemoteNote');
+      remotesEl.appendChild(note);
+      for (const url of review.remoteRefs) {
+        const label = document.createElement('label');
+        label.style.cssText = 'display:flex;gap:6px;align-items:center';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = chosenRemote.has(url); // 默认严格空选
+        cb.addEventListener('change', () => {
+          if (cb.checked) chosenRemote.add(url);
+          else chosenRemote.delete(url);
+        });
+        label.append(cb, document.createTextNode(url));
+        remotesEl.appendChild(label);
+      }
     }
   };
+  formatSel.addEventListener('change', () => {
+    format = formatSel.value as ExportFormat;
+    review = rebuild();
+    render();
+  });
   presetSel.addEventListener('change', () => {
     layout = BUILTIN_LAYOUT_PRESETS.find(p => p.presetId === presetSel.value) ?? DEFAULT_LAYOUT_PRESET;
-    review = buildExportReview({
-      exportId: `exp-${Date.now()}`,
-      revision: input.revision,
-      source: input.source,
-      baseDir: input.baseDir,
-      format: input.format,
-      layout,
-    });
+    review = rebuild();
     render();
   });
   render();
   let mask: OverlayMask | null = null;
   const confirmBtn = mkBtn(t('common.confirm'), true, () => {
-    input.onConfirm({ review, layout, chosenRemoteRefs: Array.from(chosenRemote) });
+    input.onConfirm({ format, review, layout, chosenRemoteRefs: Array.from(chosenRemote) });
     mask?.close();
   });
-  body.append(presetSel, issuesEl, remotesEl, mkActions(mkBtn(t('common.cancel'), false, () => mask?.close()), confirmBtn));
-  mask = overlayDialog(input.format.toUpperCase(), body, () => void 0);
+  body.append(controls, issuesEl, remotesEl, mkActions(mkBtn(t('common.cancel'), false, () => mask?.close()), confirmBtn));
+  mask = overlayDialog(tf('wf.exportReviewTitle', format.toUpperCase()), body, () => void 0);
   document.body.appendChild(mask);
   return mask;
 }

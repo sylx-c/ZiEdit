@@ -177,11 +177,26 @@ export class CsvView {
   };
   /** 工具栏信息文字（分隔符 · 列数），复制失败等一次性提示也写在这里 */
   private info?: HTMLSpanElement;
+  private clearProjBtn?: HTMLButtonElement;
+  private exportProjBtn?: HTMLButtonElement;
+  private rawTotal = 0;
+  private projection?: {
+    viewId: string;
+    patchRevision: number;
+    total: number;
+    matched: number;
+    hasHeader: boolean;
+    sort?: ipc.CsvSortSpec;
+    filters: ipc.CsvFilterCondition[];
+    pageCache: Map<number, { no: number; cells: string[] }>;
+  };
+  private projDialog?: HTMLDivElement;
   private noticeTimer?: ReturnType<typeof setTimeout>;
   /** 工作簿模式：记录提供器不支持分隔符。网格（行号/标签/坐标框）只在此时出现。 */
   private get workbook(): boolean { return !this.provider.supportsDelimiter; }
   /** 信息栏摘要：工作簿类格式（不存在分隔符）只报列数；纯文本分隔符表格报分隔符与列数。 */
   private infoText(): string {
+    if (this.projection) return tf('csv.projectionInfo', this.projection.matched, this.projection.total);
     return this.workbook
       ? tf('csv.workbookInfo', this.maxCols)
       : tf('csv.info', this.delim === '\t' ? 'Tab' : this.delim, this.maxCols);
@@ -635,6 +650,28 @@ export class CsvView {
     const info = document.createElement('span');
     this.info = info;
     bar.append(back, info);
+    if (this.provider.supportsDelimiter) {
+      const sortFilterBtn = document.createElement('button');
+      sortFilterBtn.type = 'button';
+      sortFilterBtn.className = 'csv-proj-btn';
+      sortFilterBtn.textContent = t('csv.sortFilter');
+      sortFilterBtn.addEventListener('click', () => this.openProjectionDialog());
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'csv-proj-clear';
+      clearBtn.textContent = t('csv.clearProjection');
+      clearBtn.hidden = !this.projection;
+      clearBtn.addEventListener('click', () => this.clearProjection());
+      const exportBtn = document.createElement('button');
+      exportBtn.type = 'button';
+      exportBtn.className = 'csv-proj-export';
+      exportBtn.textContent = t('csv.exportView');
+      exportBtn.hidden = !this.projection;
+      exportBtn.addEventListener('click', () => { void this.exportCurrentProjection(); });
+      this.clearProjBtn = clearBtn;
+      this.exportProjBtn = exportBtn;
+      bar.append(sortFilterBtn, clearBtn, exportBtn);
+    }
     this.host.appendChild(bar);
 
     const wrap = document.createElement('div');
@@ -698,6 +735,7 @@ export class CsvView {
     this.header = this.provider.firstRowHeader ? firstBatch.records[0].cells :
       Array.from({ length: Math.max(...firstBatch.records.map(r => r.cells.length)) }, (_, i) => columnLabel(i));
     this.total = Math.max(firstBatch.total, 1);
+    this.rawTotal = this.total;
     this.maxCols = this.header.length;
     info.textContent = this.infoText();
     const headerRow = document.createElement('div');
@@ -770,6 +808,68 @@ export class CsvView {
       if (key === this.renderedKey) return;
       this.renderedKey = key;
       const version = ++renderVersion;
+      if (this.projection) {
+        const proj = this.projection;
+        if (this.editSession && this.editSession.patchRevision !== proj.patchRevision) {
+          this.clearProjection(true);
+          return;
+        }
+        const offset = Math.max(0, from - firstRecord);
+        const count = Math.max(0, to - from + 1);
+        const needFetch = (() => {
+          for (let i = 0; i < count; i++) if (!proj.pageCache.has(offset + i)) return true;
+          return false;
+        })();
+        if (needFetch) {
+          try {
+            const page = await ipc.csvProjectPage(proj.viewId, proj.patchRevision, offset, Math.max(1, count));
+            if (generation !== this.generation || version !== renderVersion || this.projection !== proj) return;
+            for (let i = 0; i < page.records.length; i++) {
+              proj.pageCache.set(offset + i, page.records[i]!);
+            }
+          } catch (error) {
+            if (generation !== this.generation || version !== renderVersion) return;
+            if (parseError(error).code === 'CSV_PROJECTION_STALE') {
+              this.clearProjection(true);
+              return;
+            }
+            this.renderedKey = '';
+            info.textContent = tf('err.readFail', errorText(error));
+            this.body.replaceChildren();
+            return;
+          }
+        }
+        const cols = this.maxCols;
+        const frag = document.createDocumentFragment();
+        const pending: Array<{ row: HTMLDivElement; cells: string[]; no: number }> = [];
+        for (let i = 0; i < count; i++) {
+          const rec = proj.pageCache.get(offset + i);
+          if (!rec) break;
+          const row = document.createElement('div');
+          row.className = 'csv-row';
+          row.style.height = `${this.rowH}px`;
+          row.style.lineHeight = `${this.rowH}px`;
+          row.style.top = `${i * this.rowH}px`;
+          for (let c = 0; c < cols; c++) {
+            const cell = document.createElement('div');
+            cell.className = 'csv-cell';
+            cell.dataset.row = String(rec.no);
+            cell.dataset.col = String(c);
+            cell.style.width = `${this.columnWidths.get(c)}px`;
+            cell.setAttribute('role', 'gridcell');
+            const val = this.editSession?.cellsView(rec.no, rec.cells)[c] ?? rec.cells[c] ?? '';
+            cell.textContent = val;
+            cell.title = val;
+            row.appendChild(cell);
+          }
+          pending.push({ row, cells: rec.cells, no: rec.no });
+          frag.appendChild(row);
+        }
+        this.body.style.transform = `translateY(${(from - firstRecord) * this.rowH}px)`;
+        this.body.replaceChildren(frag);
+        if (info) info.textContent = this.infoText();
+        return;
+      }
       const missing: number[] = [];
       for (let n = from; n <= to; n++) if (!cache.has(n)) missing.push(n);
       if (missing.length) {
@@ -953,6 +1053,11 @@ export class CsvView {
     this.generation++;
     // 编辑框随宿主移出 DOM 时不派发 blur：不主动提交，正在输入的这一格就丢了
     this.commitEdit();
+    this.projDialog?.remove();
+    this.projDialog = undefined;
+    this.projection = undefined;
+    this.clearProjBtn = undefined;
+    this.exportProjBtn = undefined;
     this.renderFn = null;
     this.unsubscribeSaved?.();
     this.unsubscribeSaved = undefined;
@@ -960,6 +1065,199 @@ export class CsvView {
     clearTimeout(this.noticeTimer);
     this.info = undefined;
     this.findBar?.hide(); this.findBar?.el.remove(); this.findBar = undefined;
+  }
+
+  private clearProjection(stale = false): void {
+    this.projection = undefined;
+    this.total = this.rawTotal;
+    if (this.clearProjBtn) this.clearProjBtn.hidden = true;
+    if (this.exportProjBtn) this.exportProjBtn.hidden = true;
+    if (this.sizer) this.sizer.style.height = `${(this.total + 1) * this.rowH}px`;
+    if (this.scroller) this.scroller.scrollTop = 0;
+    this.renderedKey = '';
+    if (this.info) this.info.textContent = this.infoText();
+    if (stale) this.notice(t('csv.projectionStale'));
+    void this.renderFn?.();
+  }
+
+  private async exportCurrentProjection(): Promise<void> {
+    const proj = this.projection;
+    if (!proj) return;
+    try {
+      const { save: saveDialog } = await import('@tauri-apps/plugin-dialog');
+      const dot = this.path.lastIndexOf('.');
+      const defaultPath = dot > 0 ? `${this.path.slice(0, dot)}-view${this.path.slice(dot)}` : `${this.path}-view.csv`;
+      const target = await saveDialog({ defaultPath });
+      if (!target) return;
+      const count = await ipc.csvExportView(proj.viewId, proj.patchRevision, target, this.path, true, false);
+      this.notice(tf('csv.exportViewDone', count, target));
+    } catch (error) {
+      this.notice(tf('err.saveAsFail', errorText(error)));
+    }
+  }
+
+  private openProjectionDialog(): void {
+    if (!this.editSession) return;
+    this.projDialog?.remove();
+    const mask = document.createElement('div');
+    mask.className = 'ov-mask csv-proj-mask';
+    const box = document.createElement('div');
+    box.className = 'ov-box csv-proj-dlg';
+    const title = document.createElement('div');
+    title.className = 'ov-title';
+    title.textContent = t('csv.sortFilter');
+    const body = document.createElement('div');
+    body.className = 'ov-body dlg-form';
+    const mkField = (label: string, control: HTMLElement) => {
+      const f = document.createElement('label');
+      f.className = 'form-field';
+      const s = document.createElement('span');
+      s.textContent = label;
+      f.append(s, control);
+      return f;
+    };
+    const colSel = document.createElement('select');
+    colSel.className = 'dlg-input';
+    const colCount = Math.max(1, this.maxCols);
+    for (let c = 0; c < colCount; c++) {
+      const o = document.createElement('option');
+      o.value = String(c);
+      o.textContent = this.header[c] ? `${columnLabel(c)}: ${this.header[c]}` : columnLabel(c);
+      colSel.appendChild(o);
+    }
+    const dirSel = document.createElement('select');
+    dirSel.className = 'dlg-input';
+    for (const [val, label] of [['none', t('csv.sortNone')], ['asc', t('csv.sortAsc')], ['desc', t('csv.sortDesc')]] as const) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = label;
+      dirSel.appendChild(o);
+    }
+    const kindSel = document.createElement('select');
+    kindSel.className = 'dlg-input';
+    for (const [val, label] of [['text', t('csv.sortText')], ['numeric', t('csv.sortNumeric')]] as const) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = label;
+      kindSel.appendChild(o);
+    }
+    const opSel = document.createElement('select');
+    opSel.className = 'dlg-input';
+    for (const [val, label] of [
+      ['none', t('csv.filterNone')],
+      ['contains', t('csv.filterContains')],
+      ['eq', t('csv.filterEq')],
+      ['empty', t('csv.filterEmpty')],
+      ['numericRange', t('csv.filterRange')],
+    ] as const) {
+      const o = document.createElement('option');
+      o.value = val;
+      o.textContent = label;
+      opSel.appendChild(o);
+    }
+    const valInput = document.createElement('input');
+    valInput.className = 'dlg-input';
+    valInput.type = 'text';
+    const minInput = document.createElement('input');
+    minInput.className = 'dlg-input';
+    minInput.type = 'number';
+    const maxInput = document.createElement('input');
+    maxInput.className = 'dlg-input';
+    maxInput.type = 'number';
+    const row = document.createElement('div');
+    row.className = 'ov-row';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'dlg-btn';
+    cancelBtn.textContent = t('common.cancel');
+    const applyBtn = document.createElement('button');
+    applyBtn.type = 'button';
+    applyBtn.className = 'dlg-btn primary';
+    applyBtn.textContent = t('csv.applyView');
+    row.append(cancelBtn, applyBtn);
+    body.append(
+      mkField(t('csv.column'), colSel),
+      mkField(t('csv.sortDir'), dirSel),
+      mkField(t('csv.sortKind'), kindSel),
+      mkField(t('csv.filterOp'), opSel),
+      mkField(t('csv.filterValue'), valInput),
+      mkField(t('csv.filterMin'), minInput),
+      mkField(t('csv.filterMax'), maxInput),
+      row,
+    );
+    box.append(title, body);
+    mask.appendChild(box);
+    const close = () => {
+      mask.remove();
+      if (this.projDialog === mask) this.projDialog = undefined;
+    };
+    cancelBtn.addEventListener('click', close);
+    mask.addEventListener('click', e => { if (e.target === mask) close(); });
+    applyBtn.addEventListener('click', () => {
+      const session = this.editSession;
+      if (!session) { close(); return; }
+      const col = Number(colSel.value) || 0;
+      const sort: ipc.CsvSortSpec | undefined = dirSel.value === 'none'
+        ? undefined
+        : { col, kind: kindSel.value as 'text' | 'numeric', dir: dirSel.value as 'asc' | 'desc' };
+      const filters: ipc.CsvFilterCondition[] = [];
+      if (opSel.value === 'eq' || opSel.value === 'contains') {
+        filters.push({ col, op: opSel.value, value: valInput.value });
+      } else if (opSel.value === 'empty') {
+        filters.push({ col, op: 'empty' });
+      } else if (opSel.value === 'numericRange') {
+        filters.push({
+          col,
+          op: 'numericRange',
+          ...(minInput.value.trim() ? { min: Number(minInput.value) } : {}),
+          ...(maxInput.value.trim() ? { max: Number(maxInput.value) } : {}),
+        });
+      }
+      if (!sort && filters.length === 0) {
+        this.clearProjection();
+        close();
+        return;
+      }
+      applyBtn.disabled = true;
+      void ipc.csvProject({
+        path: this.path,
+        encodingName: this.encoding,
+        delim: this.delim,
+        hasHeader: this.provider.firstRowHeader,
+        sort,
+        filters,
+        patchRevision: session.patchRevision,
+        baseText: session.baseText,
+        expectedVersion: session.loadedDiskBaseline?.version,
+        overlay: session.patches,
+      }).then(summary => {
+        this.projection = {
+          viewId: summary.viewId,
+          patchRevision: summary.patchRevision,
+          total: summary.total,
+          matched: summary.matched,
+          hasHeader: summary.hasHeader,
+          sort,
+          filters,
+          pageCache: new Map(),
+        };
+        const headerOffset = summary.hasHeader ? 1 : 0;
+        this.total = summary.matched + headerOffset;
+        this.sizer.style.height = `${(this.total + 1) * this.rowH}px`;
+        this.scroller.scrollTop = 0;
+        if (this.clearProjBtn) this.clearProjBtn.hidden = false;
+        if (this.exportProjBtn) this.exportProjBtn.hidden = false;
+        this.renderedKey = '';
+        if (this.info) this.info.textContent = this.infoText();
+        close();
+        void this.renderFn?.();
+      }).catch(error => {
+        applyBtn.disabled = false;
+        this.notice(tf('err.readFail', errorText(error)));
+      });
+    });
+    this.projDialog = mask;
+    document.body.appendChild(mask);
   }
 
   /** 当前分隔符（工具栏「分隔符 ▾」显示用） */

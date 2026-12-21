@@ -234,6 +234,12 @@ export class CompareView {
       /** 输入文件在磁盘被改写后的「重新加载」：由宿主接管（经壳层路由原地重挂，壳层各处引用随之指向新实例）；
        *  未提供时视图自己换一个实例并转发调用。 */
       onReload?: () => void;
+      /** 可选：冻结快照对比下的局部撤回入口（将参考侧选中差异按单次事务应用到当前编辑）。 */
+      applySelected?: {
+        disabled: () => boolean;
+        reason?: () => string;
+        run: (blocks: ViewBlock[], degraded: boolean) => void;
+      };
     },
     formula = false,
     extended = false,
@@ -616,6 +622,14 @@ export class CompareView {
     encode.disabled = normalize.disabled;
     encode.addEventListener('click', () => this.openEncodeConvert());
     tools.append(normalize, encode);
+    if (this.opts.applySelected) {
+      const apply = mk('button', 'cmp-btn cmp-apply-selected', t('cmp.applySelected'));
+      const disabled = this.opts.applySelected.disabled();
+      apply.disabled = disabled;
+      apply.title = (disabled && this.opts.applySelected.reason?.()) || t('cmp.applySelectedTitle');
+      apply.addEventListener('click', () => this.opts.applySelected?.run(this.blocks, this.degraded));
+      tools.append(apply);
+    }
   }
 
   private persistLayout(): void {

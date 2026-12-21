@@ -14,7 +14,6 @@ import type { ViewUpdate } from '@codemirror/view';
 import { isOwnedImageHostUrl } from '../../markdown-view/s3-url';
 import type { ColumnNumberingSource, MountRequest } from '../view-router';
 import { createRemoteImagePrompter } from './remote-image-prompt';
-import { openRemoteImageDecisionDialog } from '../workflow-dialogs';
 
 /** 渲染面挂载时「解析完、挂载前」让出主线程的文档长度下限（字符）：够大时解析与挂载各是一次秒级长任务，值得分开 */
 const PARSE_MOUNT_YIELD_CHARS = 256 * 1024;
@@ -427,7 +426,7 @@ export async function mountMarkdown(req: MountRequest): Promise<void> {
       isAllowed: () => ctx.state.settings.mdAllowRemoteImages === true,
       isOwned: source => isOwnedImageHostUrl(source, ctx.state.settings),
       confirm: dlgConfirm,
-      choose: openRemoteImageDecisionDialog,
+      choose: async (message, title) => (await import('../workflow-dialogs')).openRemoteImageDecisionDialog(message, title),
       enable: () => {
         ctx.state.settings = { ...ctx.state.settings, mdAllowRemoteImages: true };
         ctx.state.applySavedTheme(ctx.state.settings);

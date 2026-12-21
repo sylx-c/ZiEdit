@@ -152,7 +152,7 @@ export function createFileOps(ctx: FileOpsCtx) {
         return false;
       }
     },
-    exportMarkdown: async function exportMarkdown(kind: 'docx' | 'pdf'): Promise<boolean> {
+    exportMarkdown: async function exportMarkdown(kind: 'docx' | 'pdf' | 'html'): Promise<boolean> {
       try {
         const tab = ctx.state.activeTab();
         if (tab?.language !== 'Markdown') return false;
@@ -160,6 +160,19 @@ export function createFileOps(ctx: FileOpsCtx) {
         const session = ctx.docs.store.ensure(path);
         const { runExportMarkdown } = await import('./export-ops');
         return await withWebviewBusy(() => runExportMarkdown(ctx, kind, path, session));
+      } catch {
+        flash($t('action.unavailable'));
+        return false;
+      }
+    },
+    exportMarkdownReview: async function exportMarkdownReview(initialFormat: 'docx' | 'pdf' | 'html' = 'html'): Promise<boolean> {
+      try {
+        const tab = ctx.state.activeTab();
+        if (tab?.language !== 'Markdown') return false;
+        const path = tab.path;
+        const session = ctx.docs.store.ensure(path);
+        const { runExportMarkdownReview } = await import('./export-ops');
+        return await withWebviewBusy(() => runExportMarkdownReview(ctx, path, session, initialFormat));
       } catch {
         flash($t('action.unavailable'));
         return false;

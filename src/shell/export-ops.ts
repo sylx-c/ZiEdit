@@ -1,8 +1,8 @@
 import { isSourceView } from './view-capabilities';
 // export-ops —— Markdown 导出（DOCX / PDF）按需模块：仅在用户触发导出时动态加载。
 
-import { exportMarkdownDocx, exportMarkdownPdf, revealInDir, textReadAll, type ExportResult } from '../common/ipc';
-import { DEFAULT_LAYOUT_PRESET } from '../common/export-layout';
+import { exportMarkdownDocx, exportMarkdownHtml, exportMarkdownPdf, revealInDir, textReadAll, type ExportResult } from '../common/ipc';
+import { DEFAULT_LAYOUT_PRESET, type ExportFormat, type LayoutPreset } from '../common/export-layout';
 import { buildExportReview } from './export-review';
 import { errorText, getLang, t as $t, tf as $tf } from '../common/i18n';
 import { dirOf, isRealFilePath, joinPath } from '../common/paths';
@@ -70,11 +70,46 @@ function exportDoneDialog(target: string, result: ExportResult): void {
   document.body.appendChild(mask);
 }
 
-export async function runExportMarkdown(
+async function readMarkdownSource(
   ctx: FileOpsCtx,
-  kind: 'docx' | 'pdf',
   path: string,
   session: DocumentSession,
+): Promise<{ source: string; stem: string; real: boolean } | null> {
+  const current = () => ctx.docs.store.get(path) === session;
+  if (!current()) return null;
+  const real = isRealFilePath(path);
+  const stem = real
+    ? (path.split(/[\\/]/).pop() ?? '').replace(/\.[^.]+$/, '') || 'untitled'
+    : ctx.docs.draftSaveName(path, 'md').replace(/\.md$/, '');
+  const live = ctx.state.activeTab()?.path === path && isSourceView(ctx.state.currentView) ? ctx.state.currentView.getContent() : undefined;
+  const content = ctx.docs.store.getMarkdownContent(path);
+  let source = live
+    ?? (content?.kind === 'source' ? content.buffer.state.sliceDoc() : undefined)
+    ?? (content?.kind === 'rich' ? content.kernel.getMarkdown() : undefined);
+  if (source === undefined) {
+    if (!real) {
+      dlgAlert($tf('export.fail', path), $t('export.failTitle'));
+      return null;
+    }
+    try {
+      const encoding = await ctx.docs.currentEncoding(path);
+      if (!current()) return null;
+      source = await textReadAll(path, encoding);
+      if (!current()) return null;
+    } catch (error) {
+      dlgAlert($tf('export.fail', errorText(error)), $t('export.failTitle'));
+      return null;
+    }
+  }
+  return { source, stem, real };
+}
+
+export async function runExportMarkdown(
+  ctx: FileOpsCtx,
+  kind: ExportFormat,
+  path: string,
+  session: DocumentSession,
+  opts: { layout?: LayoutPreset; sourceOverride?: string } = {},
 ): Promise<boolean> {
   // 允许切到其他标签，但改名或关闭后同路径重开都不能接管这次导出。
   const current = () => ctx.docs.store.get(path) === session;
@@ -83,7 +118,7 @@ export async function runExportMarkdown(
   const stem = real
     ? (path.split(/[\\/]/).pop() ?? '').replace(/\.[^.]+$/, '') || 'untitled'
     : ctx.docs.draftSaveName(path, 'md').replace(/\.md$/, '');
-  const ext = kind === 'docx' ? 'docx' : 'pdf';
+  const ext = kind;
   const defaultPath = real ? joinPath(dirOf(path), `${stem}.${ext}`) : `${stem}.${ext}`;
   let target: string | null;
   try {
@@ -106,25 +141,11 @@ export async function runExportMarkdown(
   if (!mods || !current()) return false;
   const [irMod, figMod] = mods;
   try {
-    const live = ctx.state.activeTab()?.path === path && isSourceView(ctx.state.currentView) ? ctx.state.currentView.getContent() : undefined;
-    const content = ctx.docs.store.getMarkdownContent(path);
-    let source = live
-      ?? (content?.kind === 'source' ? content.buffer.state.sliceDoc() : undefined)
-      ?? (content?.kind === 'rich' ? content.kernel.getMarkdown() : undefined);
+    let source = opts.sourceOverride;
     if (source === undefined) {
-      if (!real) {
-        dlgAlert($tf('export.fail', path), $t('export.failTitle'));
-        return false;
-      }
-      try {
-        const encoding = await ctx.docs.currentEncoding(path);
-        if (!current()) return false;
-        source = await textReadAll(path, encoding);
-        if (!current()) return false;
-      } catch (error) {
-        dlgAlert($tf('export.fail', errorText(error)), $t('export.failTitle'));
-        return false;
-      }
+      const loaded = await readMarkdownSource(ctx, path, session);
+      if (!loaded || !current()) return false;
+      source = loaded.source;
     }
     const { ensureEmojiTable, hasEmojiShortcode } = await import('../markdown-view/pm/markdown-rules');
     if (hasEmojiShortcode(source)) await ensureEmojiTable(source).catch(() => undefined);
@@ -135,12 +156,13 @@ export async function runExportMarkdown(
       source,
       baseDir: real ? dirOf(path) : null,
       format: kind,
-      layout: DEFAULT_LAYOUT_PRESET,
+      layout: opts.layout ?? DEFAULT_LAYOUT_PRESET,
     });
     let ir = await irMod.buildExportIr(source, { title: stem, docPath: real ? path : null, renderFigures: figMod.createExportFigureRenderer() });
     if (kind === 'docx') ir = await figMod.rasterizeIrForDocx(ir);
     ir.language = getLang();
-    const result = await (kind === 'docx' ? exportMarkdownDocx : exportMarkdownPdf)(ir, target);
+    const sender = kind === 'docx' ? exportMarkdownDocx : kind === 'pdf' ? exportMarkdownPdf : exportMarkdownHtml;
+    const result = await sender(ir, target);
     const notices = review.issues.filter(i => i.code === 'HEADING_SKIP' || i.code === 'BROKEN_ANCHOR').map(i => i.message);
     exportDoneDialog(target, notices.length ? { ...result, warnings: [...result.warnings, ...notices] } : result);
     return true;
@@ -148,4 +170,37 @@ export async function runExportMarkdown(
     dlgAlert(err instanceof irMod.ExportIrTooLargeError ? $t('export.tooLarge') : $tf('export.fail', errorText(err)), $t('export.failTitle'));
     return false;
   }
+}
+
+export async function runExportMarkdownReview(
+  ctx: FileOpsCtx,
+  path: string,
+  session: DocumentSession,
+  initialFormat: ExportFormat = 'html',
+): Promise<boolean> {
+  const loaded = await readMarkdownSource(ctx, path, session);
+  if (!loaded) return false;
+  const { openExportReviewDialog } = await import('./workflow-dialogs');
+  return new Promise<boolean>(resolve => {
+    let confirmed = false;
+    openExportReviewDialog({
+      source: loaded.source,
+      baseDir: loaded.real ? dirOf(path) : null,
+      revision: session.revision,
+      format: initialFormat,
+      allowFormatSelect: true,
+      onConfirm: ({ format, layout }) => {
+        confirmed = true;
+        void runExportMarkdown(ctx, format, path, session, { layout, sourceOverride: loaded.source }).then(resolve, () => resolve(false));
+      },
+    });
+    // 若对话框被取消关闭则不再挂起；监听节点移出只做兜底不抢占 confirm 回调。
+    const obs = new MutationObserver(() => {
+      if (!document.querySelector('.export-review-dlg')) {
+        obs.disconnect();
+        if (!confirmed) resolve(false);
+      }
+    });
+    obs.observe(document.body, { childList: true });
+  });
 }

@@ -26,6 +26,7 @@ export function buildMenus(
         { action: 'file.reload' },
         // Markdown 离线导出（仅 Markdown 标签可用；三种形态与草稿同口径）：非 Markdown 标签下整项隐身
         { action: 'file.exportDocx', when: markdownActive }, { action: 'file.exportPdf', when: markdownActive },
+        { action: 'file.exportHtml', when: markdownActive }, { action: 'file.exportReview', when: markdownActive },
         { sep: true },
         { action: 'file.reopen' }, { action: 'file.openDefaultDir' },
         { action: 'file.closeTab' }, { action: 'file.exit' },
@@ -38,7 +39,7 @@ export function buildMenus(
         { sep: true },
         { action: 'edit.cut' }, { action: 'edit.copy' }, { action: 'edit.paste' }, { action: 'edit.selectAll' },
         { sep: true },
-        { action: 'edit.format' }, { action: 'edit.column' }, { action: 'edit.toggleComment' },
+        { action: 'edit.format' }, { action: 'edit.textTransform' }, { action: 'edit.column' }, { action: 'edit.toggleComment' },
         { sep: true },
         // 全局只读是编辑开关（作用所有标签），归编辑而非工具
         { action: 'view.readOnly' },
@@ -49,7 +50,7 @@ export function buildMenus(
       entries: () => [
         { action: 'find.find' }, { action: 'find.findInFiles' },
         { sep: true },
-        { action: 'find.replace' },
+        { action: 'find.replace' }, { action: 'find.replacePreview' },
         { sep: true },
         { action: 'find.goto' },
       ],
@@ -95,6 +96,9 @@ export function buildMenus(
         { action: 'tools.textJobs' },
         { action: 'tools.snapshotHistory' },
         { action: 'tools.protectionCopies' },
+        { action: 'tools.recentChanges' },
+        { action: 'tools.assetInventory', when: markdownActive },
+        { action: 'tools.chapterDivide', when: markdownActive },
         { action: 'tools.imageHost' },
         { action: 'tools.openBackup' },
         { sep: true },

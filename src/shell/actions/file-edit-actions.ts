@@ -2,13 +2,13 @@ import { isSourceView, isTableView } from '../view-capabilities';
 import { treeTarget } from '../../file-tree/target';
 import { lineBatchAllowed } from '../../common/mode';
 import { serializeBufferedSave } from '../../common/editor-buffer';
-import { formatJson, formatXml, textReadAll } from '../../common/ipc';
+import { fileCreate, fileStat, formatJson, formatXml, inspectAssets, textReadAll, textSave } from '../../common/ipc';
 import { convertEol, nlSaveName, NL_PRESETS, type NlId } from '../../common/text';
 import { writeClipboardText } from '../../common/clipboard';
 import type { LineBatchOp } from '../../text-view/edit';
 import { dlgAlert, dlgPrompt, flash, overlayDialog, type OverlayMask } from '../chrome';
 import { errorText, t as $t, tf as $tf } from '../../common/i18n';
-import { isRealFilePath, isVirtualTab } from '../../common/paths';
+import { dirOf, isRealFilePath, isVirtualTab, joinPath } from '../../common/paths';
 import type { ActionRegistryCtx } from '../action-registry';
 import type { createActionTools } from '../action-registry';
 
@@ -98,6 +98,128 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
       return !!tab && tab.route === 'text' && tab.language === 'Markdown';
     },
     run: () => void ctx.docs.fileOps.exportMarkdown('pdf'),
+  });
+  reg.add({
+    id: 'file.exportHtml', label: 'export.html', group: 'file',
+    enabled: () => {
+      const tab = ctx.state.activeTab();
+      return !!tab && tab.route === 'text' && tab.language === 'Markdown';
+    },
+    run: () => void ctx.docs.fileOps.exportMarkdown('html'),
+  });
+  reg.add({
+    id: 'file.exportReview', label: 'export.review', group: 'file',
+    enabled: () => {
+      const tab = ctx.state.activeTab();
+      return !!tab && tab.route === 'text' && tab.language === 'Markdown';
+    },
+    run: () => void ctx.docs.fileOps.exportMarkdownReview('html'),
+  });
+  const readActiveMarkdownText = async (path: string): Promise<string | null> => {
+    const live = ctx.state.activeTab()?.path === path && isSourceView(ctx.state.currentView) ? ctx.state.currentView.getContent() : undefined;
+    const content = ctx.docs.store.getMarkdownContent(path);
+    const source = live
+      ?? (content?.kind === 'source' ? content.buffer.state.sliceDoc() : undefined)
+      ?? (content?.kind === 'rich' ? content.kernel.getMarkdown() : undefined);
+    if (source !== undefined) return source;
+    if (!isRealFilePath(path)) return null;
+    return textReadAll(path, await ctx.docs.currentEncoding(path));
+  };
+  reg.add({
+    id: 'tools.assetInventory', label: 'act.assetInventory', group: 'tools',
+    enabled: () => {
+      const tab = ctx.state.activeTab();
+      return !!tab && tab.route === 'text' && tab.language === 'Markdown';
+    },
+    run: () => {
+      const tab = ctx.state.activeTab();
+      if (!tab || tab.language !== 'Markdown') return;
+      void (async () => {
+        try {
+          const source = await readActiveMarkdownText(tab.path);
+          if (source === null) { flash($t('action.unavailable')); return; }
+          const baseDir = isRealFilePath(tab.path) ? dirOf(tab.path) : null;
+          const [{ inspectDocumentAssets }, { openAssetInventoryDialog }] = await Promise.all([
+            import('../../markdown-view/asset-refs'),
+            import('../workflow-dialogs'),
+          ]);
+          const initial = inspectDocumentAssets(source, { baseDir });
+          let report = initial;
+          if (baseDir && initial.refs.some(r => r.resolvedPath && r.state !== 'outside_base')) {
+            const candidates = Array.from(new Set(initial.refs.filter(r => r.resolvedPath && r.state !== 'outside_base').map(r => r.resolvedPath!)));
+            const stats = await inspectAssets(baseDir, candidates).catch(() => null);
+            if (stats) {
+              const info = new Map(stats.items.map(item => [item.path, item]));
+              report = inspectDocumentAssets(source, {
+                baseDir,
+                exists: p => info.get(p)?.state === 'local',
+                bytesOf: p => info.get(p)?.bytes,
+              });
+            }
+          }
+          openAssetInventoryDialog(report);
+        } catch (err) {
+          dlgAlert(errorText(err));
+        }
+      })();
+    },
+  });
+  reg.add({
+    id: 'tools.chapterDivide', label: 'act.chapterDivide', group: 'tools',
+    enabled: () => {
+      const tab = ctx.state.activeTab();
+      return !!tab && tab.route === 'text' && tab.language === 'Markdown';
+    },
+    run: () => {
+      const tab = ctx.state.activeTab();
+      if (!tab || tab.language !== 'Markdown') return;
+      void (async () => {
+        try {
+          const source = await readActiveMarkdownText(tab.path);
+          if (source === null) { flash($t('action.unavailable')); return; }
+          const { openChapterSplitDialog } = await import('../workflow-dialogs');
+          openChapterSplitDialog(source, 2, plan => {
+            void (async () => {
+              try {
+                const { open: openDialog } = await loadDialogPlugin();
+                const dir = await openDialog({ directory: true });
+                if (typeof dir !== 'string' || !dir) return;
+                let written = 0;
+                for (const file of plan.files) {
+                  const target = joinPath(dir, file.fileName);
+                  await fileCreate(target);
+                  const stat = await fileStat(target);
+                  await textSave(target, file.content, 'UTF-8', 0, { len: stat.len, modifiedMs: stat.modifiedMs });
+                  written++;
+                }
+                flash($tf('chapter.saved', written));
+              } catch (err) {
+                dlgAlert($tf('chapter.failed', errorText(err)));
+              }
+            })();
+          });
+        } catch (err) {
+          dlgAlert(errorText(err));
+        }
+      })();
+    },
+  });
+  reg.add({
+    id: 'tools.recentChanges', label: 'act.recentChanges', group: 'tools',
+    run: () => {
+      void import('../panels').then(({ createRecentChangesPanel }) => {
+        const panel = createRecentChangesPanel({
+          onReverted: targetPath => {
+            if (ctx.state.activeTab()?.path === targetPath) {
+              flash($t('cmp.inputsChanged'));
+            }
+          },
+        });
+        const mask = overlayDialog($t('act.recentChanges'), panel, () => void 0);
+        document.body.appendChild(mask);
+        void panel.refresh();
+      }).catch(() => flash($t('action.unavailable')));
+    },
   });
   reg.add({
     id: 'file.save', label: 'act.save', shortcut: 'Ctrl+S', group: 'file', icon: 'save', tint: 'violet',
@@ -310,6 +432,34 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
     run: () => ctx.chrome.withEdit((v) => v.toggleColumnMode()),
   });
   reg.add({
+    id: 'edit.textTransform', label: 'act.textTransform', group: 'edit',
+    enabled: () => isEditActive() && isSourceView(ctx.state.currentView),
+    run: () => {
+      const view = ctx.state.currentView;
+      if (!isSourceView(view)) return;
+      const cm = view.view;
+      const sel = cm?.state.selection.main;
+      const hasSelection = !!sel && sel.from !== sel.to;
+      const from = hasSelection ? sel.from : 0;
+      const to = hasSelection ? sel.to : (cm ? cm.state.doc.length : 0);
+      const input = cm ? cm.state.doc.sliceString(from, to) : view.getContent();
+      void import('../workflow-dialogs').then(({ openTextTransformDialog }) => {
+        openTextTransformDialog(input, {
+          readOnly: ctx.state.settings.readOnlyMode === true,
+          onApply: nextText => {
+            if (ctx.state.currentView !== view || nextText === input) return;
+            if (cm) {
+              cm.dispatch({ changes: { from, to, insert: nextText } });
+              cm.focus();
+            } else {
+              view.applyFormatted(nextText);
+            }
+          },
+        });
+      }).catch(() => flash($t('action.unavailable')));
+    },
+  });
+  reg.add({
     id: 'edit.format', label: 'act.format', shortcut: 'Ctrl+Shift+J', group: 'edit', icon: 'format', tint: 'teal',
     enabled: () => {
       const t = ctx.state.activeTab();
@@ -428,6 +578,101 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
       const t = ctx.state.activeTab();
       if (t && ctx.state.currentMarkdown?.path === t.path) ctx.chrome.replaceViaSource(t, ctx.state.currentMarkdown.needle);
       else activeReader()?.openReplace?.();
+    },
+  });
+  reg.add({
+    id: 'find.replacePreview', label: 'act.replacePreview', group: 'find',
+    enabled: () => isEditActive() && isSourceView(ctx.state.currentView),
+    run: () => {
+      const tab = ctx.state.activeTab();
+      const view = ctx.state.currentView;
+      if (!tab || !isSourceView(view)) return;
+      const body = document.createElement('div');
+      body.className = 'ov-body rp-setup-dlg';
+      const mkField = (label: string, el: HTMLInputElement) => {
+        const l = document.createElement('label');
+        l.className = 'form-field';
+        const span = document.createElement('span');
+        span.textContent = label;
+        l.append(span, el);
+        return l;
+      };
+      const findInput = document.createElement('input');
+      findInput.className = 'dlg-input';
+      findInput.type = 'text';
+      const repInput = document.createElement('input');
+      repInput.className = 'dlg-input';
+      repInput.type = 'text';
+      const mkCheck = (label: string) => {
+        const l = document.createElement('label');
+        l.style.cssText = 'display:inline-flex;gap:4px;align-items:center';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        l.append(cb, document.createTextNode(label));
+        return { label: l, cb };
+      };
+      const caseOpt = mkCheck($t('rp.caseSensitive'));
+      const wordOpt = mkCheck($t('rp.wholeWord'));
+      const regexOpt = mkCheck($t('rp.regex'));
+      const checks = document.createElement('div');
+      checks.style.cssText = 'display:flex;gap:12px;flex-wrap:wrap;margin:8px 0';
+      checks.append(caseOpt.label, wordOpt.label, regexOpt.label);
+      const actions = document.createElement('div');
+      actions.className = 'ov-row';
+      actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:12px';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'dlg-btn';
+      cancelBtn.textContent = $t('common.cancel');
+      const previewBtn = document.createElement('button');
+      previewBtn.type = 'button';
+      previewBtn.className = 'dlg-btn primary';
+      previewBtn.textContent = $t('rp.previewBtn');
+      actions.append(cancelBtn, previewBtn);
+      body.append(mkField($t('rp.findLabel'), findInput), mkField($t('rp.replaceLabel'), repInput), checks, actions);
+      const mask = overlayDialog($t('act.replacePreview'), body, () => void 0);
+      cancelBtn.addEventListener('click', () => mask.close());
+      previewBtn.addEventListener('click', () => {
+        const find = findInput.value;
+        if (!find) return;
+        const session = ctx.docs.store.ensure(tab.path);
+        const text = view.getContent();
+        const ref = {
+          path: tab.path,
+          origin: 'memory' as const,
+          versionKey: `rev:${session.revision}`,
+          sessionId: session.sessionId,
+          revision: session.revision,
+        };
+        mask.close();
+        void import('../workflow-dialogs').then(({ openReplacePreviewDialog }) => {
+          openReplacePreviewDialog({
+            text,
+            sourceRef: ref,
+            opts: {
+              previewId: `rp-${Date.now()}`,
+              find,
+              replaceWith: repInput.value,
+              caseSensitive: caseOpt.cb.checked,
+              wholeWord: wordOpt.cb.checked,
+              regex: regexOpt.cb.checked,
+              readOnly: ctx.state.settings.readOnlyMode === true,
+            },
+            getCurrentRef: () => {
+              const cur = ctx.docs.store.get(tab.path);
+              if (!cur || ctx.state.activeTab()?.path !== tab.path || ctx.state.currentView !== view) return undefined;
+              return { path: tab.path, origin: 'memory', versionKey: `rev:${cur.revision}`, sessionId: cur.sessionId, revision: cur.revision };
+            },
+            onApply: (nextText, count) => {
+              if (ctx.state.currentView !== view) return;
+              view.applyFormatted(nextText);
+              flash($tf('rp.applied', count));
+            },
+          });
+        }).catch(() => flash($t('action.unavailable')));
+      });
+      document.body.appendChild(mask);
+      findInput.focus();
     },
   });
   // F3/Shift+F3 步进——栏已开步进、未开则打开（编辑态以选词回填）。
