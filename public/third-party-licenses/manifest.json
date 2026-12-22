@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generator": "scripts/generate-third-party-licenses.mjs",
   "inputSHA256": {
-    "package-lock.json": "2d589af4668c0412ded513f1dd76540c08f086775d06530a4bd7f8df8e4f7df5",
+    "package-lock.json": "17814f3e4a680f8c49c55c94017891336f2957e9b01ef2a0218bfff52dca4511",
     "src-tauri/Cargo.lock": "ee1efbf75c620c483d8898c1a276340cf6afeabb703e2ef2d5315ad43543c1e2",
     "src-tauri/Cargo.toml": "c7c7e66cb0db6154f8596d489500ec27ac7ca88449d115b5baf563a9be8fbef7"
   },
@@ -25,14 +25,14 @@
     "vendoredSource": "Inline third-party source snippets are listed explicitly as vendored-source records: pinned upstream originals and license texts are retained under compliance/asset-provenance; the generator verifies the pinned file hashes and the inline geometry against the original and ships the original license text."
   },
   "counts": {
-    "npm": 341,
-    "npmInstalled": 275,
-    "npmDevelopmentOnly": 261,
+    "npm": 342,
+    "npmInstalled": 276,
+    "npmDevelopmentOnly": 262,
     "cargo": 566,
     "packagesWithReviewItems": 0,
     "reviewItems": 0,
-    "collectedDocuments": 1390,
-    "collectedTextBytes": 6164522
+    "collectedDocuments": 1391,
+    "collectedTextBytes": 6165782
   },
   "packages": [
     {
@@ -9314,7 +9314,7 @@
     {
       "ecosystem": "npm",
       "name": "parse5",
-      "version": "8.0.1",
+      "version": "8.1.1",
       "location": "node_modules/parse5",
       "dependencyClass": "development-only",
       "optional": false,
@@ -9325,9 +9325,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/parse5/-/parse5-8.0.1.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/parse5/8.0.1",
-        "integrity": "sha512-z1e/HMG90obSGeidlli3hj7cbocou0/wa5HacvI3ASx34PecNjNQeaHNo5WIZpWofN9kgkqV1q5YvXe3F0FoPw==",
+        "archiveURL": "https://registry.npmjs.org/parse5/-/parse5-8.1.1.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/parse5/8.1.1",
+        "integrity": "sha512-EcR/6WDcU7b2N3vQSxKALCk9lXGtUMQxXio008OEMBE0kavu/7JLfBEeFPzi43nMqVDSbEn3QCK+BMCc9zO//w==",
         "repositoryURL": "git://github.com/inikulin/parse5"
       },
       "review": [],
@@ -9335,9 +9335,40 @@
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/npm/parse5-8.0.1-24d3390d92/LICENSE",
+          "path": "texts/npm/parse5-8.1.1-24d3390d92/LICENSE",
           "bytes": 1109,
           "sha256": "8c535800331e1e4439835555b3f9edc7fe9dee2fab0d8bbbd5a982e8b8343d4d"
+        }
+      ],
+      "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "entities",
+      "version": "9.0.0",
+      "location": "node_modules/parse5/node_modules/entities",
+      "dependencyClass": "development-only",
+      "optional": false,
+      "dev": true,
+      "devOptional": false,
+      "os": [],
+      "cpu": [],
+      "license": "BSD-2-Clause",
+      "licenseEvidence": "package-lock.json",
+      "source": {
+        "archiveURL": "https://registry.npmjs.org/entities/-/entities-9.0.0.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/entities/9.0.0",
+        "integrity": "sha512-oJFNDJg3kTPwAD1cNn2+WmUq4wFoo09npc3Ydf1D7ED4smRiWrsKnaLxykrTWgyGEcusc87P5dxlAleol9kpkg==",
+        "repositoryURL": "https://github.com/fb55/entities"
+      },
+      "review": [],
+      "installed": true,
+      "documents": [
+        {
+          "originalPath": "LICENSE",
+          "path": "texts/npm/entities-9.0.0-d9b5052fbe/LICENSE",
+          "bytes": 1260,
+          "sha256": "cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164"
         }
       ],
       "evidenceStatus": "LOCAL_TEXT_COLLECTED_NOT_LEGAL_CLEARANCE"

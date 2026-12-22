@@ -279,7 +279,8 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | orderedmap | 2.1.1 | production-or-optional | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | package-manager-detector | 1.9.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | pako | 1.0.11 | production-or-optional | (MIT AND Zlib) | 1 | LOCAL_TEXT_COLLECTED |
-| npm | parse5 | 8.0.1 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | parse5 | 8.1.1 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| npm | entities | 9.0.0 | development-only | BSD-2-Clause | 1 | LOCAL_TEXT_COLLECTED |
 | npm | path-data-parser | 0.1.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | pathe | 2.0.3 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | pdfjs-dist | 6.4.299 | production-or-optional | Apache-2.0 | 10 | LOCAL_TEXT_COLLECTED |
