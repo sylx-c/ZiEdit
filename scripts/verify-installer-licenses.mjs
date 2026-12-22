@@ -8,11 +8,13 @@
  * path and rejects a valid installer (11 of 16 installers built here). The template gate in
  * verify-native-license-inputs.mjs keeps /SOLID from coming back.
  *
- * The installer embeds the Microsoft Edge WebView2 Runtime (tauri.conf.json bundle.windows.webviewInstallMode =
- * offlineInstaller). That runtime is verified three ways before the report passes: the packaged installer must be
+ * WebView2 handling follows tauri.conf.json bundle.windows.webviewInstallMode. downloadBootstrapper ships no WebView2
+ * payload: the installer template downloads Microsoft's Evergreen bootstrapper from the official fwlink at install time
+ * when the runtime is missing, so the package must carry no WebView2 member and the template must name that fwlink.
+ * offlineInstaller ships the full standalone runtime (~282 MB), verified three ways before the report passes: it must be
  * byte-identical to the copy the Tauri bundler cached, to a fresh download from the official fwlink (final HTTPS host
- * fixed to Microsoft's delivery CDN, HEAD and GET checked separately), and it must carry a valid Authenticode
- * signature from Microsoft Corporation. A bootstrapper in offline mode, or the runtime in any other mode, is rejected. */
+ * fixed to Microsoft's delivery CDN, HEAD and GET checked separately), and it must carry a valid Authenticode signature
+ * from Microsoft Corporation. Any other mode, or a payload the mode does not allow, is rejected. */
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -31,10 +33,14 @@ export const BUNDLE_TYPE_UNBUILT = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK');
 export const BUNDLE_TYPE_NSS = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_NSS');
 /** Tauri bundler 下载 x64 Evergreen Standalone Installer 所用的官方 fwlink（tauri-cli 二进制内的 WEBVIEW2_X64_INSTALLER_URL） */
 export const WEBVIEW2_X64_FWLINK = 'https://go.microsoft.com/fwlink/?linkid=2124701';
+/** downloadBootstrapper 模式下安装器模板在安装时下载 Evergreen 引导器所用的官方 fwlink（Tauri 上游 NSIS 模板原文） */
+export const WEBVIEW2_BOOTSTRAPPER_FWLINK = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703';
 /** fwlink 跳转后的唯一合法终点：微软 Edge 交付 CDN（HTTPS） */
 export const WEBVIEW2_DELIVERY_HOST = 'msedge.sf.dl.delivery.mp.microsoft.com';
 /** NSIS 模板把运行时以 $TEMP\MicrosoftEdgeWebView2RuntimeInstaller.exe 内嵌；Tauri 缓存原件名为 …InstallerX64.exe */
 export const RUNTIME_MEMBER_NAMES = new Set(['MicrosoftEdgeWebView2RuntimeInstaller.exe', 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe']);
+/** embedBootstrapper 模式会把引导器以 $TEMP\MicrosoftEdgeWebview2Setup.exe 内嵌；本仓库的模式都不允许它出现 */
+export const BOOTSTRAPPER_MEMBER_NAMES = new Set(['MicrosoftEdgeWebview2Setup.exe']);
 /** 安装器许可页（bundle.licenseFile = 项目 LICENSE + 分隔说明 + WebView2 完整条款，makensis 转成 RTF 存进 NSIS 头块）必须能读到的条款标记 */
 export const LICENSE_PAGE_MARKERS = ['MIT License', 'ZiEdit itself is licensed under the MIT License reproduced above.', 'MICROSOFT SOFTWARE LICENSE TERMS', 'MICROSOFT EDGE WEBVIEW2 RUNTIME', 'Required SmartScreen notice', 'thirdpartysource.microsoft.com'];
 /** 只解压不超过这个压缩尺寸的数据块来核对条款：许可页与随包许可文本都是小文件，大块是 EXE / 运行时 / 位图 */
@@ -76,6 +82,7 @@ export function parseArchiveListing(listing) {
 export function memberName(entryPath) { return entryPath.split(/[\\/]/).pop() ?? entryPath; }
 
 export function runtimeMembers(entries) { return entries.filter(e => RUNTIME_MEMBER_NAMES.has(memberName(e.path))); }
+export function bootstrapperMembers(entries) { return entries.filter(e => BOOTSTRAPPER_MEMBER_NAMES.has(memberName(e.path))); }
 
 /** 安装器许可页核验（不执行安装器）：沿 NSIS 数据块逐块走，小块解压后找条款标记。
  *  makensis 把 bundle.licenseFile 的文本转成 RTF 存在首个数据块（NSIS 头）里，Unicode 构建下为 UTF-16LE；
@@ -168,11 +175,18 @@ function main() {
   layoutVerdict(installerBytes);
   const entries = parseArchiveListing(run(['l', '-slt', installer]));
   const config = JSON.parse(fs.readFileSync(path.join(root, 'src-tauri/tauri.conf.json'), 'utf8'));
-  const offline = config.bundle?.windows?.webviewInstallMode?.type === 'offlineInstaller';
+  const mode = config.bundle?.windows?.webviewInstallMode?.type ?? null;
+  const offline = mode === 'offlineInstaller'; const bootstrapped = mode === 'downloadBootstrapper';
+  if (!offline && !bootstrapped) throw Error(`Unreviewed WebView2 install mode for installer verification: ${mode}`);
   const runtimeEntries = runtimeMembers(entries);
-  // 离线模式必须恰好内嵌一份独立运行时；其它模式出现运行时成员按未知载荷拒绝（配置口径由 verify-license-compliance 另行锁定为 offlineInstaller）
+  const bootstrapperEntries = bootstrapperMembers(entries);
+  // 每种模式只允许它自己的 WebView2 载荷：离线模式 = 恰好一份独立运行库、不带引导器；
+  // 下载引导模式 = 包内不带任何 WebView2 文件（引导器与运行库都由安装器在安装时从官方 fwlink 下载），且模板必须写明该官方地址
   if (offline && runtimeEntries.length !== 1) throw Error(`Offline installer must embed exactly one WebView2 runtime installer (found ${runtimeEntries.length})`);
-  if (!offline && runtimeEntries.length) throw Error('Unexpected installer payload ' + runtimeEntries[0].path);
+  if (offline && bootstrapperEntries.length) throw Error('The offline installer must not also carry the WebView2 bootstrapper');
+  if (bootstrapped && (runtimeEntries.length || bootstrapperEntries.length)) throw Error('The downloadBootstrapper installer must not embed any WebView2 payload: ' + [...runtimeEntries, ...bootstrapperEntries][0].path);
+  const template = fs.readFileSync(path.join(root, 'src-tauri/windows/installer.nsi'), 'utf8');
+  if (bootstrapped && !template.includes(`NSISdl::download "${WEBVIEW2_BOOTSTRAPPER_FWLINK}" "$TEMP\\MicrosoftEdgeWebview2Setup.exe"`)) throw Error('Installer template no longer downloads the WebView2 bootstrapper from the official fwlink');
   fs.mkdirSync(extract, { recursive: true }); run(['x', installer, '-o' + extract, '-y']);
   const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]);
   const expected = new Set(['ziedit.exe', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'unicode-emojis.NOTICE.md', 'uninstall.exe']); let compared = 0;
@@ -199,7 +213,7 @@ function main() {
   const def = JSON.parse(fs.readFileSync(path.join(root, 'compliance/third-party-sources/windows-installer/default-nsis-3.11/manifest.json'), 'utf8'));
   const toolsets = [nsis.tools, def.tools]; const plugins = [];
   for (const file of walk(path.join(extract, '$PLUGINSDIR'))) { const name = path.basename(file), bytes = fs.readFileSync(file), digest = sha(bytes); const reviewed = toolsets.flat().some(item => item.sha256 === digest && item.bytes === bytes.length); if (!reviewed) throw Error('Unreviewed installer plugin/artwork ' + name); plugins.push({ path: name, bytes: bytes.length, sha256: digest }); }
-  const runtimeRelative = new Set(runtimeEntries.map(e => slash(e.path)));
+  const runtimeRelative = new Set([...runtimeEntries, ...bootstrapperEntries].map(e => slash(e.path)));
   for (const file of walk(extract)) { const relative = slash(path.relative(extract, file)); if (!relative.startsWith('$PLUGINSDIR/') && !expected.has(relative) && !runtimeRelative.has(relative)) throw Error('Unexpected installer payload ' + relative); }
   const report = {
     schemaVersion: 2, platform: process.platform, installerPath: slash(path.relative(root, installer)), installerSHA256: sha(installerBytes), installerBytes: installerBytes.length,
@@ -208,11 +222,10 @@ function main() {
     exeComparison: { builtSHA256: sha(builtExe), packagedSHA256: sha(packagedExe), exactTauriBundleTypePatch: bundleTypePatch, markerOffset: bundleTypePatch ? exeComparison.markerOffset : null },
     comparedFiles: compared, uninstaller, plugins, legalDirectories: ['font-licenses', 'third-party-licenses'],
     sourceOffer: 'third-party-licenses/SOURCE-OFFERS.txt points to the public repository (compliance/) for corresponding sources',
-    licensePage: { markers: license.foundIn, dataBlocks: license.blocks, headerBytes: license.headerBytes }, webview2InstallMode: config.bundle?.windows?.webviewInstallMode?.type ?? null, webview2Runtime: null,
-    webviewBootstrapperBundled: entries.some(e => /webview2setup\.exe$/i.test(memberName(e.path))), vcRuntimeBundled: false,
+    licensePage: { markers: license.foundIn, dataBlocks: license.blocks, headerBytes: license.headerBytes }, webview2InstallMode: mode, webview2Runtime: null,
+    webviewBootstrapperBundled: bootstrapperEntries.length > 0, webview2DownloadUrl: bootstrapped ? WEBVIEW2_BOOTSTRAPPER_FWLINK : null, vcRuntimeBundled: false,
     status: 'passed', limitations: 'Validates this Windows x64 package only; does not run installer or certify macOS/Linux/AppImage contents.',
   };
-  if (report.webviewBootstrapperBundled) throw Error('The offline installer must not also carry the WebView2 bootstrapper');
   return (async () => {
     if (offline) {
       const runtimePath = path.join(extract, runtimeEntries[0].path);

@@ -35,7 +35,7 @@ vi.mock('../src/markdown-view/pm/view', () => ({
   MarkdownSurface: pm.MarkdownSurface,
 }));
 
-import { shell, startShell, settle, type ShellEditDouble } from './shell-behavior-harness';
+import { MODULE_LOAD_WAIT_MS, shell, startShell, settle, type ShellEditDouble } from './shell-behavior-harness';
 import { openFile, settingsLoad } from '../src/common/ipc';
 import { Minimap } from '../src/text-view/minimap';
 
@@ -337,11 +337,12 @@ describe('US4 切换形态、标签与视图时右轨始终属于当前视图', 
     shell.actions.run('view.mdPreview');
     shell.actions.run('view.mdSource');
     shell.actions.run('view.mdWysiwyg');
+    // 终态是即时渲染：要等按需加载的 PM 内核落地，用套件的模块加载等待预算（只放宽预算、不放宽判据）
     await vi.waitFor(() => {
       flushFrames();
       expect(shell.getMode()).toBe('wysiwyg');
       expect(shell.getRailOwner()).toEqual({ kind: 'pm', path: 'C:\\doc.md' });
-    });
+    }, { timeout: MODULE_LOAD_WAIT_MS });
     expect(rail().querySelectorAll('.vscroll')).toHaveLength(1);
     expect(rail().querySelectorAll('.minimap')).toHaveLength(1);
     expect(document.querySelectorAll('.vscroll')).toHaveLength(1);
