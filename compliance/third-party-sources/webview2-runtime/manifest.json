@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "component": "Microsoft Edge WebView2 Runtime (Evergreen bootstrapper bundled by the Tauri NSIS downloadBootstrapper mode; the runtime itself is downloaded from Microsoft at install time when missing)",
+  "component": "Microsoft Edge WebView2 Runtime (not bundled: the Tauri NSIS downloadBootstrapper mode downloads the Evergreen bootstrapper and the runtime from Microsoft at install time when missing)",
   "license": "Proprietary Microsoft license terms; redistributable object code only under the reproduced terms. Not an MIT/BSD loader.",
   "sourceUrl": "https://developer.microsoft.com/microsoft-edge/api/eula/webview2",
   "sourceHost": "developer.microsoft.com",
@@ -30,8 +30,8 @@
     {
       "path": "../../../src-tauri/windows/installer-license.txt",
       "role": "NSIS license page text (bundle.licenseFile): project LICENSE + separator + WebView2 terms",
-      "bytes": 18678,
-      "sha256": "e6970477fd197784377df5fce02246f035a474f1a9dfca00bf7982fd2bcbc8ff"
+      "bytes": 18636,
+      "sha256": "d58550047e7141c217f6ec08aefadbc6462e32416f65efd155afaf2bfb595a13"
     }
   ]
 }

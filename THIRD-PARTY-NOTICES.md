@@ -21,9 +21,9 @@ ZiEdit 本体以 [MIT](LICENSE) 许可。以下组件随应用分发，各自适
 
 这些材料覆盖已审查的组件与具体分发义务，不是对商标、专利、历史权属或所有未来版本的零风险保证。Linux 发布格式为动态链接系统共享库的 `deb` 与 `rpm`（不分发捆绑系统库的 AppImage）；各平台目标产物与系统运行库仍需按实际构建产物复核。
 
-## Windows 安装包：Microsoft Edge WebView2 引导器与运行库
+## Windows 安装包：Microsoft Edge WebView2 运行库（安装时按需下载）
 
-Windows 安装包以 `downloadBootstrapper` 模式随包内嵌微软 Edge WebView2 的 Evergreen 引导器（`MicrosoftEdgeWebview2Setup.exe`，约 1.7 MB）；目标机器缺少 WebView2 运行库时，安装程序在安装时联网从微软官方来源下载并安装运行库，已装有运行库的机器（如 Windows 11）不经此步。引导器与运行库**不是** MIT / BSD 许可的 loader，也不属于上述可免费再分发的开源组件：ZiEdit 依据微软的 Edge WebView2 Runtime 许可条款以目标代码形式再分发，完整条款原文见随包的 `third-party-licenses/Microsoft-WebView2-Runtime.txt`，并与本项目 MIT 许可一起合并进安装器许可页 `installer-license.txt`（`bundle.licenseFile`）。条款要求告知：运行时包含 SmartScreen 信息收集（条款中的 Required SmartScreen notice）与自动更新机制；其内含的开源组件清单经条款中给出的 `thirdpartysource.microsoft.com` 来源入口提供。随包的引导器必须是微软官方发布、Authenticode 签名有效的原件，与 Tauri 构建缓存原件逐字节一致、与官方 fwlink 下载文件哈希一致，核验由 `scripts/verify-installer-licenses.mjs` 执行。macOS 与 Linux 安装包不内嵌引导器与运行库。
+Windows 安装包（`downloadBootstrapper` 模式）**不内嵌**微软 Edge WebView2 的引导器或运行库；目标机器缺少 WebView2 运行库时，安装程序在安装时从微软官方 fwlink（`https://go.microsoft.com/fwlink/p/?LinkId=2124703`）联网下载引导器与运行库并安装，已装有运行库的机器（如 Windows 11）不经此步。该运行库**不是** MIT / BSD 许可的 loader，也不属于上述可免费再分发的开源组件：安装器据此展示微软的 Edge WebView2 Runtime 许可条款，完整条款原文见随包的 `third-party-licenses/Microsoft-WebView2-Runtime.txt`，并与本项目 MIT 许可一起合并进安装器许可页 `installer-license.txt`（`bundle.licenseFile`）。条款要求告知：运行时包含 SmartScreen 信息收集（条款中的 Required SmartScreen notice）与自动更新机制；其内含的开源组件清单经条款中给出的 `thirdpartysource.microsoft.com` 来源入口提供。安装包内不得出现任何 WebView2 文件、安装器模板必须写明上述官方地址，核验由 `scripts/verify-installer-licenses.mjs` 执行。macOS 与 Linux 安装包同样不内嵌。
 
 ## 本地内置资产（public/）
 

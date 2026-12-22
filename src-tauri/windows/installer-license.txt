@@ -24,13 +24,12 @@ SOFTWARE.
 
 ZiEdit itself is licensed under the MIT License reproduced above.
 
-The Microsoft Edge WebView2 Evergreen bootstrapper bundled with the ZiEdit Windows installer, and the
-Microsoft Edge WebView2 Runtime it downloads on machines where the runtime is missing, are NOT covered
-by that license (the macOS and Linux packages do not bundle them). ZiEdit redistributes them under the
-Microsoft Edge WebView2 Runtime license terms reproduced in full below, which apply to that runtime
-and bootstrapper only. Those terms include the Required SmartScreen notice and describe information
-collection and automatic updates; the open-source components contained in the runtime are available
-through the source links given in the terms.
+On machines without the Microsoft Edge WebView2 Runtime, the ZiEdit Windows installer downloads the
+Microsoft Edge WebView2 Evergreen bootstrapper and that runtime from Microsoft at install time. They are
+NOT covered by the ZiEdit license (the macOS and Linux packages do not install them). The Microsoft Edge
+WebView2 Runtime license terms reproduced in full below apply to that runtime. Those terms include the
+Required SmartScreen notice and describe information collection and automatic updates; the open-source
+components contained in the runtime are available through the source links given in the terms.
 
 ===============================================================================
 
