@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** WebView2 Runtime（Windows 安装包内嵌的离线运行时）许可条款：采集、转换与离线复核。
+/** WebView2 Runtime（Windows 安装包随包的 Evergreen 引导器，及其在缺少运行库的机器上安装时下载的运行库）许可条款：采集、转换与离线复核。
  *
  * 用法：node scripts/collect-webview2-runtime-notice.mjs            # 默认 --check：离线逐字节复核三份材料
  *       node scripts/collect-webview2-runtime-notice.mjs --collect  # 联网从官方来源更新，再执行同一复核
@@ -28,12 +28,13 @@ export const REQUIRED_MARKERS = ['MICROSOFT EDGE WEBVIEW2 RUNTIME', 'DISTRIBUTAB
 export const INSTALLER_LICENSE_SEPARATOR = [
   'ZiEdit itself is licensed under the MIT License reproduced above.',
   '',
-  'The Microsoft Edge WebView2 Runtime redistributed with the ZiEdit Windows installer is NOT covered by',
-  'that license (the macOS and Linux packages do not bundle it). ZiEdit redistributes it under the',
+  'The Microsoft Edge WebView2 Evergreen bootstrapper bundled with the ZiEdit Windows installer, and the',
+  'Microsoft Edge WebView2 Runtime it downloads on machines where the runtime is missing, are NOT covered',
+  'by that license (the macOS and Linux packages do not bundle them). ZiEdit redistributes them under the',
   'Microsoft Edge WebView2 Runtime license terms reproduced in full below, which apply to that runtime',
-  'only. Those terms include the Required SmartScreen notice and describe information collection and',
-  'automatic updates; the open-source components contained in the runtime are available through the',
-  'source links given in the terms.',
+  'and bootstrapper only. Those terms include the Required SmartScreen notice and describe information',
+  'collection and automatic updates; the open-source components contained in the runtime are available',
+  'through the source links given in the terms.',
 ].join('\n');
 const RULE = '='.repeat(79);
 
@@ -114,7 +115,7 @@ function manifestFor(materials, collectedAt) {
   const describe = (key, role) => ({ path: relative(OUTPUTS[key]), role, bytes: materials[key].length, sha256: sha256(materials[key]) });
   return {
     schemaVersion: 1,
-    component: 'Microsoft Edge WebView2 Runtime (Evergreen Standalone Installer x64, bundled by the Tauri NSIS offlineInstaller mode)',
+    component: 'Microsoft Edge WebView2 Runtime (Evergreen bootstrapper bundled by the Tauri NSIS downloadBootstrapper mode; the runtime itself is downloaded from Microsoft at install time when missing)',
     license: 'Proprietary Microsoft license terms; redistributable object code only under the reproduced terms. Not an MIT/BSD loader.',
     sourceUrl: SOURCE_URL,
     sourceHost: SOURCE_HOST,

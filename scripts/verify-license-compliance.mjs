@@ -48,10 +48,10 @@ for(const pkg of inventory.packages){
 }
 const config=read('src-tauri/tauri.conf.json');
 if(config.bundle.windows?.nsis?.compression!=='zlib')throw Error('Unreviewed installer compressor; audit its original license/source obligations first');
-// WebView2 运行时：Windows 安装包必须以 offlineInstaller 内嵌独立运行时（不依赖联网下载引导器）；
+// WebView2 运行时：Windows 安装包以 downloadBootstrapper 随包内嵌微软 Evergreen 引导器（约 1.7 MB），缺少运行库的机器在安装时联网下载；
 // 安装器许可页必须是「项目 LICENSE + 微软完整条款」的合并文件（materials 由 collect-webview2-runtime-notice 维护）。
-// 改回下载引导器 / 跳过安装会改变分发物与许可口径，须先重新审计再改这里。
-if(config.bundle.windows?.webviewInstallMode?.type!=='offlineInstaller')throw Error('Unreviewed WebView2 install mode: the Windows installer must embed the offline runtime (offlineInstaller)');
+// 改为 offlineInstaller（内嵌约 282 MB 独立运行库）/ skip / embedBootstrapper 都会改变分发物、体积与许可口径，须先重新审计再改这里。
+if(config.bundle.windows?.webviewInstallMode?.type!=='downloadBootstrapper')throw Error('Unreviewed WebView2 install mode: the Windows installer must bundle the Evergreen bootstrapper (downloadBootstrapper)');
 if(config.bundle.licenseFile!=='windows/installer-license.txt')throw Error('Installer license page must be the merged installer-license.txt (project LICENSE + WebView2 terms)');
 const resources=config.bundle.resources;
 if(resources['../LICENSE']!=='LICENSE')throw Error('Legal resource mapping missing: LICENSE');
