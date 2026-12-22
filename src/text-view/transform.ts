@@ -1,6 +1,8 @@
 // transform —— 文本清洗、自然排序、稳定去重与列操作纯逻辑。
 // 不直接修改视图或磁盘；结果交给调用方做预览与单次事务应用（支持一次撤销还原）。
 
+import { required } from '../common/required';
+
 export interface CleanTextOptions {
   readonly removeEmptyLines?: boolean;
   readonly trimLineEdges?: boolean;
@@ -28,11 +30,11 @@ function convertWidth(line: string, mode: 'toHalf' | 'toFull'): string {
     if (mode === 'toHalf') {
       if (code === 0x3000) out += ' ';
       else if (code >= 0xff01 && code <= 0xff5e) out += String.fromCharCode(code - 0xfee0);
-      else out += line[i]!;
+      else out += required(line[i]);
     } else {
       if (code === 0x20) out += '\u3000';
       else if (code >= 0x21 && code <= 0x7e) out += String.fromCharCode(code + 0xfee0);
-      else out += line[i]!;
+      else out += required(line[i]);
     }
   }
   return out;
@@ -42,7 +44,7 @@ function convertPunctuation(line: string, mode: 'toHalf' | 'toFull'): string {
   const map = mode === 'toHalf' ? FULL_TO_HALF_PUNCT : HALF_TO_FULL_PUNCT;
   let out = '';
   for (let i = 0; i < line.length; i++) {
-    const ch = line[i]!;
+    const ch = required(line[i]);
     out += map[ch] ?? ch;
   }
   return out;
@@ -51,8 +53,8 @@ function convertPunctuation(line: string, mode: 'toHalf' | 'toFull'): string {
 function spaceCjkLatin(line: string): string {
   let out = '';
   for (let i = 0; i < line.length; i++) {
-    const cur = line[i]!;
-    const prev = i > 0 ? line[i - 1]! : '';
+    const cur = required(line[i]);
+    const prev = i > 0 ? required(line[i - 1]) : '';
     if (
       prev
       && ((CJK_RE.test(prev) && LATIN_OR_DIGIT_RE.test(cur))
@@ -82,7 +84,7 @@ function stripHiddenControls(line: string): string {
       || code === 0x2060
       || code === 0xfeff
     ) continue;
-    out += line[i]!;
+    out += required(line[i]);
   }
   return out;
 }
@@ -113,8 +115,8 @@ export function compareNatural(a: string, b: string): number {
   const tb = b.match(NATURAL_TOKEN_RE) ?? [];
   const len = Math.min(ta.length, tb.length);
   for (let i = 0; i < len; i++) {
-    const pa = ta[i]!;
-    const pb = tb[i]!;
+    const pa = required(ta[i]);
+    const pb = required(tb[i]);
     if (pa === pb) continue;
     const da = /^\d+$/.test(pa);
     const db = /^\d+$/.test(pb);
@@ -200,7 +202,7 @@ export function transformDelimitedColumns(
   const out: string[] = [];
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
+    const line = required(lines[i]);
     if (line === '') {
       skippedLines.push({ line: i + 1, reason: 'empty' });
       out.push(line);
@@ -213,7 +215,7 @@ export function transformDelimitedColumns(
         skippedLines.push({ line: i + 1, reason: 'missing_column' });
         out.push(line);
       } else {
-        out.push(cols[idx]!);
+        out.push(required(cols[idx]));
       }
     } else if (op.kind === 'delete') {
       const idx = op.col - 1;
@@ -231,8 +233,8 @@ export function transformDelimitedColumns(
         skippedLines.push({ line: i + 1, reason: 'missing_column' });
         out.push(line);
       } else {
-        const tmp = cols[a]!;
-        cols[a] = cols[b]!;
+        const tmp = required(cols[a]);
+        cols[a] = required(cols[b]);
         cols[b] = tmp;
         out.push(cols.join(delimiter));
       }

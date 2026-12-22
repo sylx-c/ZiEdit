@@ -62,7 +62,7 @@ describe('002 查找 Rust 黄金向量', () => {
     expect(() => buildNeedleRe('[', { ...opts, regex: true })).toThrow('Regex error:');
     expect(() => buildNeedleRe('(?=a)a', { ...opts, regex: true })).toThrow('Regex error:');
     expect(() => buildNeedleRe('(a)\\1', { ...opts, regex: true })).toThrow('Regex error:');
-    expect(() => buildNeedleRe('\\(\?=a\\)', { ...opts, regex: true })).not.toThrow();
+    expect(() => buildNeedleRe('\\(?=a\\)', { ...opts, regex: true })).not.toThrow();
   });
   it('编辑 fbRun 实例直调：字符列、行内正则、错误与导航', async () => {
     const edit: { view: { state: EditorState }; navigateTo: () => void; fbRun: import('../src/text-view/findbar').FindBarCfg['run'] } = Object.create(EditView.prototype);

@@ -38,7 +38,7 @@ export async function mountConflict(req: MountRequest): Promise<void> {
     const isTable = t?.language === 'CSV' || t?.language === 'TSV' || t?.language === 'Xlsx';
     if (isTable) return { ok: false, reason: $t('action.unsupported'), isTable: true, readOnly };
     if (readOnly) return { ok: false, reason: $t('action.readOnly'), isTable: false, readOnly: true };
-    if (!t || t.route !== 'text') return { ok: false, reason: $t('action.unavailable'), isTable: false, readOnly: false };
+    if (t?.route !== 'text') return { ok: false, reason: $t('action.unavailable'), isTable: false, readOnly: false };
     return { ok: true, isTable: false, readOnly: false };
   };
   const cv = new CompareView(cmpHost, '', diskPath, {

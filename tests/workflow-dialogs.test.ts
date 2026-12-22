@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { required } from './required';
 import {
   openAssetInventoryDialog,
   openChapterSplitDialog,
@@ -26,7 +27,7 @@ describe('workflow-dialogs 交互闭环', () => {
     });
     const cbs = Array.from(document.querySelectorAll('.rp-item input[type="checkbox"]')) as HTMLInputElement[];
     expect(cbs).toHaveLength(2);
-    cbs[0]!.click();
+    required(cbs[0]).click();
     const confirm = Array.from(document.querySelectorAll('.dlg-btn')).find(b => b.classList.contains('primary')) as HTMLButtonElement;
     confirm.click();
     expect(onApply).toHaveBeenCalledWith('foo one bar two', 1);
@@ -76,7 +77,7 @@ describe('workflow-dialogs 交互闭环', () => {
     expect(document.querySelector('.chapter-split-dlg')?.textContent).toContain('(!)');
     (document.querySelector('.chapter-split-dlg .dlg-btn.primary') as HTMLButtonElement).click();
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onConfirm.mock.calls[0]![0].files).toHaveLength(2);
+    expect(required(onConfirm.mock.calls[0])[0].files).toHaveLength(2);
   });
 
   it('openExportReviewDialog 远程图默认严格空选，勾选后随确认传出', () => {
@@ -93,6 +94,6 @@ describe('workflow-dialogs 交互闭环', () => {
     cb.click();
     (document.querySelector('.export-review-dlg .dlg-btn.primary') as HTMLButtonElement).click();
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(onConfirm.mock.calls[0]![0].chosenRemoteRefs).toEqual(['https://cdn.example/a.png']);
+    expect(required(onConfirm.mock.calls[0])[0].chosenRemoteRefs).toEqual(['https://cdn.example/a.png']);
   });
 });

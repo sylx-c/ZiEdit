@@ -1,6 +1,7 @@
 // chapters —— Markdown 章节树、分章字数、大纲编辑事务与拆并文件规划。
 // 复用 sourceHeadings 同一套围栏排除规则；拖动与键盘共用同一预览与校验逻辑。
 import { sourceHeadings } from './pm/markdown-parser';
+import { required } from '../common/required';
 
 export interface ChapterSection {
   readonly id: string;
@@ -61,21 +62,21 @@ export function buildChapterTree(source: string, revision = 0): ChapterTree {
   const stack: { id: string; level: number }[] = [];
 
   for (let i = 0; i < headings.length; i++) {
-    const h = headings[i]!;
+    const h = required(headings[i]);
     const startLine = h.line;
     const headingPos = starts[startLine - 1] ?? 0;
     // 子章结束位置：下一个同级或更高级标题行首之前
     let endLine = starts.length;
     let endPos = source.length;
     for (let j = i + 1; j < headings.length; j++) {
-      if (headings[j]!.level <= h.level) {
-        endLine = headings[j]!.line - 1;
-        endPos = starts[headings[j]!.line - 1] ?? source.length;
+      if (required(headings[j]).level <= h.level) {
+        endLine = required(headings[j]).line - 1;
+        endPos = starts[required(headings[j]).line - 1] ?? source.length;
         break;
       }
     }
-    while (stack.length > 0 && stack[stack.length - 1]!.level >= h.level) stack.pop();
-    const parentId = stack.length > 0 ? stack[stack.length - 1]!.id : null;
+    while (stack.length > 0 && required(stack[stack.length - 1]).level >= h.level) stack.pop();
+    const parentId = stack.length > 0 ? required(stack[stack.length - 1]).id : null;
     const baseAnchor = slugAnchor(h.plain);
     const seen = anchorCounts.get(baseAnchor) ?? 0;
     anchorCounts.set(baseAnchor, seen + 1);
@@ -97,7 +98,7 @@ export function buildChapterTree(source: string, revision = 0): ChapterTree {
     stack.push({ id, level: h.level });
   }
 
-  const firstStart = sections.length > 0 ? sections[0]!.range[0] : source.length;
+  const firstStart = sections.length > 0 ? required(sections[0]).range[0] : source.length;
   const preamble = firstStart > bodyStart ? source.slice(bodyStart, firstStart) : '';
 
   return { revision, frontMatter, preamble, sections };
@@ -118,20 +119,20 @@ function adjustHeadingLevels(fragment: string, delta: number): string | null {
   const lines = fragment.split('\n');
   let inFence: { char: string; len: number } | null = null;
   const out = lines.map(line => {
-    const fm = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (inFence) {
-      if (fm && fm[1]![0] === inFence.char && fm[1]!.length >= inFence.len && line.slice(fm[1]!.length).trim() === '') inFence = null;
+      if (mark && mark[0] === inFence.char && mark.length >= inFence.len && line.slice(mark.length).trim() === '') inFence = null;
       return line;
     }
-    if (fm) { inFence = { char: fm[1]![0]!, len: fm[1]!.length }; return line; }
+    if (mark) { inFence = { char: required(mark[0]), len: mark.length }; return line; }
     const hm = /^(#{1,6})([ \t]+.*)$/.exec(line);
     if (!hm) return line;
-    const next = hm[1]!.length + delta;
+    const next = required(hm[1]).length + delta;
     if (next < 1 || next > 6) {
       valid = false;
       return line;
     }
-    return '#'.repeat(next) + hm[2]!;
+    return required('#'.repeat(next) + hm[2]);
   });
   return valid ? out.join('\n') : null;
 }
@@ -218,7 +219,7 @@ export function planChapterSplit(source: string, level: number): ChapterSplitPla
   const files: SplitFilePlan[] = [];
 
   for (let i = 0; i < targets.length; i++) {
-    const sec = targets[i]!;
+    const sec = required(targets[i]);
     const base = safeFileSlug(sec.title);
     const seen = usedNames.get(base.toLowerCase()) ?? 0;
     usedNames.set(base.toLowerCase(), seen + 1);

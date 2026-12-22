@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 校验 CompareView 的局部撤回按钮接线：禁用态带原因，启用态点击回调携带 blocks 与 degraded。
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { required } from './required';
 import { CompareView } from '../src/compare-view/view';
 import type { CompareSource } from '../src/compare-view/source';
 
@@ -55,7 +56,7 @@ describe('CompareView 局部撤回按钮', () => {
       applySelected: { disabled: () => false, run },
     }, false, false, makeSource(false));
     await vi.waitFor(() => expect(host1.querySelector('.cmp-apply-selected')).not.toBeNull());
-    const btn1 = host1.querySelector<HTMLButtonElement>('.cmp-apply-selected')!;
+    const btn1 = required(host1.querySelector<HTMLButtonElement>('.cmp-apply-selected'));
     expect(btn1.disabled).toBe(false);
     btn1.click();
     expect(run).toHaveBeenCalledTimes(1);
@@ -72,7 +73,7 @@ describe('CompareView 局部撤回按钮', () => {
       applySelected: { disabled: () => true, reason: () => '只读表格', run: vi.fn() },
     }, false, false, makeSource(true));
     await vi.waitFor(() => expect(host2.querySelector('.cmp-apply-selected')).not.toBeNull());
-    const btn2 = host2.querySelector<HTMLButtonElement>('.cmp-apply-selected')!;
+    const btn2 = required(host2.querySelector<HTMLButtonElement>('.cmp-apply-selected'));
     expect(btn2.disabled).toBe(true);
     expect(btn2.title).toBe('只读表格');
     cv2.destroy();

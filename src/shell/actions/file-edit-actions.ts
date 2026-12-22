@@ -1,4 +1,5 @@
 import { isSourceView, isTableView } from '../view-capabilities';
+import { required } from '../../common/required';
 import { treeTarget } from '../../file-tree/target';
 import { lineBatchAllowed } from '../../common/mode';
 import { serializeBufferedSave } from '../../common/editor-buffer';
@@ -133,7 +134,7 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
     },
     run: () => {
       const tab = ctx.state.activeTab();
-      if (!tab || tab.language !== 'Markdown') return;
+      if (tab?.language !== 'Markdown') return;
       void (async () => {
         try {
           const source = await readActiveMarkdownText(tab.path);
@@ -146,7 +147,7 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
           const initial = inspectDocumentAssets(source, { baseDir });
           let report = initial;
           if (baseDir && initial.refs.some(r => r.resolvedPath && r.state !== 'outside_base')) {
-            const candidates = Array.from(new Set(initial.refs.filter(r => r.resolvedPath && r.state !== 'outside_base').map(r => r.resolvedPath!)));
+            const candidates = Array.from(new Set(initial.refs.filter(r => r.resolvedPath && r.state !== 'outside_base').map(r => required(r.resolvedPath))));
             const stats = await inspectAssets(baseDir, candidates).catch(() => null);
             if (stats) {
               const info = new Map(stats.items.map(item => [item.path, item]));
@@ -172,7 +173,7 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
     },
     run: () => {
       const tab = ctx.state.activeTab();
-      if (!tab || tab.language !== 'Markdown') return;
+      if (tab?.language !== 'Markdown') return;
       void (async () => {
         try {
           const source = await readActiveMarkdownText(tab.path);
@@ -501,7 +502,7 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
       const enc = await ctx.docs.currentEncoding(path);
       const raw = await textReadAll(path, enc);
       const preset = NL_PRESETS.find(p => p.id === id);
-      if (!preset) throw new Error('Unknown newline preset ' + id);
+      if (!preset) throw new Error(`Unknown newline preset ${id}`);
       await ctx.docs.saveTextAs(convertEol(raw, preset.seq), nlSaveName(path, id), enc, path);
     } catch (err) {
       dlgAlert($tf('err.nlSaveFail', errorText(err)));

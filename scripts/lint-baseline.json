@@ -1,5 +1,5 @@
 {
-  "totalWarnings": 893,
+  "totalWarnings": 873,
   "files": {
     "src/common/dom-text-search.ts": 1,
     "src/common/escape.ts": 1,
@@ -13,7 +13,6 @@
     "src/common/text.ts": 1,
     "src/compare-view/source.ts": 8,
     "src/csv-view/columns.ts": 1,
-    "src/csv-view/edit-session.ts": 1,
     "src/markdown-view/code-highlight.ts": 4,
     "src/markdown-view/code-tokens.ts": 7,
     "src/markdown-view/code-worker.ts": 3,
@@ -64,7 +63,6 @@
     "tests/ac-002-line-batch-eol.test.ts": 1,
     "tests/ac-002-navigation-edit.test.ts": 5,
     "tests/ac-002-recovery.test.ts": 2,
-    "tests/ac-006-search-lifecycle.test.ts": 19,
     "tests/ac-007-code-language.test.ts": 7,
     "tests/ac-007-csv-window.test.ts": 5,
     "tests/ac-007-md-save-profile.test.ts": 1,
@@ -110,5 +108,5 @@
     "tests/rail-surface-protocol.test.ts": 36,
     "tests/scroll-anchor.test.ts": 12
   },
-  "generatedAt": "2026-12-16"
+  "generatedAt": "2026-12-22"
 }

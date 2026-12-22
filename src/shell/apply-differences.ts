@@ -1,5 +1,6 @@
 // apply-differences —— 从冻结比较会话只取回选中段落到当前可编辑文本 / Markdown 源码。
 // CSV/TSV 仅允许比较；局部恢复本身不写盘、也不暂停原有自动保存或关闭时保存。
+import { required } from '../common/required';
 import {
   applyItemsToText,
   createChangePreview,
@@ -31,13 +32,13 @@ function rangeForLines(text: string, starts: number[], fromLine: number, toLine:
   const count = starts.length;
   if (toLine < fromLine) {
     const lineIdx = Math.max(0, Math.min(count, fromLine - 1));
-    const at = lineIdx >= count ? text.length : starts[lineIdx]!;
+    const at = lineIdx >= count ? text.length : required(starts[lineIdx]);
     return { from: at, to: at };
   }
   const sIdx = Math.max(0, fromLine - 1);
   const eIdx = toLine;
-  const from = sIdx >= count ? text.length : starts[sIdx]!;
-  const to = eIdx >= count ? text.length : starts[eIdx]!;
+  const from = sIdx >= count ? text.length : required(starts[sIdx]);
+  const to = eIdx >= count ? text.length : required(starts[eIdx]);
   return { from, to };
 }
 

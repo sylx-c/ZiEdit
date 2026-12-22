@@ -3,6 +3,7 @@
 // ipc 用静态 import：动态 import 与其他模块的静态 import
 // 并存时构建期恒报 INEFFECTIVE_DYNAMIC_IMPORT，动态化无收益
 import * as ipc from '../common/ipc';
+import { required } from '../common/required';
 import type { CsvRecordsResult } from '../common/ipc';
 import { parseError } from '../common/errors';
 import { errorText, t, tf } from '../common/i18n';
@@ -827,7 +828,7 @@ export class CsvView {
             const page = await ipc.csvProjectPage(proj.viewId, proj.patchRevision, offset, Math.max(1, count));
             if (generation !== this.generation || version !== renderVersion || this.projection !== proj) return;
             for (let i = 0; i < page.records.length; i++) {
-              proj.pageCache.set(offset + i, page.records[i]!);
+              proj.pageCache.set(offset + i, required(page.records[i]));
             }
           } catch (error) {
             if (generation !== this.generation || version !== renderVersion) return;

@@ -65,7 +65,8 @@ describe('新增工作流菜单入口', () => {
     document.querySelectorAll('.ov-mask').forEach(el => { el.remove(); });
     shell.actions.run('file.exportReview');
     await vi.waitFor(() => expect(document.querySelector('.export-review-dlg')).not.toBeNull(), { timeout: 10000 });
-    const dlg = document.querySelector('.export-review-dlg')!;
+    const dlg = document.querySelector('.export-review-dlg');
+    if (!(dlg instanceof HTMLElement)) throw new Error('export review dialog missing');
     expect(dlg.querySelectorAll('select')).toHaveLength(1);
   }, 15000);
 

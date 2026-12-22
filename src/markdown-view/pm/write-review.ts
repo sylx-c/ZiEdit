@@ -122,11 +122,12 @@ export function reviewMarkdownWrite(input: ReviewMarkdownWriteInput): MarkdownWr
     }
   }
 
-  if (diffs.length > 0) {
+  const first = diffs[0];
+  if (first) {
     return {
       status: 'unexpected_change',
       revision: input.revision,
-      reason: diffs[0]!.kind.toUpperCase(),
+      reason: first.kind.toUpperCase(),
       diffs,
     };
   }

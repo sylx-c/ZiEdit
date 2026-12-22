@@ -47,7 +47,9 @@ describe('US6 替换差异预览与一次应用', () => {
     expect(validateSelection(preview, [], { 'memory:C:\\a.txt': refA })).toEqual({ ok: false, reason: 'NO_SELECTION' });
     expect(validateSelection(preview, ['r-1'], { 'memory:C:\\a.txt': { ...refA, revision: 2, versionKey: 'rev-2' } }))
       .toEqual({ ok: false, reason: 'PREVIEW_STALE' });
-    const badText = applyItemsToText('ZZ bb', [preview.items[0]!]);
+    const first = preview.items[0];
+    if (!first) throw new Error('missing preview item');
+    const badText = applyItemsToText('ZZ bb', [first]);
     expect(badText).toEqual({ ok: false, reason: 'TEXT_MISMATCH' });
   });
 });

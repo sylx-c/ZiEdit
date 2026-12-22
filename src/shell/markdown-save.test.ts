@@ -148,7 +148,7 @@ describe('Markdown 末尾换行保持', () => {
     expect(kernel.reviewSave(badSnap).status).toBe('unexpected_change');
     expect(await queue.save({ kernel, write, onSaved: vi.fn(), onBlocked, reviewWrite: true, isCurrent: () => true })).toBe(true);
     expect(onBlocked).not.toHaveBeenCalled();
-    expect(write.mock.calls[0]![0]).toBe('# New Title\n\nKeep me  \n\n[ref]: https://example.invalid/a\n\n\n');
+    expect(write.mock.calls[0]?.[0]).toBe('# New Title\n\nKeep me  \n\n[ref]: https://example.invalid/a\n\n\n');
     kernel.destroy();
   });
 

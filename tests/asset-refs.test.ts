@@ -53,7 +53,8 @@ describe('asset-refs 扫描与受控迁移计划', () => {
     expect(plan.blocked.map(b => b.reason)).toContain('OUTSIDE_BASE_CONFIRM_REQUIRED');
     const aMove = plan.moves.find(m => m.ref.target === './img/a.png');
     expect(aMove?.newRelativeTarget).toBe('./assets/a-2.png');
-    const rewritten = applyAssetRewrites(src, [aMove!]);
+    if (!aMove) throw new Error('missing a.png move');
+    const rewritten = applyAssetRewrites(src, [aMove]);
     expect(rewritten).toContain('![本地1](./assets/a-2.png)');
     expect(rewritten).toContain('![代码内伪图](./img/fake.png)');
   });

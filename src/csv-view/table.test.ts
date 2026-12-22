@@ -34,7 +34,7 @@ describe('sniffDelim', () => {
 
 describe('CSV 投影参数与前导零保留', () => {
   it('parseCsvLine 保留 001 前导零、空值、引号与跨行字段', () => {
-    expect(parseCsvLine('001,,\"a\nb\"', ',')).toEqual(['001', '', 'a\nb']);
-    expect(parseCsvLine('002\t\t\"x\ty\"', '\t')).toEqual(['002', '', 'x\ty']);
+    expect(parseCsvLine('001,,"a\nb"', ',')).toEqual(['001', '', 'a\nb']);
+    expect(parseCsvLine('002\t\t"x\ty"', '\t')).toEqual(['002', '', 'x\ty']);
   });
 });

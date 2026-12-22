@@ -1,6 +1,7 @@
 // source-spans —— 顶层块源码跨度与局部保真序列化。
 // 目标：只改一个标题或少数块时，未改动的块、引用定义、空行间隙与文件末尾多个换行均逐字复用原文。
 import type { Token } from 'markdown-it';
+import { required } from '../../common/required';
 import type { Node } from 'prosemirror-model';
 import { createMarkdownTokenParser, toMarkdownLf } from './markdown-parser';
 
@@ -94,7 +95,7 @@ export function buildSourceSpans(source: string, doc: Node, revision = 0): Sourc
   const maps: [number, number][] = [];
   let depth = 0;
   for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i]!;
+    const tok = required(tokens[i]);
     if (tok.nesting === 1) {
       if (depth === 0) {
         if (!tok.map) {
@@ -119,7 +120,7 @@ export function buildSourceSpans(source: string, doc: Node, revision = 0): Sourc
 
   const starts = lineStarts(lf);
   const totalLines = starts.length;
-  const lineStartOffset = (line: number): number => (line >= totalLines ? lf.length : starts[line]!);
+  const lineStartOffset = (line: number): number => (line >= totalLines ? lf.length : required(starts[line]));
   const lineEndOffset = (endLine: number): number => {
     if (endLine <= 0) return 0;
     const after = lineStartOffset(endLine);
@@ -130,7 +131,7 @@ export function buildSourceSpans(source: string, doc: Node, revision = 0): Sourc
   let prevEnd = 0;
   let docPos = 0;
   for (let i = 0; i < maps.length; i++) {
-    const [sLine, eLine] = maps[i]!;
+    const [sLine, eLine] = required(maps[i]);
     const rawStart = lineStartOffset(sLine);
     const rawEnd = Math.max(rawStart, lineEndOffset(eLine));
     if (rawStart < prevEnd) {
@@ -185,7 +186,7 @@ export function serializeWithSourceSpans(
 
   // 前缀匹配
   let prefix = 0;
-  while (prefix < oldCount && prefix < newCount && index.spans[prefix]!.node.eq(currentDoc.child(prefix))) {
+  while (prefix < oldCount && prefix < newCount && required(index.spans[prefix]).node.eq(currentDoc.child(prefix))) {
     prefix++;
   }
   // 完全相同直接复用原文
@@ -198,7 +199,7 @@ export function serializeWithSourceSpans(
   while (
     suffix < oldCount - prefix
     && suffix < newCount - prefix
-    && index.spans[oldCount - 1 - suffix]!.node.eq(currentDoc.child(newCount - 1 - suffix))
+    && required(index.spans[oldCount - 1 - suffix]).node.eq(currentDoc.child(newCount - 1 - suffix))
   ) {
     suffix++;
   }
@@ -240,13 +241,13 @@ export function serializeWithSourceSpans(
   const parts: string[] = [];
   const unchangedSpans: SourceSpan[] = [];
   for (let i = 0; i < prefix; i++) {
-    const span = index.spans[i]!;
+    const span = required(index.spans[i]);
     parts.push(span.leadingGap, span.raw);
     unchangedSpans.push(span);
   }
 
   // 变更区前导间隙：尽量复用原位置首块的 leadingGap
-  const midGap = prefix < oldCount ? index.spans[prefix]!.leadingGap : (prefix > 0 ? '\n\n' : '');
+  const midGap = prefix < oldCount ? required(index.spans[prefix]).leadingGap : (prefix > 0 ? '\n\n' : '');
   const midOut: string[] = [];
   for (let i = prefix; i < newMidEnd; i++) {
     const node = currentDoc.child(i);
@@ -258,7 +259,7 @@ export function serializeWithSourceSpans(
   }
 
   for (let i = oldMidEnd; i < oldCount; i++) {
-    const span = index.spans[i]!;
+    const span = required(index.spans[i]);
     // 若中间被删空且当前是后缀首块、位于文档开头，则不带前导空行；
     // 若前面刚插入新块而原后缀首块曾是文档首块（leadingGap 为空），必须补块间空行。
     let gap = (prefix === 0 && midOut.length === 0 && i === oldMidEnd) ? '' : span.leadingGap;

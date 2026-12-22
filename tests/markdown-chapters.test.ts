@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { required } from './required';
 import {
   applyChapterEdit,
   buildChapterTree,
@@ -35,14 +36,14 @@ describe('US15 Markdown 章节树、大纲编辑与拆并往返', () => {
       [1, '第二章', '第二章'],
       [2, '小节', '小节-2'],
     ]);
-    expect(tree.sections[0]!.wordCount).toBeGreaterThan(tree.sections[1]!.wordCount);
+    expect(required(tree.sections[0]).wordCount).toBeGreaterThan(required(tree.sections[1]).wordCount);
   });
 
   it('阻止自包含与层级越界，支持移动/复制/删除与版本校验', () => {
     const tree = buildChapterTree(sample, 2);
-    const ch1 = tree.sections[0]!;
-    const sub1 = tree.sections[1]!;
-    const ch2 = tree.sections[2]!;
+    const ch1 = required(tree.sections[0]);
+    const sub1 = required(tree.sections[1]);
+    const ch2 = required(tree.sections[2]);
 
     expect(applyChapterEdit(sample, 1, 2, { kind: 'delete', sectionId: ch1.id })).toEqual({ ok: false, reason: 'REVISION_STALE' });
     expect(applyChapterEdit(sample, 2, 2, { kind: 'moveBefore', sectionId: ch1.id, targetSectionId: sub1.id })).toEqual({ ok: false, reason: 'SELF_CONTAINMENT' });
@@ -59,15 +60,15 @@ describe('US15 Markdown 章节树、大纲编辑与拆并往返', () => {
   it('拆分再按原序合并，前言只保留一次且章节无丢失', () => {
     const split = planChapterSplit(sample, 1);
     expect(split.files).toHaveLength(2);
-    expect(split.files[0]!.content).toContain('title: 演示');
-    expect(split.files[1]!.content).not.toContain('title: 演示');
+    expect(required(split.files[0]).content).toContain('title: 演示');
+    expect(required(split.files[1]).content).not.toContain('title: 演示');
 
     const merged = planChapterMerge([
-      { fileName: split.files[0]!.fileName, content: split.files[0]!.content },
-      { fileName: split.files[1]!.fileName, content: split.files[0]!.content.slice(0, split.frontMatter.length) + split.files[1]!.content },
+      { fileName: required(split.files[0]).fileName, content: required(split.files[0]).content },
+      { fileName: required(split.files[1]).fileName, content: required(split.files[0]).content.slice(0, split.frontMatter.length) + required(split.files[1]).content },
     ]);
     expect(merged.content).toBe(sample);
-    expect(merged.skippedDuplicateFrontMatters).toEqual([split.files[1]!.fileName]);
+    expect(merged.skippedDuplicateFrontMatters).toEqual([required(split.files[1]).fileName]);
   });
 
   it('拆分后重算唯一跨章锚点并跳过代码，歧义锚点逐条报告', () => {

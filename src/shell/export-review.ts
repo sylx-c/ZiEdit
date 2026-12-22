@@ -1,6 +1,7 @@
 // export-review —— 导出前离线预检、版本冻结与远程图片逐项授权。
 // 检查与预览全程零网络请求；下一次导出默认空选远程图片；任何文稿/格式/资源变化使旧审查失效。
 import { inspectDocumentAssets } from '../markdown-view/asset-refs';
+import { required } from '../common/required';
 
 export type ExportFormat = 'docx' | 'pdf' | 'html';
 
@@ -147,19 +148,19 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
   let prevLevel = 0;
   const lines = input.source.split('\n');
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const fm = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const line = required(lines[i]);
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (inFence) {
-      if (fm && fm[1]![0] === inFence.char && fm[1]!.length >= inFence.len && line.slice(fm[1]!.length).trim() === '') {
+      if (mark && mark[0] === inFence.char && mark.length >= inFence.len && line.slice(mark.length).trim() === '') {
         inFence = null;
       }
       continue;
     }
-    if (fm) { inFence = { char: fm[1]![0]!, len: fm[1]!.length }; continue; }
+    if (mark) { inFence = { char: required(mark[0]), len: mark.length }; continue; }
     const hm = /^(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$/.exec(line);
     if (hm) {
-      const level = hm[1]!.length;
-      const title = hm[2]!.trim();
+      const level = required(hm[1]).length;
+      const title = required(hm[2]).trim();
       anchors.add(slugAnchor(title));
       if (prevLevel > 0 && level > prevLevel + 1) {
         push({
@@ -177,20 +178,18 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
 
   // 6) 失效内部锚点 [text](#slug)
   inFence = null;
-  let offset = 0;
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const fm = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const line = required(lines[i]);
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (inFence) {
-      if (fm && fm[1]![0] === inFence.char && fm[1]!.length >= inFence.len && line.slice(fm[1]!.length).trim() === '') {
+      if (mark && mark[0] === inFence.char && mark.length >= inFence.len && line.slice(mark.length).trim() === '') {
         inFence = null;
       }
-      offset += line.length + 1;
       continue;
     }
-    if (fm) { inFence = { char: fm[1]![0]!, len: fm[1]!.length }; offset += line.length + 1; continue; }
+    if (mark) { inFence = { char: required(mark[0]), len: mark.length }; continue; }
     for (const m of line.matchAll(/\[[^\]]*\]\(#([^)\s]+)\)/g)) {
-      const target = decodeURIComponent(m[1]!).toLowerCase();
+      const target = decodeURIComponent(required(m[1])).toLowerCase();
       if (!anchors.has(target)) {
         push({
           code: 'BROKEN_ANCHOR',
@@ -202,7 +201,6 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
         });
       }
     }
-    offset += line.length + 1;
   }
 
   // 远程图片：默认严格空选，仅列出供本次主动勾选

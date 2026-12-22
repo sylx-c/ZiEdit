@@ -1,5 +1,7 @@
 // change-preview —— 单文档局部恢复与单/跨文件批量替换共用的冻结差异预览与选区校验。
 
+import { required } from './required';
+
 export type ChangeOrigin = 'memory' | 'disk' | 'history';
 
 export interface ChangeSourceRef {
@@ -122,14 +124,14 @@ export function validateSelection(
   for (const list of byFile.values()) {
     list.sort((a, b) => a.from - b.from || a.to - b.to);
     for (let i = 1; i < list.length; i++) {
-      const prev = list[i - 1]!;
-      const cur = list[i]!;
+      const prev = required(list[i - 1]);
+      const cur = required(list[i]);
       // 允许不重叠的相邻零宽，拒绝任何区间交叉或同一零宽重复插入
       if (prev.to > cur.from || (prev.from === prev.to && cur.from === cur.to && prev.from === cur.from)) {
         return { ok: false, reason: 'OVERLAPPING_RANGE' };
       }
     }
-    for (let i = list.length - 1; i >= 0; i--) ordered.push(list[i]!);
+    for (let i = list.length - 1; i >= 0; i--) ordered.push(required(list[i]));
   }
   return { ok: true, items: ordered };
 }
@@ -141,8 +143,8 @@ export function applyItemsToText(
 ): { ok: true; text: string; count: number } | { ok: false; reason: string } {
   const ordered = [...items].sort((a, b) => b.from - a.from || b.to - a.to);
   for (let i = 1; i < ordered.length; i++) {
-    const later = ordered[i - 1]!;
-    const earlier = ordered[i]!;
+    const later = required(ordered[i - 1]);
+    const earlier = required(ordered[i]);
     if (earlier.to > later.from) return { ok: false, reason: 'OVERLAPPING_RANGE' };
   }
   let out = text;

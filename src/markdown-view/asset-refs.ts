@@ -1,6 +1,7 @@
 // asset-refs —— Markdown 文档图片、附件与引用定义扫描及受控迁移规划。
 // 严格跳过围栏代码块与行内代码中的伪引用；不发起任何网络请求，不越界修改未引用或共享文件。
 import { isRemoteImageUrl, localImagePath, joinRelPath } from './local-image';
+import { required } from '../common/required';
 
 export type AssetKind = 'image' | 'attachment' | 'reference';
 export type AssetState = 'local' | 'remote' | 'data' | 'owned' | 'missing' | 'outside_base' | 'invalid';
@@ -63,14 +64,14 @@ function fencedLineRanges(source: string): [number, number][] {
     const nl = source.indexOf('\n', offset);
     const end = nl === -1 ? source.length : nl;
     const line = source.slice(offset, end);
-    const m = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
     if (fence) {
-      if (m && m[1]![0] === fence.char && m[1]!.length >= fence.len && line.slice(m[1]!.length).trim() === '') {
+      if (mark && mark[0] === fence.char && mark.length >= fence.len && line.slice(mark.length).trim() === '') {
         ranges.push([fence.start, end]);
         fence = null;
       }
-    } else if (m) {
-      fence = { char: m[1]![0]!, len: m[1]!.length, start: offset };
+    } else if (mark) {
+      fence = { char: required(mark[0]), len: mark.length, start: offset };
     }
     if (nl === -1) break;
     offset = nl + 1;
@@ -157,7 +158,7 @@ export function inspectDocumentAssets(source: string, opts: InspectAssetsOptions
   for (const m of source.matchAll(imgRe)) {
     const start = m.index;
     if (insideAny(start, skip)) continue;
-    const rawTarget = m[2]!;
+    const rawTarget = required(m[2]);
     const targetStart = start + m[0].indexOf(rawTarget);
     const { state, resolved } = classify(rawTarget);
     refs.push({
@@ -178,7 +179,7 @@ export function inspectDocumentAssets(source: string, opts: InspectAssetsOptions
   for (const m of source.matchAll(defRe)) {
     const start = m.index;
     if (insideAny(start, skip)) continue;
-    const rawTarget = m[2]!;
+    const rawTarget = required(m[2]);
     const targetStart = start + m[0].lastIndexOf(rawTarget);
     const { state, resolved } = classify(rawTarget);
     if (state === 'invalid') continue;
@@ -200,7 +201,7 @@ export function inspectDocumentAssets(source: string, opts: InspectAssetsOptions
   for (const m of source.matchAll(linkRe)) {
     const start = m.index;
     if (insideAny(start, skip)) continue;
-    const rawTarget = m[2]!;
+    const rawTarget = required(m[2]);
     if (isRemoteImageUrl(rawTarget) || /^(mailto:|tel:|#|\.md($|[?#]))/i.test(rawTarget) || /\.md($|[?#])/i.test(rawTarget)) {
       continue;
     }
@@ -431,14 +432,14 @@ export function rewriteChapterLinksForSplit(
   for (const m of source.matchAll(/(?<!!)\[([^\]]*)\]\(#([^)\s]+)\)/g)) {
     const start = m.index;
     if (insideAny(start, skip)) continue;
-    const slug = m[2]!;
+    const slug = required(m[2]);
     const candidates = anchorToFiles[slug] ?? anchorToFiles[slug.toLowerCase()];
     if (!candidates || candidates.length === 0) continue;
     if (candidates.length > 1) {
       ambiguous.push({ target: `#${slug}`, reason: `AMBIGUOUS_ANCHOR:${candidates.join(',')}` });
       continue;
     }
-    const targetFile = candidates[0]!;
+    const targetFile = required(candidates[0]);
     if (targetFile === currentFile) continue;
     const rawStart = start + m[0].indexOf(`#${slug}`);
     const next = `./${targetFile}#${slug}`;
