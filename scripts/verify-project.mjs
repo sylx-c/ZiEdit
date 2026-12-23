@@ -29,6 +29,8 @@ const scriptTests = [
 const lanes = [
   [
     ['typescript', ...node('node_modules/typescript/bin/tsc', '--noEmit')],
+    // Biome 告警对基线：CI 的前端作业跑这一项，本地工程检查此前没有，功能提交新增的告警要到 CI 才暴露
+    ['lint-baseline', ...node('scripts/check-lint-baseline.mjs')],
     ['frontend-tests', ...node('node_modules/vitest/vitest.mjs', 'run', '--maxWorkers=4')],
   ],
   [
