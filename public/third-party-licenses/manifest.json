@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "generator": "scripts/generate-third-party-licenses.mjs",
   "inputSHA256": {
-    "package-lock.json": "2781503bd6fea1af669189aa62e96273f106aaea684dfc9dd17497e6c55a3cb7",
+    "package-lock.json": "fff7443d1788c1eb2669024d30fe07a33c9d6ae88a93eb78e1146973582cf91b",
     "src-tauri/Cargo.lock": "850aaecf93e437e32f9749306d3807e2642d58ef56a7ae379f848c74a9b05ad0",
     "src-tauri/Cargo.toml": "7dcc7e19bb12aac08b857ee9ce1c634627011e601acfb6ace026f48e55f1b1da"
   },
@@ -7772,7 +7772,7 @@
     {
       "ecosystem": "npm",
       "name": "es-toolkit",
-      "version": "1.52.0",
+      "version": "1.54.0",
       "location": "node_modules/es-toolkit",
       "dependencyClass": "development-only",
       "optional": false,
@@ -7783,9 +7783,9 @@
       "license": "MIT",
       "licenseEvidence": "package-lock.json",
       "source": {
-        "archiveURL": "https://registry.npmjs.org/es-toolkit/-/es-toolkit-1.52.0.tgz",
-        "registryMetadataURL": "https://registry.npmjs.org/es-toolkit/1.52.0",
-        "integrity": "sha512-XTNEJQh1tY1ZJVcf6ayP/2n4ZPyaHlW2FWs7xvw5ddPuhUVjLD3olQVQS7kf58JbAB48iL0uL/jerTrjtV3lDA==",
+        "archiveURL": "https://registry.npmjs.org/es-toolkit/-/es-toolkit-1.54.0.tgz",
+        "registryMetadataURL": "https://registry.npmjs.org/es-toolkit/1.54.0",
+        "integrity": "sha512-FJGi3boRWj37yPXkjLxSJnz0NZoDrBZbmWFz1EBu4bi57oeiOubUrucPwm4TEF4z5G4RIfD28utqMrXa/evTNQ==",
         "repositoryURL": "https://github.com/toss/es-toolkit"
       },
       "review": [],
@@ -7793,13 +7793,13 @@
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/npm/es-toolkit-1.52.0-096564addc/LICENSE",
+          "path": "texts/npm/es-toolkit-1.54.0-096564addc/LICENSE",
           "bytes": 1077,
           "sha256": "51f3674294d988d89dbebd31273baaeb3c697a15482d9699b14d1fded2e132a7"
         },
         {
           "originalPath": "NOTICE",
-          "path": "texts/npm/es-toolkit-1.52.0-096564addc/NOTICE",
+          "path": "texts/npm/es-toolkit-1.54.0-096564addc/NOTICE",
           "bytes": 1698,
           "sha256": "11ee5e3bce9b0a4dde7f73811caf98978e710228d891c3111ad8ef8d7d2a916f"
         }

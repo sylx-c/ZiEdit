@@ -232,7 +232,7 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | npm | elkjs | 0.9.3 | development-only | EPL-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | npm | entities | 8.1.0 | production-or-optional | BSD-2-Clause | 1 | LOCAL_TEXT_COLLECTED |
 | npm | es-module-lexer | 2.3.2 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| npm | es-toolkit | 1.52.0 | development-only | MIT | 2 | LOCAL_TEXT_COLLECTED |
+| npm | es-toolkit | 1.54.0 | development-only | MIT | 2 | LOCAL_TEXT_COLLECTED |
 | npm | estree-walker | 3.0.3 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | npm | expect-type | 1.4.0 | development-only | Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | npm | fdir | 6.5.0 | development-only | MIT | 1 | LOCAL_TEXT_COLLECTED |
