@@ -2,6 +2,7 @@
 // （jsdom 没有排版；每个顶层块固定 40px 高 + 10px 间隙，滚动容器高 300px）。由 ac-018-window-surface / ac-018-window-editing 共用。
 // 注意：导出的符号里 `vi` 相关的钩子在导入时登记（afterEach），须由测试文件静态导入；
 // src/ 下的测试（如 pm/window/block-window.test.ts）也导入它，所以这份夹具须过 tsc。
+import { setTimeout as sleep } from 'node:timers/promises';
 import { required } from '../required';
 import { afterEach, expect, vi } from 'vitest';
 import { createMarkdownKernel, MarkdownSurface, preloadBlockWindow } from '../../src/markdown-view/pm/view';
@@ -200,6 +201,8 @@ afterEach(() => {
 });
 
 export const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+/** 等渲染队列跑过几帧（rAF → 定时器推进）：挂载后推迟到首绘之后的工作（如整表列宽补量）靠它落定。 */
+export const settleFrames = async (): Promise<void> => { for (let i = 0; i < 6; i++) await sleep(25); };
 
 export async function open(source: string, mode: 'md' | 'wysiwyg' = 'md', input?: MarkdownInputOptions, layoutOptions: LayoutOptions = {}) {
   const layout = installLayout(layoutOptions);
