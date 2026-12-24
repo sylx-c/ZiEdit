@@ -13,7 +13,6 @@ import type { CodeToken } from '../src/markdown-view/code-tokens';
 import { MORE_CLASS, SPACER_CLASS } from '../src/markdown-view/pm/window/placeholder';
 import { __forgetColumnWidthsForTest } from '../src/markdown-view/pm/window/table-columns';
 import { isWindowEditingEnabled, isWindowingEnabled, setWindowEditingEnabled, setWindowingEnabled } from '../src/markdown-view/pm/window/window-policy';
-import { settleFrames } from './helpers/pm-window-harness';
 import { BLOCK_PX, GAP_PX, SLOT_PX, VIEWPORT_PX, SCROLLER_TOP, ROW_PX, heightOverrides, paragraphs, mounted, flush, open, childrenOf, isSpacer, spacerHeight, isPlaceholder, isOffWindow } from './helpers/pm-window-harness';
 
 /** 重用例的超时上限：600 段 × 多轮重排本身要 3 秒上下，全量并行、机器忙时实测冲到 5.5 秒，会撞上 Vitest 默认的 5 秒；断言不变。 */
@@ -238,8 +237,6 @@ describe('视口窗口接入阅读面', () => {
     const tableEl = required(childrenOf(view)[1]) as HTMLTableElement;
     expect(tableEl.tagName).toBe('TABLE');
     await flush();
-    // 列宽在首绘之后才补量（首绘前不排整张隐形表）：先等推迟结束
-    await settleFrames(); await flush();
     const window_ = (surface as unknown as { window: { subs: Map<number, { parent: number; table: { prefix(index: number): number }; columns: number[]; topSpacer: HTMLElement | null; bottomSpacer: HTMLElement | null }>; ranges: readonly { parent: number; first: number; last: number }[] } }).window;
     // 滚到表的中部：表格块远高于窗口预算，行由二级窗口呈现
     scroller.scrollTop = 300 * ROW_PX; await flush(); scroller.scrollTop = 301 * ROW_PX; await flush();
@@ -1019,8 +1016,6 @@ describe('视口窗口接入阅读面', () => {
     expect(isOffWindow(required(childrenOf(view)[tableIndex]))).toBe(true);
     scroller.scrollTop = tableIndex * SLOT_PX - 200; await flush();
     expect(isOffWindow(required(childrenOf(view)[tableIndex]))).toBe(false);
-    // 挂载时的首绘推迟已经结束：之后进窗口的表格真实呈现时同步补量
-    await settleFrames(); await flush();
     // 换窗前那次（表格还是占位）确实被调到：此刻量不到可用宽度，不量（修前会按占位的 0 宽量出来并写进记忆）
     expect(calls.some(call => call.placeholder)).toBe(true);
     expect(calls.filter(call => call.placeholder).every(call => call.columnsAfter === 0)).toBe(true);

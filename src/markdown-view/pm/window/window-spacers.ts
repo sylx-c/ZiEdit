@@ -5,7 +5,6 @@ import { rangeCovers, windowRangeFor, type WindowQuery } from './layout-table';
 import { bottomSpacerHeight, clearSpacer, PLACEHOLDER_CLASS, setLoadControl, setSpacer, setSpacerUnits, spacerUnitCount } from './placeholder';
 import { layoutUnitPx, snapToLayout } from './layout-unit';
 import { tf } from '../../../common/i18n';
-import { cancelIrFrame, requestIrFrame } from '../../../common/render-queue';
 import { isChildContainer, PROVISIONAL_VIEWPORT_PX } from './window-policy';
 import { childStarts, topBlockIndexAt, topBlockSpan, windowStateKey, type BlockRange } from './window-plugin';
 import { startLazyRenders } from '../nodeviews/render';
@@ -304,25 +303,6 @@ export abstract class WindowSpacers extends WindowMeasurement {
   /** 区间是否仍盖着当前视口（跳转后视口已挪走时不算）。 */
   protected coversViewport(range: BlockRange): boolean {
     return rangeCovers([range.first, range.last], windowRangeFor(this.table, this.viewport(this.origin, 0)));
-  }
-
-  /** 结束首绘前的列宽推迟：挂上渲染队列连排两帧，保证挂载那一帧的出图排在前面；之后 updateSpacers 回到 lockColumns 补量。 */
-  protected scheduleColumnMeasure(): void {
-    if (this.columnMeasureFrame !== undefined) return;
-    this.columnMeasureFrame = requestIrFrame(() => {
-      this.columnMeasureFrame = requestIrFrame(() => {
-        this.columnMeasureFrame = undefined;
-        this.deferColumnMeasure = false;
-        this.updateSpacers();
-      });
-    });
-  }
-
-  /** 窗口停用或销毁时撤掉还没触发的补量。 */
-  protected cancelColumnMeasure(): void {
-    if (this.columnMeasureFrame !== undefined) cancelIrFrame(this.columnMeasureFrame);
-    this.columnMeasureFrame = undefined;
-    this.deferColumnMeasure = false;
   }
 
   /** 读写窗口两端的合并占位：上方撑到窗口首块顶边，下方撑满窗口末块之后的高度。 */

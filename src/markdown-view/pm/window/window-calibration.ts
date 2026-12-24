@@ -117,9 +117,6 @@ export abstract class WindowCalibration {
   protected readonly observed = new WeakMap<Element, { parent: number; index: number }>();
   /** 量表格列宽用的隐形表宿主（见 lockColumns）；销毁时摘掉。 */
   protected columnHost: HTMLElement | null = null;
-  /** 首绘前不做整表列宽测量（6501 行的隐形表一次排版约 260 ms，挡在首屏前面）；首绘之后由 scheduleColumnMeasure 补量。 */
-  protected deferColumnMeasure = false;
-  protected columnMeasureFrame: number | undefined;
 
   constructor(
     protected readonly view: WindowContext['view'],

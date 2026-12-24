@@ -67,9 +67,6 @@ export class BlockWindow extends WindowAnchor {
     this.scroller.style.overflowAnchor = 'none';
     // 滚动容器可被程序化聚焦（不进 Tab 顺序）：载入入口读到头之后焦点有处可留
     this.scroller.tabIndex = -1;
-    // 这一轮挂载的首次出图不等整表列宽：先出图，头两帧过后结束推迟并补量（见 lockColumns / scheduleColumnMeasure）
-    this.deferColumnMeasure = true;
-    this.scheduleColumnMeasure();
     this.trackDocument(this.view.state.doc);
     this.harvest();
     if (!this.mounted) {
@@ -105,7 +102,6 @@ export class BlockWindow extends WindowAnchor {
     this.wanted = false;
     if (this.disposed || !this.active) return;
     this.active = false;
-    this.cancelColumnMeasure();
     this.unmount();
   }
 
@@ -321,7 +317,6 @@ export class BlockWindow extends WindowAnchor {
     clearTimeout(this.swapResumeTimer);
     this.resizeObserver?.disconnect();
     this.styleObserver?.disconnect();
-    this.cancelColumnMeasure();
     this.liveElements.clear();
     this.measuredTop.clear(); // 同理：不留对已摘下的块的强引用
     for (const element of this.spacers) clearSpacer(element);

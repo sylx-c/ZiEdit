@@ -30,15 +30,11 @@ export abstract class WindowMeasurement extends WindowCalibration {
     return sub;
   }
 
-  /** 结束首绘前的列宽推迟并在需要时补量（见 WindowSpacers）：start 时无条件排一次。 */
-  protected abstract scheduleColumnMeasure(): void;
-
   /**
    * 表格的二级窗口：让引擎按整张表的内容算出各列宽度，写进窗口里各真实单元格（见 table-columns.ts）。
    * 自动布局下，窗口外的行换成占位后参与定列宽的只剩窗口里那几行，列宽会变；锁上之后与整篇呈现一致。
    * 这一步也会在换窗**之前**被调到（算目标区间、按需换入时）：那时表格块还是不进布局的隐藏占位，量不到可用宽度——
    * 不量、不写进记忆（按 0 宽量出来的是各列的最小内容宽，记下就一直用错），等它在页面里真实呈现后由 updateSpacers 补量。
-   * 首绘之前不量（deferColumnMeasure）：先按窗口内几行的自动布局出图，首绘之后补量再锁。
    */
   protected lockColumns(sub: SubWindow): void {
     const live = this.view.nodeDOM(sub.parent);
@@ -51,12 +47,6 @@ export abstract class WindowMeasurement extends WindowCalibration {
     sub.lockedWidth = liveWidth;
     const key = `${blockKey(sub.container)}|${Math.round(this.layout.contentWidthPx * 100)}|${Math.round(this.layout.fontSizePx * 100)}|${Math.round(liveWidth * 100)}`;
     let widths = knownColumnWidths(key);
-    if (!widths && this.deferColumnMeasure) {
-      // 首绘前不排整张隐形表：窗口里的行先按自动布局出图（只有窗口内这几行参与定列宽，与整表差约 2 px）；
-      // 推迟在挂载后的头两帧结束（见 start），届时 updateSpacers 会回到这里补量、再锁
-      sub.columns = [];
-      return;
-    }
     if (!widths) {
       if (!this.columnHost) {
         // 隐形表的宿主：与阅读栏同一套样式（字号、字体、表格样式），不占版面、不进辅助树
