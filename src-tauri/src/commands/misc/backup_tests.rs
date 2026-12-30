@@ -201,6 +201,7 @@ fn oversized_draft_survives_sealed_session_roundtrip() {
             language: Some("Markdown".into()),
             scroll: 0.0,
             bookmarks: vec![],
+            draft_seal_id: None,
             draft_content: Some(draft.clone()),
             route_locked: false,
             md_mode: Some("wysiwyg".into()),

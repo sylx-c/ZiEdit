@@ -94,6 +94,23 @@ export function buildLineDiffPreview(params: {
   });
 }
 
+/** 差异块与两侧文本是否仍然对得上：所有「相同」块在两侧文本里的行区间内容必须一致。
+ *  对比视图被重建或基准未刷新时，块里的行号会与最新文本错位，继续取回会把文本写到错误位置。 */
+export function equalBlocksHold(
+  currentText: string,
+  referenceText: string,
+  blocks: readonly DiffBlockSpan[],
+): boolean {
+  const aStarts = lineStartOffsets(currentText);
+  const bStarts = lineStartOffsets(referenceText);
+  return blocks.every(b => {
+    if (b.kind !== 'equal') return true;
+    const a = rangeForLines(currentText, aStarts, b.aStart, b.aEnd);
+    const r = rangeForLines(referenceText, bStarts, b.bStart, b.bEnd);
+    return currentText.slice(a.from, a.to) === referenceText.slice(r.from, r.to);
+  });
+}
+
 export interface ApplyDifferencesOptions {
   preview: ChangePreview;
   selectedIds: readonly string[];

@@ -766,10 +766,17 @@ export class CodeBlockNodeView implements NodeView {
     this.withUpdating(() => this.view.dispatch(transaction));
   }
 
-  setSelection(anchor: number, head: number): void {
+  setSelection(anchor: number, head: number, root?: Document | ShadowRoot): void {
     if (this.destroyed || (!this.editable && !this.editor)) return;
     if (!this.editor) {
-      // 子实例尚未就位：记住选区，加载完成后落位
+      // 子实例尚未就位：记住选区，加载完成后落位。
+      // 同时立即把浏览器 DOM 选区折叠进本块静态区，避免删除旧段落后 DOM 选区孤立留在外层
+      // .ProseMirror 的大子索引处，导致 Blink FrameSelection 回扫数千窗口占位节点并拉偏光标。
+      const docRoot = root && 'getSelection' in root ? (root as Document) : this.dom.ownerDocument;
+      const selection = docRoot.getSelection?.();
+      if (selection && this.staticCode.isConnected) {
+        try { selection.collapse(this.staticCode, 0); } catch { /* 受限或脱离宿主下忽略 */ }
+      }
       this.pendingSelection = { anchor, head };
       this.ensureEditor();
       return;

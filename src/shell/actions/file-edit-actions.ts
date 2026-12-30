@@ -5,13 +5,13 @@ import { lineBatchAllowed } from '../../common/mode';
 import { serializeBufferedSave } from '../../common/editor-buffer';
 import { fileCreate, fileStat, formatJson, formatXml, inspectAssets, textReadAll, textSave } from '../../common/ipc';
 import { convertEol, nlSaveName, NL_PRESETS, type NlId } from '../../common/text';
-import { writeClipboardText } from '../../common/clipboard';
 import type { LineBatchOp } from '../../text-view/edit';
 import { dlgAlert, dlgPrompt, flash, overlayDialog, type OverlayMask } from '../chrome';
 import { errorText, t as $t, tf as $tf } from '../../common/i18n';
 import { dirOf, isRealFilePath, isVirtualTab, joinPath } from '../../common/paths';
 import type { ActionRegistryCtx } from '../action-registry';
 import type { createActionTools } from '../action-registry';
+import { createEditSurfaceDispatch } from './edit-surface-dispatch';
 
 export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnType<typeof createActionTools>) {
   const { reg, activeInstance, hasMethod, isEditActive, isTextActive, activeReader, isFindActive } = tools;
@@ -71,7 +71,12 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
     run: () => {
       const tab = ctx.state.activeTab();
       const initial = tab && isRealFilePath(tab.path) ? tab.path : '';
-      void import('../dialogs-forms').then(m => m.openTextJobDialog(initial)).catch(() => flash($t('action.unavailable')));
+      void import('../dialogs-forms')
+        .then(m => m.openTextJobDialog({
+          initialSourcePath: initial,
+          onOpenOutputFile: p => void ctx.docs.openPath(p),
+        }))
+        .catch(() => flash($t('action.unavailable')));
     },
   });
   function openCompare(a: string, b: string): void {
@@ -337,88 +342,16 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
       await getCurrentWindow().close();
     })(),
   });
-  // 编辑组（工具栏不再灰着没反应：查看模式下点击自动进入编辑并执行 增补）
-  // 撤销/重做走当前编辑内核的历史：源码编辑面是 CM6 history，即时渲染是 ProseMirror 内核的历史；
-  // 剪切/粘贴就地操作 CM6 选区；全选仍由编辑器键位承载。渲染预览没有可改的历史，维持不可用。
-  const hasHistory = (redo = false): boolean => {
-    const t = ctx.state.activeTab();
-    if (!t) return false;
-    if (ctx.state.modeOf(t) === 'md') return false;
-    // 即时渲染：历史深度读渲染面自己（ProseMirror 的撤销栈）
-    const markdown = ctx.state.currentMarkdown;
-    if (markdown && markdown.path === t.path && typeof markdown.canUndo === 'function') return redo ? markdown.canRedo() : markdown.canUndo();
-    // 撤销/重做只认活动实例上的编辑内核（结构入口），不认具体视图类。
-    const state = activeInstance<{ view?: { state: Parameters<typeof ctx.undoDepth>[0] } }>()?.view?.state;
-    const depth = state ? (redo ? ctx.redoDepth(state) : ctx.undoDepth(state)) : -1;
-    return depth > 0;
-  };
-  const stepHistory = (redo: boolean): void => {
-    const markdown = ctx.state.currentMarkdown;
-    if (markdown && markdown.path === ctx.state.activeTab()?.path && typeof markdown.undo === 'function') { if (redo) markdown.redo(); else markdown.undo(); return; }
-    if (redo) ctx.chrome.withEdit((v) => v.cmRedo());
-    else ctx.chrome.withEdit((v) => v.cmUndo());
-  };
-  reg.add({ id: 'edit.undo', label: 'act.undo', shortcut: 'Ctrl+Z', group: 'edit', icon: 'undo', tint: 'teal', enabled: () => hasHistory(), run: () => stepHistory(false) });
-  reg.add({ id: 'edit.redo', label: 'act.redo', shortcut: 'Ctrl+Y', group: 'edit', icon: 'redo', tint: 'teal', enabled: () => hasHistory(true), run: () => stepHistory(true) });
-  reg.add({ id: 'edit.redoShift', label: 'act.redo', shortcut: 'Ctrl+Shift+Z', group: 'edit', enabled: () => hasHistory(true), run: () => stepHistory(true) });
-  reg.add({ id: 'edit.cut', label: 'act.cut', shortcut: 'Ctrl+X', group: 'edit', icon: 'cut', tint: 'slate',     // 统一 PM 面（渲染预览/即时渲染）不接管 Ctrl+X：原生 cut 事件直接交 PM 处理（被这里 preventDefault 会取消原生剪切，剪贴板与文档都不变）
-    enabled: () => isTextActive() && ctx.state.activeMode() !== 'md' && ctx.state.currentMarkdown?.path !== ctx.state.activeTab()?.path, run: () => ctx.chrome.withEdit((v) => v.cmCut()) });
-  reg.add({
-    id: 'edit.copy', label: 'act.copy', shortcut: 'Ctrl+C', group: 'edit', icon: 'copy', tint: 'blue', enabled: isTextActive,
-    run: () => {
-      // 查看态矩形选区优先；其次原生选区；否则进编辑复制 CM 选区
-      const streamView = activeInstance<{ hasRectSelection?: () => boolean; rectCopyText?: () => Promise<string | null> }>();
-      if (typeof streamView?.hasRectSelection === 'function' && streamView.hasRectSelection() && typeof streamView.rectCopyText === 'function') {
-        // 返回值可能是同步串（替身 / 旧实现），先统一成 Promise 再取结果，避免对非 Promise 调 .then
-        void Promise.resolve(streamView.rectCopyText()).then(rt => {
-          if (rt != null) void writeClipboardText(rt);
-        });
-        return;
-      }
-      // 统一 PM 面在场上时由阅读面给文本：渲染预览只呈现视口附近的块，跨窗口的选区要取文档模型（页面选区会缺一段）
-      const markdown = ctx.state.currentMarkdown;
-      const sel = markdown && markdown.path === ctx.state.activeTab()?.path ? markdown.copySelectionText() : document.getSelection()?.toString() ?? '';
-      if (!isEditActive() && sel) {
-        void writeClipboardText(sel);
-        return;
-      }
-      // Markdown 复制委托视图守卫（cmCopy 空选区不写剪贴板、失败闪示），
-      // 不得在此直读 state.selection——那会在空选区时把系统剪贴板清成空串）。
-      ctx.chrome.withEdit((v) => v.cmCopy());
-    },
-  });
-  reg.add({ id: 'edit.paste', label: 'act.paste', shortcut: 'Ctrl+V', group: 'edit', icon: 'paste', tint: 'amber',
-    // 统一 PM 面（渲染预览/即时渲染）不接管 Ctrl+V：原生 paste 事件直接交 PM handlePaste 仲裁
-    //（实测：被这里 preventDefault 就拿不到 text/html 与位图 files）
-    enabled: () => isTextActive() && ctx.state.activeMode() !== 'md' && ctx.state.currentMarkdown?.path !== ctx.state.activeTab()?.path, run: () => {
-    const tab = ctx.state.activeTab();
-    const view = ctx.state.currentView;
-    const pasteText = () => {
-      if (ctx.state.activeTab() !== tab || ctx.state.currentView !== view || ctx.state.settings.readOnlyMode) return;
-      ctx.chrome.withEdit((v) => v.cmPaste());
-    };
-    if (!tab || !ctx.docs.mdImageIngestContext(tab)) { pasteText(); return; }
-    setTimeout(async () => {
-      if (ctx.state.activeTab() !== tab || ctx.state.currentView !== view || ctx.state.settings.readOnlyMode) return;
-      try {
-        const { invoke } = await import('@tauri-apps/api/core');
-        const img = await invoke<{ width: number; height: number; rgba_b64: string } | null>('clipboard_read_image');
-        if (ctx.state.activeTab() !== tab || ctx.state.currentView !== view || ctx.state.settings.readOnlyMode) return;
-        if (img?.width && img.height && img.rgba_b64) {
-          const bin = atob(img.rgba_b64);
-          const rgba = new Uint8Array(bin.length);
-          for (let i = 0; i < bin.length; i++) rgba[i] = bin.charCodeAt(i);
-          const png = await ctx.docs.rgbaToPng(rgba, img.width, img.height);
-          if (png && ctx.state.activeTab() === tab && ctx.state.currentView === view && !ctx.state.settings.readOnlyMode) {
-            void ctx.docs.ingestImageBytes(tab, async () => [{ bytes: png, mime: 'image/png', name: 'clipboard.png' }]);
-            return;
-          }
-        }
-      } catch { /* 图片不可用时回退文本粘贴。 */ }
-      pasteText();
-    }, 100);
-  } });
-  reg.add({ id: 'edit.selectAll', label: 'act.selectAll', shortcut: 'Ctrl+A', group: 'edit', enabled: isTextActive, run: () => ctx.chrome.withEdit((v) => v.cmSelectAll()) });
+  // 编辑组：委托 edit-surface-dispatch.ts 统一覆盖 MarkdownSurface / EditView / TextView / CsvView / CompareView。
+  const editDispatch = createEditSurfaceDispatch(ctx, tools);
+  const { hasHistory } = editDispatch;
+  reg.add({ id: 'edit.undo', label: 'act.undo', shortcut: 'Ctrl+Z', group: 'edit', icon: 'undo', tint: 'teal', enabled: () => editDispatch.hasHistory(false), run: () => editDispatch.stepHistory(false) });
+  reg.add({ id: 'edit.redo', label: 'act.redo', shortcut: 'Ctrl+Y', group: 'edit', icon: 'redo', tint: 'teal', enabled: () => editDispatch.hasHistory(true), run: () => editDispatch.stepHistory(true) });
+  reg.add({ id: 'edit.redoShift', label: 'act.redo', shortcut: 'Ctrl+Shift+Z', group: 'edit', enabled: () => editDispatch.hasHistory(true), run: () => editDispatch.stepHistory(true) });
+  reg.add({ id: 'edit.cut', label: 'act.cut', shortcut: 'Ctrl+X', group: 'edit', icon: 'cut', tint: 'slate', enabled: () => editDispatch.canCut(), run: () => editDispatch.cut() });
+  reg.add({ id: 'edit.copy', label: 'act.copy', shortcut: 'Ctrl+C', group: 'edit', icon: 'copy', tint: 'blue', enabled: () => editDispatch.canCopy(), run: () => editDispatch.copy() });
+  reg.add({ id: 'edit.paste', label: 'act.paste', shortcut: 'Ctrl+V', group: 'edit', icon: 'paste', tint: 'amber', enabled: () => editDispatch.canPaste(), run: () => editDispatch.paste() });
+  reg.add({ id: 'edit.selectAll', label: 'act.selectAll', shortcut: 'Ctrl+A', group: 'edit', enabled: () => editDispatch.canSelectAll(), run: () => editDispatch.selectAll() });
   // Markdown 源码的 Ctrl+/ 已让给形态切换（菜单 / 帮助同一约定）：注释切换改由菜单 / 右键 / 命令面板提供。
   reg.add({
     id: 'edit.toggleComment', label: 'act.toggleComment', group: 'edit',
@@ -464,17 +397,16 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
     id: 'edit.format', label: 'act.format', shortcut: 'Ctrl+Shift+J', group: 'edit', icon: 'format', tint: 'teal',
     enabled: () => {
       const t = ctx.state.activeTab();
-      // 守卫：>10MB 不整读格式化（性能红线）
+      // 守卫：>10MB 不整读格式化（性能红线）；放开 draft:// 未命名 JSON/XML 草稿格式化
       return (
         !!t &&
         (t.language === 'JSON' || t.language === 'XML') &&
-        !t.path.startsWith('draft://') &&
-        (ctx.docs.store.sizes.get(t.path) ?? 0) <= 10 * 1024 * 1024
+        (t.path.startsWith('draft://') || (ctx.docs.store.sizes.get(t.path) ?? 0) <= 10 * 1024 * 1024)
       );
     },
     run: () => {
       const tab = ctx.state.activeTab();
-      if (!tab || tab.path.startsWith('draft://')) return;
+      if (!tab) return;
       void (async () => {
         try {
           // 编辑态就地格式化（单次 dispatch = 单步撤销）；查看态格式化为草稿
@@ -484,6 +416,13 @@ export function registerFileEditActions(ctx: ActionRegistryCtx, tools: ReturnTyp
             const pretty = tab.language === 'JSON' ? await formatJson(raw) : await formatXml(raw);
             if (!source.applyFormatted(pretty)) return;
             flash($t('msg.formatDone'));
+            return;
+          }
+          if (tab.path.startsWith('draft://')) {
+            const raw = ctx.docs.store.buffers.get(tab.path)?.state.doc.toString() ?? ctx.docs.store.drafts.get(tab.path);
+            if (raw === undefined) return;
+            const pretty = tab.language === 'JSON' ? await formatJson(raw) : await formatXml(raw);
+            ctx.docs.newDraft(pretty);
             return;
           }
           const raw = await textReadAll(tab.path, await ctx.docs.currentEncoding(tab.path));

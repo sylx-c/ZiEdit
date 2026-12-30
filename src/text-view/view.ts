@@ -4,30 +4,37 @@
 //      Ctrl+滚轮缩放、日志跟随（轮询 text_refresh）、正则查找。
 
 import { evictOldest } from '../common/cache';
+import { parseError } from '../common/errors';
+import { escapeHtml } from '../common/escape';
+import { findAllIn } from '../common/findall';
+import { clampFontSize } from '../common/fontSize';
+import { errorText, t, tf } from '../common/i18n';
 import {
-  docxOpen,
   docxLines,
-  pdfOpen,
-  pdfLines,
+  docxOpen,
+  type FindOptions,
   onTextIndex,
+  pdfLines,
+  pdfOpen,
   textFind,
   textLineSegment,
   textLines,
   textOpen,
   textRefresh,
-  type FindOptions,
 } from '../common/ipc';
-import { getParser, hasHighlight, hasHighlightParser, highlightLines, loadHighlightParser, type Span } from './highlight';
+import { EDIT_LIMIT } from '../common/mode';
+import { MAX_SAMPLES, sortLineNumbers, summarizeLine } from '../common/rail-samples';
 // 缩略图组件不再由文本查看面构造；查看面只实现 RailParticipant.railAdapter() 提供数据。
 // 离散采样协议类型与纯逻辑（排序去重、行摘要）出自 common，依赖单向。
 import type { MinimapAbstractSample, MinimapAdapter } from '../common/rail-surface';
-import { MAX_SAMPLES, sortLineNumbers, summarizeLine } from '../common/rail-samples';
 import { FindBar, type FindRunResult } from './findbar';
-import { markRectCopy, rectPointerPlan, rectSpanOfCells, rectVirtualCells, charAtVisualCol, visualWidth, autoScrollBeyond, type RectSpan } from './rect';
-import { escapeHtml } from '../common/escape';
-import { findAllIn } from '../common/findall';
-import { errorText, t, tf } from '../common/i18n';
-import { clampFontSize } from '../common/fontSize';
+import { getParser, hasHighlight, hasHighlightParser, highlightLines, loadHighlightParser, type Span } from './highlight';
+import { autoScrollBeyond, charAtVisualCol, markRectCopy, type RectSpan, rectPointerPlan, rectSpanOfCells, rectVirtualCells, visualWidth } from './rect';
+
+const tr = (k: string, fb: string): string => {
+  const v = t(k);
+  return v === k ? fb : v;
+};
 
 export const LINE_HEIGHT = 19.2; // 12px × 1.6 行高
 const OVERSCAN = 20;
@@ -365,6 +372,8 @@ export class TextView {
   private scroller!: HTMLDivElement;
   private sizer!: HTMLDivElement;
   private viewport!: HTMLDivElement;
+  private largeBar!: HTMLDivElement;
+  private largeBarMsg!: HTMLSpanElement;
   private bar!: HTMLDivElement; // 跳转行栏（查找已并入统一查找栏 FindBar）
   private barInput!: HTMLInputElement;
   private barMode: 'goto' | null = null;
@@ -525,6 +534,8 @@ export class TextView {
       onContextMenu?: (x: number, y: number, line: number) => void;
       /** 提取边界提示（OOXML/PDF 超限/丢弃内容说明，app 侧接 flash；视图不反向依赖 shell） */
       onNotice?: (msg: string) => void;
+      /** 超 10 MiB 流式大文件顶部“提取 / 拆分此文件…”直达回调；未传时派发 ziedit:open-text-job 自定义事件 */
+      onOpenTextJob?: (path: string) => void;
     }
   ) {
     this.host = host;
@@ -596,7 +607,7 @@ export class TextView {
       } catch (err) {
         // 超长单行走有界分段通道（与视口填充同口径）；其余失败留待循环后按「是否有行缺失」
         // 统一判定——取不到的行不能当空行复制出去（静默的错误数据）
-        if (!String(err).includes('LINE_WINDOW_TOO_LARGE')) continue;
+        if (parseError(err).code !== 'LINE_WINDOW_TOO_LARGE') continue;
         // 有界分段只保证取到行首一段；框选范围落在后续分段里时取不全，不能拿行首内容冒充
         const seg = await this.fetchLongLine(n, 0);
         if (!seg || seg.nextOffset != null) {
@@ -810,6 +821,7 @@ export class TextView {
       this.encoding = info.encoding.name;
       this.encodingSource = info.encoding.source;
       this.newline = info.newline;
+      this.updateLargeBar();
       if (info.indexReady) {
         this.totalLines = info.totalLines;
         this.indexing = false;
@@ -836,7 +848,9 @@ export class TextView {
     this.reportStatus();
     this.scroller.addEventListener('scroll', () => this.onScroll(), { passive: true });
     this.scroller.addEventListener('keydown', e => this.onKey(e));
-    this.scroller.addEventListener('wheel', e => this.onWheel(e), { passive: false });
+    // 监听必须是 passive：非 passive 的滚轮监听会让每一笔滚轮先派发到主线程再决定滚不滚，合成器线程的即时滚动就没了。
+    // Ctrl+滚轮没有浏览器默认动作可拦（宿主已关闭 WebView2 的缩放控制），字号缩放不需要 preventDefault。
+    this.scroller.addEventListener('wheel', e => this.onWheel(e), { passive: true });
     this.scroller.addEventListener('mousedown', e => this.onMouseDown(e));
     this.scroller.addEventListener('contextmenu', e => {
       if (!this.opts.onContextMenu) return;
@@ -923,6 +937,28 @@ export class TextView {
     this.sizer.appendChild(this.viewport);
     this.scroller.appendChild(this.sizer);
 
+    // 超 10 MiB 流式大文件常驻顶部辅助条：说明当前只读状态并提供提取/拆分直达按钮
+    this.largeBar = document.createElement('div');
+    this.largeBar.className = 'tv-large-bar';
+    this.largeBar.setAttribute('role', 'region');
+    this.largeBar.setAttribute('aria-label', tr('tv.largeFileBar', 'Large file read-only helper'));
+    this.largeBar.style.cssText = 'position:absolute;top:0;left:0;right:0;height:36px;box-sizing:border-box;display:none;align-items:center;gap:10px;padding:0 12px;background:var(--chrome);border-bottom:1px solid var(--border);font-size:12px;color:var(--muted);z-index:4';
+    this.largeBar.hidden = true;
+    this.largeBarMsg = document.createElement('span');
+    this.largeBarMsg.className = 'tv-large-bar-msg';
+    const jobBtn = document.createElement('button');
+    jobBtn.type = 'button';
+    jobBtn.className = 'dlg-btn tv-large-job-btn';
+    jobBtn.textContent = tr('tv.largeFileJobBtn', 'Extract / Split this file…');
+    jobBtn.addEventListener('click', () => {
+      if (this.opts.onOpenTextJob) {
+        this.opts.onOpenTextJob(this.path);
+      } else {
+        this.host.dispatchEvent(new CustomEvent('ziedit:open-text-job', { bubbles: true, detail: { path: this.path } }));
+      }
+    });
+    this.largeBar.append(this.largeBarMsg, jobBtn);
+
     // 统一查找栏 FindBar：Rust 计数（第 N/共 M 处）+ 全部高亮三色；
     // 流式查看面无替换（FindBar 不传 onRequestReplace 即隐藏 ▸）
     this.findBar = new FindBar({
@@ -945,7 +981,24 @@ export class TextView {
       if (e.key === 'Escape') this.hideBar();
     });
 
-    this.host.append(this.findBar.el, this.bar, this.scroller);
+    this.host.append(this.largeBar, this.findBar.el, this.bar, this.scroller);
+  }
+
+  private updateLargeBar(): void {
+    if (!this.largeBar) return;
+    const isLargeText = this.opts.language !== 'Docx' && this.opts.language !== 'Pdf' && this.opts.language !== 'Pptx' && this.size > EDIT_LIMIT;
+    this.largeBar.hidden = !isLargeText;
+    this.largeBar.style.display = isLargeText ? 'flex' : 'none';
+    if (isLargeText) {
+      this.largeBarMsg.textContent = tf('edit.tooLarge', (this.size / 1048576).toFixed(1));
+      this.scroller.style.top = '36px';
+      this.bar.style.top = '36px';
+      this.findBar.el.style.top = '36px';
+    } else {
+      this.scroller.style.top = '';
+      this.bar.style.top = '';
+      this.findBar.el.style.top = '';
+    }
   }
 
   private async barAction(): Promise<void> {
@@ -1090,7 +1143,6 @@ export class TextView {
 
   private onWheel(e: WheelEvent): void {
     if (!e.ctrlKey) return;
-    e.preventDefault();
     const next = clampFontSize(this.fontSize - Math.sign(e.deltaY));
     if (next !== this.fontSize) {
       this.setFontSize(next);
@@ -1173,6 +1225,7 @@ export class TextView {
       const r = await textRefresh(this.path);
       if (r.changed) {
         this.size = r.len;
+        this.updateLargeBar();
         this.indexing = true;
         this.reportStatus();
       }
@@ -1289,8 +1342,9 @@ export class TextView {
           this.cacheVersion++;
         } catch (err) {
           if (this.destroyed || revision !== this.encodingRevision) return;
-          if (String(err).includes('INDEXING')) return;
-          if (String(err).includes('LINE_WINDOW_TOO_LARGE')) {
+          const code = parseError(err).code;
+          if (code === 'INDEXING') return;
+          if (code === 'LINE_WINDOW_TOO_LARGE') {
             const segment = await this.fetchLongLine(x, 0, revision);
             if (segment) {
               x++;
@@ -1316,7 +1370,7 @@ export class TextView {
       for (const l of got) this.lines.set(l.no, l.text);
       this.cacheVersion++;
     } catch (err) {
-      if (String(err).includes('LINE_WINDOW_TOO_LARGE')) await this.fetchLongLine(line, 0, revision);
+      if (parseError(err).code === 'LINE_WINDOW_TOO_LARGE') await this.fetchLongLine(line, 0, revision);
       /* 索引中则忽略 */
     }
   }
@@ -1441,12 +1495,12 @@ export class TextView {
         this.mmSamples.fail(lease, lineSpan(from, to).filter(n => !back.has(n))); // 文件截断等：读不到的行保持缺行态
       } catch (err) {
         if (this.destroyed || lease !== this.mmSamples.lease) return;
-        const message = String(err);
-        if (message.includes('INDEXING')) { // 索引未就绪：不是失败，退回待取等索引事件
+        const code = parseError(err).code;
+        if (code === 'INDEXING') { // 索引未就绪：不是失败，退回待取等索引事件
           this.mmSamples.requeue(lease, this.mmSamples.inFlight);
           return;
         }
-        if (message.includes('LINE_WINDOW_TOO_LARGE')) {
+        if (code === 'LINE_WINDOW_TOO_LARGE') {
           if (to > from) { // 合并区间超出后端行窗：对半拆开再试
             const mid = (from + to) >> 1;
             work.unshift({ from, to: mid }, { from: mid + 1, to });

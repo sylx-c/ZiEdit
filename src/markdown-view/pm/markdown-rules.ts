@@ -5,9 +5,25 @@ import { safeHtmlAlignOpening } from './html-policy';
 /** 表情短码模式：按需预判是否需要动态加载 52 KB 的 unicode-emojis.json。 */
 export const EMOJI_SHORTCODE_RE = /:[\w+-]+:/;
 
-let emojis: Readonly<Record<string, string>> = {};
-let emojiLoaded = false;
+export type EmojiTable = Readonly<Record<string, string>>;
+
+let emojis: EmojiTable | null = null;
 let emojiLoading: Promise<void> | null = null;
+
+/** 当前是否已加载离线表情映射表。 */
+export function isEmojiTableLoaded(): boolean {
+  return emojis !== null;
+}
+
+/** 获取当前已加载的表情表冻结快照；未加载时返回 null。供解析与写回复核共享同一确定性快照。 */
+export function getEmojiTableSnapshot(): EmojiTable | null {
+  return emojis;
+}
+
+/** 判断指定别名在给定（或当前）表情表中是否为有效表情短码。 */
+export function isEmojiShortcodeAlias(alias: string, table: EmojiTable | null = emojis): boolean {
+  return table !== null && hasOwnKey(table, alias);
+}
 
 /** 文本是否包含可能的表情短码（如 :smile:）。 */
 export function hasEmojiShortcode(source: string): boolean {
@@ -19,13 +35,12 @@ export function hasEmojiShortcode(source: string): boolean {
  * 失败时自动清除在途 Promise 允许后续重试，不永久停留在空表态。
  */
 export function ensureEmojiTable(source?: string): Promise<void> {
-  if (emojiLoaded) return Promise.resolve();
+  if (emojis !== null) return Promise.resolve();
   if (source !== undefined && !hasEmojiShortcode(source)) return Promise.resolve();
   if (!emojiLoading) {
     emojiLoading = import('../unicode-emojis.json')
       .then(mod => {
-        emojis = (mod.default ?? mod) as Readonly<Record<string, string>>;
-        emojiLoaded = true;
+        emojis = Object.freeze({ ...((mod.default ?? mod) as Record<string, string>) });
       })
       .catch(error => {
         emojiLoading = null;
@@ -337,15 +352,70 @@ function footnoteRef(state: StateInline, silent: boolean): boolean {
   return true;
 }
 
-function emoji(state: StateInline, silent: boolean): boolean {
-  if (!emojiLoaded || state.src.charCodeAt(state.pos) !== 0x3a /* : */) return false;
-  const match = /^:([\w+-]+):/.exec(state.src.slice(state.pos, state.posMax));
-  // 自有属性才算别名：constructor / toString / __proto__ 等原型属性不得变成表情文字写回文件
-  const value = match && hasOwnKey(emojis, match[1]) ? emojis[match[1]] : undefined;
-  if (!match || !value) return false;
-  if (!silent) state.push('text', '', 0).content = value;
-  state.pos += match[0].length;
-  return true;
+const CJK_LETTER_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
+const CJK_PUNCT_RE = /[\u3000-\u303f\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65\u2018\u2019\u201c\u201d\u2014\u2026]/;
+const UNICODE_PUNCT_RE = /^[\p{P}\p{S}]$/u;
+const WHITESPACE_RE = /^\s$/;
+
+function codePointBefore(src: string, index: number): number {
+  if (index <= 0) return 0x20;
+  const low = src.charCodeAt(index - 1);
+  if (index >= 2 && (low & 0xfc00) === 0xdc00) {
+    const high = src.charCodeAt(index - 2);
+    if ((high & 0xfc00) === 0xd800) {
+      return 0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00);
+    }
+  }
+  return low;
+}
+
+function codePointAt(src: string, index: number, max: number): number {
+  if (index >= max) return 0x20;
+  return src.codePointAt(index) ?? 0x20;
+}
+
+/** CJK 标点侧翼补充判定：让「**注意：**请先核对路径」「*重要！*不要跳过」等常见中英文标点邻接强调按标准定界符闭合。 */
+function installCjkFlankingState(md: MarkdownIt): void {
+  const BaseState = md.inline.State;
+  class CjkFlankingStateInline extends BaseState {
+    override scanDelims(start: number, canSplitWord: boolean) {
+      const base = super.scanDelims(start, canSplitWord);
+      const marker = this.src.charCodeAt(start);
+      if (!canSplitWord || (marker !== 0x2a /* * */ && marker !== 0x7e /* ~ */)) return base;
+      if (base.can_open && base.can_close) return base;
+      const lastStr = String.fromCodePoint(codePointBefore(this.src, start));
+      const nextStr = String.fromCodePoint(codePointAt(this.src, start + base.length, this.posMax));
+      const isLastWs = WHITESPACE_RE.test(lastStr);
+      const isNextWs = WHITESPACE_RE.test(nextStr);
+      const isLastPunct = UNICODE_PUNCT_RE.test(lastStr);
+      const isNextPunct = UNICODE_PUNCT_RE.test(nextStr);
+      const isLastCjk = CJK_LETTER_RE.test(lastStr) || CJK_PUNCT_RE.test(lastStr);
+      const isNextCjk = CJK_LETTER_RE.test(nextStr) || CJK_PUNCT_RE.test(nextStr);
+      const isLastCjkPunct = CJK_PUNCT_RE.test(lastStr);
+      const isNextCjkPunct = CJK_PUNCT_RE.test(nextStr);
+      let canOpen = base.can_open;
+      let canClose = base.can_close;
+      if (!canOpen && !isNextWs && isNextPunct && (isLastCjk || isNextCjkPunct)) canOpen = true;
+      if (!canClose && !isLastWs && isLastPunct && (isNextCjk || isLastCjkPunct)) canClose = true;
+      return canOpen === base.can_open && canClose === base.can_close
+        ? base
+        : { can_open: canOpen, can_close: canClose, length: base.length };
+    }
+  }
+  md.inline.State = CjkFlankingStateInline;
+}
+
+function createEmojiRule(table: EmojiTable | null) {
+  return function emoji(state: StateInline, silent: boolean): boolean {
+    if (!table || state.src.charCodeAt(state.pos) !== 0x3a /* : */) return false;
+    const match = /^:([\w+-]+):/.exec(state.src.slice(state.pos, state.posMax));
+    // 自有属性才算别名：constructor / toString / __proto__ 等原型属性不得变成表情文字写回文件
+    const value = match && hasOwnKey(table, match[1]) ? table[match[1]] : undefined;
+    if (!match || !value) return false;
+    if (!silent) state.push('text', '', 0).content = value;
+    state.pos += match[0].length;
+    return true;
+  };
 }
 
 /** 行内样式的定界符 → 标记类型名（`==` 高亮、`^` 上标、`~` 下标）。 */
@@ -374,8 +444,15 @@ function styledInline(state: StateInline, silent: boolean): boolean {
   return true;
 }
 
+export interface ConfigureMarkdownOptions {
+  /** 指定本次解析器绑定的固定表情表快照；缺省读取当前已加载快照，显式传 null 禁用短码展开。 */
+  readonly emojiTable?: EmojiTable | null;
+}
+
 /** Install source-preserving semantic rules. No rule emits rendered HTML. */
-export function configureMarkdownTokens(md: MarkdownIt): MarkdownIt {
+export function configureMarkdownTokens(md: MarkdownIt, options?: ConfigureMarkdownOptions): MarkdownIt {
+  const boundEmojiTable = options && 'emojiTable' in options ? (options.emojiTable ?? null) : emojis;
+  installCjkFlankingState(md);
   md.block.ruler.enable('lheading', true);
   md.core.ruler.disable('strip_references', true);
   md.block.ruler.before('table', 'ziedit_front_matter', frontMatter);
@@ -431,9 +508,37 @@ export function configureMarkdownTokens(md: MarkdownIt): MarkdownIt {
     return matched;
   });
 
+  const origLink = md.inline.ruler.__rules__.find(rule => rule.name === 'link')?.fn;
+  if (!origLink) throw new Error('Missing Markdown rule link');
+  md.inline.ruler.at('link', (state, silent) => {
+    const start = state.pos;
+    const prevCount = state.tokens.length;
+    const labelEnd = state.src.charCodeAt(start) === 0x5b /* [ */
+      ? state.md.helpers.parseLinkLabel(state, start, true)
+      : -1;
+    const matched = origLink(state, silent);
+    if (matched && !silent && labelEnd > start) {
+      let openToken: Token | undefined;
+      for (let idx = prevCount; idx < state.tokens.length; idx++) {
+        if (state.tokens[idx]?.type === 'link_open') { openToken = state.tokens[idx]; break; }
+      }
+      if (openToken?.meta?.label) {
+        const tail = state.src.slice(labelEnd + 1, state.pos);
+        let rawRefId: string;
+        if (tail.startsWith('[') && tail.endsWith(']') && tail.length > 2) {
+          rawRefId = tail.slice(1, -1);
+        } else {
+          rawRefId = state.src.slice(start + 1, labelEnd);
+        }
+        openToken.meta.refId = rawRefId;
+      }
+    }
+    return matched;
+  });
+
   md.inline.ruler.before('escape', 'ziedit_math_inline', mathInline);
   md.inline.ruler.before('link', 'ziedit_footnote_ref', footnoteRef);
-  md.inline.ruler.before('emphasis', 'ziedit_emoji', emoji);
+  md.inline.ruler.before('emphasis', 'ziedit_emoji', createEmojiRule(boundEmojiTable));
   md.inline.ruler.before('strikethrough', 'ziedit_styled_inline', styledInline);
   return md;
 }

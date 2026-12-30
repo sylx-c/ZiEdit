@@ -139,6 +139,8 @@ export function buildMenubar(
       if (!last || last.classList.contains('menu-sep')) return;
       const s = document.createElement('div');
       s.className = 'menu-sep';
+      s.setAttribute('role', 'separator');
+      s.setAttribute('aria-orientation', 'horizontal');
       host.appendChild(s);
       return;
     }
@@ -388,6 +390,7 @@ export function buildToolbar(
   spec: () => ToolbarSpec,
   reg: ActionRegistry
 ): { refresh: () => void } {
+  root.setAttribute('role', 'toolbar');
   let refreshers: Array<() => void> = [];
   let shapeKey = '';
   const rebuild = (s: ToolbarSpec): void => {
@@ -433,6 +436,8 @@ export function buildToolbar(
         if (item === 'sep') {
           const s = document.createElement('span');
           s.className = 'tb-sep';
+          s.setAttribute('role', 'separator');
+          s.setAttribute('aria-orientation', 'vertical');
           parent.appendChild(s);
           continue;
         }
@@ -495,6 +500,8 @@ export function buildToolbar(
     if (s.context?.length) {
       const s2 = document.createElement('span');
       s2.className = 'tb-sep';
+      s2.setAttribute('role', 'separator');
+      s2.setAttribute('aria-orientation', 'vertical');
       root.appendChild(s2);
       const context = document.createElement('div');
       context.className = 'toolbar-context';

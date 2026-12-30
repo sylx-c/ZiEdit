@@ -1,11 +1,11 @@
 import { evictOldest } from '../common/cache';
-import type { RenderBlock } from './render-model';
-import { requestIrFrame, cancelIrFrame } from '../common/render-queue';
-import { MathWorkerClient, type MathItem, type MathResult, type MathWorkerStats } from './math-worker/math-worker-client';
-import { MeasurementTable, environmentSignature, type MathMetrics, type OutputJaxLike } from './math-worker/measurements';
-import { Occurrences, definesState, duplicateIn, itemKey, numberedSource, primeState, type Priming, type TagState } from './math-worker/priming';
-import { noteRenderedKindHeight, renderedKindHeight } from './pm/window/height-memory';
 import { renderErrorText } from '../common/i18n';
+import { cancelIrFrame, requestIrFrame } from '../common/render-queue';
+import { type MathItem, type MathResult, MathWorkerClient, type MathWorkerStats } from './math-worker/math-worker-client';
+import { environmentSignature, type MathMetrics, MeasurementTable, type OutputJaxLike } from './math-worker/measurements';
+import { definesState, duplicateIn, itemKey, numberedSource, Occurrences, type Priming, primeState, type TagState } from './math-worker/priming';
+import { noteRenderedKindHeight, renderedKindHeight } from './pm/window/height-memory';
+import type { RenderBlock } from './render-model';
 
 export type RenderResult = { html: string; error?: undefined } | { html?: undefined; error: string };
 interface MathJaxApi {
@@ -89,7 +89,7 @@ function localScript(path: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const script = document.createElement('script'); script.src = url.href;
     script.onload = () => { script.remove(); resolve(); };
-    script.onerror = () => { script.remove(); reject(new Error('RENDER_MATH_ASSET_FAILED: ' + url.pathname)); };
+    script.onerror = () => { script.remove(); reject(new Error(`RENDER_MATH_ASSET_FAILED: ${url.pathname}`)); };
     document.head.append(script);
   });
 }
@@ -332,7 +332,7 @@ async function renderDiagram(source: string, dark: boolean): Promise<RenderResul
     // 都要在主线程再空转一帧并失败地解析一遍。库没加载成功仍然往上抛（那才是瞬态故障）
     let svg: string;
     try {
-      ({ svg } = await mermaid.render('ZiEdit-diagram-' + ++nextId, source, stage));
+      ({ svg } = await mermaid.render(`ZiEdit-diagram-${++nextId}`, source, stage));
     } catch (error) {
       return [{ error: errorText(error) }];
     }
@@ -487,7 +487,7 @@ export function renderMountKey(block: RenderBlock, context: RenderContext): stri
 const renderHeights = new Map<string, number>();
 const RENDER_HEIGHT_ENTRIES = 2048;
 const heightKey = (block: RenderBlock, context: RenderContext): string =>
-  renderMountKey(block, context) + '|' + document.documentElement.style.getPropertyValue('--md-fs-pm');
+  `${renderMountKey(block, context)}|${document.documentElement.style.getPropertyValue('--md-fs-pm')}`;
 export function rememberedRenderHeight(block: RenderBlock, context: RenderContext): number | undefined {
   if (!block.display) return undefined;
   return renderHeights.get(heightKey(block, context)) ?? (block.kind === 'mermaid' ? renderedKindHeight('mermaid') : undefined);
@@ -503,25 +503,58 @@ export function rememberRenderHeight(block: RenderBlock, context: RenderContext,
 const mounted = new WeakMap<HTMLElement, object>();
 const renderSignatures = new WeakMap<HTMLElement, string>();
 const themeMounts = new WeakMap<HTMLElement, { refresh(dark: boolean): void }>();
+const themeListeners = new Set<(dark: boolean) => void>();
+let activeThemeMountCount = 0;
 let themeObserver: MutationObserver | undefined;
-function observeTheme(): void {
-  if (themeObserver) return;
+
+function ensureThemeObserver(): void {
+  if (themeObserver || typeof MutationObserver === 'undefined') return;
+  const root = document.documentElement;
+  if (!root) return;
   themeObserver = new MutationObserver(() => {
-    const dark = document.documentElement.dataset.tone === 'dark';
-    document.querySelectorAll<HTMLElement>('.md-render-target[data-render-kind="mermaid"]').forEach(target => {
-      themeMounts.get(target)?.refresh(dark);
-    });
+    const dark = root.dataset.tone === 'dark';
+    if (activeThemeMountCount > 0) {
+      document.querySelectorAll<HTMLElement>('.md-render-target[data-render-kind="mermaid"]').forEach(target => {
+        themeMounts.get(target)?.refresh(dark);
+      });
+    }
+    for (const listener of [...themeListeners]) listener(dark);
   });
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tone'] });
+  themeObserver.observe(root, { attributes: true, attributeFilter: ['data-tone'] });
 }
+
+function releaseThemeObserverIfIdle(): void {
+  if (themeListeners.size === 0 && activeThemeMountCount === 0 && themeObserver) {
+    themeObserver.disconnect();
+    themeObserver = undefined;
+  }
+}
+
+/**
+ * 进程级单一主题变更订阅：所有公式/图表渲染节点共享同一个挂在 document.documentElement 上的 MutationObserver。
+ * 当全部订阅者退订后自动 disconnect 释放观察器实例。
+ */
+export function onThemeToneChange(listener: (dark: boolean) => void): () => void {
+  themeListeners.add(listener);
+  ensureThemeObserver();
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    themeListeners.delete(listener);
+    releaseThemeObserverIfIdle();
+  };
+}
+
 /** 成功产物上屏（Mermaid 副本需独立 ID）：异步交付与缓存同步出图共用。 */
 export function applyRenderHtml(target: HTMLElement, block: RenderBlock, html: string): void {
   target.innerHTML = html; target.dataset.renderState = 'ready';
   if (block.kind !== 'mermaid') return;
   // 同图可在文档中重复出现；缓存副本必须拥有独立的 marker、样式与可访问名称 ID。
-  const ids = new Map<string, string>(), prefix = 'ZiEdit-copy-' + ++nextId + '-';
+  const ids = new Map<string, string>();
+  const prefix = `ZiEdit-copy-${++nextId}-`;
   for (const element of target.querySelectorAll('[id]')) { const id = element.id; ids.set(id, prefix + id); element.id = prefix + id; }
-  const fragment = (value: string): string => value.replace(/#([\w:.-]+)/g, (match, id: string) => ids.has(id) ? '#' + ids.get(id) : match);
+  const fragment = (value: string): string => value.replace(/#([\w:.-]+)/g, (match, id: string) => ids.has(id) ? `#${ids.get(id)}` : match);
   for (const element of target.querySelectorAll('*')) {
     for (const attr of [...element.attributes]) if (attr.name !== 'id') element.setAttribute(attr.name,
       attr.name === 'aria-labelledby' || attr.name === 'aria-describedby'
@@ -534,14 +567,24 @@ export function applyRenderHtml(target: HTMLElement, block: RenderBlock, html: s
 export function mountRender(target: HTMLElement, block: RenderBlock, context: RenderContext, dark: boolean,
   current: () => boolean = () => true, updated?: (heightDelta?: number) => void, hold: () => boolean = () => false,
   busy: () => boolean = () => false): () => void {
-  observeTheme();
-  let tone = dark, cancel = mountAtTheme(target, block, context, tone, current, updated, hold, busy);
+  activeThemeMountCount += 1;
+  ensureThemeObserver();
+  let tone = dark;
+  let cancel = mountAtTheme(target, block, context, tone, current, updated, hold, busy);
   const subscription = { refresh(next: boolean): void {
     if (tone === next || !current()) return;
     tone = next; cancel(); cancel = mountAtTheme(target, block, context, tone, current, updated, hold, busy);
   } };
   themeMounts.set(target, subscription);
-  return () => { if (themeMounts.get(target) === subscription) themeMounts.delete(target); cancel(); };
+  let disposed = false;
+  return () => {
+    if (disposed) return;
+    disposed = true;
+    if (themeMounts.get(target) === subscription) themeMounts.delete(target);
+    cancel();
+    activeThemeMountCount = Math.max(0, activeThemeMountCount - 1);
+    releaseThemeObserverIfIdle();
+  };
 }
 
 function mountAtTheme(target: HTMLElement, block: RenderBlock, context: RenderContext, dark: boolean,

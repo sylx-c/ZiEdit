@@ -7,8 +7,12 @@ import { topBlockIndexAt, topBlockSpan, type BlockRange } from './window-plugin'
 import { LANDING_PASSES, ALIGN_PASSES, SWAP_SLACK_PX, scrollStepPx, type ReadingAnchor, type BlockAddress, mainRange, rangesCover } from './window-types';
 import { hasUnsettledContent } from './window-measurement';
 import { WindowSpacers } from './window-spacers';
+import { isScrollSwapDeferralEnabled } from './window-policy';
 
 export abstract class WindowAnchor extends WindowSpacers {
+
+  private scrollSwapFrame: number | undefined;
+  private scrollSwapTimer: ReturnType<typeof setTimeout> | undefined;
 
   /**
    * 窗口对齐到当前视口（滚动、尺寸变化、文档或选区变化后调用）。
@@ -210,8 +214,31 @@ export abstract class WindowAnchor extends WindowSpacers {
       // 迟滞：完整余量的区间没被盖住时，再看「视口 + 迟滞余量」（被选区钉住的块照旧必须立刻在页面里）——
       // 还盖着就先不动 DOM，等余量真的用到只剩迟滞余量再换。钉住的块或二级窗口的行有变化的，照常立刻换。
       if (rangesCover(this.ranges, this.desiredRanges(SWAP_SLACK_PX))) return;
+      if (this.scrollDriven && isScrollSwapDeferralEnabled()) { this.deferScrollSwap(); return; }
       this.apply(desired);
     }
+  }
+
+  /**
+   * 滚动触发的迟滞换窗排到当前帧渲染之后：帧回调里再排一个 0ms 定时器，确保落在这一帧的提交与绘制之后、以独立任务执行。
+   * 带着排它时的布局代次：期间重排或发起了新的导航，这一笔就作废（重排与导航自己会对齐）。
+   */
+  protected deferScrollSwap(): void {
+    if (this.scrollSwapFrame !== undefined || this.scrollSwapTimer !== undefined) return;
+    const epoch = this.epoch;
+    this.scrollSwapFrame = requestAnimationFrame(() => {
+      this.scrollSwapFrame = undefined;
+      this.scrollSwapTimer = setTimeout(() => {
+        this.scrollSwapTimer = undefined;
+        if (this.disposed || !this.active || epoch !== this.epoch) return;
+        this.sync();
+      }, 0);
+    });
+  }
+
+  protected cancelScrollSwap(): void {
+    if (this.scrollSwapFrame !== undefined) { cancelAnimationFrame(this.scrollSwapFrame); this.scrollSwapFrame = undefined; }
+    if (this.scrollSwapTimer !== undefined) { clearTimeout(this.scrollSwapTimer); this.scrollSwapTimer = undefined; }
   }
 
   /** 现有区间里的某个顶层块不在任何目标区间里了（留到出图的块已经到位或到期）。

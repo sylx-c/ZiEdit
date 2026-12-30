@@ -1,7 +1,10 @@
 import MarkdownItConstructor, { type Env, type MarkdownIt, type Token } from 'markdown-it';
 import { Fragment, type Node, Mark, type MarkType, type NodeType } from 'prosemirror-model';
 import { markdownSchema } from './schema';
-import { configureMarkdownTokens, getCalloutMarker, getTaskMarker, tokenAttr } from './markdown-rules';
+import {
+  configureMarkdownTokens, getCalloutMarker, getEmojiTableSnapshot, getTaskMarker, tokenAttr,
+  type ConfigureMarkdownOptions, type EmojiTable,
+} from './markdown-rules';
 import { htmlAttributes, safeHtmlColorStyle, safeHtmlImageAttributes } from './html-policy';
 import { toLf } from '../../common/text';
 
@@ -9,9 +12,16 @@ export interface MarkdownParseSuccess { ok: true; doc: Node; source: string }
 export interface MarkdownParseFailure { ok: false; source: string; error: Error }
 export type MarkdownParseResult = MarkdownParseSuccess | MarkdownParseFailure;
 
+export type MarkdownParseOptions = ConfigureMarkdownOptions;
+
+/** 与 markdown-it 一致的引用标签归一化（折叠空白并转大写）。 */
+export function normalizeReferenceLabel(label: string): string {
+  return label.trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
 /** A dedicated parser: it deliberately does not inherit the legacy Setext-disabled singleton. */
-export function createMarkdownTokenParser(): MarkdownIt {
-  return configureMarkdownTokens(new MarkdownItConstructor({ html: true, linkify: true, typographer: false }));
+export function createMarkdownTokenParser(options?: MarkdownParseOptions): MarkdownIt {
+  return configureMarkdownTokens(new MarkdownItConstructor({ html: true, linkify: true, typographer: false }), options);
 }
 
 let sharedParser: MarkdownIt | undefined;
@@ -227,7 +237,12 @@ function convertInlineToken(builder: DocumentBuilder, token: Token, md: Markdown
     case 'link_open': {
       const href = tokenAttr(token, 'href') ?? '';
       if (!md.validateLink(href)) throw new Error('Unsafe link rejected by markdown-it');
-      builder.pushMark(markdownSchema.marks.link.create({ href, title: tokenAttr(token, 'title') }), 'md'); return;
+      const refId = typeof token.meta?.refId === 'string' && token.meta.refId.length > 0
+        ? token.meta.refId
+        : typeof token.meta?.label === 'string' && token.meta.label.length > 0
+          ? token.meta.label
+          : null;
+      builder.pushMark(markdownSchema.marks.link.create({ href, title: tokenAttr(token, 'title'), refId }), 'md'); return;
     }
     case 'image': builder.add(markdownSchema.nodes.image.create({
       src: tokenAttr(token, 'src') ?? '', alt: plainAlt(token.children ?? []),
@@ -415,21 +430,62 @@ function convertTokens(source: string, tokens: Token[], md: MarkdownIt, env: Env
   return builder.finish();
 }
 
+/** 记录每份解析产出文档当时所使用的表情表快照，确保后续写回复核使用同一确定性词表。 */
+const docEmojiTables = new WeakMap<Node, EmojiTable | null>();
+
+export function getDocEmojiTable(doc: Node): EmojiTable | null | undefined {
+  return docEmojiTables.has(doc) ? docEmojiTables.get(doc) : undefined;
+}
+
+/** 提取顶层块 token 的源码行号区间；若任一顶层 token 缺 map 则返回 null。 */
+function topBlockMapsOfTokens(tokens: Token[]): readonly (readonly [number, number])[] | null {
+  const maps: [number, number][] = [];
+  let depth = 0;
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (!tok) return null;
+    if (tok.nesting === 1) {
+      if (depth === 0) {
+        if (!tok.map) return null;
+        maps.push([tok.map[0], tok.map[1]]);
+      }
+      depth++;
+    } else if (tok.nesting === -1) {
+      depth--;
+    } else if (depth === 0) {
+      if (!tok.map) return null;
+      maps.push([tok.map[0], tok.map[1]]);
+    }
+  }
+  return maps;
+}
+
+/** 缓存初始解析得到的顶层块行号区间，避免首次保存或恢复快照时对同一原文重复整篇 tokenize。 */
+const parsedTopBlockMaps = new WeakMap<Node, readonly (readonly [number, number])[]>();
+
+export function getDocTopBlockMaps(doc: Node): readonly (readonly [number, number])[] | undefined {
+  return parsedTopBlockMaps.get(doc);
+}
+
 /** Parse to PM or throw; callers that cannot handle rich content must retain their source buffer. */
-export function parseMarkdown(source: string): Node {
+export function parseMarkdown(source: string, options?: MarkdownParseOptions): Node {
   const lf = toMarkdownLf(source);
-  const md = createMarkdownTokenParser();
+  const emojiTable = options && 'emojiTable' in options ? (options.emojiTable ?? null) : getEmojiTableSnapshot();
+  const md = createMarkdownTokenParser({ emojiTable });
   const env = {};
   const tokens = md.parse(lf, env);
   const doc = convertTokens(lf, tokens, md, env);
+  docEmojiTables.set(doc, emojiTable);
   parsedHeadings.set(doc, sourceHeadingsOfTokens(tokens));
+  const maps = topBlockMapsOfTokens(tokens);
+  if (maps && maps.length === doc.childCount) parsedTopBlockMaps.set(doc, maps);
   return doc;
 }
 
 /** Non-destructive entry point for the future kernel/source-mode boundary. */
-export function parseMarkdownSafely(source: string): MarkdownParseResult {
+export function parseMarkdownSafely(source: string, options?: MarkdownParseOptions): MarkdownParseResult {
   const lf = toMarkdownLf(source);
-  try { return { ok: true, doc: parseMarkdown(lf), source: lf }; }
+  try { return { ok: true, doc: parseMarkdown(lf, options), source: lf }; }
   catch (error) { return { ok: false, source: lf, error: error instanceof Error ? error : new Error(String(error)) }; }
 }
 

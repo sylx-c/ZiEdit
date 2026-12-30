@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { RUN_DIR, EXE, GATE_ENV, GATE_BUDGET, acquireGateLock } from './gate-lib.mjs';
+import { RUN_DIR, EXE, PORT, GATE_ENV, GATE_BUDGET, GATE_ENV_CONTRACT, acquireGateLock, ensure60HzDisplay } from './gate-lib.mjs';
 import { resetGateState } from './gate-state.mjs';
 
 // 主机保护：门禁集独占本机串行锁（子门禁经环境变量直接放行）；每道门禁有墙钟上限，到点杀掉
@@ -75,7 +75,10 @@ if (!fs.existsSync(EXE)) {
 }
 const corpusFor = def => !corpusArg && def.defaultCorpus ? path.join(RUN_DIR, 'corpus', def.defaultCorpus) : corpus;
 await acquireGateLock(`gate set: ${gateIds.join(',')}`);
+await ensure60HzDisplay();
 process.env.ZIEDIT_GATE_LOCK_HELD = '1';
+process.env[GATE_ENV_CONTRACT.cdpPort] ??= String(PORT);
+process.env[GATE_ENV_CONTRACT.belowNormal] ??= '1';
 /** 每项门禁从空会话开始。上一道门禁若带着标签结束，会话文件里留有旧标签：下一道启动时先恢复它们，
  *  共用的 reloadApp 见「已有标签」立刻重载，早于本次启动文档入会话——门禁会在错误的文档上跑完并给出结论。
  *  只对隔离构建生效（非隔离构建没有可重置的隔离数据目录）。 */

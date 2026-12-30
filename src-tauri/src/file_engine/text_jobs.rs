@@ -16,11 +16,12 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 const MAX_CONTEXT_LINES: u64 = 10_000;
 const COPY_BUF_BYTES: usize = 64 * 1024;
+const MAX_FINISHED_JOBS: usize = 32;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -194,6 +195,7 @@ impl TextJobSnapshot {
 }
 
 struct JobEntry {
+    seq: u64,
     cancel: Arc<AtomicBool>,
     snapshot: Arc<Mutex<TextJobSnapshot>>,
 }
@@ -201,6 +203,7 @@ struct JobEntry {
 #[derive(Default)]
 pub struct TextJobRegistry {
     jobs: Mutex<HashMap<String, JobEntry>>,
+    next_seq: AtomicU64,
 }
 
 impl TextJobRegistry {
@@ -216,13 +219,31 @@ impl TextJobRegistry {
             kind,
             total_bytes,
         )));
+        let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
         let mut map = self
             .jobs
             .lock()
             .map_err(|_| ZiEditError::Msg("JOB_LOCK_FAILED".into()))?;
+        // 淘汰最旧的已完成/失败/取消任务，保留全部 Running 任务，防止长期驻留无限增长。
+        let mut finished: Vec<(u64, String)> = map
+            .iter()
+            .filter_map(|(id, entry)| {
+                let state = entry.snapshot.lock().ok()?.state;
+                (state != JobState::Running).then(|| (entry.seq, id.clone()))
+            })
+            .collect();
+        let keep_finished = MAX_FINISHED_JOBS.saturating_sub(1);
+        if finished.len() > keep_finished {
+            finished.sort_unstable_by_key(|(s, _)| *s);
+            let drop_count = finished.len() - keep_finished;
+            for (_, old_id) in finished.into_iter().take(drop_count) {
+                map.remove(&old_id);
+            }
+        }
         map.insert(
             job_id,
             JobEntry {
+                seq,
                 cancel: cancel.clone(),
                 snapshot: snapshot.clone(),
             },
@@ -352,22 +373,13 @@ impl TempOutput {
     }
 
     fn publish(mut self, target: &Path, overwrite: bool) -> Result<(), ZiEditError> {
-        if overwrite {
-            #[cfg(windows)]
-            if target.exists() {
-                fs::remove_file(target)?;
+        crate::store::atomic_replace_file(&self.path, target, overwrite).map_err(|e| {
+            if !overwrite && e.kind() == io::ErrorKind::AlreadyExists {
+                ZiEditError::Msg("TARGET_EXISTS".into())
+            } else {
+                ZiEditError::Io(e)
             }
-            fs::rename(&self.path, target)?;
-        } else {
-            fs::hard_link(&self.path, target).map_err(|e| {
-                if e.kind() == io::ErrorKind::AlreadyExists {
-                    ZiEditError::Msg("TARGET_EXISTS".into())
-                } else {
-                    ZiEditError::Io(e)
-                }
-            })?;
-            let _ = fs::remove_file(&self.path);
-        }
+        })?;
         self.committed = true;
         Ok(())
     }
@@ -486,9 +498,8 @@ pub fn run_extract(
     snapshot: &Mutex<TextJobSnapshot>,
 ) -> Result<(), ZiEditError> {
     let source = Path::new(&spec.source_path);
-    let output = Path::new(&spec.output_path);
     crate::paths::reject_device_path(&spec.source_path)?;
-    crate::paths::reject_device_path(&spec.output_path)?;
+    let output = crate::paths::validate_user_output_target(Path::new(&spec.output_path), false)?;
     if spec.before > MAX_CONTEXT_LINES || spec.after > MAX_CONTEXT_LINES {
         return Err(ZiEditError::Msg("INVALID_CONTEXT_RANGE".into()));
     }
@@ -502,7 +513,7 @@ pub fn run_extract(
         return Err(ZiEditError::Msg("INVALID_LINE_RANGE".into()));
     }
     let encoding_name = resolve_encoding(source, spec.encoding.as_deref())?;
-    reject_source_alias(output, source, &encoding_name)?;
+    reject_source_alias(&output, source, &encoding_name)?;
     if !spec.overwrite && output.exists() {
         return Err(ZiEditError::Msg("TARGET_EXISTS".into()));
     }
@@ -601,7 +612,7 @@ pub fn run_extract(
         s.phase = "writing".to_owned();
         s.items_total = Some(1);
     });
-    let (temp, file) = TempOutput::create(output)?;
+    let (temp, file) = TempOutput::create(&output)?;
     let mut writer = HashingWriter::new(file);
     let mut wrote_bom = false;
     let mut out_lines: u64 = 0;
@@ -653,8 +664,8 @@ pub fn run_extract(
     file.sync_all()?;
     drop(file);
     check_source_unchanged(source, &initial_sig)?;
-    reject_source_alias(output, source, &encoding_name)?;
-    temp.publish(output, spec.overwrite)?;
+    reject_source_alias(&output, source, &encoding_name)?;
+    temp.publish(&output, spec.overwrite)?;
 
     let file_name = output
         .file_name()
@@ -700,25 +711,25 @@ pub fn run_split(
         return Err(ZiEditError::Msg("INVALID_SPLIT_LIMIT".into()));
     }
     let source = Path::new(&spec.source_path);
-    let out_dir = Path::new(&spec.output_dir);
     crate::paths::reject_device_path(&spec.source_path)?;
-    crate::paths::reject_device_path(&spec.output_dir)?;
-    let encoding_name = resolve_encoding(source, spec.encoding.as_deref())?;
-    let initial_sig = file_signature(source)?;
-    fs::create_dir_all(out_dir)?;
-
-    let stem = spec
-        .prefix
-        .as_deref()
-        .filter(|s| !s.trim().is_empty())
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| {
-            source
+    let stem = match spec.prefix.as_deref() {
+        Some(raw) if !raw.is_empty() => crate::paths::validate_pure_filename_stem(raw)?,
+        _ => {
+            let fallback = source
                 .file_stem()
                 .and_then(|s| s.to_str())
-                .unwrap_or("split")
-                .to_owned()
-        });
+                .unwrap_or("split");
+            crate::paths::validate_pure_filename_stem(fallback).unwrap_or_else(|_| "split".into())
+        }
+    };
+    let out_dir = crate::paths::validate_document_dir(&spec.output_dir)?;
+    let out_dir = PathBuf::from(crate::paths::strip_windows_verbatim_drive(
+        &out_dir.to_string_lossy(),
+    ));
+    let encoding_name = resolve_encoding(source, spec.encoding.as_deref())?;
+    let initial_sig = file_signature(source)?;
+    fs::create_dir_all(&out_dir)?;
+
     let ext = source.extension().and_then(|s| s.to_str()).unwrap_or("");
     let group_id = super::protection::new_id()?;
 
@@ -782,7 +793,7 @@ pub fn run_split(
 
     let open_new = |index: u64, start_byte: u64| -> Result<OpenPart, ZiEditError> {
         let file_name = part_file_name(&stem, ext, index);
-        let target = out_dir.join(&file_name);
+        let target = crate::paths::validate_user_output_target(&out_dir.join(&file_name), false)?;
         reject_source_alias(&target, source, &encoding_name)?;
         if !spec.overwrite && target.exists() {
             return Err(ZiEditError::Msg("TARGET_EXISTS".into()));
@@ -887,7 +898,10 @@ pub fn run_split(
     }
 
     // 写分片清单（记录组别、原始起止字节、顺序、BOM 与摘要）。
-    let manifest_path = out_dir.join(format!("{stem}.manifest.json"));
+    let manifest_path = crate::paths::validate_user_output_target(
+        &out_dir.join(format!("{stem}.manifest.json")),
+        false,
+    )?;
     reject_source_alias(&manifest_path, source, "UTF-8")?;
     let manifest = SplitManifest {
         group_id,
@@ -930,8 +944,7 @@ pub fn run_merge(
     if spec.parts.is_empty() {
         return Err(ZiEditError::Msg("MERGE_EMPTY_PARTS".into()));
     }
-    let output = Path::new(&spec.output_path);
-    crate::paths::reject_device_path(&spec.output_path)?;
+    let output = crate::paths::validate_user_output_target(Path::new(&spec.output_path), false)?;
     if !spec.overwrite && output.exists() {
         return Err(ZiEditError::Msg("TARGET_EXISTS".into()));
     }
@@ -973,7 +986,7 @@ pub fn run_merge(
                 .map_err(|_| ZiEditError::Msg("UNKNOWN_ENCODING".into()))?,
             _ => encoding::detect(p)?.name,
         };
-        reject_source_alias(output, p, &enc)?;
+        reject_source_alias(&output, p, &enc)?;
         if let Some(ref expected) = resolved_enc {
             if !expected.eq_ignore_ascii_case(&enc) {
                 return Err(ZiEditError::Msg(format!(
@@ -1004,7 +1017,7 @@ pub fn run_merge(
         s.phase = "merging".to_owned();
     });
 
-    let (temp, file) = TempOutput::create(output)?;
+    let (temp, file) = TempOutput::create(&output)?;
     let mut writer = HashingWriter::new(file);
     let mut buf = vec![0u8; COPY_BUF_BYTES];
     let mut bytes_read: u64 = 0;
@@ -1061,9 +1074,9 @@ pub fn run_merge(
     }
     let enc_name = resolved_enc.unwrap_or_else(|| "UTF-8".into());
     for part in &spec.parts {
-        reject_source_alias(output, Path::new(&part.path), &enc_name)?;
+        reject_source_alias(&output, Path::new(&part.path), &enc_name)?;
     }
-    temp.publish(output, spec.overwrite)?;
+    temp.publish(&output, spec.overwrite)?;
 
     let file_name = output
         .file_name()
@@ -1264,5 +1277,112 @@ mod tests {
         assert_eq!(reg.snapshot("same", true).unwrap().state, JobState::Failed);
 
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn split_rejects_traversal_and_reserved_prefix() {
+        let dir = crate::paths::storage_test_dir("text-jobs-prefix");
+        let src = dir.join("source.txt");
+        let out_dir = dir.join("out");
+        fs::write(&src, "line1\nline2\n").unwrap();
+        let cancel = AtomicBool::new(false);
+
+        for bad in ["../escape", r"a\b", "sub/part", "CON", "  ", ".."] {
+            let snap = Mutex::new(TextJobSnapshot::new("j".into(), "split", 12));
+            let err = run_split(
+                &SplitSpec {
+                    source_path: src.to_string_lossy().into_owned(),
+                    output_dir: out_dir.to_string_lossy().into_owned(),
+                    prefix: Some(bad.to_string()),
+                    encoding: Some("UTF-8".into()),
+                    mode: SplitMode::Lines,
+                    limit: 1,
+                    allow_oversized_single_line: false,
+                    overwrite: false,
+                },
+                &cancel,
+                &snap,
+            )
+            .unwrap_err();
+            assert_eq!(err.code(), Some("INVALID_FILENAME_PREFIX"), "prefix={bad}");
+        }
+        assert!(
+            !dir.join("escape.part0001.txt").exists(),
+            "越界前缀不得落盘"
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn temp_output_publish_preserves_original_when_overwrite_fails() {
+        let dir = crate::paths::storage_test_dir("text-jobs-publish");
+        let target = dir.join("existing.txt");
+        fs::write(&target, b"keep-original").unwrap();
+
+        // overwrite=false 时映射为 TARGET_EXISTS，原件与临时清理均保持完好。
+        let (temp, mut f) = TempOutput::create(&target).unwrap();
+        f.write_all(b"new-content").unwrap();
+        f.sync_all().unwrap();
+        drop(f);
+        let err = temp.publish(&target, false).unwrap_err();
+        assert_eq!(err.to_string(), "TARGET_EXISTS");
+        assert_eq!(fs::read(&target).unwrap(), b"keep-original");
+
+        // Windows 下目标句柄被独占锁定时，atomic_replace_file 失败但原件不被预先删除。
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _lock = OpenOptions::new()
+                .write(true)
+                .share_mode(0)
+                .open(&target)
+                .unwrap();
+            let (temp2, mut f2) = TempOutput::create(&target).unwrap();
+            f2.write_all(b"replacement").unwrap();
+            f2.sync_all().unwrap();
+            drop(f2);
+            assert!(temp2.publish(&target, true).is_err());
+            drop(_lock);
+            assert_eq!(
+                fs::read(&target).unwrap(),
+                b"keep-original",
+                "覆盖失败时原文件必须 100% 保留"
+            );
+        }
+
+        // 正常覆盖替换成功。
+        let (temp3, mut f3) = TempOutput::create(&target).unwrap();
+        f3.write_all(b"replaced-ok").unwrap();
+        f3.sync_all().unwrap();
+        drop(f3);
+        temp3.publish(&target, true).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"replaced-ok");
+
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn text_job_registry_evicts_oldest_finished_jobs_but_keeps_running() {
+        let reg = TextJobRegistry::default();
+        // 先注册一个保持 Running 的任务。
+        let (_, _running_snap) = reg.register("running-0".into(), "extract", 10).unwrap();
+
+        // 再连续注册并完成 40 个任务（超过 MAX_FINISHED_JOBS=32）。
+        for i in 0..40usize {
+            let id = format!("done-{i}");
+            let (_, snap) = reg.register(id, "extract", 10).unwrap();
+            snap.lock().unwrap().state = JobState::Completed;
+        }
+
+        // Running 任务仍在，最早完成的任务已被淘汰，驻留已完成数不超过 MAX_FINISHED_JOBS。
+        assert!(reg.snapshot("running-0", false).is_ok());
+        assert!(reg.snapshot("done-0", false).is_err());
+        assert!(reg.snapshot("done-39", false).is_ok());
+        let map = reg.jobs.lock().unwrap();
+        let finished_count = map
+            .values()
+            .filter(|e| e.snapshot.lock().unwrap().state != JobState::Running)
+            .count();
+        assert!(finished_count <= MAX_FINISHED_JOBS);
     }
 }

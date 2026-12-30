@@ -237,7 +237,7 @@ pub(super) fn normalize_save_impl(
     encoding_name: Option<&str>,
 ) -> Result<u64, ZiEditError> {
     crate::paths::reject_device_path(src)?;
-    crate::paths::reject_device_path(dst)?;
+    let dst_path = crate::paths::validate_user_output_target(std::path::Path::new(dst), false)?;
     const LIMIT: u64 = 100 * 1024 * 1024;
     let p = PathBuf::from(&src);
     let enc = match &encoding_name {
@@ -276,7 +276,7 @@ pub(super) fn normalize_save_impl(
     let bytes =
         encoding::encode_preserving_bom(&text, &enc, if opts.strip_bom { &[] } else { &raw })
             .map_err(|e| ZiEditError::Msg(format!("Encoding write-back failed: {e}")))?;
-    crate::store::atomic_write(std::path::Path::new(&dst), &bytes)?;
+    crate::store::atomic_write(&dst_path, &bytes)?;
     Ok(changed)
 }
 
@@ -288,7 +288,7 @@ pub fn encode_convert_impl(
     to_enc: &str,
 ) -> Result<u64, ZiEditError> {
     crate::paths::reject_device_path(&src.to_string_lossy())?;
-    crate::paths::reject_device_path(&dst.to_string_lossy())?;
+    let dst_path = crate::paths::validate_user_output_target(dst, false)?;
     const LIMIT: u64 = 100 * 1024 * 1024;
     let len = std::fs::metadata(src)?.len();
     if len > LIMIT {
@@ -338,7 +338,7 @@ pub fn encode_convert_impl(
         };
         bytes.splice(0..0, bom.iter().copied());
     }
-    crate::store::atomic_write(dst, &bytes)?;
+    crate::store::atomic_write(&dst_path, &bytes)?;
     Ok(bytes.len() as u64)
 }
 
@@ -359,4 +359,71 @@ pub async fn encode_convert_save(
     })
     .await
     .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+#[cfg(test)]
+mod output_target_tests {
+    use super::*;
+
+    #[test]
+    fn normalize_and_encode_convert_reject_symlink_and_relative_targets() {
+        let dir = crate::paths::storage_test_dir("compare-normalize-target");
+        let src = dir.join("src.txt");
+        let real = dir.join("real.txt");
+        let link = dir.join("link.txt");
+        std::fs::write(&src, "hello\n").unwrap();
+        std::fs::write(&real, "keep-real").unwrap();
+
+        let opts = compare::NormalizeOpts {
+            strip_bom: false,
+            nfc: false,
+            newline: Some("lf".into()),
+            full_to_half: false,
+        };
+
+        // 相对路径另存被输出路径守卫拦截。
+        let rel_err = normalize_save_impl(
+            src.to_str().unwrap(),
+            "relative-out.txt",
+            &opts,
+            Some("UTF-8"),
+        )
+        .unwrap_err();
+        assert_eq!(rel_err.code(), Some("SYSTEM_PATH_FORBIDDEN"));
+        let rel_enc_err =
+            encode_convert_impl(&src, std::path::Path::new("relative-enc.txt"), "UTF-8")
+                .unwrap_err();
+        assert_eq!(rel_enc_err.code(), Some("SYSTEM_PATH_FORBIDDEN"));
+
+        // 符号链接目标拒绝穿透覆盖。
+        let linked = {
+            #[cfg(windows)]
+            {
+                std::os::windows::fs::symlink_file(&real, &link).is_ok()
+            }
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(&real, &link).is_ok()
+            }
+            #[cfg(not(any(windows, unix)))]
+            {
+                false
+            }
+        };
+        if linked {
+            let norm_err = normalize_save_impl(
+                src.to_str().unwrap(),
+                link.to_str().unwrap(),
+                &opts,
+                Some("UTF-8"),
+            )
+            .unwrap_err();
+            assert_eq!(norm_err.code(), Some("SYMLINK_TARGET_REJECTED"));
+            let enc_err = encode_convert_impl(&src, &link, "UTF-8").unwrap_err();
+            assert_eq!(enc_err.code(), Some("SYMLINK_TARGET_REJECTED"));
+            assert_eq!(std::fs::read(&real).unwrap(), b"keep-real");
+        }
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

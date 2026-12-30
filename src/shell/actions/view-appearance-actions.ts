@@ -91,11 +91,12 @@ export function registerViewAppearanceActions(ctx: ActionRegistryCtx, tools: Ret
       flash($t('font.imported'));
     }
   }
-  /** 字号动作的可用性读活动描述的 zoom 提供者：支持字号的面才点亮（图片 / PDF 等无字号能力即禁用）。 */
+  /** 字号动作的可用性读活动描述的 zoom 提供者：支持字号的面才点亮（图片 / PDF 等无字号能力即禁用）；
+   *  重置字号（Ctrl/Cmd+0）全视图统一放行，避免任意视图下被段落快捷键吞掉或无响应。 */
   const zoomReady = (): boolean => active()?.providers.zoom !== undefined;
   reg.add({ id: 'view.zoomIn', label: 'act.zoomIn', short: 'tb.zoomIn', shortcut: 'Ctrl+=', group: 'view', enabled: zoomReady, run: () => applyFontSize((ctx.state.settings.fontSize ?? 12) + 1) });
   reg.add({ id: 'view.zoomOut', label: 'act.zoomOut', short: 'tb.zoomOut', shortcut: 'Ctrl+-', group: 'view', enabled: zoomReady, run: () => applyFontSize((ctx.state.settings.fontSize ?? 12) - 1) });
-  reg.add({ id: 'view.zoomReset', label: 'act.zoomReset', short: 'tb.zoomReset', shortcut: 'Ctrl+0', group: 'view', enabled: zoomReady, run: () => applyFontSize(12) });
+  reg.add({ id: 'view.zoomReset', label: 'act.zoomReset', short: 'tb.zoomReset', shortcut: 'Ctrl+0', group: 'view', enabled: () => true, run: () => applyFontSize(12) });
   reg.add({ id: 'view.font', label: 'act.font', group: 'view', icon: 'font', tint: 'slate', enabled: zoomReady, run: () => ctx.chrome.openFontPopover() });
   // 比较视图差异步进（键位与视图内 ◀/▶ 提示同源 NAV_SHORTCUTS）。
   // 与文本视图点击历史（view.ts 内 Alt+←/→ 局部绑定）互斥：两视图不共存，且文本视图
@@ -294,7 +295,8 @@ export function registerViewAppearanceActions(ctx: ActionRegistryCtx, tools: Ret
     run: () => {
       ctx.chrome.sidebarVisible = !ctx.chrome.sidebarVisible;
       ctx.chrome.sidebarEl.style.display = ctx.chrome.sidebarVisible ? '' : 'none';
-      (document.getElementById('sbResize') as HTMLElement).style.display = ctx.chrome.sidebarVisible ? '' : 'none';
+      const sbResize = document.getElementById('sbResize');
+      if (sbResize) sbResize.style.display = ctx.chrome.sidebarVisible ? '' : 'none';
     },
   });
   reg.add({

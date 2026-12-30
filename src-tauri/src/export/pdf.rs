@@ -22,10 +22,15 @@ static TOKEN_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 pub type PrintImage = (String, String, Vec<u8>);
 
+struct StoredPrintImage {
+    mime: Arc<str>,
+    bytes: Arc<[u8]>,
+}
+
 struct Channel {
     token: String,
-    html: String,
-    images: Vec<PrintImage>,
+    html: Arc<str>,
+    images: Vec<StoredPrintImage>,
 }
 
 #[derive(Default)]
@@ -46,6 +51,14 @@ impl PrintState {
     }
 
     fn begin(&self, token: String, html: String, images: Vec<PrintImage>) -> Result<(), String> {
+        let html: Arc<str> = Arc::from(html);
+        let images: Vec<StoredPrintImage> = images
+            .into_iter()
+            .map(|(_, mime, bytes)| StoredPrintImage {
+                mime: Arc::from(mime),
+                bytes: Arc::from(bytes),
+            })
+            .collect();
         let mut inner = self.lock();
         if inner.busy {
             return Err("EXPORT_BUSY".into());
@@ -148,26 +161,39 @@ pub fn serve(state: &PrintState, request: &Request<Vec<u8>>) -> Response<Vec<u8>
     if segments.next().is_some() {
         return plain(404, "not found");
     }
-    let inner = state.lock();
-    let Some(channel) = inner
-        .channel
-        .as_ref()
-        .filter(|channel| channel.token == token)
-    else {
-        return plain(404, "not found");
-    };
-    match (rest, extra) {
-        (None, None) => html_response(&channel.html),
-        (Some("img"), Some(index)) => {
-            let Ok(index) = index.parse::<usize>() else {
-                return plain(404, "not found");
-            };
-            match channel.images.get(index) {
-                Some((_, mime, bytes)) => image_response(mime, bytes),
-                None => plain(404, "not found"),
+    enum ServedPayload {
+        Html(Arc<str>),
+        Image(Arc<str>, Arc<[u8]>),
+    }
+    // 短锁克隆 Arc 句柄后立刻释放全局 PrintState 锁，避免持锁深拷贝 20 MiB 级图片载荷
+    let payload = {
+        let inner = state.lock();
+        let Some(channel) = inner
+            .channel
+            .as_ref()
+            .filter(|channel| channel.token == token)
+        else {
+            return plain(404, "not found");
+        };
+        match (rest, extra) {
+            (None, None) => ServedPayload::Html(Arc::clone(&channel.html)),
+            (Some("img"), Some(index)) => {
+                let Ok(index) = index.parse::<usize>() else {
+                    return plain(404, "not found");
+                };
+                match channel.images.get(index) {
+                    Some(img) => {
+                        ServedPayload::Image(Arc::clone(&img.mime), Arc::clone(&img.bytes))
+                    }
+                    None => return plain(404, "not found"),
+                }
             }
+            _ => return plain(404, "not found"),
         }
-        _ => plain(404, "not found"),
+    };
+    match payload {
+        ServedPayload::Html(html) => html_response(&html),
+        ServedPayload::Image(mime, bytes) => image_response(&mime, &bytes),
     }
 }
 
@@ -346,13 +372,14 @@ pub fn print_to_pdf(
         if build_cancelled.load(Ordering::SeqCst) {
             return;
         }
+        let browser_args = crate::effective_webview2_browser_args();
         let result = tauri::WebviewWindowBuilder::new(
             &build_app,
             &build_label,
             tauri::WebviewUrl::CustomProtocol(build_url),
         )
         .title("ZiEdit Export")
-        .additional_browser_args(crate::WEBVIEW2_BASE_BROWSER_ARGS)
+        .additional_browser_args(&browser_args)
         .visible(false)
         .focused(false)
         .skip_taskbar(true)
@@ -525,30 +552,36 @@ fn windows_print(
 /// 在 with_webview 的主线程回调里同步执行；写完由调用方原子改名到目标路径。
 #[cfg(target_os = "macos")]
 fn macos_print(window: &tauri::WebviewWindow, tmp: &Path, started: Instant) -> Result<(), String> {
-    use objc2_app_kit::{NSPrintInfo, NSPrintOperation, NSPrintingPaginationMode, NSView};
-    use objc2_foundation::{NSRect, NSSize, NSString};
+    use objc2::runtime::AnyObject;
+    use objc2_app_kit::{
+        NSPrintInfo, NSPrintJobSavingURL, NSPrintSaveJob, NSPrintingPaginationMode,
+    };
+    use objc2_foundation::{NSCopying, NSSize, NSString, NSURL};
+    use objc2_web_kit::WKWebView;
 
     // 闭包会跨线程送到主线程：只捕获纯文本路径，NSString（非 Send）在主线程回调里再建
     let path_text = tmp.to_string_lossy().into_owned();
     let (print_tx, print_rx) = mpsc::channel::<Result<(), String>>();
     window
         .with_webview(move |webview| {
-            // SAFETY: 回调在 AppKit 主线程执行；inner() 给出本窗口的 WKWebView 指针，WKWebView 是 NSView 子类，
-            // 指针在回调期间始终有效。
+            // SAFETY: 回调在 AppKit 主线程执行；inner() 给出本窗口的 WKWebView 指针，
+            // 指针在回调期间始终有效。复制独立 NSPrintInfo 副本，避免污染全局 sharedPrintInfo，
+            // 并调用 WKWebView 原生多页分页接口 printOperationWithPrintInfo: 输出完整多页 PDF。
             let path = NSString::from_str(&path_text);
             let printed = unsafe {
-                let view = &*(webview.inner() as *const NSView);
-                let info = NSPrintInfo::sharedPrintInfo();
+                let wk = &*(webview.inner() as *const WKWebView);
+                let info = NSPrintInfo::sharedPrintInfo().copy();
                 // A4（595.28 × 841.89 pt）；分页交给 WebKit 按纸张自动切分，不居中以免引入额外页边
                 info.setPaperSize(NSSize::new(595.28, 841.89));
                 info.setHorizontalPagination(NSPrintingPaginationMode::Automatic);
                 info.setVerticalPagination(NSPrintingPaginationMode::Automatic);
                 info.setHorizontallyCentered(false);
                 info.setVerticallyCentered(false);
-                let bounds: NSRect = view.bounds();
-                let operation = NSPrintOperation::PDFOperationWithView_insideRect_toPath_printInfo(
-                    view, bounds, &path, &info,
-                );
+                info.setJobDisposition(NSPrintSaveJob);
+                let url = NSURL::fileURLWithPath(&path);
+                let url_obj = &*(url.as_ref() as *const NSURL as *const AnyObject);
+                info.dictionary().insert(NSPrintJobSavingURL, url_obj);
+                let operation = wk.printOperationWithPrintInfo(&info);
                 operation.setShowsPrintPanel(false);
                 operation.setShowsProgressPanel(false);
                 operation.runOperation()
@@ -582,9 +615,14 @@ fn print_file_uri(path: &Path) -> Result<String, String> {
 
 /// 「打印到文件」虚拟打印机的名字随 locale 变化（由 GTK 自己翻译）。导出 PDF 必须选中这台打印机：
 /// 名字取 GTK 翻译目录里当前 locale 下的同一串，不写死英文。
+/// 配置 GTK PrintSettings 输出为 PDF 文件 URI（标准键 `output-uri`/`output-file-format`
+/// 与 `gtk-output-uri`/`gtk-output-file-format`），完全摆脱对 `gtk30.mo` 语言包译文的依赖。
 #[cfg(target_os = "linux")]
-fn file_printer_name() -> String {
-    gtk::glib::dgettext(Some("gtk30"), "Print to File").to_string()
+fn configure_linux_pdf_print_settings(settings: &gtk::PrintSettings, uri: &str) {
+    settings.set("output-file-format", Some("pdf"));
+    settings.set("output-uri", Some(uri));
+    settings.set("gtk-output-file-format", Some("pdf"));
+    settings.set("gtk-output-uri", Some(uri));
 }
 
 /// A4 纵向、四边页边距归零：版心只由打印页样式里的 `@page` 规则决定，各平台同一份。
@@ -615,9 +653,7 @@ fn linux_print(window: &tauri::WebviewWindow, tmp: &Path, started: Instant) -> R
             }
             let operation = webkit2gtk::PrintOperation::new(&view);
             let settings = gtk::PrintSettings::new();
-            settings.set_printer(&file_printer_name());
-            settings.set("output-file-format", Some("pdf"));
-            settings.set("output-uri", Some(uri.as_str()));
+            configure_linux_pdf_print_settings(&settings, uri.as_str());
             operation.set_print_settings(&settings);
             operation.set_page_setup(&a4_page_setup());
             let finished_tx = print_tx.clone();
@@ -795,9 +831,22 @@ mod tests {
     #[test]
     #[ignore = "GTK 对象要求在主线程且已初始化 GTK：在图形会话里用 --ignored --test-threads=1 显式运行"]
     fn linux_pdf_export_targets_the_file_printer_on_borderless_a4() {
-        // 「打印到文件」的名字与 GTK 文件后端取自同一串译文：非空，C locale 下就是英文原名
-        assert!(!file_printer_name().trim().is_empty());
         gtk::init().expect("GTK init on the main thread of a graphical session");
+        let settings = gtk::PrintSettings::new();
+        configure_linux_pdf_print_settings(&settings, "file:///tmp/out.pdf");
+        assert_eq!(settings.get("output-file-format").as_deref(), Some("pdf"));
+        assert_eq!(
+            settings.get("output-uri").as_deref(),
+            Some("file:///tmp/out.pdf")
+        );
+        assert_eq!(
+            settings.get("gtk-output-file-format").as_deref(),
+            Some("pdf")
+        );
+        assert_eq!(
+            settings.get("gtk-output-uri").as_deref(),
+            Some("file:///tmp/out.pdf")
+        );
         let setup = a4_page_setup();
         let paper = setup.paper_size();
         assert!(

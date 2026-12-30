@@ -57,7 +57,7 @@ describe('workflow-dialogs 交互闭环', () => {
       remote: [],
       outsideBase: [{ id: '1', kind: 'image', originalSpelling: '../secret.png', target: '../secret.png', sourceRange: [0, 13], baseDir: 'E:/docs', resolvedPath: 'E:/secret.png', state: 'outside_base' }],
     });
-    expect(document.querySelector('.asset-inventory-dlg')?.textContent).toContain('outside_base');
+    expect(document.querySelector('.asset-inventory-dlg')?.textContent).toContain('[目录外]');
   });
 
   it('openTextTransformDialog 切换模式并提交一次结果', () => {

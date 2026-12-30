@@ -6,7 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   sourceSnapshot, sameProductSource, sameDomains, domainsForProductPath, stripManifestVersion,
-  verificationMatches, assertInside, isProductPath,
+  verificationMatches, assertInside, isProductPath, PRODUCT_DOMAINS,
 } from './build-provenance.mjs';
 
 test('产品源码指纹的范围：src、src-tauri（不含 target）、public、进包的合规材料与根文件算产品；测试、文档、脚本、官网截图与采集记录不算；Windows 分隔符同样识别', () => {
@@ -91,14 +91,25 @@ test('产品源码指纹与门禁脚本/文档改动解耦：改测试脚本不�
   }
 });
 
-test('模块域指纹：改版本号或许可只动 metadata 域，改 Markdown 不动 formats/recovery 域，未知路径默认归入 shell', () => {
+test('9 大细分能力域指纹：完整覆盖 markdown / text-edit / search-replace / compare / csv / formats / recovery / shell / metadata，改版本号或许可只动 metadata 域，未知路径默认归入 shell', () => {
+  assert.deepEqual([...PRODUCT_DOMAINS], [
+    'markdown', 'text-edit', 'search-replace', 'compare', 'csv', 'formats', 'recovery', 'shell', 'metadata',
+  ]);
   assert.deepEqual(domainsForProductPath('src/markdown-view/pm/view.ts'), ['markdown']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/export/html.rs'), ['markdown']);
+  assert.deepEqual(domainsForProductPath('src/text-view/view.ts'), ['text-edit']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/file_engine/text_jobs.rs'), ['text-edit', 'recovery']);
+  assert.deepEqual(domainsForProductPath('src/text-view/replace.ts'), ['search-replace']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/file_engine/batch_replace.rs'), ['search-replace', 'recovery']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/commands/search.rs'), ['search-replace', 'recovery']);
+  assert.deepEqual(domainsForProductPath('src/compare-view/view.ts'), ['compare']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/compare/diff.rs'), ['compare']);
+  assert.deepEqual(domainsForProductPath('src/csv-view/edit-session.ts'), ['csv', 'recovery']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/commands/csv.rs'), ['csv', 'recovery']);
+  assert.deepEqual(domainsForProductPath('src-tauri/src/file_engine/csv_edit.rs'), ['csv', 'recovery']);
   assert.deepEqual(domainsForProductPath('src/pdf-view/view.ts'), ['formats']);
-  assert.deepEqual(domainsForProductPath('src/csv-view/edit-session.ts'), ['formats', 'recovery']);
-  assert.deepEqual(domainsForProductPath('src-tauri/src/commands/csv.rs'), ['formats', 'recovery']);
-  assert.deepEqual(domainsForProductPath('src-tauri/src/file_engine/csv_edit.rs'), ['formats', 'recovery']);
-  assert.deepEqual(domainsForProductPath('src/common/mode.ts'), ['markdown', 'recovery']);
   assert.deepEqual(domainsForProductPath('src-tauri/src/ooxml/docx.rs'), ['formats']);
+  assert.deepEqual(domainsForProductPath('src/common/mode.ts'), ['markdown', 'recovery']);
   assert.deepEqual(domainsForProductPath('src-tauri/src/commands/recovery.rs'), ['recovery']);
   assert.deepEqual(domainsForProductPath('THIRD-PARTY-NOTICES.md'), ['metadata']);
   assert.deepEqual(domainsForProductPath('package.json'), ['metadata', 'shell']);
@@ -122,28 +133,53 @@ test('模块域指纹：改版本号或许可只动 metadata 域，改 Markdown 
   try {
     git(['init']); git(['config', 'user.name', 'Test']); git(['config', 'user.email', 'test@example.invalid']);
     fs.mkdirSync(path.join(root, 'src/markdown-view'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'src/text-view'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'src/compare-view'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'src/csv-view'), { recursive: true });
     fs.mkdirSync(path.join(root, 'src/pdf-view'), { recursive: true });
     fs.mkdirSync(path.join(root, 'src-tauri/src/commands'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'src-tauri/src/file_engine'), { recursive: true });
     fs.writeFileSync(path.join(root, 'package.json'), '{"name":"ziedit","version":"1.0.1"}\n');
     fs.writeFileSync(path.join(root, 'src/markdown-view/a.ts'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(root, 'src/text-view/view.ts'), 'export const tv = 1;\n');
+    fs.writeFileSync(path.join(root, 'src/compare-view/view.ts'), 'export const cmp = 1;\n');
+    fs.writeFileSync(path.join(root, 'src/csv-view/table.ts'), 'export const csv = 1;\n');
     fs.writeFileSync(path.join(root, 'src/pdf-view/b.ts'), 'export const b = 1;\n');
     fs.writeFileSync(path.join(root, 'src-tauri/src/commands/recovery.rs'), 'pub fn r() {}\n');
+    fs.writeFileSync(path.join(root, 'src-tauri/src/file_engine/batch_replace.rs'), 'pub fn br() {}\n');
     git(['add', '.']); git(['-c', 'commit.gpgsign=false', 'commit', '-m', 'init']);
     const s0 = sourceSnapshot(root);
+    assert.equal(Object.keys(s0.domains).length, 9);
 
-    // 仅升级版本号：productSha256 变了，但业务域（markdown/formats/recovery/shell）全部保持不变
+    // 仅升级版本号：productSha256 变了，但全部 8 个业务域保持不变
     fs.writeFileSync(path.join(root, 'package.json'), '{"name":"ziedit","version":"1.0.2"}\n');
     const sBump = sourceSnapshot(root);
     assert.notEqual(sBump.productSha256, s0.productSha256);
     assert.notEqual(sBump.domains.metadata, s0.domains.metadata);
-    assert.equal(sameDomains(s0, sBump, ['markdown', 'formats', 'recovery', 'shell']), true);
+    assert.equal(sameDomains(s0, sBump, ['markdown', 'text-edit', 'search-replace', 'compare', 'csv', 'formats', 'recovery', 'shell']), true);
 
-    // 仅修改 Markdown 模块：markdown 域改变，但 formats / recovery / shell 域不变
+    // 仅修改 Markdown 模块：markdown 域改变，其余业务域不变
     fs.writeFileSync(path.join(root, 'src/markdown-view/a.ts'), 'export const a = 2;\n');
     const sMd = sourceSnapshot(root);
     assert.equal(sameDomains(sBump, sMd, ['markdown', 'shell']), false);
-    assert.equal(sameDomains(sBump, sMd, ['formats', 'shell']), true);
-    assert.equal(sameDomains(sBump, sMd, ['recovery', 'shell']), true);
+    assert.equal(sameDomains(sBump, sMd, ['formats', 'csv', 'compare', 'shell']), true);
+    assert.equal(sameDomains(sBump, sMd, ['recovery', 'text-edit', 'search-replace', 'shell']), true);
+
+    // 仅修改 batch_replace.rs：仅 search-replace 与 recovery 域改变，markdown / formats / compare / csv / text-edit 不变
+    fs.writeFileSync(path.join(root, 'src-tauri/src/file_engine/batch_replace.rs'), 'pub fn br() { let _ = 1; }\n');
+    const sSearch = sourceSnapshot(root);
+    assert.equal(sameDomains(sMd, sSearch, ['search-replace']), false);
+    assert.equal(sameDomains(sMd, sSearch, ['recovery']), false);
+    assert.equal(sameDomains(sMd, sSearch, ['markdown', 'text-edit', 'compare', 'csv', 'formats', 'shell']), true);
+
+    // 仅修改 compare-view：仅 compare 域改变
+    fs.writeFileSync(path.join(root, 'src/compare-view/view.ts'), 'export const cmp = 2;\n');
+    const sCmp = sourceSnapshot(root);
+    assert.equal(sameDomains(sSearch, sCmp, ['compare']), false);
+    assert.equal(sameDomains(sSearch, sCmp, ['markdown', 'text-edit', 'search-replace', 'csv', 'formats', 'recovery', 'shell']), true);
+
+    // 对比双向取回控制器改动必须作废 shell 与 recovery 域（它写内存缓冲并建脏标签）
+    assert.deepEqual(domainsForProductPath('src/shell/adapters/compare-apply-controller.ts'), ['compare', 'shell', 'recovery']);
 
     // 缺少 domains 的旧快照：安全回退到 sameProductSource
     assert.equal(sameDomains({ productSha256: 'a' }, { productSha256: 'b' }, ['formats']), false);

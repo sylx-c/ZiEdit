@@ -3,7 +3,7 @@
 import type { Token } from 'markdown-it';
 import { required } from '../../common/required';
 import type { Node } from 'prosemirror-model';
-import { createMarkdownTokenParser, toMarkdownLf } from './markdown-parser';
+import { createMarkdownTokenParser, getDocTopBlockMaps, toMarkdownLf } from './markdown-parser';
 
 export interface SourceSpan {
   readonly revision: number;
@@ -84,38 +84,45 @@ export function buildSourceSpans(source: string, doc: Node, revision = 0): Sourc
   if (lf === '' || doc.childCount === 0) {
     return { revision, lfSource: lf, spans: [], trailingGap: emptyTrail, usable: false };
   }
-  const md = createMarkdownTokenParser();
-  let tokens: Token[];
-  try {
-    tokens = md.parse(lf, {});
-  } catch {
-    return { revision, lfSource: lf, spans: [], trailingGap: emptyTrail, usable: false };
-  }
+  const cachedMaps = getDocTopBlockMaps(doc);
+  let maps: readonly (readonly [number, number])[];
+  if (cachedMaps && cachedMaps.length === doc.childCount) {
+    maps = cachedMaps;
+  } else {
+    const md = createMarkdownTokenParser();
+    let tokens: Token[];
+    try {
+      tokens = md.parse(lf, {});
+    } catch {
+      return { revision, lfSource: lf, spans: [], trailingGap: emptyTrail, usable: false };
+    }
 
-  const maps: [number, number][] = [];
-  let depth = 0;
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = required(tokens[i]);
-    if (tok.nesting === 1) {
-      if (depth === 0) {
+    const parsedMaps: [number, number][] = [];
+    let depth = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = required(tokens[i]);
+      if (tok.nesting === 1) {
+        if (depth === 0) {
+          if (!tok.map) {
+            return { revision, lfSource: lf, spans: [], trailingGap: emptyTrail, usable: false };
+          }
+          parsedMaps.push([tok.map[0], tok.map[1]]);
+        }
+        depth++;
+      } else if (tok.nesting === -1) {
+        depth--;
+      } else if (depth === 0) {
         if (!tok.map) {
           return { revision, lfSource: lf, spans: [], trailingGap: emptyTrail, usable: false };
         }
-        maps.push([tok.map[0], tok.map[1]]);
+        parsedMaps.push([tok.map[0], tok.map[1]]);
       }
-      depth++;
-    } else if (tok.nesting === -1) {
-      depth--;
-    } else if (depth === 0) {
-      if (!tok.map) {
-        return { revision, lfSource: lf, spans: [], trailingGap: emptyTrail, usable: false };
-      }
-      maps.push([tok.map[0], tok.map[1]]);
     }
-  }
 
-  if (maps.length !== doc.childCount) {
-    return { revision, lfSource: lf, spans: [], trailingGap: emptyTrail, usable: false };
+    if (parsedMaps.length !== doc.childCount) {
+      return { revision, lfSource: lf, spans: [], trailingGap: emptyTrail, usable: false };
+    }
+    maps = parsedMaps;
   }
 
   const starts = lineStarts(lf);
@@ -170,9 +177,136 @@ const isListNode = (node: Node | undefined): boolean =>
 const isRefOrFootnote = (span: SourceSpan | undefined): boolean =>
   span !== undefined && span.dependencies.length > 0;
 
+const REF_DEF_LINE_RE = /^ {0,3}\[[^\]]+\]:/;
+
+const isRefOrFootnoteNode = (node: Node): boolean =>
+  node.type.name === 'footnote_def'
+  || (node.type.name === 'raw_block' && REF_DEF_LINE_RE.test(node.textContent));
+
+interface BlockAnchor {
+  readonly oldIdx: number;
+  readonly newIdx: number;
+}
+
+const MAX_LCS_WINDOW = 2000;
+const MAX_LCS_CELLS = 4_000_000;
+
+/** 轻量顶层块指纹：先按指纹快速过滤，命中后再调 `node.eq()` 严格判等。 */
+function blockFingerprint(node: Node): string {
+  const sample = node.textContent.length <= 64
+    ? node.textContent
+    : `${node.textContent.slice(0, 32)}\u0000${node.textContent.slice(-32)}`;
+  return `${node.type.name}:${node.nodeSize}:${sample}`;
+}
+
 /**
- * 局部保真序列化：保留未改动顶层块的 raw、leadingGap 与文件末尾 trailingGap。
- * 遇到引用/脚注定义变更或相邻列表/缩进代码块歧义时，自动回退 null 交整篇写出器处理。
+ * 超大窗口（>2000 块）安全回退：按唯一指纹求 O(m + n) 单调锚点链，避免 O(N^2) 内存与耗时。
+ */
+function computeChunkedFallbackAnchors(
+  spans: readonly SourceSpan[],
+  oldStart: number,
+  oldEnd: number,
+  currentDoc: Node,
+  newStart: number,
+  newEnd: number,
+  oldFp: readonly string[],
+  newFp: readonly string[],
+): BlockAnchor[] {
+  const oldUnique = new Map<string, number>();
+  for (let i = oldStart; i < oldEnd; i++) {
+    const fp = required(oldFp[i - oldStart]);
+    oldUnique.set(fp, oldUnique.has(fp) ? -1 : i);
+  }
+  const anchors: BlockAnchor[] = [];
+  let lastOld = oldStart - 1;
+  for (let j = newStart; j < newEnd; j++) {
+    const fp = required(newFp[j - newStart]);
+    const oldIdx = oldUnique.get(fp);
+    if (oldIdx !== undefined && oldIdx > lastOld && required(spans[oldIdx]).node.eq(currentDoc.child(j))) {
+      anchors.push({ oldIdx, newIdx: j });
+      lastOld = oldIdx;
+    }
+  }
+  return anchors;
+}
+
+/**
+ * 对中间变化窗口计算基于 `span.node.eq(currentNode)` 的顶层块最长公共子序列（LCS）锚点链。
+ */
+function computeMiddleLcsAnchors(
+  spans: readonly SourceSpan[],
+  oldStart: number,
+  oldEnd: number,
+  currentDoc: Node,
+  newStart: number,
+  newEnd: number,
+): BlockAnchor[] {
+  const m = oldEnd - oldStart;
+  const n = newEnd - newStart;
+  if (m <= 0 || n <= 0) return [];
+
+  const oldFp: string[] = new Array<string>(m);
+  const newFp: string[] = new Array<string>(n);
+  for (let i = 0; i < m; i++) oldFp[i] = blockFingerprint(required(spans[oldStart + i]).node);
+  for (let j = 0; j < n; j++) newFp[j] = blockFingerprint(currentDoc.child(newStart + j));
+
+  if (m > MAX_LCS_WINDOW || n > MAX_LCS_WINDOW || m * n > MAX_LCS_CELLS) {
+    return computeChunkedFallbackAnchors(spans, oldStart, oldEnd, currentDoc, newStart, newEnd, oldFp, newFp);
+  }
+
+  const cols = n + 1;
+  const dp = new Int32Array((m + 1) * cols);
+  // 逆向填充 LCS 长度表；指纹一致时才执行 ProseMirror 节点深比对
+  for (let i = m - 1; i >= 0; i--) {
+    const oFp = oldFp[i];
+    const oNode = required(spans[oldStart + i]).node;
+    const rowBase = i * cols;
+    const nextRowBase = (i + 1) * cols;
+    for (let j = n - 1; j >= 0; j--) {
+      if (oFp === newFp[j] && oNode.eq(currentDoc.child(newStart + j))) {
+        dp[rowBase + j] = dp[nextRowBase + j + 1] + 1;
+      } else {
+        const down = dp[nextRowBase + j];
+        const right = dp[rowBase + j + 1];
+        dp[rowBase + j] = Math.max(down, right);
+      }
+    }
+  }
+
+  if (dp[0] === 0) return [];
+
+  const anchors: BlockAnchor[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    if (oldFp[i] === newFp[j] && required(spans[oldStart + i]).node.eq(currentDoc.child(newStart + j))) {
+      anchors.push({ oldIdx: oldStart + i, newIdx: newStart + j });
+      i++;
+      j++;
+    } else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) {
+      i++;
+    } else {
+      j++;
+    }
+  }
+  return anchors;
+}
+
+/** 判断相邻两块之间是否存在跨块语法粘连歧义（列表合并或缩进代码块被列表/脚注吸收）。 */
+function hasPairBoundaryAmbiguity(left: Node | undefined, right: Node | undefined): boolean {
+  if (isListNode(left) && isListNode(right)) return true;
+  if ((isListNode(left) || left?.type.name === 'footnote_def')
+    && right?.type.name === 'code_block' && right.attrs.markup === 'indent') {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * 局部保真序列化（块级 LCS 多段锚点对齐）：
+ * 先剥离公共前缀与后缀，再对中间窗口求顶层块 LCS 锚点链；
+ * 夹在多处分散修改之间的全部未改段落、表格原列宽空格、连续空行、Mermaid、Callout、Details 等均原字节复用 `leadingGap + raw`。
+ * 遇到引用/脚注定义变更或跨块语法歧义时安全收敛或回退 null 交整篇写出器处理。
  */
 export function serializeWithSourceSpans(
   index: SourceSpanIndex,
@@ -184,17 +318,16 @@ export function serializeWithSourceSpans(
   const newCount = currentDoc.childCount;
   if (newCount === 0) return null;
 
-  // 前缀匹配
+  // 1) 剥离公共前缀
   let prefix = 0;
   while (prefix < oldCount && prefix < newCount && required(index.spans[prefix]).node.eq(currentDoc.child(prefix))) {
     prefix++;
   }
-  // 完全相同直接复用原文
   if (prefix === oldCount && prefix === newCount) {
     return { text: index.lfSource, unchangedSpans: [...index.spans], changedRange: [0, 0] };
   }
 
-  // 后缀匹配
+  // 2) 剥离公共后缀
   let suffix = 0;
   while (
     suffix < oldCount - prefix
@@ -207,71 +340,124 @@ export function serializeWithSourceSpans(
   const oldMidEnd = oldCount - suffix;
   const newMidEnd = newCount - suffix;
 
-  // 若变更区涉及引用定义或脚注定义，交整篇写出与 review 核查，避免遗漏跨块依赖
-  for (let i = prefix; i < oldMidEnd; i++) {
-    if (isRefOrFootnote(index.spans[i])) return null;
-  }
-  for (let i = prefix; i < newMidEnd; i++) {
-    const t = currentDoc.child(i).type.name;
-    if (t === 'footnote_def') return null;
+  // 3) 对中间变化窗口求块级 LCS 锚点链
+  const midAnchors = computeMiddleLcsAnchors(index.spans, prefix, oldMidEnd, currentDoc, prefix, newMidEnd);
+
+  let anchors: BlockAnchor[] = [];
+  for (let i = 0; i < prefix; i++) anchors.push({ oldIdx: i, newIdx: i });
+  anchors.push(...midAnchors);
+  for (let k = 0; k < suffix; k++) anchors.push({ oldIdx: oldMidEnd + k, newIdx: newMidEnd + k });
+
+  // 4) 首块分隔线保护：原首块变动后新首块若是 horizontal_rule（--- 会与后续 --- 凑成 front_matter），保守回退整篇写出
+  if (currentDoc.child(0).type.name === 'horizontal_rule'
+    && !(anchors.length > 0 && anchors[0].oldIdx === 0 && anchors[0].newIdx === 0)) {
+    return null;
   }
 
-  // 若变更区边界紧邻列表/缩进代码块/分隔线（首块），保守退回整篇写出处理跨块语法歧义
-  const checkBoundaryAmbiguity = (left: Node | undefined, right: Node | undefined, atStart: boolean): boolean => {
-    if (atStart && right?.type.name === 'horizontal_rule') return true;
-    if (isListNode(left) && isListNode(right)) return true;
-    if ((isListNode(left) || left?.type.name === 'footnote_def') && right?.type.name === 'code_block' && right.attrs.markup === 'indent') {
-      return true;
+  // 5) 边界歧义收敛：检查每个变更段与左右锚点边界，移除存在列表合并/缩进代码吸收歧义的边界锚点（直至稳定）
+  let changed = true;
+  while (changed && anchors.length > 0) {
+    changed = false;
+    const dropAnchorIdx = new Set<number>();
+    let prevOld = -1;
+    let prevNew = -1;
+    for (let a = 0; a <= anchors.length; a++) {
+      const anchor = a < anchors.length ? anchors[a] : undefined;
+      const nextOld = anchor ? anchor.oldIdx : oldCount;
+      const nextNew = anchor ? anchor.newIdx : newCount;
+      const oldGapLen = nextOld - prevOld - 1;
+      const newGapLen = nextNew - prevNew - 1;
+      if (oldGapLen > 0 || newGapLen > 0) {
+        // 变更段内部有相邻列表时，交整篇写出器插入防合并注释 `<!-- -->`
+        for (let j = prevNew + 1; j + 1 < nextNew; j++) {
+          if (hasPairBoundaryAmbiguity(currentDoc.child(j), currentDoc.child(j + 1))) return null;
+        }
+        if (prevNew >= 0 && newGapLen > 0 && hasPairBoundaryAmbiguity(currentDoc.child(prevNew), currentDoc.child(prevNew + 1))) {
+          dropAnchorIdx.add(a - 1);
+        }
+        if (anchor && newGapLen > 0 && hasPairBoundaryAmbiguity(currentDoc.child(nextNew - 1), currentDoc.child(nextNew))) {
+          dropAnchorIdx.add(a);
+        }
+        if (prevNew >= 0 && anchor && newGapLen === 0 && hasPairBoundaryAmbiguity(currentDoc.child(prevNew), currentDoc.child(nextNew))) {
+          dropAnchorIdx.add(a);
+        }
+      }
+      prevOld = nextOld;
+      prevNew = nextNew;
     }
-    return false;
-  };
-  if (prefix > 0 && newMidEnd > prefix && checkBoundaryAmbiguity(currentDoc.child(prefix - 1), currentDoc.child(prefix), false)) {
-    return null;
-  }
-  if (suffix > 0 && newMidEnd > prefix && checkBoundaryAmbiguity(currentDoc.child(newMidEnd - 1), currentDoc.child(newMidEnd), false)) {
-    return null;
-  }
-  if (prefix === 0 && newCount > 0 && currentDoc.child(0).type.name === 'horizontal_rule') {
-    return null;
-  }
-  if (prefix > 0 && newMidEnd === prefix && suffix > 0 && checkBoundaryAmbiguity(currentDoc.child(prefix - 1), currentDoc.child(newMidEnd), false)) {
-    return null;
+    if (dropAnchorIdx.size > 0) {
+      anchors = anchors.filter((_, idx) => !dropAnchorIdx.has(idx));
+      changed = true;
+    }
   }
 
+  if (anchors.length === 0) return null;
+
+  // 6) 跨块依赖保护：若任何被删改（未在锚点中）的旧块或新块涉及引用定义或脚注定义，交整篇写出与复核处理
+  const matchedOld = new Set<number>(anchors.map(a => a.oldIdx));
+  const matchedNew = new Set<number>(anchors.map(a => a.newIdx));
+  for (let i = 0; i < oldCount; i++) {
+    if (!matchedOld.has(i) && isRefOrFootnote(index.spans[i])) return null;
+  }
+  for (let j = 0; j < newCount; j++) {
+    if (!matchedNew.has(j) && isRefOrFootnoteNode(currentDoc.child(j))) return null;
+  }
+
+  // 7) 按锚点链多段拼接输出，精确复用所有未改锚点块的 `leadingGap + raw` 与文末 `trailingGap`
   const parts: string[] = [];
   const unchangedSpans: SourceSpan[] = [];
-  for (let i = 0; i < prefix; i++) {
-    const span = required(index.spans[i]);
-    parts.push(span.leadingGap, span.raw);
-    unchangedSpans.push(span);
-  }
+  let emittedAny = false;
+  let prevOld = -1;
+  let prevNew = -1;
+  let firstChangedNew = -1;
+  let lastChangedNewEnd = -1;
 
-  // 变更区前导间隙：尽量复用原位置首块的 leadingGap
-  const midGap = prefix < oldCount ? required(index.spans[prefix]).leadingGap : (prefix > 0 ? '\n\n' : '');
-  const midOut: string[] = [];
-  for (let i = prefix; i < newMidEnd; i++) {
-    const node = currentDoc.child(i);
-    const prev = i > 0 ? currentDoc.child(i - 1) : undefined;
-    midOut.push(writeBlock(node, prev, '\n\n', i === 0));
-  }
-  if (midOut.length > 0) {
-    parts.push(midGap, midOut.join('\n\n'));
-  }
+  const emitChangedSegment = (oldSegStart: number, oldSegEnd: number, newSegStart: number, newSegEnd: number): void => {
+    if (newSegEnd <= newSegStart) return;
+    if (firstChangedNew < 0) firstChangedNew = newSegStart;
+    lastChangedNewEnd = newSegEnd;
 
-  for (let i = oldMidEnd; i < oldCount; i++) {
-    const span = required(index.spans[i]);
-    // 若中间被删空且当前是后缀首块、位于文档开头，则不带前导空行；
-    // 若前面刚插入新块而原后缀首块曾是文档首块（leadingGap 为空），必须补块间空行。
-    let gap = (prefix === 0 && midOut.length === 0 && i === oldMidEnd) ? '' : span.leadingGap;
-    if (i === oldMidEnd && midOut.length > 0 && gap === '') gap = '\n\n';
+    let segGap = '';
+    if (!emittedAny) {
+      segGap = oldSegStart < oldSegEnd && oldSegStart < oldCount ? required(index.spans[oldSegStart]).leadingGap : '';
+    } else if (oldSegStart < oldSegEnd && oldSegStart < oldCount) {
+      segGap = required(index.spans[oldSegStart]).leadingGap || '\n\n';
+    } else {
+      segGap = '\n\n';
+    }
+
+    const out: string[] = [];
+    for (let j = newSegStart; j < newSegEnd; j++) {
+      const node = currentDoc.child(j);
+      const prev = j > 0 ? currentDoc.child(j - 1) : undefined;
+      out.push(writeBlock(node, prev, '\n\n', j === 0));
+    }
+    parts.push(segGap, out.join('\n\n'));
+    emittedAny = true;
+  };
+
+  for (const anchor of anchors) {
+    emitChangedSegment(prevOld + 1, anchor.oldIdx, prevNew + 1, anchor.newIdx);
+    const span = required(index.spans[anchor.oldIdx]);
+    let gap: string;
+    if (!emittedAny) {
+      gap = anchor.oldIdx === 0 ? span.leadingGap : '';
+    } else {
+      gap = span.leadingGap === '' ? '\n\n' : span.leadingGap;
+    }
     parts.push(gap, span.raw);
     unchangedSpans.push(span);
+    emittedAny = true;
+    prevOld = anchor.oldIdx;
+    prevNew = anchor.newIdx;
   }
 
+  emitChangedSegment(prevOld + 1, oldCount, prevNew + 1, newCount);
   parts.push(index.trailingGap);
+
   return {
     text: parts.join(''),
     unchangedSpans,
-    changedRange: [prefix, newMidEnd],
+    changedRange: firstChangedNew < 0 ? [prefix, newMidEnd] : [firstChangedNew, lastChangedNewEnd],
   };
 }

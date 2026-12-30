@@ -16,7 +16,9 @@ import {
   rectBoundingBox, SELECTION_PAINT, selectionPaintFailures, selectionRectsWithin,
   SETTLE_BUDGET, trackPmSettle, waitScrollStable,
   AX_GROWTH, axGrowthProblems, corpusFamily, firstInputProblems, INPUT_RESPONSE_MAX_MS,
+  HARD_60HZ_CRITERIA, evaluate60HzDisplayPreflight, wheelAndFrameBudgetProblems, irScrollFrameProblems,
 } from './gate-criteria.mjs';
+import { ensure60HzDisplay } from './gate-lib.mjs';
 
 // 与 tests/ac-018-native-gates.test.ts 同一约定：按仓库根的相对路径读门禁源码（vitest 从仓库根运行）。
 // 不用 import.meta.url 拼：jsdom 环境下它解析出来的不是本文件的位置。
@@ -741,4 +743,148 @@ it('主机检查在启动和首导航后各取一次独立进程树，仍限制�
   expect(sample).toContain('GetProcessById($id).PriorityClass');
   expect(sample).toContain('$p.WorkingSetSize');
   expect(sample).toContain('if (lowerPriority) throw error');
+});
+
+// ── 60Hz 显示环境硬预检、硬帧率/滚轮预算与去特供门禁契约 ───────────────────────
+describe('60Hz 显示环境硬预检与不静默踢断 RDP 守卫', () => {
+  it('活跃 60Hz console 与已配置 DWMFRAMEINTERVAL=15 的 RDP 60Hz 会话直接放行，绝不调用 tscon', async () => {
+    const consoleOk = {
+      session: { SessionName: 'Console', SessionId: 1, State: 'Active', IsRdp: false, IsConsole: true, IsLocked: false },
+      dwmFrameInterval: 15,
+      maxRefreshHz: 60,
+      readyFor60Hz: true,
+    };
+    expect(evaluate60HzDisplayPreflight(consoleOk)).toMatchObject({ ok: true, mode: 'console-60hz' });
+
+    const rdp60Ok = {
+      session: { SessionName: 'RDP-Tcp#1', SessionId: 2, State: 'Active', IsRdp: true, IsConsole: false, IsLocked: false },
+      dwmFrameInterval: 15,
+      maxRefreshHz: 60,
+      readyFor60Hz: true,
+    };
+    expect(evaluate60HzDisplayPreflight(rdp60Ok)).toMatchObject({ ok: true, mode: 'rdp-60hz' });
+
+    const switchFn = vi.fn();
+    const res = await ensure60HzDisplay({ platform: 'win32', argv: [], env: {}, probeFn: async () => rdp60Ok, switchFn });
+    expect(res.ok).toBe(true);
+    expect(switchFn).not.toHaveBeenCalled();
+  });
+
+  it('锁屏会话、RDP 未设 DWMFRAMEINTERVAL=15 或刷新率 <55Hz 立即暂停报错，未经 --switch-console 确认严禁切换 console', async () => {
+    const locked = {
+      session: { SessionName: 'Console', SessionId: 1, State: 'Active', IsRdp: false, IsConsole: true, IsLocked: true },
+      dwmFrameInterval: 15,
+      maxRefreshHz: 60,
+      readyFor60Hz: false,
+    };
+    expect(evaluate60HzDisplayPreflight(locked).ok).toBe(false);
+    expect(evaluate60HzDisplayPreflight(locked).reason).toContain('锁屏');
+
+    // 已断开的会话（query session 无会话名；没有输入桌面，脚本会同时报锁屏）同样拒绝，且指引应是"重新连接"而不是"解锁"
+    const disconnected = {
+      session: { SessionName: '', SessionId: 2, State: 'Disconnected', IsRdp: false, IsConsole: false, IsActive: false, IsLocked: true },
+      dwmFrameInterval: 15,
+      maxRefreshHz: 60,
+      readyFor60Hz: false,
+    };
+    const disconnectedVerdict = evaluate60HzDisplayPreflight(disconnected);
+    expect(disconnectedVerdict.ok).toBe(false);
+    expect(disconnectedVerdict.reason).toContain('已断开');
+    expect(disconnectedVerdict.guidance).not.toContain('解锁');
+    // 诊断输出缺少会话信息：不得放行
+    expect(evaluate60HzDisplayPreflight({ dwmFrameInterval: 15, maxRefreshHz: 60, readyFor60Hz: true }).ok).toBe(false);
+
+    const rdp32 = {
+      session: { SessionName: 'RDP-Tcp#2', SessionId: 3, State: 'Active', IsRdp: true, IsConsole: false, IsLocked: false },
+      dwmFrameInterval: null,
+      maxRefreshHz: 60,
+      readyFor60Hz: false,
+    };
+    const rdpVerdict = evaluate60HzDisplayPreflight(rdp32);
+    expect(rdpVerdict.ok).toBe(false);
+    expect(rdpVerdict.guidance).toContain('ensure-60hz-display.ps1 -ApplyRdp60Hz');
+    expect(rdpVerdict.guidance).toContain('--switch-console');
+
+    const switchFn = vi.fn();
+    await expect(
+      ensure60HzDisplay({ platform: 'win32', argv: [], env: {}, probeFn: async () => rdp32, switchFn }),
+    ).rejects.toThrow(/ensure-60hz-display\.ps1 -ApplyRdp60Hz/);
+    expect(switchFn).not.toHaveBeenCalled();
+
+    // 显式传入 --switch-console 时才调用 switchFn 切 console
+    const afterSwitch = {
+      session: { SessionName: 'Console', SessionId: 3, State: 'Active', IsRdp: false, IsConsole: true, IsLocked: false },
+      dwmFrameInterval: 15,
+      maxRefreshHz: 60,
+      readyFor60Hz: true,
+    };
+    switchFn.mockResolvedValueOnce(afterSwitch);
+    const switched = await ensure60HzDisplay({
+      platform: 'win32',
+      argv: ['--switch-console'],
+      env: {},
+      probeFn: async () => rdp32,
+      switchFn,
+    });
+    expect(switchFn).toHaveBeenCalledTimes(1);
+    expect(switched.ok).toBe(true);
+
+    // 本地刷新率 < 55Hz 同样拒绝
+    const lowHz = {
+      session: { SessionName: 'Console', SessionId: 1, State: 'Active', IsRdp: false, IsConsole: true, IsLocked: false },
+      dwmFrameInterval: 15,
+      maxRefreshHz: 32,
+      readyFor60Hz: false,
+    };
+    expect(evaluate60HzDisplayPreflight(lowHz).ok).toBe(false);
+  });
+});
+
+describe('60Hz 硬性滚轮响应与帧预算否决（废除 32Hz 豁免）', () => {
+  it('在 60Hz 预算内通过；注入 45ms 帧阻塞、超 50ms 滚轮响应或 33ms(32Hz) 空闲帧节律一律硬否决', () => {
+    expect(HARD_60HZ_CRITERIA).toMatchObject({ minRefreshHz: 55, wheelResponseP95MaxMs: 50, frameP95MaxMs: 32 });
+    expect(wheelAndFrameBudgetProblems({ responseP95: 28, frameP95: 16.7, idleFrameP95: 16.7 })).toEqual([]);
+    // 45ms 帧阻塞 → 硬判败
+    expect(wheelAndFrameBudgetProblems({ responseP95: 28, frameP95: 45, idleFrameP95: 16.7 })).toEqual([
+      expect.stringContaining('interaction frame p95 45.0ms > 32ms'),
+    ]);
+    // 62ms 滚轮响应 → 硬判败
+    expect(wheelAndFrameBudgetProblems({ responseP95: 62, frameP95: 18, idleFrameP95: 16.7 })).toEqual([
+      expect.stringContaining('wheel response p95 62ms > 50ms'),
+    ]);
+    // 32Hz 空闲帧节律（33.3ms）→ 硬判败，不再豁免
+    expect(wheelAndFrameBudgetProblems({ responseP95: 40, frameP95: 20, idleFrameP95: 33.3 })).toEqual([
+      expect.stringContaining('< 55Hz display'),
+    ]);
+  });
+
+  it('gate-ir-scroll 帧预算与超限帧数恢复硬否决，不再只记录不否决', () => {
+    expect(irScrollFrameProblems({ full: { over34: 1, p95: 18 }, baseline: { over34: 0, p95: 17 } })).toEqual([]);
+    expect(irScrollFrameProblems({ full: { over34: 5, p95: 45 }, baseline: { over34: 0, p95: 17 } })).toHaveLength(3);
+    const irScrollSrc = gate('gate-ir-scroll.mjs');
+    expect(irScrollSrc).toContain("policy: 'hard-60hz-gating'");
+    expect(irScrollSrc).toContain('irScrollFrameProblems(');
+    expect(irScrollSrc).not.toContain('record-only-on-fixed-32Hz');
+
+    const surfacesSrc = gate('gate-md-surfaces.mjs');
+    expect(surfacesSrc).toContain('wheelAndFrameBudgetProblems(');
+    expect(surfacesSrc).not.toContain('记录项：32Hz 验收环境');
+  });
+
+  it('prepare-gate-build.mjs 零源码篡改且零反节流特供浏览器开关，gate-remote-images.mjs 覆盖三按钮与双语兼容', () => {
+    const prep = gate('prepare-gate-build.mjs');
+    expect(prep).not.toContain('--disable-backgrounding-occluded-windows');
+    expect(prep).not.toContain('--disable-renderer-backgrounding');
+    expect(prep).not.toContain('--disable-background-timer-throttling');
+    expect(prep).not.toContain('CalculateNativeWinOcclusion');
+    expect(prep).not.toMatch(/writeFileIfChanged\((lib|pathsRs|zassetRs)\b/);
+    expect(prep).toContain('sourceTampered: false');
+
+    const remote = gate('gate-remote-images.mjs');
+    expect(remote).toContain('继续阻止|Keep blocked');
+    expect(remote).toContain('仅本次打开|This session only');
+    expect(remote).toContain('始终允许|Always allow');
+    expect(remote).toContain('session-only-isolated-from-new-tab');
+    expect(remote).toContain('session-only-cleared-after-tab-close');
+  });
 });

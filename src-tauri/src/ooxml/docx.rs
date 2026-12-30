@@ -66,6 +66,8 @@ impl Document {
 
 /// 旧版大纲上限。超出截断并置 `truncated`，不把整篇标题表灌进 IPC。
 pub const LEGACY_OUTLINE_LIMIT: usize = 5_000;
+/// 旧版 `.doc` 嵌套表格最大递归深度，防止恶意深度嵌套引发栈溢出 abort。
+pub const MAX_TABLE_NESTING: usize = 32;
 /// 非 `.doc` / `.odt` / `.wps` 调用大纲提取时的哨兵。命令层原样映射为 `ZiEditError`。
 pub const LEGACY_OUTLINE_UNSUPPORTED: &str = "LEGACY_OUTLINE_UNSUPPORTED";
 
@@ -129,7 +131,7 @@ fn outline_wps(path: &str) -> Result<LegacyOutline> {
 fn outline_doc(path: &str) -> Result<LegacyOutline> {
     // 单次读盘 + 单次解析：投影行与样式标题出自同一 rwml::Document（模型按需惰性构建一次）
     let (projected, doc) = open_legacy_doc_once(path)?;
-    let paras = model_paragraphs(&doc.model());
+    let paras = model_paragraphs(&doc.model())?;
     if paras.iter().any(|(_, level)| level.is_some()) {
         return Ok(cap_outline(
             align_heading_lines(&projected.lines, &paras),
@@ -182,13 +184,20 @@ fn align_heading_lines(lines: &[String], paras: &[(String, Option<u8>)]) -> Vec<
     out
 }
 
-fn model_paragraphs(model: &rwml::DocModel) -> Vec<(String, Option<u8>)> {
+fn model_paragraphs(model: &rwml::DocModel) -> Result<Vec<(String, Option<u8>)>> {
     let mut out = Vec::new();
-    walk_blocks(&model.blocks, &mut out);
-    out
+    walk_blocks(&model.blocks, 0, &mut out)?;
+    Ok(out)
 }
 
-fn walk_blocks(blocks: &[rwml::Block], out: &mut Vec<(String, Option<u8>)>) {
+fn walk_blocks(
+    blocks: &[rwml::Block],
+    depth: usize,
+    out: &mut Vec<(String, Option<u8>)>,
+) -> Result<()> {
+    if depth > MAX_TABLE_NESTING {
+        return Err("DOC_NESTING_LIMIT:32".into());
+    }
     for block in blocks {
         match block {
             rwml::Block::Paragraph(paragraph) => {
@@ -207,13 +216,14 @@ fn walk_blocks(blocks: &[rwml::Block], out: &mut Vec<(String, Option<u8>)>) {
             rwml::Block::Table(table) => {
                 for row in &table.rows {
                     for cell in &row.cells {
-                        walk_blocks(&cell.blocks, out);
+                        walk_blocks(&cell.blocks, depth + 1, out)?;
                     }
                 }
             }
             _ => {}
         }
     }
+    Ok(())
 }
 
 /// 无样式信息时的保守编号规则。正例与反例都在单测里。
@@ -527,6 +537,12 @@ fn parse_odf(zip: &mut Package) -> Result<OdfBody> {
     let mut in_paragraph = false;
     let mut pending_level: Option<u8> = None;
     let mut bytes = 0usize;
+    let check_add = |acc: usize, pending_len: usize, add: usize| -> Result<()> {
+        if acc.saturating_add(pending_len).saturating_add(add) > TEXT_LIMIT {
+            return Err("OOXML_TEXT_LIMIT:10MiB".into());
+        }
+        Ok(())
+    };
     xml(zip, "content.xml", 32 * 1024 * 1024, |event| {
         match event {
             Event::Start(e) | Event::Empty(e) => match e.local_name().as_ref() {
@@ -540,25 +556,42 @@ fn parse_odf(zip: &mut Package) -> Result<OdfBody> {
                     current.clear();
                     pending_level = None;
                 }
-                "tab" if in_paragraph => current.push('\t'),
-                "line-break" if in_paragraph => current.push('\n'),
+                "tab" if in_paragraph => {
+                    check_add(bytes, current.len(), 1)?;
+                    current.push('\t');
+                }
+                "line-break" if in_paragraph => {
+                    check_add(bytes, current.len(), 1)?;
+                    current.push('\n');
+                }
                 "s" if in_paragraph => {
                     let n: usize = attr(&e, "text:c")?
                         .and_then(|v| v.parse().ok())
                         .unwrap_or(1)
                         .min(1000);
+                    check_add(bytes, current.len(), n)?;
+                    current.reserve(n);
                     for _ in 0..n {
                         current.push(' ');
                     }
                 }
                 _ => {}
             },
-            Event::Text(t) if in_paragraph => current
-                .push_str(&quick_xml::escape::unescape(t.as_ref()).map_err(|e| e.to_string())?),
-            Event::GeneralRef(t) if in_paragraph => {
-                current.push_str(&crate::ooxml::resolve_ref(t.as_ref())?)
+            Event::Text(t) if in_paragraph => {
+                let text = quick_xml::escape::unescape(t.as_ref()).map_err(|e| e.to_string())?;
+                check_add(bytes, current.len(), text.len())?;
+                current.push_str(&text);
             }
-            Event::CData(t) if in_paragraph => current.push_str(t.as_ref()),
+            Event::GeneralRef(t) if in_paragraph => {
+                let text = crate::ooxml::resolve_ref(t.as_ref())?;
+                check_add(bytes, current.len(), text.len())?;
+                current.push_str(&text);
+            }
+            Event::CData(t) if in_paragraph => {
+                let text = t.as_ref();
+                check_add(bytes, current.len(), text.len())?;
+                current.push_str(text);
+            }
             Event::End(e) => {
                 let name = e.local_name().as_ref().to_owned();
                 if name == "p" || name == "h" {
@@ -717,13 +750,14 @@ fn parse_body_indexed(
     let mut in_row = false;
     let mut first_cell = true;
     let mut cell_paragraphs = 0;
-    let mut bytes = 0;
+    let mut bytes: usize = 0;
     let mut revisions = false;
     let mut revision_records: Vec<RevisionRecord> = Vec::new();
     // 修订采集：当前修订元素（ins/del）深度与文本累计。归类口径：每个 ins/del
     // 元素各产出一条记录；文本累计到最内层（最后 push 的记录，last_mut 归属）
     let mut rev_depth: usize = 0;
     let mut in_del_text = false;
+    let mut rev_del_bytes: usize = 0;
     let mut heading = String::new();
     let mut in_p = false;
     xml(zip, "word/document.xml", 32 * 1024 * 1024, |event| {
@@ -779,6 +813,14 @@ fn parse_body_indexed(
             },
             Event::Text(e) if in_text => {
                 let text = quick_xml::escape::unescape(e.as_ref()).map_err(|e| e.to_string())?;
+                if bytes
+                    .saturating_add(current.len())
+                    .saturating_add(rev_del_bytes)
+                    .saturating_add(text.len())
+                    > TEXT_LIMIT
+                {
+                    return Err("OOXML_TEXT_LIMIT:10MiB".into());
+                }
                 current.push_str(&text);
                 if rev_depth > 0
                     && let Some(last) = revision_records.last_mut()
@@ -786,9 +828,18 @@ fn parse_body_indexed(
                     last.text.push_str(&text);
                 }
             }
-            // del 修订文本：正文不计（终态口径），修订明细计入（审阅通道）
+            // del 修订文本：正文不计（终态口径），修订明细计入（审阅通道），同时纳入 TEXT_LIMIT 预算
             Event::Text(e) if in_del_text => {
                 let text = quick_xml::escape::unescape(e.as_ref()).map_err(|e| e.to_string())?;
+                if bytes
+                    .saturating_add(current.len())
+                    .saturating_add(rev_del_bytes)
+                    .saturating_add(text.len())
+                    > TEXT_LIMIT
+                {
+                    return Err("OOXML_TEXT_LIMIT:10MiB".into());
+                }
+                rev_del_bytes = rev_del_bytes.saturating_add(text.len());
                 if rev_depth > 0
                     && let Some(last) = revision_records.last_mut()
                 {
@@ -797,6 +848,15 @@ fn parse_body_indexed(
             }
             Event::GeneralRef(e) if in_del_text => {
                 let text = crate::ooxml::resolve_ref(e.as_ref())?;
+                if bytes
+                    .saturating_add(current.len())
+                    .saturating_add(rev_del_bytes)
+                    .saturating_add(text.len())
+                    > TEXT_LIMIT
+                {
+                    return Err("OOXML_TEXT_LIMIT:10MiB".into());
+                }
+                rev_del_bytes = rev_del_bytes.saturating_add(text.len());
                 if rev_depth > 0
                     && let Some(last) = revision_records.last_mut()
                 {
@@ -804,14 +864,32 @@ fn parse_body_indexed(
                 }
             }
             Event::CData(e) if in_del_text => {
+                let text = e.as_ref();
+                if bytes
+                    .saturating_add(current.len())
+                    .saturating_add(rev_del_bytes)
+                    .saturating_add(text.len())
+                    > TEXT_LIMIT
+                {
+                    return Err("OOXML_TEXT_LIMIT:10MiB".into());
+                }
+                rev_del_bytes = rev_del_bytes.saturating_add(text.len());
                 if rev_depth > 0
                     && let Some(last) = revision_records.last_mut()
                 {
-                    last.text.push_str(e.as_ref());
+                    last.text.push_str(text);
                 }
             }
             Event::GeneralRef(e) if in_text => {
                 let text = crate::ooxml::resolve_ref(e.as_ref())?;
+                if bytes
+                    .saturating_add(current.len())
+                    .saturating_add(rev_del_bytes)
+                    .saturating_add(text.len())
+                    > TEXT_LIMIT
+                {
+                    return Err("OOXML_TEXT_LIMIT:10MiB".into());
+                }
                 current.push_str(&text);
                 if rev_depth > 0
                     && let Some(last) = revision_records.last_mut()
@@ -821,6 +899,14 @@ fn parse_body_indexed(
             }
             Event::CData(e) if in_text => {
                 let text = e.as_ref();
+                if bytes
+                    .saturating_add(current.len())
+                    .saturating_add(rev_del_bytes)
+                    .saturating_add(text.len())
+                    > TEXT_LIMIT
+                {
+                    return Err("OOXML_TEXT_LIMIT:10MiB".into());
+                }
                 current.push_str(text);
                 if rev_depth > 0
                     && let Some(last) = revision_records.last_mut()
@@ -868,10 +954,13 @@ fn parse_body_indexed(
         if revision_records.len() > REVISION_LIMIT {
             return Err("DOCX_REVISION_LIMIT:10000".into());
         }
-        // 记账口径：push_line 已把每行 24B String 头计入 bytes——此处只补当前段缓冲，
-        // 不得再加 lines.len()*24（双重记账会使有效上限随行数收紧，
-        // 12 万段×50B 语料实际 8.9MiB 会被误判超限）。
-        if bytes + current.len() > TEXT_LIMIT {
+        // 记账口径：push_line 已把每行 24B String 头计入 bytes——此处补当前段缓冲与删除修订文本，
+        // 不得再加 lines.len()*24（双重记账会使有效上限随行数收紧）。
+        if bytes
+            .saturating_add(current.len())
+            .saturating_add(rev_del_bytes)
+            > TEXT_LIMIT
+        {
             return Err("OOXML_TEXT_LIMIT:10MiB".into());
         }
         Ok(())
@@ -1480,7 +1569,7 @@ mod tests {
         );
         assert!(doc.total_chars > 0);
         // 同一文档对象的模型可构建，且每个非空段落文本都出现在投影行中（同源证据）
-        let paras = model_paragraphs(&rw.model());
+        let paras = model_paragraphs(&rw.model()).unwrap();
         assert!(!paras.is_empty());
         for (text, _) in &paras {
             assert!(
@@ -1491,7 +1580,7 @@ mod tests {
         // 两步解析参考（对照用的两遍解析形态）
         let reference = {
             let projected = legacy_lines(&rwml::extract_text(bytes).unwrap()).unwrap();
-            let paras = model_paragraphs(&rwml::Document::open(bytes).unwrap().model());
+            let paras = model_paragraphs(&rwml::Document::open(bytes).unwrap().model()).unwrap();
             if paras.iter().any(|(_, level)| level.is_some()) {
                 cap_outline(align_heading_lines(&projected.lines, &paras), "style")
             } else {
@@ -1537,5 +1626,68 @@ mod tests {
         );
         let p = fixture(&[("word/document.xml", &text)], "limit.docx");
         assert!(open(&p).err().unwrap().contains("TEXT_LIMIT"));
+    }
+
+    /// ODT 单个未闭合段落内含数万 `<text:s text:c="1000"/>` 空格展开，必须在展开前即时触顶
+    #[test]
+    fn odf_unclosed_paragraph_space_expansion_hits_text_limit() {
+        let mut xml = String::from(
+            "<office:document-content xmlns:office='urn:oasis:names:tc:opendocument:xmlns:office:1.0' xmlns:text='urn:oasis:names:tc:opendocument:xmlns:text:1.0'><office:body><office:text><text:p>",
+        );
+        // 10_500 * 1000 = 10_500_000 空格 > TEXT_LIMIT (10 MiB)，且段落故意不闭合
+        for _ in 0..10_500 {
+            xml.push_str("<text:s text:c='1000'/>");
+        }
+        let p = fixture(
+            &[
+                ("mimetype", "application/vnd.oasis.opendocument.text"),
+                ("content.xml", &xml),
+            ],
+            "unclosed-spaces.odt",
+        );
+        assert_eq!(open(&p).err().unwrap(), "OOXML_TEXT_LIMIT:10MiB");
+    }
+
+    /// DOCX `<w:delText>` 删除修订文本同样计入 `TEXT_LIMIT` 总预算
+    #[test]
+    fn docx_del_text_counts_toward_text_limit() {
+        let mut xml = String::from(
+            "<w:document xmlns:w='w'><w:p><w:del w:author='a' w:date='d'><w:r><w:delText>",
+        );
+        xml.push_str(&"x".repeat(TEXT_LIMIT + 16));
+        xml.push_str("</w:delText></w:r></w:del></w:p></w:document>");
+        let p = fixture(&[("word/document.xml", &xml)], "deltext-limit.docx");
+        assert_eq!(open(&p).err().unwrap(), "OOXML_TEXT_LIMIT:10MiB");
+    }
+
+    /// 旧版 `.doc` 嵌套表格递归深度上限 `MAX_TABLE_NESTING = 32`，超限返回可读错误而非栈溢出
+    #[test]
+    fn legacy_doc_deep_table_nesting_is_rejected_without_stack_overflow() {
+        fn nested_model(levels: usize) -> rwml::DocModel {
+            let mut inner = vec![rwml::Block::Paragraph(rwml::Paragraph::default())];
+            for _ in 0..levels {
+                let cell = rwml::Cell {
+                    blocks: inner,
+                    ..rwml::Cell::default()
+                };
+                let row = rwml::Row { cells: vec![cell] };
+                let table = rwml::Table {
+                    rows: vec![row],
+                    ..rwml::Table::default()
+                };
+                inner = vec![rwml::Block::Table(table)];
+            }
+            rwml::DocModel {
+                blocks: inner,
+                ..rwml::DocModel::default()
+            }
+        }
+
+        // 恰好 32 层嵌套表格放行，第 33 层触发显式哨兵
+        assert!(model_paragraphs(&nested_model(MAX_TABLE_NESTING)).is_ok());
+        assert_eq!(
+            model_paragraphs(&nested_model(MAX_TABLE_NESTING + 1)).unwrap_err(),
+            "DOC_NESTING_LIMIT:32"
+        );
     }
 }

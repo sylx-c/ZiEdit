@@ -11,6 +11,8 @@ import { isReconfiguring } from '../reconfigure-guard';
 
 /** 标记装饰的属性表：空对象，按身份识别（见 window-nodeview.ts 的 isPresented）。 */
 export const LIVE_ATTRS: Readonly<Record<string, string>> = Object.freeze({});
+/** 二级窗口子块的独立标记对象：与 LIVE_ATTRS 严格区分身份，避免父容器的行内标记误把窗口外的行标成可见。 */
+export const CHILD_LIVE_ATTRS: Readonly<Record<string, string>> = Object.freeze({});
 
 /** 一段呈现区间（定义见 window-policy.ts 的 BlockRange）：parent 为 -1 表示文档的直接子块，否则是顶层容器块的起始位置。 */
 export type BlockRange = PolicyBlockRange;
@@ -90,8 +92,16 @@ export function buildWindowDecorations(doc: ProseMirrorNode, ranges: readonly Bl
       const container = doc.nodeAt(range.parent);
       if (!container) continue;
       const starts = childStarts(container);
-      for (let i = Math.max(0, range.first); i < Math.min(container.childCount, range.last); i++) {
-        list.push(Decoration.node(range.parent + 1 + starts[i], range.parent + 1 + starts[i + 1], LIVE_ATTRS));
+      const first = Math.max(0, range.first), last = Math.min(container.childCount, range.last);
+      if (last > first) {
+        const base = range.parent + 1;
+        list.push(Decoration.inline(base + starts[first], base + starts[last], CHILD_LIVE_ATTRS));
+        for (let i = first; i < last; i++) {
+          const child = container.child(i);
+          if (child.isLeaf || child.content.size === 0) {
+            list.push(Decoration.node(base + starts[i], base + starts[i + 1], CHILD_LIVE_ATTRS));
+          }
+        }
       }
     }
   }

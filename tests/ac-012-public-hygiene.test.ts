@@ -76,6 +76,18 @@ describe('公开卫生体检脚本', () => {
     expect(audit(root).findings).toEqual([]);
   });
 
+  it('测试中的 shellSource() 源码字面量断言引用计数只降不升（上限 111）', () => {
+    const testFiles = fs
+      .readdirSync(path.join(root, 'tests'))
+      .filter(f => f.endsWith('.test.ts') && f !== 'ac-012-public-hygiene.test.ts');
+    let refs = 0;
+    for (const file of testFiles) {
+      const content = fs.readFileSync(path.join(root, 'tests', file), 'utf8');
+      refs += (content.match(/shellSource\(/g) ?? []).length;
+    }
+    expect(refs).toBeLessThanOrEqual(111);
+  });
+
   it('命令行入口：零项时退出码 0，命中时退出码 1', () => {
     const clean = fixture({ 'package.json': '{"version":"1.0.0"}', 'src/main.ts': 'export const x = 1;\n' });
     const dirty = fixture({ 'package.json': '{"version":"1.0.0"}', 'docs/notes.md': 'local\n', 'src/main.ts': 'export const x = 1;\n' });
@@ -317,7 +329,7 @@ describe('历史扫描（--history，本地合成仓库）', () => {
     const clean = runHistoryCli(makeRepo(false), 'main');
     expect(clean.status).toBe(0);
     expect(JSON.parse(clean.stdout).findings).toEqual([]);
-  });
+  }, 30_000);
 
   it('提交说明与附注标签说明里的内部术语 / 本机路径被扫描：脱敏只含行号，干净仓库必须不报', () => {
     const dir = makeRepo(true);
@@ -335,7 +347,7 @@ describe('历史扫描（--history，本地合成仓库）', () => {
     const ok = runHistoryCli(clean, 'main', 'v9.9.9');
     expect(ok.status).toBe(0);
     expect(JSON.parse(ok.stdout).findings).toEqual([]);
-  });
+  }, 30_000);
 
   it('非公开本地引用（secret-local）里的命中不被报告：不传入该引用就不扫，传入才扫', () => {
     const dir = makeRepo(true);

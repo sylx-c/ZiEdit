@@ -33,6 +33,16 @@ pub struct CsvIndex {
 #[derive(Default)]
 pub struct CsvRegistry(pub Mutex<HashMap<String, CsvIndex>>);
 
+/// 失效指定路径的 CSV 索引缓存（跨文件批量替换或回退改写磁盘后同步调用）。
+pub(crate) fn invalidate(registry: &CsvRegistry, path: &str) -> Result<(), ZiEditError> {
+    registry
+        .0
+        .lock()
+        .map_err(|e| ZiEditError::Msg(e.to_string()))?
+        .remove(path);
+    Ok(())
+}
+
 /// 注册表容量（与 HexRegistry 同口径的 LRU 式淘汰——近似移除一个非当前路径的旧项）
 const REGISTRY_CAP: usize = 8;
 
@@ -995,7 +1005,6 @@ fn default_true() -> bool {
 #[tauri::command]
 pub async fn csv_project(
     app: tauri::AppHandle,
-    projections: tauri::State<'_, CsvProjectionRegistry>,
     req: CsvProjectRequest,
 ) -> Result<CsvProjectionSummary, ZiEditError> {
     crate::paths::reject_device_path(&req.path)?;
@@ -1004,82 +1013,88 @@ pub async fn csv_project(
             "CSV_RECORD_UNSAFE:too many overlay patches".into(),
         ));
     }
-    let enc_name = crate::encoding::canonical_name(&req.encoding_name)
-        .unwrap_or(&req.encoding_name)
-        .to_owned();
-    let base = frozen_base(
-        &app.state::<CsvRegistry>(),
-        &req.path,
-        &enc_name,
-        req.base_text.as_deref(),
-        req.expected_version.as_ref(),
-    )?;
-    let mut cursor = base.cursor();
-    let delim =
-        engine::resolve_delimiter(&mut cursor, base.bytes.len() as u64, &enc_name, &req.delim)
-            .map_err(ZiEditError::Msg)?;
-    let mut cursor = base.cursor();
-    let offsets = engine::scan_offsets(&mut cursor, base.bytes.len() as u64, &enc_name, delim)?;
-    let bom = crate::encoding::from_bom(&base.bytes)
-        .map(|name| match name {
-            "UTF-8" => vec![0xEF, 0xBB, 0xBF],
-            "UTF-16LE" => vec![0xFF, 0xFE],
-            "UTF-16BE" => vec![0xFE, 0xFF],
-            _ => Vec::new(),
-        })
-        .unwrap_or_default();
-    let mut patch_map: std::collections::HashMap<u64, &[String]> = std::collections::HashMap::new();
-    for p in &req.overlay {
-        patch_map.insert(p.record_no, &p.cells);
-    }
-    let total_records = offsets.len().saturating_sub(1);
-    let mut records = Vec::with_capacity(total_records);
-    let mut default_eol = String::new();
-    for idx in 0..total_records {
-        let start = offsets[idx] as usize;
-        let end = offsets[idx + 1] as usize;
-        let raw = &base.bytes[start..end];
-        let no = idx as u64 + 1;
-        let (decoded, _) = engine::decode_record(raw, &enc_name, idx == 0);
-        if default_eol.is_empty() {
-            if decoded.ends_with("\r\n") {
-                default_eol = "\r\n".into();
-            } else if decoded.ends_with('\n') {
-                default_eol = "\n".into();
-            } else if decoded.ends_with('\r') {
-                default_eol = "\r".into();
+    tauri::async_runtime::spawn_blocking(move || {
+        let projections = app.state::<CsvProjectionRegistry>();
+        let enc_name = crate::encoding::canonical_name(&req.encoding_name)
+            .unwrap_or(&req.encoding_name)
+            .to_owned();
+        let base = frozen_base(
+            &app.state::<CsvRegistry>(),
+            &req.path,
+            &enc_name,
+            req.base_text.as_deref(),
+            req.expected_version.as_ref(),
+        )?;
+        let mut cursor = base.cursor();
+        let delim =
+            engine::resolve_delimiter(&mut cursor, base.bytes.len() as u64, &enc_name, &req.delim)
+                .map_err(ZiEditError::Msg)?;
+        let mut cursor = base.cursor();
+        let offsets = engine::scan_offsets(&mut cursor, base.bytes.len() as u64, &enc_name, delim)?;
+        let bom = crate::encoding::from_bom(&base.bytes)
+            .map(|name| match name {
+                "UTF-8" => vec![0xEF, 0xBB, 0xBF],
+                "UTF-16LE" => vec![0xFF, 0xFE],
+                "UTF-16BE" => vec![0xFE, 0xFF],
+                _ => Vec::new(),
+            })
+            .unwrap_or_default();
+        let mut patch_map: std::collections::HashMap<u64, &[String]> =
+            std::collections::HashMap::new();
+        for p in &req.overlay {
+            patch_map.insert(p.record_no, &p.cells);
+        }
+        let total_records = offsets.len().saturating_sub(1);
+        let mut records = Vec::with_capacity(total_records);
+        let mut default_eol = String::new();
+        for idx in 0..total_records {
+            let start = offsets[idx] as usize;
+            let end = offsets[idx + 1] as usize;
+            let raw = &base.bytes[start..end];
+            let no = idx as u64 + 1;
+            let (decoded, _) = engine::decode_record(raw, &enc_name, idx == 0);
+            if default_eol.is_empty() {
+                if decoded.ends_with("\r\n") {
+                    default_eol = "\r\n".into();
+                } else if decoded.ends_with('\n') {
+                    default_eol = "\n".into();
+                } else if decoded.ends_with('\r') {
+                    default_eol = "\r".into();
+                }
+            }
+            let clean = decoded.strip_suffix('\n').unwrap_or(&decoded);
+            let clean = clean.strip_suffix('\r').unwrap_or(clean);
+            if let Some(patched) = patch_map.get(&no) {
+                records.push(ProjectedRecord {
+                    no,
+                    cells: (*patched).to_vec(),
+                    raw_line: String::new(),
+                });
+            } else {
+                records.push(ProjectedRecord {
+                    no,
+                    cells: engine::split_cells(clean, delim),
+                    raw_line: clean.to_owned(),
+                });
             }
         }
-        let clean = decoded.strip_suffix('\n').unwrap_or(&decoded);
-        let clean = clean.strip_suffix('\r').unwrap_or(clean);
-        if let Some(patched) = patch_map.get(&no) {
-            records.push(ProjectedRecord {
-                no,
-                cells: (*patched).to_vec(),
-                raw_line: String::new(),
-            });
-        } else {
-            records.push(ProjectedRecord {
-                no,
-                cells: engine::split_cells(clean, delim),
-                raw_line: clean.to_owned(),
-            });
-        }
-    }
-    let base_key = format!("{}:{}", req.path, base.bytes.len());
-    projections.create(ProjectionBuildInput {
-        base_key,
-        delimiter: delim,
-        encoding: enc_name,
-        bom,
-        default_eol,
-        patch_revision: req.patch_revision,
-        has_header: req.has_header,
-        sort: req.sort,
-        filters: req.filters,
-        records,
-        complete: true,
+        let base_key = format!("{}:{}", req.path, base.bytes.len());
+        projections.create(ProjectionBuildInput {
+            base_key,
+            delimiter: delim,
+            encoding: enc_name,
+            bom,
+            default_eol,
+            patch_revision: req.patch_revision,
+            has_header: req.has_header,
+            sort: req.sort,
+            filters: req.filters,
+            records,
+            complete: true,
+        })
     })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 分页读取 CSV/TSV 投影记录（补丁修订号不匹配时拒绝并返回 CSV_PROJECTION_STALE）。
@@ -1094,10 +1109,10 @@ pub fn csv_project_page(
     projections.page(&view_id, expected_patch_revision, offset, limit)
 }
 
-/// 按完整投影顺序导出新 CSV/TSV 副本（拒绝覆盖原件别名或导出不完整投影）。
+/// 按完整投影顺序导出新 CSV/TSV 副本（拒绝覆盖原件别名或导出不完整投影；阻塞写盘移出 UI 线程）。
 #[tauri::command]
-pub fn csv_export_view(
-    projections: tauri::State<'_, CsvProjectionRegistry>,
+pub async fn csv_export_view(
+    app: tauri::AppHandle,
     view_id: String,
     expected_patch_revision: u64,
     output_path: String,
@@ -1105,12 +1120,17 @@ pub fn csv_export_view(
     include_header: bool,
     overwrite: Option<bool>,
 ) -> Result<u64, ZiEditError> {
-    projections.export(
-        &view_id,
-        expected_patch_revision,
-        Path::new(&output_path),
-        source_path.as_deref().map(Path::new),
-        include_header,
-        overwrite.unwrap_or(false),
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        let projections = app.state::<CsvProjectionRegistry>();
+        projections.export(
+            &view_id,
+            expected_patch_revision,
+            Path::new(&output_path),
+            source_path.as_deref().map(Path::new),
+            include_header,
+            overwrite.unwrap_or(false),
+        )
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }

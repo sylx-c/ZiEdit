@@ -4,7 +4,7 @@
 // 本模块只负责 CM 的创建与事件翻译；持久内容权威始终是外层 PM 的 code_block 节点。
 // 这里没有 CM 历史、查找、保存：撤销/保存/查找由外层 PM 统一承担。
 import { hasOwnKey } from '../../../common/has-own-key';
-import { defaultKeymap, indentWithTab, insertNewlineAndIndent } from '@codemirror/commands';
+import { defaultKeymap, indentWithTab, insertNewlineAndIndent, toggleComment } from '@codemirror/commands';
 import { syntaxHighlighting } from '@codemirror/language';
 import { classHighlighter } from '@lezer/highlight';
 import { type ChangeSet, Compartment, EditorState as CodeMirrorState, StateEffect, StateField, type Extension } from '@codemirror/state';
@@ -206,6 +206,14 @@ export function mountCodeEditor(host: HTMLElement, code: string, hooks: CodeEdit
         { key: 'ArrowDown', run: () => escapeAtBoundary('line', 1) },
         { key: 'ArrowRight', run: () => escapeAtBoundary('char', 1) },
         { key: 'Mod-Enter', run: () => hooks.onExit() },
+        // 内嵌代码块内 Mod+/ 切换当前代码行注释，绝不冒泡到外层触发 Markdown 视图形态切换
+        {
+          key: 'Mod-/',
+          run: view => {
+            if (!view.state.readOnly) toggleComment(view);
+            return true;
+          },
+        },
         { key: 'Backspace', run: selectedDelete },
         { key: 'Delete', run: selectedDelete },
         { key: 'Backspace', run: emptyBackspace },
@@ -238,6 +246,14 @@ export function mountCodeEditor(host: HTMLElement, code: string, hooks: CodeEdit
         hooks.onUserUpdate({ docChanged: update.docChanged, changes, selection: { from: main.from, to: main.to } });
       }),
     ],
+  });
+
+  // 阻止内嵌代码块内的 Mod+/ 继续冒泡到 ProseMirror 与壳层全局快捷键（避免误切源码/即时渲染形态）
+  cm.dom.addEventListener('keydown', event => {
+    if (isComposing(cm)) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.key === '/' || event.code === 'Slash')) {
+      event.stopPropagation();
+    }
   });
 
   return {

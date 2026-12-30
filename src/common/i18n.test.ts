@@ -82,8 +82,8 @@ describe('i18n 与代码的双向一致', () => {
   });
 
   it('字典 key 都被代码引用（无冗余 key）', () => {
-    // 模板字符串拼出来的 key（快捷键帮助章节、表格右键的复制项）字面量扫描看不到，按形态放行
-    const dynamic = [/^help\.[hb]\./, /^csv\.copy(Cell|Selection|Row)$/];
+    // 模板字符串拼出来的 key（快捷键帮助章节、表格右键的复制项、附件状态、导出问题级别）字面量扫描看不到，按形态放行
+    const dynamic = [/^help\.[hb]\./, /^csv\.copy(Cell|Selection|Row)$/, /^wf\.assetState\./, /^wf\.severity\./];
     // 存量未引用（或引用方式待核实）的 key：登记在此只增不减——新增的死 key 会让这条断言失败，
     // 清理存量时从这里逐条删掉
     const knownUnused = new Set([
@@ -124,7 +124,8 @@ describe('i18n 与代码的双向一致', () => {
         "col.increment",
         "col.decrement",
         "md.localImageUnavailable",
-        "md.openExternal"
+        "md.openExternal",
+        "csv.column"
     ]);
     expect(ZH_KEYS.filter(k => !used.has(k) && !dynamic.some(re => re.test(k)) && !knownUnused.has(k))).toEqual([]);
   });
@@ -135,8 +136,9 @@ describe('i18n 与代码的双向一致', () => {
 describe('消费集合口径：两份语言表不算消费代码', () => {
   it('反例：语言表混入消费集合会伪造使用证据，排除后死键如实暴露', () => {
     // 只存在于语言表、消费代码里没有的字面量：混入语言表后被误判为「已引用」
+    const dynamic = [/^help\.[hb]\./, /^csv\.copy(Cell|Selection|Row)$/, /^wf\.assetState\./, /^wf\.severity\./];
     const usedInCode = keysReferencedBy(CODE);
-    const dictOnlyKeys = ZH_KEYS.filter(k => !usedInCode.has(k));
+    const dictOnlyKeys = ZH_KEYS.filter(k => !usedInCode.has(k) && !dynamic.some(re => re.test(k)));
     expect(dictOnlyKeys.length, '词典里存在当前未被消费代码引用的 key（已知死键清单覆盖它们）').toBeGreaterThan(0);
     const masked = keysReferencedBy([...CODE, ...DICT_TABLES]);
     for (const key of dictOnlyKeys) expect(masked.has(key), `混入语言表后 ${key} 被词典键名掩盖`).toBe(true);

@@ -13,6 +13,7 @@ const ipc = vi.hoisted(() => ({
 vi.mock('../src/common/ipc', () => ({
   docxLines: ipc.docxLines,
   fileStat: ipc.fileStat,
+  legacyOutline: (path: string) => ipc.invoke('legacy_outline', { path }),
 }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: ipc.invoke }));
 

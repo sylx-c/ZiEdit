@@ -755,21 +755,33 @@ pub use crate::file_engine::search_pages::{
 /// 启动可续取分页搜索（当前文档 / 已开标签 / 目录）。
 #[tauri::command]
 pub async fn search_open(
-    pages: tauri::State<'_, SearchPageRegistry>,
+    app: tauri::AppHandle,
     request: SearchPageRequest,
 ) -> Result<SearchPage, String> {
-    pages.open(request)
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let pages = app.state::<SearchPageRegistry>();
+        pages.open(request)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 沿游标续取下一页命中，不重报；代次过期或游标不匹配返回 expired=true。
 #[tauri::command]
 pub async fn search_next(
-    pages: tauri::State<'_, SearchPageRegistry>,
+    app: tauri::AppHandle,
     query_id: String,
     generation: u64,
     cursor: SearchCursor,
 ) -> Result<SearchPage, String> {
-    pages.next(&query_id, generation, cursor)
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let pages = app.state::<SearchPageRegistry>();
+        pages.next(&query_id, generation, cursor)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 取消指定代次的分页搜索，释放后台句柄并保留已得结果供查阅导出。
@@ -809,92 +821,147 @@ fn load_protection_policy(
     Ok((!enabled || keep == 0, days))
 }
 
+fn invalidate_changed_path(app: &tauri::AppHandle, path: &str) {
+    use tauri::Manager;
+    encoding::invalidate_probes(Path::new(path));
+    let _ = crate::commands::text::invalidate(
+        &app.state::<crate::commands::text::TextRegistry>(),
+        path,
+    );
+    let _ =
+        crate::commands::csv::invalidate(&app.state::<crate::commands::csv::CsvRegistry>(), path);
+}
+
 /// 生成跨文件替换冻结预览（识别未保存、只读、超限、重复实体）。
 #[tauri::command]
 pub async fn replace_preview(
     app: tauri::AppHandle,
-    previews: tauri::State<'_, BatchReplaceRegistry>,
     sources: Vec<ReplaceSourceInput>,
     query: ReplaceQuery,
 ) -> Result<ReplacePreviewResult, crate::error::ZiEditError> {
-    let (needs_consent, retention_days) = load_protection_policy(&app)?;
-    previews.preview(&sources, &query, needs_consent, retention_days)
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let previews = app.state::<BatchReplaceRegistry>();
+        let (needs_consent, retention_days) = load_protection_policy(&app)?;
+        previews.preview(&sources, &query, needs_consent, retention_days)
+    })
+    .await
+    .map_err(|e| crate::error::ZiEditError::Msg(e.to_string()))?
 }
 
-/// 按预览标识逐目标保护并原子提交跨文件替换。
+/// 按预览标识逐目标保护并原子提交跨文件替换，写盘后同步失效文本/表格/编码缓存。
 #[tauri::command]
 pub async fn replace_apply(
     app: tauri::AppHandle,
-    previews: tauri::State<'_, BatchReplaceRegistry>,
     preview_id: String,
     selected_by_file: std::collections::HashMap<String, Vec<String>>,
     allow_once: Option<bool>,
 ) -> Result<ReplaceApplyResult, crate::error::ZiEditError> {
-    let config = crate::paths::config_dir(&app)?;
-    let (_, retention_days) = load_protection_policy(&app)?;
-    let store = crate::file_engine::protection::ProtectionStore::new(&config);
-    previews.apply(
-        &store,
-        &preview_id,
-        &selected_by_file,
-        allow_once.unwrap_or(false),
-        retention_days,
-        crate::file_engine::protection::now_ms,
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let previews = app.state::<BatchReplaceRegistry>();
+        let config = crate::paths::config_dir(&app)?;
+        let (_, retention_days) = load_protection_policy(&app)?;
+        let store = crate::file_engine::protection::ProtectionStore::new(&config);
+        let result = previews.apply(
+            &store,
+            &preview_id,
+            &selected_by_file,
+            allow_once.unwrap_or(false),
+            retention_days,
+            crate::file_engine::protection::now_ms,
+        )?;
+        for target in &result.results {
+            if target.status == "committed" {
+                invalidate_changed_path(&app, &target.path);
+            }
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|e| crate::error::ZiEditError::Msg(e.to_string()))?
 }
 
 /// 枚举当前用户的最近变更操作（重启后无需记住操作编号）。
 #[tauri::command]
-pub fn change_list(
+pub async fn change_list(
     app: tauri::AppHandle,
 ) -> Result<Vec<OperationSummary>, crate::error::ZiEditError> {
-    let store =
-        crate::file_engine::protection::ProtectionStore::new(&crate::paths::config_dir(&app)?);
-    crate::file_engine::change_record::list_operations(
-        &store,
-        crate::file_engine::protection::now_ms(),
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        let store =
+            crate::file_engine::protection::ProtectionStore::new(&crate::paths::config_dir(&app)?);
+        crate::file_engine::change_record::list_operations(
+            &store,
+            crate::file_engine::protection::now_ms(),
+        )
+    })
+    .await
+    .map_err(|e| crate::error::ZiEditError::Msg(e.to_string()))?
 }
 
 /// 查询某次操作的逐目标报告。
 #[tauri::command]
-pub fn change_report(
+pub async fn change_report(
     app: tauri::AppHandle,
     operation_id: String,
 ) -> Result<OperationReport, crate::error::ZiEditError> {
-    let store =
-        crate::file_engine::protection::ProtectionStore::new(&crate::paths::config_dir(&app)?);
-    crate::file_engine::change_record::report_operation(
-        &store,
-        &operation_id,
-        crate::file_engine::protection::now_ms(),
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        let store =
+            crate::file_engine::protection::ProtectionStore::new(&crate::paths::config_dir(&app)?);
+        crate::file_engine::change_record::report_operation(
+            &store,
+            &operation_id,
+            crate::file_engine::protection::now_ms(),
+        )
+    })
+    .await
+    .map_err(|e| crate::error::ZiEditError::Msg(e.to_string()))?
 }
 
-/// 将指定目标回退至操作前保护副本（遇第三种内容拒绝覆盖并交用户比较）。
+/// 将指定目标回退至操作前保护副本（遇第三种内容拒绝覆盖并交用户比较；回退后同步失效后端缓存）。
 #[tauri::command]
-pub fn change_revert(
+pub async fn change_revert(
     app: tauri::AppHandle,
     operation_id: String,
     target_id: String,
     allow_once: Option<bool>,
 ) -> Result<String, crate::error::ZiEditError> {
-    let (needs_consent, retention_days) = load_protection_policy(&app)?;
-    if needs_consent && !allow_once.unwrap_or(false) {
-        return Err(crate::file_engine::protection::error(
-            "PROTECTION_CONSENT_REQUIRED",
-        ));
-    }
-    let store =
-        crate::file_engine::protection::ProtectionStore::new(&crate::paths::config_dir(&app)?);
-    let done = crate::file_engine::change_record::revert_target(
-        &store,
-        &operation_id,
-        &target_id,
-        retention_days,
-        crate::file_engine::protection::now_ms,
-    )?;
-    Ok(done.operation_id)
+    tauri::async_runtime::spawn_blocking(move || {
+        let (needs_consent, retention_days) = load_protection_policy(&app)?;
+        if needs_consent && !allow_once.unwrap_or(false) {
+            return Err(crate::file_engine::protection::error(
+                "PROTECTION_CONSENT_REQUIRED",
+            ));
+        }
+        let store =
+            crate::file_engine::protection::ProtectionStore::new(&crate::paths::config_dir(&app)?);
+        let reverted_path = crate::file_engine::change_record::report_operation(
+            &store,
+            &operation_id,
+            crate::file_engine::protection::now_ms(),
+        )
+        .ok()
+        .and_then(|report| {
+            report
+                .targets
+                .into_iter()
+                .find(|t| t.target_id == target_id)
+                .map(|t| t.target)
+        });
+        let done = crate::file_engine::change_record::revert_target(
+            &store,
+            &operation_id,
+            &target_id,
+            retention_days,
+            crate::file_engine::protection::now_ms,
+        )?;
+        if let Some(path) = reverted_path {
+            invalidate_changed_path(&app, &path);
+        }
+        Ok(done.operation_id)
+    })
+    .await
+    .map_err(|e| crate::error::ZiEditError::Msg(e.to_string()))?
 }
 
 #[cfg(test)]

@@ -26,7 +26,32 @@ use tauri::{Emitter, Manager};
 /// 同一数据目录的主窗和离线打印窗必须使用完全一致的参数。
 pub(crate) const WEBVIEW2_BASE_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-domain-reliability --no-pings";
 
+/// 解析受控门禁回环端口（仅允许 1024–65535，拒绝特权端口或非数字输入）。
+pub(crate) fn parse_gate_loopback_port(raw: Option<&str>) -> Option<u16> {
+    let port = raw?.trim().parse::<u16>().ok()?;
+    (1024..=65535).contains(&port).then_some(port)
+}
+
+/// 主窗和离线打印窗共用的有效 WebView2 参数：仅当受控门禁环境变量 `ZIEDIT_GATE_CDP_PORT`
+/// 指定有效端口时附加 `--remote-debugging-port=<port>`，绝不关闭正式包节流或遮挡调度。
+pub(crate) fn effective_webview2_browser_args() -> String {
+    let raw = std::env::var("ZIEDIT_GATE_CDP_PORT").ok();
+    effective_webview2_browser_args_with(raw.as_deref())
+}
+
+fn effective_webview2_browser_args_with(cdp_port: Option<&str>) -> String {
+    match parse_gate_loopback_port(cdp_port) {
+        Some(port) => format!("{WEBVIEW2_BASE_BROWSER_ARGS} --remote-debugging-port={port}"),
+        None => WEBVIEW2_BASE_BROWSER_ARGS.to_string(),
+    }
+}
+
 fn allowed_navigation(url: &tauri::Url) -> bool {
+    let fast_dev_port = std::env::var("ZIEDIT_GATE_FAST_DEV_PORT").ok();
+    allowed_navigation_with(url, fast_dev_port.as_deref())
+}
+
+fn allowed_navigation_with(url: &tauri::Url, fast_dev_port: Option<&str>) -> bool {
     if url.as_str() == "about:blank" {
         return true;
     }
@@ -41,6 +66,12 @@ fn allowed_navigation(url: &tauri::Url) -> bool {
             (url.scheme(), url.host_str(), url.port()),
             ("http", Some("localhost" | "127.0.0.1"), Some(1420))
         ))
+        || parse_gate_loopback_port(fast_dev_port).is_some_and(|port| {
+            matches!(
+                (url.scheme(), url.host_str(), url.port()),
+                ("http", Some("127.0.0.1"), Some(p)) if p == port
+            )
+        })
 }
 
 /// CLI 打开目标解析结果：`open` = 可打开的绝对路径（含原 `:line[:col]` 尾缀，前端解析行号）；
@@ -200,10 +231,14 @@ fn cli_base_cwd(cwd: Option<&str>) -> std::path::PathBuf {
 /// open-path 必被 capability scope 拒（只放行 $RESOURCE 随包声明），三入口均不可用；
 /// Rust 侧直调，权限面保持收紧（前端不经手 open-path 权限）。
 #[tauri::command]
-fn open_with_default(path: String) -> Result<(), ZiEditError> {
-    let canon = paths::resolve_viewer_path(&path)?;
-    tauri_plugin_opener::open_path(canon, None::<&str>)
-        .map_err(|e| ZiEditError::Msg(format!("open with default: {e}")))
+async fn open_with_default(path: String) -> Result<(), ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let canon = paths::resolve_viewer_path(&path)?;
+        tauri_plugin_opener::open_path(canon, None::<&str>)
+            .map_err(|e| ZiEditError::Msg(format!("open with default: {e}")))
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 冷启动 CLI 文件拉取：前端监听就绪后取走 pending（一次性，取后清空）。
@@ -233,12 +268,43 @@ fn cli_take_missing(pending: tauri::State<'_, std::sync::Mutex<CliPending>>) -> 
         .take_missing()
 }
 
-/// 在系统文件管理器中显示（「定位」，reveal 与 open 同理由走 Rust 侧直调）
+fn reject_unc_for_reveal(path: &str) -> Result<(), ZiEditError> {
+    paths::reject_device_path(path)?;
+    let trimmed = path.trim();
+    let is_unc = |s: &str| {
+        s.get(..8)
+            .is_some_and(|head| head.eq_ignore_ascii_case(r"\\?\UNC\"))
+            || ((!s.starts_with(r"\\?\") && !s.starts_with(r"\\.\"))
+                && (s.starts_with(r"\\") || s.starts_with("//")))
+    };
+    if is_unc(trimmed) {
+        return Err(ZiEditError::coded(
+            "SYSTEM_PATH_FORBIDDEN",
+            "Network UNC paths cannot be revealed in system file manager",
+        ));
+    }
+    if let Ok(canon) = std::fs::canonicalize(trimmed) {
+        let lossy = canon.to_string_lossy();
+        if is_unc(&lossy) {
+            return Err(ZiEditError::coded(
+                "SYSTEM_PATH_FORBIDDEN",
+                "Network UNC symlink targets cannot be revealed in system file manager",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// 在系统文件管理器中显示（「定位」，reveal 与 open 同理由走 Rust 侧直调；拒绝外部 UNC 防凭据泄露）
 #[tauri::command]
-fn reveal_in_dir(path: String) -> Result<(), ZiEditError> {
-    paths::reject_device_path(&path)?;
-    tauri_plugin_opener::reveal_item_in_dir(&path)
-        .map_err(|e| ZiEditError::Msg(format!("reveal in dir: {e}")))
+async fn reveal_in_dir(path: String) -> Result<(), ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        reject_unc_for_reveal(&path)?;
+        tauri_plugin_opener::reveal_item_in_dir(&path)
+            .map_err(|e| ZiEditError::Msg(format!("reveal in dir: {e}")))
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 托盘「显示主窗」：show + unminimize + set_focus（菜单项与左键单击共用）
@@ -499,6 +565,16 @@ fn harden_webview2_settings(webview: &tauri::webview::PlatformWebview) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // 门禁并发运行主机保护：仅当显式声明 ZIEDIT_GATE_BELOW_NORMAL=1 时将本进程降至低于正常优先级。
+    #[cfg(windows)]
+    if std::env::var("ZIEDIT_GATE_BELOW_NORMAL").ok().as_deref() == Some("1") {
+        unsafe {
+            use windows_sys::Win32::System::Threading::{
+                BELOW_NORMAL_PRIORITY_CLASS, GetCurrentProcess, SetPriorityClass,
+            };
+            let _ = SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
+        }
+    }
     // Linux 的 GTK 初始化会同步访问会话总线，总线不应答时整个启动停住：先限时探测，不行就降级为无总线。
     #[cfg(target_os = "linux")]
     session_bus::guard_startup();
@@ -707,12 +783,18 @@ pub fn run() {
             // 在 webview 构建期挂上（Builder 无此 API），故自 tauri.conf.json 迁出窗口配置。
             // 只允许应用自身地址（tauri:// 与本地 dev 服务器），任何离开的导航一律拒绝
             //（外链经 opener 交系统浏览器；渲染区点击另有拦截，此处兜住 window.open 等残余路径）
+            let window_title = std::env::var("ZIEDIT_GATE_WINDOW_TITLE")
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "ZiEdit".to_string());
+            let browser_args = effective_webview2_browser_args();
             let wb = tauri::WebviewWindowBuilder::new(
                 app,
                 "main",
                 tauri::WebviewUrl::App("index.html".into()),
             )
-            .title("ZiEdit")
+            .title(&window_title)
             .inner_size(1280.0, 832.0)
             .min_inner_size(960.0, 600.0)
             .decorations(false)
@@ -724,7 +806,7 @@ pub fn run() {
             .background_color(startup_background(app.handle()))
             // 桌面软件的宿主收紧（各平台都生效的那一部分）：不弹自动填充、不接管缩放热键与捏合缩放
             //（字号走应用内的缩放）、不加载浏览器扩展。
-            .additional_browser_args(WEBVIEW2_BASE_BROWSER_ARGS)
+            .additional_browser_args(&browser_args)
             .general_autofill_enabled(false)
             .zoom_hotkeys_enabled(false)
             .browser_extensions_enabled(false)
@@ -1157,5 +1239,61 @@ mod tests {
             cli.open.is_empty() && cli.missing == ["zz-no-such-cli-arg.md"],
             "不存在的参数按原样归入 missing"
         );
+    }
+
+    #[test]
+    fn reveal_in_dir_rejects_unc_and_device_paths() {
+        for bad in [
+            r"\\attacker.example\share\doc.txt",
+            "//attacker.example/share/doc.txt",
+            r"\\?\UNC\attacker.example\share\doc.txt",
+            r"\\.\NUL",
+        ] {
+            assert!(
+                super::reject_unc_for_reveal(bad).is_err(),
+                "{bad} must be rejected"
+            );
+        }
+        let here = std::env::current_dir().unwrap();
+        assert!(super::reject_unc_for_reveal(&here.to_string_lossy()).is_ok());
+    }
+
+    #[test]
+    fn effective_webview2_browser_args_only_appends_valid_loopback_cdp_port() {
+        assert_eq!(
+            super::effective_webview2_browser_args_with(None),
+            super::WEBVIEW2_BASE_BROWSER_ARGS
+        );
+        for invalid in ["", "0", "80", "1023", "70000", "abc", "18430 --disable-gpu"] {
+            assert_eq!(
+                super::effective_webview2_browser_args_with(Some(invalid)),
+                super::WEBVIEW2_BASE_BROWSER_ARGS,
+                "invalid port {invalid:?} must not alter browser args"
+            );
+        }
+        let with_port = super::effective_webview2_browser_args_with(Some("18430"));
+        assert_eq!(
+            with_port,
+            format!(
+                "{} --remote-debugging-port=18430",
+                super::WEBVIEW2_BASE_BROWSER_ARGS
+            )
+        );
+        assert!(!with_port.contains("disable-background-timer-throttling"));
+        assert!(!with_port.contains("disable-renderer-backgrounding"));
+        assert!(!with_port.contains("CalculateNativeWinOcclusion"));
+    }
+
+    #[test]
+    fn navigation_allows_controlled_fast_dev_loopback_port_only() {
+        let fast = tauri::Url::parse("http://127.0.0.1:18431/index.html").unwrap();
+        assert!(!super::allowed_navigation_with(&fast, None));
+        assert!(!super::allowed_navigation_with(&fast, Some("18432")));
+        assert!(!super::allowed_navigation_with(&fast, Some("80")));
+        assert!(super::allowed_navigation_with(&fast, Some("18431")));
+        let wrong_host = tauri::Url::parse("http://localhost:18431/index.html").unwrap();
+        assert!(!super::allowed_navigation_with(&wrong_host, Some("18431")));
+        let external = tauri::Url::parse("https://example.com:18431/").unwrap();
+        assert!(!super::allowed_navigation_with(&external, Some("18431")));
     }
 }

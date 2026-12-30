@@ -34,6 +34,30 @@ pub fn load_or_default<T: Default + DeserializeOwned>(path: &Path) -> T {
 
 static WRITE_ID: AtomicU64 = AtomicU64::new(1);
 
+/// 跨平台真原子文件替换：
+/// - `overwrite == false`：使用 `hard_link` 原子判定目标不存在后再移除临时目录项（已存在返回 `AlreadyExists`）。
+/// - `overwrite == true`：调用同目录 `std::fs::rename`（Windows 上由 Rust 标准库走
+///   `SetFileInformationByHandle(FileRenameInfoEx, FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS)`，
+///   既不前置删除原件、拒绝独占锁，又兼容本进程或系统索引器以 `FILE_SHARE_DELETE` 打开的读句柄；
+///   Unix 走原子 `rename` 并尽量刷盘父目录）。
+///
+/// 严禁前置 `remove_file(target)`，确保替换失败时原文件 100% 完好保留。
+pub fn atomic_replace_file(temp: &Path, target: &Path, overwrite: bool) -> std::io::Result<()> {
+    if !overwrite {
+        std::fs::hard_link(temp, target)?;
+        let _ = std::fs::remove_file(temp);
+        return Ok(());
+    }
+    std::fs::rename(temp, target)?;
+    #[cfg(not(windows))]
+    if let Some(parent) = target.parent()
+        && let Ok(dir) = std::fs::File::open(parent)
+    {
+        let _ = dir.sync_all();
+    }
+    Ok(())
+}
+
 /// 同目录独占临时文件，完整写入并同步后替换；失败时保留原文件。
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     atomic_write_with_privacy(path, bytes, false)
@@ -185,7 +209,7 @@ impl StagedFile {
 
     pub(crate) fn replace(&mut self, path: &Path) -> std::io::Result<()> {
         self.check_owner()?;
-        std::fs::rename(&self.path, path)?;
+        atomic_replace_file(&self.path, path, true)?;
         self.owned = false;
         Ok(())
     }
@@ -683,6 +707,62 @@ mod tests {
         );
         assert_eq!(atomic_write(&p, b"v2").map_err(|e| e.to_string()), Ok(()));
         assert_eq!(std::fs::read(&p).unwrap(), b"v2", "故障排除后重试应成功");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn atomic_replace_file_preserves_existing_on_no_overwrite_and_locked_target() {
+        let dir = std::env::temp_dir().join(format!(
+            "ziedit-atomic-replace-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let target = dir.join("target.txt");
+        let temp1 = dir.join("stage1.tmp");
+        std::fs::write(&target, b"original-bytes").unwrap();
+        std::fs::write(&temp1, b"new-bytes").unwrap();
+
+        let err = atomic_replace_file(&temp1, &target, false).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"original-bytes");
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let _lock = std::fs::OpenOptions::new()
+                .write(true)
+                .share_mode(0)
+                .open(&target)
+                .unwrap();
+            assert!(atomic_replace_file(&temp1, &target, true).is_err());
+            drop(_lock);
+            assert_eq!(
+                std::fs::read(&target).unwrap(),
+                b"original-bytes",
+                "目标句柄被占用时原文件必须 100% 保留"
+            );
+        }
+
+        atomic_replace_file(&temp1, &target, true).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new-bytes");
+        assert!(!temp1.exists());
+
+        // 回归验证：模拟 TextRegistry / CsvRegistry 正以默认共享模式（含 FILE_SHARE_DELETE）打开目标文件，
+        // 原子覆盖必须成功而不是报 os error 5（拒绝访问）。
+        let reader_handle = std::fs::File::open(&target).unwrap();
+        let temp2 = dir.join("stage2.tmp");
+        std::fs::write(&temp2, b"updated-while-open").unwrap();
+        atomic_replace_file(&temp2, &target, true).unwrap();
+        drop(reader_handle);
+        assert_eq!(std::fs::read(&target).unwrap(), b"updated-while-open");
+        assert!(!temp2.exists());
+
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

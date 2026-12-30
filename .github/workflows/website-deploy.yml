@@ -24,6 +24,14 @@ jobs:
     steps:
       # 固定到不可变提交 SHA（行尾注释保留可读版本号）；升级时把新 tag 解析成提交 SHA 再替换
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: 公开卫生、素材与官网截图溯源前置门禁
+        run: |
+          node scripts/verify-public-hygiene.mjs
+          node scripts/verify-asset-provenance.mjs
+          node scripts/capture-website-assets.mjs --verify
       - name: 发布 website/ 到 gh-pages
         shell: bash
         env:

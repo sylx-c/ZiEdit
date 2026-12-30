@@ -1,6 +1,6 @@
 import { required } from '../required';
 import { describe, expect, it } from 'vitest';
-import { chooseBuildAction, computeImpactPlan, isNativeBuildInput, nativeInputsChanged, NAV_FAST_ENV } from './run-impacted.mjs';
+import { chooseBuildAction, computeImpactPlan, formatNonWin32SkippedNativeGates, isNativeBuildInput, nativeInputsChanged, NAV_FAST_ENV } from './run-impacted.mjs';
 
 describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）', () => {
   it('仅修改文档或规格时不触发任何原生构建或原生门禁（带 .test.ts 后缀的文档路径也不例外）', () => {
@@ -179,11 +179,30 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     expect(computeImpactPlan(['package-lock.json'])).toMatchObject({ runTypecheck: true, runVitest: true, runLicenseCheck: true });
   });
 
-  it('文档类路径即使带 .test.ts 后缀也不触发任何测试；对比视图没有原生门禁、只过 L0；需要语料的历史探针不单独试跑并给出提示', () => {
+  it('文档类路径即使带 .test.ts 后缀也不触发任何测试；text-view / compare-view / csv-view / batch_replace 均命中定向原生门禁；非 win32 显式输出 SKIPPED', () => {
     expect(computeImpactPlan(['docs/x.test.ts']).runVitest).toBe(false);
     const compare = computeImpactPlan(['src/compare-view/diff.ts']);
-    expect(compare).toMatchObject({ runTypecheck: true, runVitest: true, buildMode: 'none' });
-    expect(compare.nativeGates).toEqual([]); // 恢复门禁只测文本文件的强杀恢复，对对比视图是无关陪跑
+    expect(compare).toMatchObject({ runTypecheck: true, runVitest: true, buildMode: 'frontend-only', domains: ['compare'] });
+    expect(compare.nativeGates.map(g => g.id)).toEqual(['release-formats']);
+
+    const textEdit = computeImpactPlan(['src/text-view/view.ts']);
+    expect(textEdit.domains).toEqual(['text-edit']);
+    expect(textEdit.nativeGates.map(g => g.id)).toEqual(['recovery']);
+
+    const searchReplace = computeImpactPlan(['src-tauri/src/file_engine/batch_replace.rs']);
+    expect(searchReplace.domains).toEqual(['search-replace', 'recovery']);
+    expect(searchReplace.nativeGates.map(g => g.id)).toEqual(['recovery']);
+
+    const csv = computeImpactPlan(['src/csv-view/table.ts']);
+    expect(csv.domains).toEqual(['csv', 'recovery']);
+    expect(csv.nativeGates.map(g => g.id).sort()).toEqual(['recovery', 'release-formats']);
+
+    // 非 Windows 平台跳过 Windows 专属原生门禁时必须显式打印 SKIPPED 清单
+    expect(formatNonWin32SkippedNativeGates(csv.nativeGates, 'linux')).toMatch(/^SKIPPED \(non-win32 linux\): .*recovery.*release-formats/);
+    expect(formatNonWin32SkippedNativeGates(csv.nativeGates, 'darwin')).toMatch(/^SKIPPED \(non-win32 darwin\): /);
+    expect(formatNonWin32SkippedNativeGates(csv.nativeGates, 'win32')).toBeNull();
+    expect(formatNonWin32SkippedNativeGates([], 'linux')).toBeNull();
+
     const probe = computeImpactPlan(['tests/gates/gate-walk-f.mjs']);
     expect(probe.nativeGates).toEqual([]);
     expect(probe.notes.some(note => note.includes('gate-walk-f.mjs') && note.includes('corpus'))).toBe(true);

@@ -1,5 +1,5 @@
 import { required } from './required';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { clipboardImageOf, imageIngestPlan, localImageName, imageMarkdown, readImageFile } from '../src/markdown-view/imagehost';
 import { shellSection, shellSource, shellSources, withOptionalCtx } from './shell-sources';
@@ -60,24 +60,46 @@ describe('Markdown clipboard image local fallback', () => {
     }
   });
 });
-// ── 混合文本/图片剪贴板仲裁——一次手势只一次插入）。 ──
+// ── 混合文本/图片剪贴板仲裁——一次手势只一次插入（行为级验证，不依赖源码字面量）。 ──
 describe('粘贴仲裁单入口单提交', () => {
-    // 动作定义随 006 T070 归 action-registry；「edit.paste → edit.selectAll」的注册先后即模块内顺序。
-    const pasteBody = () => shellSection(shellSource('actions/file-edit-actions'), "id: 'edit.paste'", "id: 'edit.selectAll'");
-    it('edit.paste 注册体：文本与图片两条路径互斥，各路径恰一次 pasteText', () => {
-        const body = pasteBody();
-        // 调用恰 2 处（立即文本路径 / 图片不可用回退路径），互斥不叠加；图片成功路径 return 前不落文本。
-        expect((body.match(/pasteText\(\)/g) ?? []).length).toBe(2);
-        expect(body.indexOf('ingestImageBytes')).toBeGreaterThan(-1);
-        expect(body.indexOf('return;', body.indexOf('ingestImageBytes'))).toBeGreaterThan(-1);
-        // 图片读取失败/无图统一落回文本路径（不静默丢内容）。
-        expect(body).toContain('/* 图片不可用时回退文本粘贴。 */');
-      });
-    it('等长替换语义：文本回退走源码编辑面的 CM 粘贴（一次插入）', () => {
-        const body = pasteBody();
-        // 回调参数的类型注解随 ctx 类型收窄可变，不是契约；统一 PM 面不接管 Ctrl+V（原生 paste 事件交内核仲裁），
-        // 所以文本回退只剩源码编辑面这一条路径
-        expect(body).toMatch(/withEdit\(\(v(?:: [\w]+)?\) => v\.cmPaste\(\)\)/);
-        expect(body).not.toContain('cmPaste();\n      else');
+    it('edit.paste 行为：图片路径与文本回退互斥，有图只调 ingestImageBytes 不重复 cmPaste，无图回退恰好一次 cmPaste', async () => {
+        const { createEditSurfaceDispatch } = await import('../src/shell/actions/edit-surface-dispatch');
+        const ipc = await import('../src/common/ipc');
+        const cmPaste = vi.fn();
+        const ingestImageBytes = vi.fn(async () => undefined);
+        const tab = { path: 'E:/docs/a.md', route: 'text', language: 'Markdown', scroll: 0 };
+        const editView = { cmPaste, cmCut: vi.fn(), cmCopy: vi.fn(), cmSelectAll: vi.fn(), cmUndo: vi.fn(), cmRedo: vi.fn(), canUndo: () => false, canRedo: () => false, isMarkdown: () => true };
+
+        const tools = {
+          activeInstance: () => editView,
+          isEditActive: () => true,
+          isTextActive: () => false,
+          withEdit: (fn: (v: typeof editView) => void) => fn(editView),
+        };
+        const makeDispatch = () => createEditSurfaceDispatch({
+          state: { activeTab: () => tab, settings: { readOnlyMode: false }, tabLock: new Set(), currentView: editView, currentMarkdown: null, modeOf: () => 'edit' },
+          docs: {
+            mdImageIngestContext: () => true,
+            rgbaToPng: vi.fn(async () => new Uint8Array([1, 2, 3])),
+            ingestImageBytes,
+          },
+          chrome: {
+            withEdit: (fn: (v: typeof editView) => void) => fn(editView),
+          },
+        } as never, tools as never);
+
+        const spy = vi.spyOn(ipc, 'clipboardReadImage');
+        // 1) 剪贴板有图片：走 ingestImageBytes，不触发 cmPaste
+        spy.mockResolvedValueOnce({ width: 1, height: 1, rgba_b64: 'AAAA' } as never);
+        makeDispatch().paste();
+        await vi.waitFor(() => expect(ingestImageBytes).toHaveBeenCalledTimes(1));
+        expect(cmPaste).not.toHaveBeenCalled();
+
+        // 2) 剪贴板无图片：回退源码编辑面恰好一次 cmPaste（无 100ms 延迟）
+        spy.mockResolvedValueOnce(null);
+        makeDispatch().paste();
+        await vi.waitFor(() => expect(cmPaste).toHaveBeenCalledTimes(1));
+        expect(ingestImageBytes).toHaveBeenCalledTimes(1);
+        spy.mockRestore();
       });
   });

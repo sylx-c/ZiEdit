@@ -255,7 +255,8 @@ describe('Markdown input rules', () => {
     expect(onToggleSource).toHaveBeenCalledExactlyOnceWith(view);
     expect(key(view, '6', { ctrlKey: true })).toBe(true);
     expect(top(view).attrs.level).toBe(6);
-    expect(key(view, '0', { ctrlKey: true })).toBe(true);
+    expect(key(view, '0', { ctrlKey: true })).toBe(false);
+    expect(key(view, '0', { ctrlKey: true, shiftKey: true })).toBe(true);
     expect(top(view).type).toBe(schema.nodes.paragraph);
     expect(key(editor(), 'k', { ctrlKey: true })).toBe(false);
   });

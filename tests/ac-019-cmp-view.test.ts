@@ -9,6 +9,8 @@ vi.mock('../src/common/ipc', () => ({
   compareSearch: vi.fn(async () => ({ matches: [], truncated: false })),
   textLines: vi.fn(async () => []),
   fileStat: vi.fn(async () => ({ modifiedMs: 0, len: 0 })),
+  openFile: vi.fn(async (p: string) => ({ path: p, route: 'text', language: 'Markdown', len: 32, modifiedMs: 1 })),
+  textReadAll: vi.fn(async () => ''),
   docxRevisionReport: vi.fn(async () => ({ records: [], total: 0, truncated: false })),
   xlsxOpen: vi.fn(async () => ({ sheets: [] })),
   xlsxDiff: vi.fn(async () => ({ diffs: [], groups: [] })),
@@ -16,7 +18,15 @@ vi.mock('../src/common/ipc', () => ({
 }));
 vi.mock('../src/shell/chrome', async importOriginal => {
   const actual = await importOriginal<typeof import('../src/shell/chrome')>();
-  return { ...actual, overlayDialog: () => document.createElement('div') };
+  return {
+    ...actual,
+    overlayDialog: (_title: string, body?: HTMLElement) => {
+      const d = document.createElement('div') as HTMLDivElement & { close?: () => void };
+      if (body) d.append(body);
+      d.close = () => d.remove();
+      return d;
+    },
+  };
 });
 vi.mock('../src/shell/panels', () => ({ normalizeSaveDialog: vi.fn(), encodeConvertDialog: vi.fn() }));
 
@@ -1038,5 +1048,109 @@ describe('并排非折行双栏独立横滚', () => {
     expect(row?.querySelectorAll('.cmp-cat.cat-content')).toHaveLength(0);
     expect(row?.querySelector('.cmp-tx.cmp-a')?.textContent).toBe('这是一段完全不同的旧段落的说明文字');
     view.destroy();
+  });
+
+  it('普通双文件对比：支持双向应用目标选择、未打开目标自动建脏标签且 CSV/Office 只读禁用 (US2)', async () => {
+    const { createCompareApplyHandler } = await import('../src/shell/adapters/compare-apply-controller');
+    const { openFile, textReadAll } = await import('../src/common/ipc');
+    vi.mocked(openFile).mockImplementation(async (p: string) => ({ path: p, route: 'text', language: 'Markdown', len: 32, modifiedMs: 1 } as never));
+    vi.mocked(textReadAll).mockImplementation(async (p: string) => (p.endsWith('left.md') ? 'alpha\nbeta\n' : 'alpha\ngamma\n') as never);
+
+    const openedTabs: Array<{ path: string; route: string; language: string | null; scroll?: number }> = [
+      { path: 'compare://left.md|right.md', route: 'text', language: null, scroll: 0 },
+    ];
+    const activeIdx = 0;
+    const recovery = new Map<string, { content: string; diskChanged: boolean }>();
+    const sessions = new Map<string, { sessionId: string; revision: number }>();
+    const dirtyPaths = new Set<string>();
+    const replaceSource = vi.fn(async () => undefined);
+
+    const makeCtx = () => ({
+      state: {
+        store: {
+          tabs: openedTabs,
+          get activeIndex() { return activeIdx; },
+          // 未打开的目标走后台登记：只进标签栏、不激活，否则壳层会同步销毁并重建对比视图
+          openInBackground: (tab: { path: string; route: string; language: string | null; scroll?: number }) => {
+            openedTabs.push(tab);
+          },
+        },
+        settings: { readOnlyMode: false, autoSaveTarget: 'off', autoSaveSec: 30 },
+        tabLock: new Set<string>(),
+        conflictCompareText: new Map<string, string>(),
+      },
+      docs: {
+        store: {
+          ensure: (p: string) => {
+            let s = sessions.get(p);
+            if (!s) { s = { sessionId: `s:${p}`, revision: 1 }; sessions.set(p, s); }
+            return s;
+          },
+          get: (p: string) => sessions.get(p),
+          getMarkdownContent: () => undefined,
+          clearMarkdownContent: vi.fn(),
+          buffers: new Map(),
+          recovery,
+          readonly: new Set<string>(),
+          sizes: new Map<string, number>(),
+          changed: (s: { revision: number }) => { s.revision++; },
+          setDirty: (p: string, d: boolean) => { if (d) dirtyPaths.add(p); else dirtyPaths.delete(p); },
+        },
+        markdownKernels: { discard: vi.fn() },
+        noteLoaded: vi.fn(),
+        currentEncoding: vi.fn(async () => 'UTF-8'),
+      },
+      chrome: { setTabDirty: vi.fn() },
+    }) as never;
+
+    // 1) CSV / Office 文件对比：两侧均不可编辑，禁用合并
+    const roHandler = createCompareApplyHandler({
+      mode: 'files',
+      compareTabPath: 'compare://a.csv|b.docx',
+      leftPath: 'C:/a.csv',
+      rightPath: 'C:/b.docx',
+      ctx: makeCtx(),
+      getCompareView: () => null,
+      buildRefreshedSource: async () => null,
+    });
+    expect(roHandler.disabled()).toBe(true);
+
+    // 2) 普通可编辑双文件对比：允许选择应用到右侧尚未打开的 right.md
+    const handler = createCompareApplyHandler({
+      mode: 'files',
+      compareTabPath: 'compare://left.md|right.md',
+      leftPath: 'C:/left.md',
+      rightPath: 'C:/right.md',
+      ctx: makeCtx(),
+      getCompareView: () => ({ replaceSource } as never),
+      buildRefreshedSource: async () => ({ open: vi.fn() } as never),
+    });
+    expect(handler.disabled()).toBe(false);
+    handler.run([{ kind: 'replace', aStart: 2, aEnd: 2, bStart: 2, bEnd: 2 }], false);
+
+    // 等待异步构建双向选择弹窗
+    await vi.waitFor(() => {
+      expect(document.querySelector('.cmp-apply-dir')).toBeTruthy();
+    });
+    const toRightRadio = required(document.querySelector<HTMLInputElement>('input[name="cmp-apply-target-side"][value="to-right"]'));
+    toRightRadio.checked = true;
+    toRightRadio.dispatchEvent(new Event('change', { bubbles: true }));
+
+    // 勾选唯一差异并确认应用到未打开的右侧文档
+    const itemCheckbox = required(document.querySelector<HTMLInputElement>('.rp-list input[type="checkbox"]'));
+    itemCheckbox.checked = true;
+    itemCheckbox.dispatchEvent(new Event('change', { bubbles: true }));
+    const confirmBtn = required(document.querySelector<HTMLButtonElement>('.diff-apply-dlg .dlg-btn.primary'));
+    confirmBtn.click();
+
+    await vi.waitFor(() => {
+      expect(recovery.get('C:/right.md')?.content).toBe('alpha\nbeta\n');
+    });
+    // 未打开的右侧文件已自动建立脏标签，而磁盘原件未覆写，当前仍停留在对比标签
+    expect(openedTabs.some(t => t.path === 'C:/right.md')).toBe(true);
+    expect(dirtyPaths.has('C:/right.md')).toBe(true);
+    expect(activeIdx).toBe(0);
+    expect(replaceSource).toHaveBeenCalledTimes(1);
+    for (const el of document.querySelectorAll('.diff-apply-dlg')) el.closest('div')?.remove();
   });
 });

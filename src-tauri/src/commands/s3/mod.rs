@@ -83,19 +83,25 @@ pub async fn s3_credentials_save(
     validate_credentials(&access_key_id, &secret_access_key)?;
     let access_key_id = SecretString::from_bytes(access_key_id.trim().as_bytes().to_vec());
     let secret_access_key = SecretString::from_bytes(secret_access_key.trim().as_bytes().to_vec());
-    let config = ImageHostConfig::load(&settings_path(&app)?)?;
-    config.require_s3_target(false)?;
-    let record = VaultRecord {
-        version: 1,
-        access_key_id,
-        secret_access_key,
-        target_fingerprint: config.fingerprint(),
-        saved_at_unix: now_unix(),
-    };
-    // 记录本体由 SecretString::Drop 负责擦除
-    let vault = Vault::new(&app).map_err(|e| format!("E6011:{e}"))?;
-    vault.save(&record).map_err(|e| format!("E6011:{e}"))?;
-    Ok(vault.status(&config.fingerprint()))
+    // 保险库写入是阻塞调用（Windows DPAPI / macOS Keychain / Linux Secret Service），
+    // 移入阻塞线程池避免卡住 Tokio 工作线程。
+    tauri::async_runtime::spawn_blocking(move || {
+        let config = ImageHostConfig::load(&settings_path(&app)?)?;
+        config.require_s3_target(false)?;
+        let record = VaultRecord {
+            version: 1,
+            access_key_id,
+            secret_access_key,
+            target_fingerprint: config.fingerprint(),
+            saved_at_unix: now_unix(),
+        };
+        // 记录本体由 SecretString::Drop 负责擦除
+        let vault = Vault::new(&app).map_err(|e| format!("E6011:{e}"))?;
+        vault.save(&record).map_err(|e| format!("E6011:{e}"))?;
+        Ok(vault.status(&config.fingerprint()))
+    })
+    .await
+    .map_err(|e| format!("E6011:{e}"))?
 }
 
 #[tauri::command]
@@ -143,9 +149,10 @@ pub async fn s3_test_connection(app: tauri::AppHandle) -> Result<S3TestResult, S
     validate_put(&config.endpoint, config.allow_insecure, 0)?;
     let (url, host_header, canonical_uri) =
         build_head_parts(&config.endpoint, &config.bucket, &config.style)?;
-    // 先过端点安全防线（云元数据 / 链路本地 / 禁网段），再取凭据：被禁端点无论凭据状态一律 E6009，不因 E6008 掩盖
+    // 先过端点安全防线（云元数据 / 链路本地 / 禁网段），再取凭据：被禁端点无论凭据状态一律 E6009 / S3_FORBIDDEN_PRIVATE_IP，不因 E6008 掩盖
     let started = Instant::now();
-    let (host, addrs) = resolve_target(&url, TEST_CONNECT_TIMEOUT).await?;
+    let (host, addrs) =
+        resolve_target_with_policy(&url, TEST_CONNECT_TIMEOUT, config.allow_local_network).await?;
     // 解析耗时从同一预算里扣除：两段合计不超过硬超时（解析快用满预算时不再发起建连）
     let remaining = test_budget(started.elapsed())?;
     let vault = Vault::new(&app).map_err(|e| format!("E6011:{e}"))?;
@@ -282,8 +289,9 @@ pub async fn s3_put_object(
     validate_put(&config.endpoint, config.allow_insecure, bytes.len())?;
     let (url, host_header, canonical_uri) =
         build_put_parts(&config.endpoint, &config.bucket, &key, &config.style)?;
-    // 先过端点安全防线（云元数据 / 链路本地 / 禁网段），再校验内容、取凭据：被禁端点无论凭据与内容如何一律 E6009
-    let (host, addrs) = resolve_target(&url, REQ_TIMEOUT).await?;
+    // 先过端点安全防线（云元数据 / 链路本地 / 禁网段），再校验内容、取凭据：被禁端点无论凭据与内容如何一律拦截
+    let (host, addrs) =
+        resolve_target_with_policy(&url, REQ_TIMEOUT, config.allow_local_network).await?;
     let vault = Vault::new(&app).map_err(|e| format!("E6011:{e}"))?;
     let record = load_vault_credentials(&vault, &config)?;
     let strip = config.strip_metadata;
@@ -411,7 +419,8 @@ pub async fn s3_get_image(app: tauri::AppHandle, url: String) -> Result<S3GetIma
             let _ = std::fs::remove_file(&path);
         }
     }
-    let (pin_host, addrs) = resolve_target(&url, REQ_TIMEOUT).await?;
+    let (pin_host, addrs) =
+        resolve_target_with_policy(&url, REQ_TIMEOUT, config.allow_local_network).await?;
     let client = guarded_client(&pin_host, &addrs, REQ_TIMEOUT, REQ_TIMEOUT)?;
     let mut resp = client.get(&url).send().await.map_err(network_error)?;
     let status = resp.status().as_u16();

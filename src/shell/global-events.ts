@@ -61,7 +61,16 @@ export function runGlobalEvents(workbench: Workbench): void { // 本标签编辑
     content: () => {
       const table = activeTable();
       if (table) return workbench.docs.captureTable(table.path, 'snapshot');
-      if (workbench.state.currentMarkdown) return workbench.state.currentMarkdown.getContent();
+      if (workbench.state.currentMarkdown) {
+        const kernel = workbench.state.currentMarkdown.kernel;
+        // 恢复快照是崩溃时的最后兜底副本：写回复核非 ok（写入器保真存疑）也要照常落盘，
+        // 复核结论由直存路径向用户提示，不能让快照随之停写留下空窗；只有修订已变化（stale）才放弃本次
+        if (kernel.state.doc.content.size >= 16_384 && typeof kernel.serializeVerifiedAsync === 'function') {
+          return kernel.serializeVerifiedAsync().then(verified => (verified.review.status === 'stale' ? null : verified.snapshot.text));
+        }
+        const verified = kernel.serializeVerified();
+        return verified.review.status === 'stale' ? Promise.resolve(null) : verified.snapshot.text;
+      }
       const view = workbench.state.currentView;
       if (!isSourceView(view)) return Promise.resolve(null);
       // 切到源码后首次改正文才释放表格会话。在此之前仍按原记录拼装，避免 LF 缓冲覆盖格式和版本。
@@ -137,7 +146,7 @@ export function runGlobalEvents(workbench: Workbench): void { // 本标签编辑
       workbench.state.activateMruNext();
       return;
     }
-    if (e.ctrlKey && (e.key === 'PageUp' || e.key === 'PageDown')) {
+    if ((e.ctrlKey || e.metaKey) && (e.key === 'PageUp' || e.key === 'PageDown')) {
       e.preventDefault();
       if (workbench.state.store.tabs.length > 1) {
         const d = e.key === 'PageDown' ? 1 : -1;
@@ -157,24 +166,26 @@ export function runGlobalEvents(workbench: Workbench): void { // 本标签编辑
       }
       return;
     }
-    // 编辑器内交还编辑器的组合：CM6 键位自带（Ctrl+S 保存 / Ctrl+B 加粗 / Ctrl+F 查找均就地承载）
+    // 编辑器内交还编辑器的组合：CM6 键位自带（Ctrl/Cmd+S 保存 / Ctrl/Cmd+B 加粗 / Ctrl/Cmd+F 查找均就地承载）
     if (inEditor) {
+      const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
-      // 即时渲染里代码块自带的 CodeMirror 没有保存键位：焦点在代码块里时 Ctrl+S 不能在这里被让掉，
-      // 要继续走到全局的保存派发（否则代码块里改完按 Ctrl+S 毫无反应）
+      // 即时渲染里代码块自带的 CodeMirror 没有保存键位：焦点在代码块里时 Ctrl/Cmd+S 不能在这里被让掉，
+      // 要继续走到全局的保存派发（否则代码块里改完按 Ctrl/Cmd+S 毫无反应）
       const nested = !!ae?.closest('.cm-editor')?.closest('.md-prose, .md-pm-surface');
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && ((k === 's' && !nested) || k === 'b' || k === 'h')) return;
-      // Ctrl+F：CM6 自带 Mod-f；这里只拦下全局动作派发，避免查找栏被开两次
-      if (e.ctrlKey && !e.shiftKey && !e.altKey && k === 'f') {
+      if (mod && !e.shiftKey && !e.altKey && ((k === 's' && !nested) || k === 'b' || k === 'h')) return;
+      // Ctrl/Cmd+F：CM6 自带 Mod-f；这里只拦下全局动作派发，避免查找栏被开两次
+      if (mod && !e.shiftKey && !e.altKey && k === 'f') {
         e.preventDefault();
         return;
       }
     }
-    // 即时渲染面里的 Ctrl+0：编辑面自己用它把当前块转成普通段落。光标已在普通段落时编辑面不下发
-    // preventDefault，按键会冒泡到这里——不能再触发全局的字号重置（否则在即时渲染里按 Ctrl+0 字号被改回 12）。
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === '0' && ae?.closest('.md-prose')) {
-      e.preventDefault();
-      return;
+    // ProseMirror 即时渲染面内的原生键盘剪贴板事件：Ctrl/Cmd+C/X/V（含 Ctrl/Cmd+Shift+V）交还浏览器原生
+    // copy/cut/paste，避免全局 reg.dispatch 的 preventDefault 阻断 PM 拿到 text/html 与位图 files。
+    if (ae?.closest('.md-prose, .md-pm-surface')) {
+      const mod = e.ctrlKey || e.metaKey;
+      const k = e.key.toLowerCase();
+      if (mod && !e.altKey && (k === 'x' || k === 'v' || (k === 'c' && !e.shiftKey))) return;
     }
     // 表驱动派发（Ctrl+N/O/S/W/…、Alt+Z/C、F5、Ctrl+=/-/0、Ctrl+, 等）
     if (workbench.actions.reg.dispatch(e)) e.preventDefault();

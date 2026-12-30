@@ -11,6 +11,7 @@ import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { setWindowEditingEnabled } from '../src/markdown-view/pm/window/window-policy';
 import { topBlockIndexAt, windowStateKey, type BlockRange } from '../src/markdown-view/pm/window/window-plugin';
 import { MORE_CLASS } from '../src/markdown-view/pm/window/placeholder';
+import { __columnMeasureStatsForTest, __forgetColumnWidthsForTest, WINDOW_COLGROUP_ATTR } from '../src/markdown-view/pm/window/table-columns';
 import {
   BLOCK_PX, SLOT_PX, childrenOf, flush, isOffWindow, isPlaceholder, open, paragraphs,
 } from './helpers/pm-window-harness';
@@ -353,5 +354,56 @@ describe('即时渲染的按需可编辑视图', () => {
     const controller = windowOf(surface)!.windowRanges.find(range => range.parent >= 0)!;
     expect(controller.first).toBeLessThanOrEqual(110);
     expect(controller.last).toBeGreaterThan(110);
+  });
+
+  it('大表格即时渲染编辑态零重排：未突破列最大权重打字时重测次数为 0，突破极值时仅扩宽该列', async () => {
+    setWindowEditingEnabled(true);
+    __forgetColumnWidthsForTest();
+    // 320 行大表格，列 0 最长「long-key-0001」（权重 13），列 1 最长「baseline-value-0001」（权重 19）
+    const rows = Array.from({ length: 320 }, (_, i) =>
+      i === 200
+        ? '| long-key-0001 | baseline-value-0001 |'
+        : `| k${i} | v${i} |`,
+    );
+    const source = '| Key | Value |\n| --- | --- |\n' + rows.join('\n') + '\n';
+    const { surface, view } = await open(source, 'wysiwyg');
+    await flush();
+    const tableEl = childrenOf(view)[0] as HTMLTableElement;
+    expect(tableEl.tagName).toBe('TABLE');
+    const colWidths = () => [...tableEl.querySelectorAll(`colgroup[${WINDOW_COLGROUP_ATTR}="1"] col`)].map(col => parseFloat((col as HTMLElement).style.width));
+    const beforeWidths = colWidths();
+    expect(beforeWidths).toEqual(['long-key-0001'.length * 5 + 20, 'baseline-value-0001'.length * 5 + 20]);
+    const initialMeasurements = __columnMeasureStatsForTest().measurements;
+    expect(initialMeasurements).toBe(1);
+
+    // 在第 2 行列 0（原内容 "k1"）连续打字 8 个字符，总权重仍 <= 13（未突破列 0 最大视觉权重）
+    const findTextPos = (needle: string): number => {
+      let found = -1;
+      view.state.doc.descendants((node, pos) => {
+        if (found < 0 && node.isText && node.text === needle) found = pos + needle.length;
+        return found < 0;
+      });
+      return found;
+    };
+    const editPos = findTextPos('k1');
+    expect(editPos).toBeGreaterThan(0);
+    for (let step = 0; step < 8; step++) {
+      view.dispatch(view.state.tr.insertText('a', editPos + step));
+      await flush();
+    }
+    // 未突破该列最大视觉权重：列宽 DOM 重测次数增量必须为 0，列宽保持不动
+    expect(__columnMeasureStatsForTest().measurements - initialMeasurements).toBe(0);
+    expect(colWidths()).toEqual(beforeWidths);
+
+    // 接着在同一单元格输入超长文本，突破列 0 最大视觉权重（13）
+    const extra = '-exceeds-column-max-weight';
+    view.dispatch(view.state.tr.insertText(extra, editPos + 8));
+    await flush();
+    expect(__columnMeasureStatsForTest().measurements - initialMeasurements).toBe(1);
+    const afterWidths = colWidths();
+    expect(afterWidths[0]).toBeGreaterThan(beforeWidths[0]);
+    // 列 1 未变动，保持原宽度不抖动
+    expect(afterWidths[1]).toBe(beforeWidths[1]);
+    expect(surface.windowStats()?.active).toBe(true);
   });
 });

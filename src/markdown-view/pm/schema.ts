@@ -176,8 +176,10 @@ const marks: Record<string, MarkSpec> = {
   // 键帽 <kbd>：白名单里的独立行内语义，不是行内代码——映射成 code 会让保存后的源码从 <kbd>Ctrl</kbd> 变成 `Ctrl`
   keyboard: { parseDOM: [{ tag: 'kbd' }], toDOM: () => ['kbd', 0] },
   link: {
-    attrs: { href: sourceAttribute, title: { default: null } }, inclusive: false,
-    parseDOM: [{ tag: 'a[href]', getAttrs: (dom: HTMLElement) => ({ href: dom.getAttribute('href'), title: dom.getAttribute('title') }) }],
+    attrs: { href: sourceAttribute, title: { default: null }, refId: { default: null } }, inclusive: false,
+    parseDOM: [{ tag: 'a[href]', getAttrs: (dom: HTMLElement) => ({
+      href: dom.getAttribute('href'), title: dom.getAttribute('title'), refId: null,
+    }) }],
     toDOM: mark => ['a', { 'data-md-link': '', title: mark.attrs.title }, 0],
   },
   highlight: { parseDOM: [{ tag: 'mark' }], toDOM: () => ['mark', 0] },

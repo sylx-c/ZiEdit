@@ -2,20 +2,114 @@
 // The PM atom is the only durable source. Rendering is an asynchronous projection;
 // source edits dispatch a synchronous PM transaction before a new render is requested.
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
-import { NodeSelection, Plugin } from 'prosemirror-state';
+import { NodeSelection, Plugin, PluginKey, type Transaction } from 'prosemirror-state';
 import type { EditorView, NodeView, NodeViewConstructor } from 'prosemirror-view';
-import type { RenderContext, RenderResult } from '../../render-service';
+import { renderErrorText, t } from '../../../common/i18n';
+import { userScrolledRecently } from '../../../common/user-scroll';
 import type { RenderBlock } from '../../render-model';
+import type { RenderContext, RenderResult } from '../../render-service';
 import { batchDomWrite } from '../dom-batch';
 import { blockPresented } from '../window/delivery-guard';
 import { isWholeDocumentPresentation } from '../window/window-plugin';
-import { userScrolledRecently } from '../../../common/user-scroll';
-import { renderErrorText, t } from '../../../common/i18n';
 
 type RenderServiceModule = typeof import('../../render-service');
 let renderServiceMod: RenderServiceModule | null = null;
 let renderServiceLoading: Promise<RenderServiceModule> | null = null;
 let deferredMathWorkerEnabled: boolean | undefined;
+
+/** 所有活动 RenderNodeView 共享的单一主题订阅集合（由 render-service 唯一 MutationObserver 驱动）。 */
+const themeSubscribers = new Set<RenderNodeView>();
+let unsubscribeSharedTheme: (() => void) | null = null;
+
+function bindSharedThemeObserver(): void {
+  if (unsubscribeSharedTheme || !themeSubscribers.size || !renderServiceMod) return;
+  unsubscribeSharedTheme = renderServiceMod.onThemeToneChange(() => {
+    for (const view of [...themeSubscribers]) view.handleThemeChange();
+  });
+}
+
+function subscribeTheme(instance: RenderNodeView): void {
+  themeSubscribers.add(instance);
+  bindSharedThemeObserver();
+}
+
+function unsubscribeTheme(instance: RenderNodeView): void {
+  themeSubscribers.delete(instance);
+  if (!themeSubscribers.size && unsubscribeSharedTheme) {
+    unsubscribeSharedTheme();
+    unsubscribeSharedTheme = null;
+  }
+}
+
+/** 按 EditorView 实例隔离的在役渲染节点视图表。 */
+const editorRenderViews = new WeakMap<EditorView, Set<RenderNodeView>>();
+
+function registerRenderView(view: EditorView, instance: RenderNodeView): void {
+  let set = editorRenderViews.get(view);
+  if (!set) {
+    set = new Set();
+    editorRenderViews.set(view, set);
+  }
+  set.add(instance);
+}
+
+function unregisterRenderView(view: EditorView, instance: RenderNodeView): void {
+  const set = editorRenderViews.get(view);
+  if (!set) return;
+  set.delete(instance);
+  if (!set.size) editorRenderViews.delete(view);
+}
+
+/** 含交叉引用 / 编号 / 宏定义的数学节点特征（与 render-service 整批语义对齐）。 */
+const MATH_CROSS_REF_FEATURE = /\\(?:label|tag|eqref|ref)\s*\*?\s*\{|\\begin\{(?:equation|align|gather|multline|flalign|alignat)\*?\}|\\(?:newcommand|renewcommand|providecommand|def|DeclareMathOperator)\b/;
+
+function isCrossRefMathNode(node: ProseMirrorNode | null | undefined): boolean {
+  if (!node) return false;
+  const name = node.type.name;
+  if (name !== 'math_block' && name !== 'math_inline') return false;
+  return MATH_CROSS_REF_FEATURE.test(String(node.attrs.source ?? ''));
+}
+
+function rangeHasCrossRefMath(doc: ProseMirrorNode, from: number, to: number): boolean {
+  const size = doc.content.size;
+  const start = Math.max(0, Math.min(from, size));
+  const end = Math.max(start, Math.min(to, size));
+  let found = false;
+  doc.nodesBetween(start, end, node => {
+    if (found) return false;
+    if (isCrossRefMathNode(node)) { found = true; return false; }
+    return true;
+  });
+  return found;
+}
+
+/**
+ * 判断一次事务是否触及了含 \label / \tag / \eqref / \ref（或编号环境 / 宏定义）的数学节点。
+ * 普通正文打字仅检查当前单步变更区间，O(1) 返回 false，不遍历文档内其它公式节点。
+ */
+function transactionTouchesCrossRefMath(tr: Transaction, oldDoc: ProseMirrorNode, newDoc: ProseMirrorNode): boolean {
+  if (!tr.docChanged) return false;
+  for (const step of tr.steps) {
+    const pos = (step as { pos?: unknown }).pos;
+    if (typeof pos === 'number') {
+      if (isCrossRefMathNode(oldDoc.nodeAt(pos)) || isCrossRefMathNode(newDoc.nodeAt(pos))) return true;
+    }
+    let touched = false;
+    step.getMap().forEach((oldStart, oldEnd, newStart, newEnd) => {
+      if (touched) return;
+      if (oldEnd > oldStart && rangeHasCrossRefMath(oldDoc, oldStart, oldEnd)) { touched = true; return; }
+      if (newEnd > newStart && rangeHasCrossRefMath(newDoc, newStart, newEnd)) touched = true;
+    });
+    if (touched) return true;
+  }
+  return false;
+}
+
+interface RenderPluginState {
+  crossRefGeneration: number;
+}
+
+const renderPluginKey = new PluginKey<RenderPluginState>('mdRenderNodeViews');
 
 /** 返回已加载的渲染服务模块；常规不含公式/图表的文档永不触发加载，返回 null。 */
 export function loadedRenderService(): RenderServiceModule | null {
@@ -30,6 +124,7 @@ export function ensureRenderService(): Promise<RenderServiceModule> {
       .then(mod => {
         renderServiceMod = mod;
         if (deferredMathWorkerEnabled !== undefined) mod.setMathWorkerEnabled(deferredMathWorkerEnabled);
+        bindSharedThemeObserver();
         return mod;
       })
       .catch(error => {
@@ -181,7 +276,6 @@ export class RenderNodeView implements NodeView {
   private readonly renderFn: RenderNodeViewOptions['render'];
   private readonly kind: RenderNodeKind;
   private readonly isDark: NonNullable<RenderNodeViewOptions['isDark']>;
-  private readonly themeObserver?: MutationObserver;
   private renderGeneration = 0;
   private destroyed = false;
   private updating = false;
@@ -211,7 +305,7 @@ export class RenderNodeView implements NodeView {
     const kind = kindFor(node);
     if (!kind) throw new Error(`Unsupported render node: ${node.type.name}`);
     this.kind = kind;
-    liveRenderViews.add(this);
+    registerRenderView(view, this);
     this.renderFn = options.render;
     this.isDark = options.isDark ?? defaultDark;
     const document = view.dom.ownerDocument;
@@ -279,10 +373,7 @@ export class RenderNodeView implements NodeView {
       this.card = null;
       this.dom.append(this.sourceEditor, this.issue, this.preview);
     }
-    if (typeof MutationObserver !== 'undefined') {
-      this.themeObserver = new MutationObserver(() => this.rerenderIfLive());
-      this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tone'] });
-    }
+    subscribeTheme(this);
     this.scheduleRender();
     this.syncEditable();
   }
@@ -448,6 +539,12 @@ export class RenderNodeView implements NodeView {
     if (this.preview.dataset.renderState === 'pending') this.scheduleRender(); else this.render();
   }
 
+  /** 是否属于数学公式节点（仅数学节点参与公式交叉引用刷新）。 */
+  isMath(): boolean { return this.kind !== 'mermaid_block'; }
+
+  /** 由进程级单一主题观察器回调触发。 */
+  handleThemeChange(): void { this.rerenderIfLive(); }
+
   private rerenderIfLive(): void {
     if (this.destroyed) return;
     // 已出图的节点就在读者眼前，直接按新主题重渲；仍在等视口的继续等（缓存未命中时不会先退回源码）
@@ -568,7 +665,8 @@ export class RenderNodeView implements NodeView {
   }
 
   destroy(): void {
-    liveRenderViews.delete(this);
+    unregisterRenderView(this.view, this);
+    unsubscribeTheme(this);
     clearTimeout(this.composingTimer);
     clearTimeout(this.quietTimer);
     clearTimeout(this.liveTimer);
@@ -576,7 +674,6 @@ export class RenderNodeView implements NodeView {
     this.destroyed = true;
     ++this.renderGeneration;
     unobserveRender(this.dom);
-    this.themeObserver?.disconnect();
     this.listeners.abort();
     this.dom.replaceChildren();
   }
@@ -587,11 +684,17 @@ export function createRenderNodeView(options: RenderNodeViewOptions = {}): NodeV
 }
 
 /** Install all three render atom NodeViews; callers may append this plugin to their PM list. */
-/** 在役的渲染节点视图：可编辑状态变化时逐个同步（ProseMirror 不对外暴露节点视图实例）。 */
-const liveRenderViews = new Set<RenderNodeView>();
-
 export function renderNodeViewPlugin(options: RenderNodeViewOptions = {}): Plugin {
-  return new Plugin({
+  return new Plugin<RenderPluginState>({
+    key: renderPluginKey,
+    state: {
+      init: () => ({ crossRefGeneration: 0 }),
+      apply(tr, value, oldState, newState) {
+        if (!tr.docChanged) return value;
+        if (!transactionTouchesCrossRefMath(tr, oldState.doc, newState.doc)) return value;
+        return { crossRefGeneration: value.crossRefGeneration + 1 };
+      },
+    },
     props: {
       nodeViews: {
         math_block: createRenderNodeView(options),
@@ -601,28 +704,33 @@ export function renderNodeViewPlugin(options: RenderNodeViewOptions = {}): Plugi
     },
     view(editorView) {
       let editable = editorView.editable;
-      let doc = editorView.state.doc;
-      // NodeView instances are not exposed by PM; editable is synchronized through DOM props.
-      // 只有可编辑状态真的变了才遍历：视图每次更新（每个事务、每次移动光标）都全量扫一遍，公式多的文档每敲一键都要走一轮。
-      return { update: () => {
-        if (editorView.editable !== editable) {
-          editable = editorView.editable;
-          editorView.dom.querySelectorAll<HTMLElement>('.md-render-node').forEach(node => {
-            node.dataset.editable = String(editable);
-            node.classList.toggle('is-readonly', !editable);
-          });
-          // 源码编辑框开着时切到只读：只翻 DOM 属性关不掉它，要逐个通知节点视图收起编辑框
-          for (const instance of liveRenderViews)
-            if (editorView.dom.contains(instance.dom)) instance.syncEditable();
-        }
-        // 文档变了：含整篇顺序的渲染上下文换代（WeakMap 按 doc 失效），签名失效的节点据此重排，
-        // 跨块编号 / 引用 / 宏与导出保持一致。每个文档世代只构建一次上下文，不在逐节点渲染时重建。
-        if (editorView.state.doc !== doc) {
-          doc = editorView.state.doc;
-          for (const instance of liveRenderViews)
-            if (editorView.dom.contains(instance.dom)) instance.refreshForDocChange();
-        }
-      } };
+      let crossRefGeneration = renderPluginKey.getState(editorView.state)?.crossRefGeneration ?? 0;
+      // 只有可编辑状态或含交叉引用的数学节点真的变化时才遍历本 EditorView 下的节点视图；普通正文打字为 O(1) 空操作。
+      return {
+        update: () => {
+          const views = editorRenderViews.get(editorView);
+          if (editorView.editable !== editable) {
+            editable = editorView.editable;
+            editorView.dom.querySelectorAll<HTMLElement>('.md-render-node').forEach(node => {
+              node.dataset.editable = String(editable);
+              node.classList.toggle('is-readonly', !editable);
+            });
+            // 源码编辑框开着时切到只读：只翻 DOM 属性关不掉它，要逐个通知本视图内的节点视图收起编辑框
+            if (views) {
+              for (const instance of views) instance.syncEditable();
+            }
+          }
+          const nextGeneration = renderPluginKey.getState(editorView.state)?.crossRefGeneration ?? 0;
+          if (nextGeneration !== crossRefGeneration) {
+            crossRefGeneration = nextGeneration;
+            if (views) {
+              for (const instance of views) {
+                if (instance.isMath()) instance.refreshForDocChange();
+              }
+            }
+          }
+        },
+      };
     },
   });
 }

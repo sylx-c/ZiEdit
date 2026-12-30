@@ -1,6 +1,7 @@
 // export-review —— 导出前离线预检、版本冻结与远程图片逐项授权。
 // 检查与预览全程零网络请求；下一次导出默认空选远程图片；任何文稿/格式/资源变化使旧审查失效。
 import { inspectDocumentAssets } from '../markdown-view/asset-refs';
+import { tf } from '../common/i18n';
 import { required } from '../common/required';
 
 export type ExportFormat = 'docx' | 'pdf' | 'html';
@@ -103,7 +104,7 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
       line: lineOfOffset(input.source, ref.sourceRange[0]),
       referenceId: ref.id,
       affectedFormats: allFormats,
-      message: `缺失资源：${ref.originalSpelling}`,
+      message: tf('er.imgMissing', ref.originalSpelling),
       action: 'replace_local',
     });
   }
@@ -114,7 +115,7 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
       line: lineOfOffset(input.source, ref.sourceRange[0]),
       referenceId: ref.id,
       affectedFormats: allFormats,
-      message: `超出文稿授权目录：${ref.originalSpelling}`,
+      message: tf('er.assetOutsideBase', ref.originalSpelling),
       action: 'replace_local',
     });
   }
@@ -126,7 +127,7 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
       severity: 'degradable',
       line: err.line,
       affectedFormats: allFormats,
-      message: `公式错误：${err.message}`,
+      message: tf('er.invalidMath', err.message),
       action: 'fix',
     });
   }
@@ -137,7 +138,7 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
       severity: 'degradable',
       line: err.line,
       affectedFormats: allFormats,
-      message: `图表错误：${err.message}`,
+      message: tf('er.invalidDiagram', err.message),
       action: 'fix',
     });
   }
@@ -168,7 +169,7 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
           severity: 'notice',
           line: i + 1,
           affectedFormats: allFormats,
-          message: `标题层级跳级：H${prevLevel} → H${level}`,
+          message: tf('er.headingSkip', prevLevel, level),
           action: 'fix',
         });
       }
@@ -196,7 +197,7 @@ export function buildExportReview(input: ReviewExportInput): ExportReviewSnapsho
           severity: 'notice',
           line: i + 1,
           affectedFormats: allFormats,
-          message: `失效内部锚点：#${m[1]}`,
+          message: tf('er.brokenAnchor', m[1] ?? ''),
           action: 'fix',
         });
       }

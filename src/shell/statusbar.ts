@@ -78,7 +78,10 @@ export function createStatusbar(ctx: StatusbarCtx) {
       const tab = ctx.state.store.active();
       if (!ctx.chrome.statusHintEl) {
         ctx.chrome.statusHintEl = document.createElement('span');
+        ctx.chrome.statusHintEl.id = 'statusHint';
         ctx.chrome.statusHintEl.className = 'st-hint';
+        ctx.chrome.statusHintEl.setAttribute('role', 'status');
+        ctx.chrome.statusHintEl.setAttribute('aria-live', 'polite');
         bindStatusHint(ctx.chrome.statusHintEl);
       }
       // 提示区默认文案：真实文件=完整路径；草稿/对比/尾随台等伪标签=可读显示名。

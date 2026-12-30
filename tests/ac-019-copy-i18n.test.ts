@@ -170,9 +170,11 @@ describe('应用内帮助与实际交互一致', () => {
     expect(en['help.b.save']).toContain('command palette');
     expect(en['help.b.save']).not.toContain('File → Convert and Save As');
     expect(zh['help.b.settings']).toContain('默认保存位置');
-    // Ctrl+0 在即时渲染里是「转为普通段落」：帮助不能只说它恢复字号
-    expect(zh['help.b.settings']).toMatch(/即时渲染内 Ctrl\+0[^。]*普通段落/);
-    expect(en['help.b.settings']).toMatch(/Instant Rendering, Ctrl\+0[^.]*paragraph/);
+    // Ctrl+0 在全部视图统一恢复字号，即时渲染转普通段落迁至 Ctrl+Shift+0
+    expect(zh['help.b.settings']).toMatch(/Ctrl\+0[^。]*恢复字号/);
+    expect(zh['help.b.settings']).toContain('Ctrl+Shift+0');
+    expect(en['help.b.settings']).toMatch(/Ctrl\+0[^.]*resets font size/);
+    expect(en['help.b.settings']).toContain('Ctrl+Shift+0');
   });
 
   it('换行转换另存：目标行尾选项的括号跟随界面语言', () => {
@@ -208,5 +210,66 @@ describe('应用内帮助与实际交互一致', () => {
     expect(status.textContent).toBe('');
     controller.destroy();
     host.remove();
+  });
+
+  it('导出审查与附件清单在 zh-CN / en-US 下零硬编码异语种且零裸状态/严重级别码 (US3)', async () => {
+    const { buildExportReview } = await import('../src/shell/export-review');
+    const { openAssetInventoryDialog, openExportReviewDialog } = await import('../src/shell/workflow-dialogs');
+    for (const lang of ['zh-CN', 'en-US'] as const) {
+      setLang(lang);
+      const review = buildExportReview({
+        exportId: 'e1',
+        revision: 1,
+        source: '# H1\n\n### H3\n\n![missing](missing.png)\n\n[broken](#nope)\n',
+        baseDir: '/docs',
+        format: 'html',
+        exists: () => false,
+      });
+      expect(review.issues.length).toBeGreaterThanOrEqual(3);
+      for (const issue of review.issues) {
+        if (lang === 'en-US') {
+          expect(issue.message).not.toMatch(/[一-鿿]/);
+        } else {
+          expect(issue.message).toMatch(/[一-鿿]/);
+        }
+      }
+      const dlg = openExportReviewDialog({
+        source: '# H1\n\n### H3\n\n[broken](#nope)\n',
+        baseDir: '/docs',
+        revision: 1,
+        format: 'html',
+        onConfirm: () => void 0,
+      });
+      const text = dlg.textContent ?? '';
+      expect(text).not.toMatch(/\[(blocking|degradable|notice)\]/);
+      if (lang === 'en-US') expect(text).not.toMatch(/[一-鿿]/);
+      dlg.close();
+
+      const assetDlg = openAssetInventoryDialog({
+        baseDir: '/docs',
+        refs: [{
+          id: 'a1', kind: 'image', originalSpelling: 'missing.png', target: 'missing.png',
+          sourceRange: [0, 10], baseDir: '/docs', resolvedPath: '/docs/missing.png', state: 'missing',
+        }],
+        uniqueLocalPaths: [],
+        totalBytes: 0,
+        missing: [],
+        remote: [],
+        outsideBase: [],
+      });
+      const assetText = assetDlg.textContent ?? '';
+      expect(assetText).not.toContain('[missing]');
+      if (lang === 'en-US') expect(assetText).not.toMatch(/[一-鿿]/);
+      else expect(assetText).toContain('[缺失]');
+      assetDlg.close();
+    }
+    // 写回拦截词条中英文均不裸露 SEMANTIC_DRIFT / UNCHANGED_SPAN_MODIFIED
+    for (const lang of ['zh-CN', 'en-US'] as const) {
+      for (const key of ['wr.semanticDrift', 'wr.unchangedSpanModified']) {
+        const val = dict(lang)[key] ?? '';
+        expect(val.length).toBeGreaterThan(5);
+        expect(val).not.toMatch(/SEMANTIC_DRIFT|UNCHANGED_SPAN_MODIFIED/);
+      }
+    }
   });
 });

@@ -2,20 +2,21 @@
 // 准入：≤ 4 MiB 的文档进统一 PM 的渲染预览与即时渲染
 // （恰好允许；阅读面按视口窗口呈现，开销与可见区域成正比）；超过上限的文档只用源码模式（CodeMirror），
 // 本门禁对其以 source 形态跑同一套滚动 / 长任务 / 锚点检查。PM_LIMIT 必须与 src/common/mode.ts 的 WYSIWYG_LIMIT 一致。
-// 判据：
-//   · 滚轮响应 p95 的预算 = max(50ms, 3 × 收尾空闲帧 p95)：60Hz 下仍是 50ms；32Hz 远程验收屏下随帧节律放大，不被环境误否决；
-//   · 打开 / 挂载期的长任务只记录，超过上限才否决（统一 PM 整篇建 DOM，挂载本身是同步大任务）；
-//   · 交互期主线程长任务（≥100ms）、停手后锚点不漂移、异步渲染在观察窗内完成：照旧否决。
+// 判据（60Hz 活跃显示环境硬性否决，废除旧 32Hz 豁免）：
+//   · 启动前强制校验未锁屏且稳态刷新率 ≥55Hz；
+//   · 滚轮响应 P95 ≤ 50ms、交互期帧耗时 P95 ≤ 32ms、稳态空闲帧 P95 ≤ 18.5ms：一律硬否决；
+//   · 打开 / 挂载期的长任务只记录，超过上限才否决；
+//   · 交互期主线程长任务（≥100ms）、停手后锚点不漂移、异步渲染在观察窗内完成：一律硬否决。
 // 三项量具：每个形态显式记第一笔输入 firstInputMs 并按 ≤300ms 否决；计时采样之后量一次辅助树规模与读取耗时
 //   （axNodes / axReadMs）；输入阻塞看门狗——页面连续 10 秒不响应探针求值即结束门禁应用并记失败，不干等。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { EXE, RUN_DIR, connectCDP, reloadApp, waitTargets, waitFor, switchMdMode, dismissOverlay, killChild,
+import { EXE, RUN_DIR, GATE_BUDGET, connectCDP, reloadApp, waitTargets, waitFor, switchMdMode, dismissOverlay, killChild,
   INIT_OBSERVERS, RAF_SAMPLER, percentile, setNativeWindowSize, hostLoadSummary, measureAccessibilityTree, startInputWatchdog,
-  readDisplayEnvironment } from './gate-lib.mjs';
-import { INPUT_RESPONSE_MAX_MS, firstInputProblems } from './gate-criteria.mjs';
+  readDisplayEnvironment, ensure60HzDisplay, gateLaunchEnv } from './gate-lib.mjs';
+import { INPUT_RESPONSE_MAX_MS, HARD_60HZ_CRITERIA, firstInputProblems, wheelAndFrameBudgetProblems } from './gate-criteria.mjs';
 
 const corpus = path.resolve(process.argv[2] ?? path.join(RUN_DIR, 'corpus/mixed-100k.md'));
 const output = path.resolve(process.argv[3] ?? path.join(RUN_DIR, 'results/md-surfaces.json'));
@@ -35,15 +36,22 @@ fs.mkdirSync(path.dirname(output), { recursive: true });
 const out = { verdict: false, exe: EXE, sha256: crypto.createHash('sha256').update(fs.readFileSync(EXE)).digest('hex'),
   corpus, bytes: fs.statSync(corpus).size, pmLimitBytes: PM_LIMIT, admitted,
   criteria: { openLongtaskMaxMs: OPEN_LONGTASK_MAX_MS, mountLongtaskMaxMs: MOUNT_LONGTASK_MAX_MS, firstReadableMaxMs: FIRST_READABLE_MAX_MS,
-    responseBudget: 'max(50ms, 3 × idle frame p95)', inputResponseMaxMs: INPUT_RESPONSE_MAX_MS, interactionLongtaskMs: 100 },
+    responseBudgetMs: HARD_60HZ_CRITERIA.wheelResponseP95MaxMs * GATE_BUDGET.frameMultiplier,
+    frameP95BudgetMs: HARD_60HZ_CRITERIA.frameP95MaxMs * GATE_BUDGET.frameMultiplier,
+    minRefreshHz: HARD_60HZ_CRITERIA.minRefreshHz,
+    inputResponseMaxMs: INPUT_RESPONSE_MAX_MS, interactionLongtaskMs: 100 },
   modes: [], errors: [] };
 const save = () => fs.writeFileSync(output, JSON.stringify(out, null, 2));
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let selector = `document.querySelector('.md-pm-scroll')`;
 let stopWatchdog = () => {};
 const reloadToken = crypto.randomUUID();
+out.displayPreflight = await ensure60HzDisplay();
+const profileDir = process.env.ZIEDIT_GATE_PROFILE_ROOT
+  ? path.join(process.env.ZIEDIT_GATE_PROFILE_ROOT, 'surfaces-' + path.basename(corpus))
+  : path.join(RUN_DIR, 'profiles/md-surfaces-' + reloadToken);
 const child = spawn(EXE, [corpus], { stdio: 'ignore', windowsHide: true,
-  env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: process.env.ZIEDIT_GATE_PROFILE_ROOT ? path.join(process.env.ZIEDIT_GATE_PROFILE_ROOT, 'surfaces-' + path.basename(corpus)) : path.join(RUN_DIR, 'profiles/md-surfaces-' + reloadToken), ZIEDIT_GATE_CONFIG_ROOT: (process.env.ZIEDIT_GATE_PROFILE_ROOT ? path.join(process.env.ZIEDIT_GATE_PROFILE_ROOT, 'surfaces-' + path.basename(corpus)) : path.join(RUN_DIR, 'profiles/md-surfaces-' + reloadToken)) + '-config' } });
+  env: gateLaunchEnv({ profileDir, configDir: profileDir + '-config' }) });
 let cdp;
 try {
   cdp = await connectCDP((await waitTargets(60000)).webSocketDebuggerUrl);
@@ -376,20 +384,30 @@ try {
   }
   out.errors = await cdp.evaluate('window.__gate.errors');
   out.allLongtasks = await cdp.evaluate('window.__gate.allLongtasks');
-  // 收尾空闲帧：异步水合已结束、无输入时的帧节律即显示环境节律。滚轮响应预算 = max(50ms, 3 × 空闲帧 p95)。
-  // 水合未结束时采到的帧包含水合任务，会把预算抬高（实测 p95 33ms → 49/167ms）；等它结束再采。
+  // 收尾空闲帧：异步水合已结束、无输入时的帧节律即显示环境节律。
+  // 废除旧 32Hz 豁免：滚轮响应 P95 ≤ 50ms、交互期帧 P95 ≤ 32ms、稳态空闲帧 P95 ≤ 18.5ms 均为硬否决判据。
   await waitFor(cdp, `!document.querySelector('.md-render-preview[data-render-state="loading"]')`, 30000).catch(() => {});
   await sleep(500);
   await cdp.evaluate('window.__rafStart()'); await sleep(900);
   out.idleFrames = await cdp.evaluate('window.__rafStop()');
-  out.idleFrameP95 = out.idleFrames.length ? percentile([...out.idleFrames].sort((a,b)=>a-b), .95) : 0;
-  out.responseBudgetMs = Math.max(50, 3 * out.idleFrameP95);
-  // 滚轮响应的 p95 只作记录、不作否决（验收固定在 32Hz 远程屏，帧节律类计时指标
-  // 在 32Hz 下恒为 33ms，属已知环境特征而非回归信号；判据用与刷新率无关的确定性断言）。
-  // 首笔响应 ≤300ms、交互期 ≥100ms 长任务为 0、辅助树有界仍是硬判据。
+  // 窗口被遮挡或节流时 rAF 可能一帧都不触发：没有样本不能当"通过"，记成显式错误
+  if (!out.idleFrames.length) out.errors = [...(out.errors ?? []), 'steady idle frame sampling produced no frames (window occluded or throttled)'];
+  out.idleFrameP95 = out.idleFrames.length ? percentile([...out.idleFrames].sort((a,b)=>a-b), .95) : null;
+  out.responseBudgetMs = HARD_60HZ_CRITERIA.wheelResponseP95MaxMs * GATE_BUDGET.frameMultiplier;
+  out.frameBudgetMs = HARD_60HZ_CRITERIA.frameP95MaxMs * GATE_BUDGET.frameMultiplier;
   for (const record of out.modes) {
     record.responseBudgetMs = out.responseBudgetMs;
-    if (record.responseP95 > out.responseBudgetMs) record.responseNotes.push(`wheel response p95 ${Math.round(record.responseP95)}ms > budget ${Math.round(out.responseBudgetMs)}ms（记录项：32Hz 验收环境）`);
+    record.frameBudgetMs = out.frameBudgetMs;
+    const budgetProblems = wheelAndFrameBudgetProblems({
+      responseP95: record.responseP95,
+      frameP95: record.interactionFrames?.p95,
+      idleFrameP95: out.idleFrameP95,
+      frameMultiplier: GATE_BUDGET.frameMultiplier,
+    });
+    record.failures.push(...budgetProblems);
+  }
+  if (out.idleFrameP95 > HARD_60HZ_CRITERIA.maxSteadyFrameMs * GATE_BUDGET.frameMultiplier) {
+    out.errors.push(`steady idle frame p95 ${out.idleFrameP95.toFixed(1)}ms > ${HARD_60HZ_CRITERIA.maxSteadyFrameMs * GATE_BUDGET.frameMultiplier}ms (< ${HARD_60HZ_CRITERIA.minRefreshHz}Hz display environment)`);
   }
   // 在滚动、帧时和长任务采样结束后再做往返，保留刚才的阅读位置。
   // 以同一可见块相对视口的坐标计量，打字机模式的留白补偿不算跳动。

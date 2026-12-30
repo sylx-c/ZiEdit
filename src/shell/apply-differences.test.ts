@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { applySelectedDifferences, buildLineDiffPreview } from './apply-differences';
+import { applySelectedDifferences, buildLineDiffPreview, equalBlocksHold } from './apply-differences';
 import { validateSelection, type ChangeSourceRef } from '../common/change-preview';
 
 const curRef: ChangeSourceRef = {
@@ -140,5 +140,20 @@ describe('US9 局部差异恢复（apply-differences）', () => {
       targetPolicy: 'singleDoc',
     }, ['1', '2'], { 'memory:C:\\notes.md': curRef });
     expect(overlap).toEqual({ ok: false, reason: 'OVERLAPPING_RANGE' });
+  });
+
+  it('equalBlocksHold：相同块在两侧文本里必须真的相同，对比基准错位即判过期', () => {
+    const blocks = [
+      { kind: 'equal', aStart: 1, aEnd: 1, bStart: 1, bEnd: 1 },
+      { kind: 'replace', aStart: 2, aEnd: 2, bStart: 2, bEnd: 2 },
+      { kind: 'equal', aStart: 3, aEnd: 3, bStart: 3, bEnd: 3 },
+    ] as const;
+    expect(equalBlocksHold('head\nold\ntail\n', 'head\nnew\ntail\n', blocks)).toBe(true);
+    // 目标侧最新内容与对比视图里的文本不一致（视图被重建或基准未刷新）：第 3 行不再相同，必须拒绝取回
+    expect(equalBlocksHold('head\nold\nmoved\n', 'head\nnew\ntail\n', blocks)).toBe(false);
+    // 行数对不上的"相同块"同样视为过期
+    expect(equalBlocksHold('head\nold\ntail\n', 'head\nnew\ntail\nx\n', [{ kind: 'equal', aStart: 3, aEnd: 3, bStart: 3, bEnd: 4 } as const])).toBe(false);
+    // 没有相同块时无从核对，按未过期放行
+    expect(equalBlocksHold('a\n', 'b\n', [{ kind: 'replace', aStart: 1, aEnd: 1, bStart: 1, bEnd: 1 } as const])).toBe(true);
   });
 });

@@ -50,7 +50,7 @@ function openSettings(initial: Settings = {}) {
 }
 
 describe('设置中的日志与诊断', () => {
-  it('日志行展示路径与当前占用，并提供选择、恢复默认、打开目录与清空', async () => {
+  it('日志行展示路径与当前占用，并提供选择、恢复默认、打开目录，清空日志置于独立维护区', async () => {
     enableNative();
     ipcMocks.logStats.mockResolvedValue({ dir: '/logs', exists: true, isCustom: false, fileCount: 1, totalBytes: 4096 });
     const f = openSettings();
@@ -59,8 +59,10 @@ describe('设置中的日志与诊断', () => {
       t('set.snapDirBrowse'),
       t('set.snapDirDefault'),
       t('set.openLogDir'),
-      t('set.clearLogs'),
     ]);
+    const clearBtn = [...f.mask.querySelectorAll<HTMLButtonElement>('[data-section="maintenance"] button')]
+      .find(button => button.textContent === t('set.clearLogs'));
+    expect(clearBtn).toBeTruthy();
     expect(f.row.textContent).toContain(t('set.logBoundNote'));
   });
 
@@ -72,7 +74,8 @@ describe('设置中的日志与诊断', () => {
     ipcMocks.logClear.mockResolvedValue({ clearedFiles: 1, freedBytes: 4096, skippedOtherFiles: 0 });
     const f = openSettings();
     await vi.waitFor(() => expect(f.row.querySelector('output')?.textContent).toContain('4.0 KB'));
-    [...f.row.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === t('set.clearLogs'))!.click();
+    [...f.mask.querySelectorAll<HTMLButtonElement>('[data-section="maintenance"] button')]
+      .find(button => button.textContent === t('set.clearLogs'))?.click();
     const confirm = [...document.querySelectorAll<HTMLButtonElement>('.ov-mask:not(.settings-mask) .dlg-btn.primary')]
       .find(button => button.textContent === t('common.ok'))!;
     confirm.click();

@@ -1,12 +1,13 @@
 import { isStreamView, isSourceView } from '../view-capabilities';
-import { textReadAll, xlsxOpen } from '../../common/ipc';
+import { xlsxOpen } from '../../common/ipc';
 import { serializeBufferedSave } from '../../common/editor-buffer';
-import { dlgAlert, flash, overlayDialog, type OverlayMask } from '../chrome';
+import { flash, overlayDialog } from '../chrome';
 import { errorText, t as $t, tf as $tf } from '../../common/i18n';
 import { comparePair } from '../../common/tab-title';
 import { compareContext } from '../view-capabilities';
 import type { CompareStatus } from '../../compare-view/view';
 import type { MountRequest } from '../view-router';
+import { createCompareApplyHandler } from './compare-apply-controller';
 
 export async function mountConflict(req: MountRequest): Promise<void> {
   const { tab, mode, seq, stale } = req;
@@ -31,16 +32,19 @@ export async function mountConflict(req: MountRequest): Promise<void> {
   const cmpHost = document.createElement('div');
   cmpHost.className = 'view-host';
   ctx.chrome.viewarea.appendChild(cmpHost);
-  const targetTab = () => ctx.state.store.tabs.find(item => item.path === diskPath);
-  const canApplyTarget = (): { ok: boolean; reason?: string; isTable: boolean; readOnly: boolean } => {
-    const t = targetTab();
-    const readOnly = ctx.state.settings.readOnlyMode === true || ctx.state.tabLock.has(tab.path) || (t ? ctx.state.tabLock.has(t.path) : true);
-    const isTable = t?.language === 'CSV' || t?.language === 'TSV' || t?.language === 'Xlsx';
-    if (isTable) return { ok: false, reason: $t('action.unsupported'), isTable: true, readOnly };
-    if (readOnly) return { ok: false, reason: $t('action.readOnly'), isTable: false, readOnly: true };
-    if (t?.route !== 'text') return { ok: false, reason: $t('action.unavailable'), isTable: false, readOnly: false };
-    return { ok: true, isTable: false, readOnly: false };
-  };
+  const labels = ctx.state.compareLabels.get(tab.path) ?? { a: $t('cmp.currentEdit'), b: $t('cmp.diskSnapshot') };
+  let cvRef: InstanceType<typeof CompareView> | null = null;
+  const applySelected = createCompareApplyHandler({
+    mode: 'conflict',
+    compareTabPath: tab.path,
+    leftPath: diskPath,
+    rightPath: diskPath,
+    initialLeftText: memoryText,
+    labels,
+    ctx,
+    getCompareView: () => cvRef,
+    buildRefreshedSource: async (nextLeftText) => snapshotCompareSource(nextLeftText, diskPath, labels),
+  });
   const cv = new CompareView(cmpHost, '', diskPath, {
     isReadOnly: () => ctx.state.settings.readOnlyMode === true || ctx.state.tabLock.has(tab.path),
     onClose: () => ctx.state.store.close(ctx.state.store.activeIndex),
@@ -54,133 +58,9 @@ export async function mountConflict(req: MountRequest): Promise<void> {
       ctx.state.settings.cmpWrap = prefs.cmpWrap;
       ctx.state.saveSettings();
     },
-    applySelected: {
-      disabled: () => !canApplyTarget().ok,
-      reason: () => canApplyTarget().reason ?? '',
-      run: (blocks, degraded) => {
-        const state = canApplyTarget();
-        if (!state.ok) {
-          if (state.reason) flash(state.reason);
-          return;
-        }
-        void (async () => {
-          try {
-            const encoding = await ctx.docs.currentEncoding(diskPath).catch(() => 'UTF-8');
-            const referenceText = await textReadAll(diskPath, encoding);
-            const { applySelectedDifferences, buildLineDiffPreview } = await import('../apply-differences');
-            const session = ctx.docs.store.ensure(diskPath);
-            const currentRef = {
-              path: diskPath,
-              origin: 'memory' as const,
-              versionKey: `rev:${session.revision}`,
-              sessionId: session.sessionId,
-              revision: session.revision,
-            };
-            const referenceRef = {
-              path: diskPath,
-              origin: 'disk' as const,
-              versionKey: `len:${referenceText.length}`,
-            };
-            const preview = buildLineDiffPreview({
-              previewId: `diff-apply-${Date.now()}`,
-              currentText: memoryText,
-              referenceText,
-              blocks: blocks.map(b => ({
-                kind: b.kind === 'equal' || b.kind === 'insert' || b.kind === 'delete' ? b.kind : 'replace',
-                aStart: b.aStart,
-                aEnd: b.aEnd,
-                bStart: b.bStart,
-                bEnd: b.bEnd,
-              })),
-              currentRef,
-              referenceRef,
-              readOnly: state.readOnly,
-              isTable: state.isTable,
-              degraded,
-            });
-            const selected = new Set<string>();
-            const body = document.createElement('div');
-            body.className = 'ov-body diff-apply-dlg';
-            const list = document.createElement('div');
-            list.className = 'rp-list';
-            for (const item of preview.items) {
-              const label = document.createElement('label');
-              label.className = 'rp-item';
-              const cb = document.createElement('input');
-              cb.type = 'checkbox';
-              cb.disabled = !item.selectable;
-              cb.addEventListener('change', () => {
-                if (cb.checked) selected.add(item.id);
-                else selected.delete(item.id);
-              });
-              const span = document.createElement('span');
-              span.textContent = `L${item.line ?? '?'}: ${item.beforeText.slice(0, 48)} → ${item.afterText.slice(0, 48)}`;
-              label.append(cb, span);
-              list.appendChild(label);
-            }
-            const row = document.createElement('div');
-            row.className = 'ov-row';
-            row.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:12px';
-            const cancelBtn = document.createElement('button');
-            cancelBtn.type = 'button';
-            cancelBtn.className = 'dlg-btn';
-            cancelBtn.textContent = $t('common.cancel');
-            const okBtn = document.createElement('button');
-            okBtn.type = 'button';
-            okBtn.className = 'dlg-btn primary';
-            okBtn.textContent = $t('common.confirm');
-            okBtn.disabled = preview.targetPolicy === 'readonly' || preview.items.length === 0;
-            row.append(cancelBtn, okBtn);
-            body.append(list, row);
-            let mask: OverlayMask | null = null;
-            cancelBtn.addEventListener('click', () => mask?.close());
-            okBtn.addEventListener('click', () => {
-              void applySelectedDifferences({
-                preview,
-                selectedIds: Array.from(selected),
-                currentText: memoryText,
-                currentRefs: {
-                  [`${currentRef.origin}:${currentRef.path}`]: (() => {
-                    const cur = ctx.docs.store.get(diskPath);
-                    if (!cur) return undefined;
-                    return { path: diskPath, origin: 'memory', versionKey: `rev:${cur.revision}`, sessionId: cur.sessionId, revision: cur.revision };
-                  })(),
-                  [`${referenceRef.origin}:${referenceRef.path}`]: referenceRef,
-                },
-                autoSaveTarget: ctx.state.settings.autoSaveTarget,
-                autoSaveSec: ctx.state.settings.autoSaveSec,
-                applyTransaction: (nextText, count) => {
-                  const buf = ctx.docs.store.buffers.get(diskPath);
-                  if (buf) {
-                    const nextState = buf.state.update({
-                      changes: { from: 0, to: buf.state.doc.length, insert: nextText },
-                    }).state;
-                    ctx.docs.store.buffers.set(diskPath, { ...buf, state: nextState, dirty: true });
-                    ctx.chrome.setTabDirty(diskPath, true);
-                  } else {
-                    ctx.docs.store.recovery.set(diskPath, {
-                      content: nextText,
-                      diskChanged: false,
-                    });
-                    ctx.chrome.setTabDirty(diskPath, true);
-                  }
-                  ctx.state.conflictCompareText.set(tab.path, nextText);
-                  flash($tf('cmp.applyDone', count));
-                },
-              }).then(res => {
-                if (res.ok) mask?.close();
-                else if (res.reason !== 'CANCELLED') dlgAlert(res.reason);
-              });
-            });
-            mask = overlayDialog($t('cmp.applySelected'), body, () => void 0);
-            document.body.appendChild(mask);
-          } catch (err) {
-            dlgAlert(errorText(err));
-          }
-        })();
-      },
-    },
-  }, false, false, snapshotCompareSource(memoryText, diskPath, ctx.state.compareLabels.get(tab.path) ?? { a: $t('cmp.currentEdit'), b: $t('cmp.diskSnapshot') }));
+    applySelected,
+  }, false, false, snapshotCompareSource(memoryText, diskPath, labels));
+  cvRef = cv;
   // 先登记所有权再收尾——挂载期间切标签由 destroyView 释放它，迟到的续体只释放自身
   const conflictActivity = ctx.state.activity.open({
     kind: 'conflict-compare', tabKey: viewKey(tab, mode), instance: cv, epoch: seq,
@@ -212,10 +92,27 @@ export async function mountCompare(req: MountRequest): Promise<void> {
   }
   if (stale()) return; // 模块解析期间已有新挂载意图——迟到续体不得写入共享宿主
   // 独立宿主：视图销毁时清空的是自己的宿主，不能波及视图区里切标签暂存的其他视图
+  const leftPath = decodeURIComponent(ea);
+  const rightPath = decodeURIComponent(eb);
   const cmpHost = document.createElement('div');
   cmpHost.className = 'view-host';
   ctx.chrome.viewarea.appendChild(cmpHost);
-  const cv = new CompareView(cmpHost, decodeURIComponent(ea), decodeURIComponent(eb), {
+  let cvRef: InstanceType<typeof CompareView> | null = null;
+  const applySelected = createCompareApplyHandler({
+    mode: 'files',
+    compareTabPath: tab.path,
+    leftPath,
+    rightPath,
+    ctx,
+    getCompareView: () => cvRef,
+    buildRefreshedSource: async (nextLeftText) => {
+      const { snapshotCompareSource } = await import('../../compare-view/source');
+      const leftName = leftPath.replace(/\\/g, '/').split('/').pop() || leftPath;
+      const rightName = rightPath.replace(/\\/g, '/').split('/').pop() || rightPath;
+      return snapshotCompareSource(nextLeftText, rightPath, { a: leftName, b: rightName });
+    },
+  });
+  const cv = new CompareView(cmpHost, leftPath, rightPath, {
     isReadOnly: () => ctx.state.settings.readOnlyMode === true || ctx.state.tabLock.has(tab.path),
     onClose: () => ctx.state.store.close(ctx.state.store.activeIndex),
     onStatus: (s: CompareStatus) => {
@@ -223,6 +120,7 @@ export async function mountCompare(req: MountRequest): Promise<void> {
       ctx.chrome.scheduleStatusRender();
     },
     flash,
+    applySelected,
     // 行点击跳转：活动标签直达 / 已开激活 / 未开则打开（openPath anchor 机制）
     onPrefs: (prefs) => {
       ctx.state.settings.cmpLayout = prefs.cmpLayout;
@@ -266,6 +164,7 @@ export async function mountCompare(req: MountRequest): Promise<void> {
       })();
     },
   });
+  cvRef = cv;
   // 与冲突快照同法：先登记所有权，迟到的续体只释放自身
   const compareActivity = ctx.state.activity.open({
     kind: 'compare', tabKey: viewKey(tab, mode), instance: cv, epoch: seq,

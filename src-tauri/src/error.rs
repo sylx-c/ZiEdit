@@ -61,9 +61,42 @@ pub enum ZiEditError {
     /// 图床 E6xxx 族（s3 模块自带结构化码，原样透出）
     #[error("{0}")]
     S3(String),
+    /// 统一结构化错误码变体：行首锚定，避免路径/正文关键字干扰前端分流。
+    #[error("{}", format_coded(code, detail))]
+    Code { code: &'static str, detail: String },
+}
+
+fn format_coded(code: &str, detail: &str) -> String {
+    if detail.is_empty() {
+        code.to_string()
+    } else {
+        format!("[{code}] {detail}")
+    }
 }
 
 impl ZiEditError {
+    /// 构造带固定协议错误码的结构化错误。
+    pub fn coded(code: &'static str, detail: impl Into<String>) -> Self {
+        ZiEditError::Code {
+            code,
+            detail: detail.into(),
+        }
+    }
+
+    /// 提取结构化协议错误码，供后端枚举分支精确匹配，替代 `.to_string().contains(...)`。
+    pub fn code(&self) -> Option<&'static str> {
+        match self {
+            ZiEditError::Exists => Some("EXISTS"),
+            ZiEditError::NotFound => Some("NOT_FOUND"),
+            ZiEditError::TooLarge => Some("TOO_LARGE"),
+            ZiEditError::Indexing => Some("INDEXING"),
+            ZiEditError::ExternalChanged => Some("EXTERNAL_CHANGED"),
+            ZiEditError::Unmappable(_) => Some("UNMAPPABLE"),
+            ZiEditError::Code { code, .. } => Some(*code),
+            _ => None,
+        }
+    }
+
     /// 带上下文包装 I/O 错误（迁移前 `map_err(|e| format!("{ctx}: {e}"))` 的类型化形态）
     pub fn ctx(ctx: impl Into<String>, err: impl Into<std::io::Error>) -> Self {
         ZiEditError::IoCtx {
@@ -133,5 +166,26 @@ mod tests {
     fn serialize_is_plain_string() {
         let v = serde_json::to_value(ZiEditError::Exists).unwrap();
         assert_eq!(v, serde_json::json!("EXISTS"));
+    }
+
+    #[test]
+    fn structured_code_error_preserves_code_and_ignores_path_keywords() {
+        let coded = ZiEditError::coded("PROTECTION_CONSENT_REQUIRED", "need temporary copy");
+        assert_eq!(coded.code(), Some("PROTECTION_CONSENT_REQUIRED"));
+        assert_eq!(
+            coded.to_string(),
+            "[PROTECTION_CONSENT_REQUIRED] need temporary copy"
+        );
+
+        let bare = ZiEditError::coded("PREVIEW_EXPIRED", "");
+        assert_eq!(bare.code(), Some("PREVIEW_EXPIRED"));
+        assert_eq!(bare.to_string(), "PREVIEW_EXPIRED");
+
+        let io = ZiEditError::ctx(
+            r"Cannot open D:\INDEXING\EXISTS\NOT_FOUND\TOO_LARGE.log",
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "access denied"),
+        );
+        assert_eq!(io.code(), None);
+        assert_eq!(ZiEditError::Indexing.code(), Some("INDEXING"));
     }
 }

@@ -20,7 +20,7 @@ import { beginQueuedSave, captureDocument, revisionCurrent } from './document-re
 import { writeErrorReceipt, writeReceipt } from '../common/operation-state';
 import { confirmWriteTarget } from './save-target';
 import { withWebviewBusy } from '../common/webview-idle';
-import { ooxmlClose, fileRename, pathsRenameRecords, openFile, zassetAllow, recentAdd, textOpen, textOpenMemoInvalidate, textSave, textRefresh, textReadAll, fileStat, fontRead, imageWrite, recoveryDiscard, deleteToTrash, type OpenedInfo, type TabState } from '../common/ipc';
+import { ooxmlClose, fileRename, pathsRenameRecords, openFile, zassetAllow, recentAdd, textOpen, textOpenMemoInvalidate, textSave, textRefresh, textReadAll, fileStat, fontRead, imageWrite, defaultImageDir, recoveryDiscard, deleteToTrash, type OpenedInfo, type TabState } from '../common/ipc';
 
 import { sameDiskBaseline, type ExternalChangeCoordinator } from './external-changes';
 import { serializeBufferedSave, type DiskBaseline } from '../common/editor-buffer';
@@ -73,10 +73,21 @@ export function createFileOps(ctx: FileOpsCtx) {
       if (!session || content?.kind !== 'rich' || ctx.state.settings.readOnlyMode || ctx.state.tabLock.has(path))
         return false;
       const { kernel } = content;
+      const formatWriteReviewReason = (reason?: string): string => {
+        if (reason === 'UNCHANGED_SPAN_MODIFIED' || reason === 'UNCHANGED_SPAN_ORDER_BROKEN') {
+          return $t('wr.unchangedSpanModified');
+        }
+        return $t('wr.semanticDrift');
+      };
       if (path.startsWith('draft://')) {
         try {
           const revision = kernel.revision;
-          await ctx.docs.saveDraftAs(kernel.getMarkdown(), path);
+          const verified = kernel.serializeVerified();
+          if (verified.review.status !== 'ok') {
+            dlgAlert($tf('err.mdWriteBlocked', formatWriteReviewReason(verified.review.reason)));
+            return false;
+          }
+          await ctx.docs.saveDraftAs(verified.snapshot.text, path);
           return !ctx.docs.store.isCurrent(session) || (kernel.revision === revision && !kernel.dirty);
         }
         catch (error) {
@@ -99,9 +110,7 @@ export function createFileOps(ctx: FileOpsCtx) {
             const key = `${path}:${review.revision}:${review.reason ?? 'UNKNOWN'}`;
             if (blockedNotices.has(key)) return;
             blockedNotices.add(key);
-            const first = review.diffs[0];
-            const detail = first ? `${review.reason ?? 'UNKNOWN'}: ${first.message}` : (review.reason ?? 'UNKNOWN');
-            dlgAlert($tf('err.mdWriteBlocked', detail));
+            dlgAlert($tf('err.mdWriteBlocked', formatWriteReviewReason(review.reason)));
           },
           isCurrent: () => ctx.docs.store.bound(ticket) && (!writing || ctx.docs.store.canAcknowledge(writing))
             && ctx.docs.store.getMarkdownContent(path) === content,
@@ -449,9 +458,8 @@ export function createFileOps(ctx: FileOpsCtx) {
         if (sourcePath?.startsWith('draft://') && /\.(?:md|markdown|mdown|mkd)$/i.test(target) && /pasted-images/i.test(content)) {
           try {
             const { migrateDraftImages } = await import('../markdown-view/draft-image-migrate');
-            const { invoke } = await import('@tauri-apps/api/core');
             const moved = await migrateDraftImages(content, target, {
-              defaultImageDir: () => invoke<string>('default_image_dir').catch(() => null),
+              defaultImageDir: () => defaultImageDir().catch(() => null),
               exists: path => fileStat(path).then(() => true).catch(() => false),
               readBase64: path => fontRead(path),
               writeBase64: (path, b64) => imageWrite(path, b64),
@@ -721,10 +729,10 @@ export function createFileOps(ctx: FileOpsCtx) {
         void move
           .then(() => ctx.docs.finishRename(path, target, prefix, movedLiveView))
           .catch((err: unknown) => {
-          const text = String(err);
-          dlgAlert(text.includes('EXISTS') ? $t('msg.nameExists')
-            : text.includes('NOT_FOUND') ? $t('err.renameMissing')
-              : $tf('err.renameFail', errorText(text)));
+          const code = parseError(err).code;
+          dlgAlert(code === 'EXISTS' ? $t('msg.nameExists')
+            : code === 'NOT_FOUND' ? $t('err.renameMissing')
+              : $tf('err.renameFail', errorText(err)));
         });
       });
     },

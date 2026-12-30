@@ -12,7 +12,70 @@ use std::path::Path;
 
 pub const TEXT_LIMIT: usize = 10 * 1024 * 1024;
 pub const WINDOW_BYTES: usize = 4 * 1024 * 1024;
+/// 单条目真实流式解压硬上限（128 MiB，不采信 ZIP 头自报体积）
+pub const STREAM_ENTRY_LIMIT: u64 = 128 * 1024 * 1024;
+/// [`BoundedReader`] 超限时产出的 `io::Error` 哨兵串
+pub const BOUNDED_READER_LIMIT_ERR: &str = "OOXML_XML_LIMIT";
 pub type Result<T> = std::result::Result<T, String>;
+
+/// 真实流式字节计数包装器：不依赖 ZIP 中央目录声明的未压缩体积，
+/// 一旦底层读取的真实字节总数超过 `limit`，立即中止并返回 `io::Error::other("OOXML_XML_LIMIT")`。
+pub struct BoundedReader<R> {
+    inner: R,
+    limit: u64,
+    read: u64,
+    exceeded: bool,
+}
+
+impl<R> BoundedReader<R> {
+    pub fn new(inner: R, limit: u64) -> Self {
+        Self {
+            inner,
+            limit,
+            read: 0,
+            exceeded: false,
+        }
+    }
+
+    pub fn bytes_read(&self) -> u64 {
+        self.read
+    }
+
+    pub fn exceeded(&self) -> bool {
+        self.exceeded
+    }
+}
+
+impl<R: Read> Read for BoundedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.exceeded {
+            return Err(std::io::Error::other(BOUNDED_READER_LIMIT_ERR));
+        }
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let remaining = self.limit.saturating_sub(self.read);
+        if remaining == 0 {
+            let mut probe = [0u8; 1];
+            let n = self.inner.read(&mut probe)?;
+            if n > 0 {
+                self.read = self.read.saturating_add(n as u64);
+                self.exceeded = true;
+                return Err(std::io::Error::other(BOUNDED_READER_LIMIT_ERR));
+            }
+            return Ok(0);
+        }
+        let cap = usize::try_from(remaining.saturating_add(1)).unwrap_or(usize::MAX);
+        let to_read = buf.len().min(cap);
+        let n = self.inner.read(&mut buf[..to_read])?;
+        self.read = self.read.saturating_add(n as u64);
+        if self.read > self.limit {
+            self.exceeded = true;
+            return Err(std::io::Error::other(BOUNDED_READER_LIMIT_ERR));
+        }
+        Ok(n)
+    }
+}
 
 pub struct PackageReader {
     cache: ChunkCache,
@@ -69,20 +132,37 @@ pub fn xml(
     limit: u64,
     mut visit: impl FnMut(Event<'_>) -> Result<()>,
 ) -> Result<()> {
+    let effective_limit = limit.min(STREAM_ENTRY_LIMIT);
     let entry = zip
         .by_name(name)
         .map_err(|e| format!("OOXML_ENTRY:{name}: {e}"))?;
-    if entry.size() > limit {
+    if entry.size() > effective_limit {
         return Err(format!("OOXML_XML_LIMIT:{name}"));
     }
-    let mut reader = Reader::from_reader(BufReader::with_capacity(CHUNK, entry.take(limit + 1)));
+    let bounded = BoundedReader::new(
+        entry.take(effective_limit.saturating_add(1)),
+        effective_limit,
+    );
+    let mut reader = Reader::from_reader(BufReader::with_capacity(CHUNK, bounded));
     reader.config_mut().expand_empty_elements = true;
     let mut buf = Vec::new();
     loop {
-        let event = reader
-            .read_event_into(&mut buf)
-            .map_err(|e| format!("OOXML_XML:{e}"))?;
+        let event = match reader.read_event_into(&mut buf) {
+            Ok(ev) => ev,
+            Err(e) => {
+                if reader.get_ref().get_ref().exceeded()
+                    || e.to_string()
+                        .contains("larger than its declared uncompressed size")
+                {
+                    return Err(format!("OOXML_XML_LIMIT:{name}"));
+                }
+                return Err(format!("OOXML_XML:{e}"));
+            }
+        };
         if matches!(event, Event::Eof) {
+            if reader.get_ref().get_ref().exceeded() {
+                return Err(format!("OOXML_XML_LIMIT:{name}"));
+            }
             break;
         }
         if matches!(event, Event::DocType(_)) {
@@ -568,6 +648,74 @@ mod tests {
             docx::open(&many).err().unwrap(),
             "OOXML_ZIP_BOMB_LIMIT:entries:10000"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bounded_reader_and_xml_stop_lying_zip_size() {
+        use std::io::Write as _;
+
+        // 1. BoundedReader 精确放行 limit、立即拦截 limit + 1
+        let data = [b'a'; 16];
+        let mut ok_reader = BoundedReader::new(&data[..], 16);
+        let mut out = Vec::new();
+        ok_reader.read_to_end(&mut out).unwrap();
+        assert_eq!(out.len(), 16);
+        assert_eq!(ok_reader.bytes_read(), 16);
+        assert!(!ok_reader.exceeded());
+
+        let mut over_reader = BoundedReader::new(&data[..], 15);
+        let mut out = Vec::new();
+        let err = over_reader.read_to_end(&mut out).unwrap_err();
+        assert!(over_reader.exceeded());
+        assert!(err.to_string().contains(BOUNDED_READER_LIMIT_ERR), "{err}");
+
+        // 2. 谎报 ZIP 头未压缩体积（header 宣称 16B，实际 deflate 解出 > 4KiB）：
+        //    xml() 必须通过真实流计数返回 OOXML_XML_LIMIT:<name>
+        let dir = std::env::temp_dir().join(format!("ZiEdit-lying-xml-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("lying.zip");
+        {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("doc.xml", opts).unwrap();
+            let payload = format!("<root>{}</root>", "x".repeat(8192));
+            zip.write_all(payload.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        }
+        // 把本地头与中央目录里 doc.xml 的声明未压缩体积改成 16 字节，绕过 entry.size()
+        let mut raw = std::fs::read(&path).unwrap();
+        let mut i = 0usize;
+        while i + 4 <= raw.len() {
+            let sig = u32::from_le_bytes([raw[i], raw[i + 1], raw[i + 2], raw[i + 3]]);
+            let (size_off, name_len_off, name_off) = match sig {
+                0x0201_4b50 => (24usize, 28usize, 46usize),
+                0x0403_4b50 => (22usize, 26usize, 30usize),
+                _ => {
+                    i += 1;
+                    continue;
+                }
+            };
+            if i + name_len_off + 2 > raw.len() {
+                break;
+            }
+            let nlen =
+                u16::from_le_bytes([raw[i + name_len_off], raw[i + name_len_off + 1]]) as usize;
+            if i + name_off + nlen > raw.len() {
+                break;
+            }
+            if &raw[i + name_off..i + name_off + nlen] == b"doc.xml" {
+                raw[i + size_off..i + size_off + 4].copy_from_slice(&16u32.to_le_bytes());
+            }
+            i += name_off + nlen;
+        }
+        std::fs::write(&path, raw).unwrap();
+
+        let mut pkg = package(path.to_str().unwrap()).unwrap();
+        let err = xml(&mut pkg, "doc.xml", 1024, |_| Ok(())).unwrap_err();
+        assert_eq!(err, "OOXML_XML_LIMIT:doc.xml");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

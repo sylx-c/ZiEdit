@@ -3,16 +3,18 @@
 // 口径：CDP 滚轮下扫+上扫（与取证探针同构）。欢迎模态驱散复用 gate-lib dismissOverlay
 //   （Esc 优先、兜底点击打遮罩自身；原内联角落 (6,6) 点击会命中菜单栏劫持键盘），
 //   未驱散即 fail-closed。
-// 判据（同场对比；32Hz 验收环境的帧节律只记录、不否决）：
-//   全文档滚动期 >34ms 帧数与去表格基线（.md-prose table{display:none}）对比，容差 +2；
-//   全文档 rAF p95 与去表格基线对比（容差 +2ms），并记录 32ms 绝对预算倍率口径；
+// 判据（60Hz 硬性否决，废除旧 32Hz 豁免）：
+//   启动前强制校验未锁屏且稳态刷新率 ≥55Hz；
+//   全文档滚动期 >34ms 帧数与去表格基线（.md-prose table{display:none}）对比，容差 +2（硬否决）；
+//   全文档 rAF p95 与去表格基线对比（容差 +2ms）及 ≤32ms 绝对帧预算（硬否决）；
 //   可滚动却 scrollTop 不动、采样器缺失、longtask 超既有预算、语料含表但 PM 没挂出正常 table、不在 PM 面，一律 FAIL。
 // 语料参数化：任意 markdown。含 GFM 分隔行时先把光标放到表前并滚入视口，确认表格件挂上。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { RUN_DIR, EXE, PORT, GATE_ENV, GATE_BUDGET, INIT_OBSERVERS, RAF_SAMPLER, PM_VIEW_EXPR, connectCDP, reloadApp, waitTargets, waitMounted, dismissOverlay, killChild, percentile, switchMdMode, setNativeWindowSize, waitFor } from './gate-lib.mjs';
+import { RUN_DIR, EXE, PORT, GATE_ENV, GATE_BUDGET, INIT_OBSERVERS, RAF_SAMPLER, PM_VIEW_EXPR, connectCDP, reloadApp, waitTargets, waitMounted, dismissOverlay, killChild, percentile, switchMdMode, setNativeWindowSize, waitFor, ensure60HzDisplay, gateLaunchEnv } from './gate-lib.mjs';
+import { HARD_60HZ_CRITERIA, irScrollFrameProblems } from './gate-criteria.mjs';
 
 const corpusArg = process.argv[2];
 const outFileArg = process.argv[3];
@@ -28,9 +30,9 @@ const WHEELS = 24;
 const WHEEL_GAP_MS = 70;
 const WHEEL_DELTA = 280;
 const OVER_MS = 34 * GATE_BUDGET.frameMultiplier;
-const FRAME_TOLERANCE = 2;
-const P95_TOLERANCE_MS = 2 * GATE_BUDGET.frameMultiplier;
-const FRAME_P95_BUDGET_MS = 32 * GATE_BUDGET.frameMultiplier;
+const FRAME_TOLERANCE = HARD_60HZ_CRITERIA.over34FrameTolerance;
+const P95_TOLERANCE_MS = HARD_60HZ_CRITERIA.p95RelativeToleranceMs * GATE_BUDGET.frameMultiplier;
+const FRAME_P95_BUDGET_MS = HARD_60HZ_CRITERIA.frameP95MaxMs * GATE_BUDGET.frameMultiplier;
 
 const text = fs.readFileSync(corpus, 'utf8');
 const tableSeps = (text.match(/^\|[-\s|]*---/gm) || []).length;
@@ -117,9 +119,10 @@ async function sweep(cdp) {
 async function runRound() {
   const rec = { round: 0, kind: 'persistent-profile' };
   out.rounds.push(rec); save();
+  rec.displayPreflight = await ensure60HzDisplay();
   const child = spawn(EXE, [corpus], {
     detached: true, stdio: 'ignore',
-    env: { ...process.env, WEBVIEW2_USER_DATA_FOLDER: webviewDir,ZIEDIT_GATE_CONFIG_ROOT:(webviewDir) + '-config' },
+    env: gateLaunchEnv({ profileDir: webviewDir, configDir: webviewDir + '-config' }),
   });
   child.unref();
   try {
@@ -201,14 +204,16 @@ async function runRound() {
     if (rec.baseline.n < 20) throw new Error(`baseline rAF frames missing (${rec.baseline.n}, fail-closed)`);
 
     rec.frameRhythm = {
-      policy: 'record-only-on-fixed-32Hz-acceptance-display; longtask and deterministic assertions remain gating',
+      policy: 'hard-60hz-gating',
       overBudgetFrames: rec.full.over34 > rec.baseline.over34 + FRAME_TOLERANCE,
       p95AboveRelativeTolerance: rec.full.p95 > rec.baseline.p95 + P95_TOLERANCE_MS,
       p95AboveAbsoluteBudget: rec.full.p95 > FRAME_P95_BUDGET_MS,
       fullOver34: rec.full.over34, baselineOver34: rec.baseline.over34,
       fullP95: rec.full.p95, baselineP95: rec.baseline.p95,
     };
-    const reasons = [];
+    const reasons = [
+      ...irScrollFrameProblems({ full: rec.full, baseline: rec.baseline, frameMultiplier: GATE_BUDGET.frameMultiplier }),
+    ];
     for (const [label, sample] of [['full', rec.full], ['baseline', rec.baseline]]) {
       if (sample.longtasks.overBudget > 0) reasons.push(`${label}: longtask>${GATE_BUDGET.scrollLongtaskMs}ms × ${sample.longtasks.overBudget}`);
     }

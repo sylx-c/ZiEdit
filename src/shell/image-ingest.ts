@@ -10,7 +10,7 @@ import { isSourceView } from './view-capabilities';
  * 由 app.ts 以工厂注入（ctx）：视图类、设置、文档会话、标签/当前视图等都是活绑定，本模块不保存文档状态。
  */
 import { withWebviewBusy } from '../common/webview-idle';
-import { fontRead, fileStat, imageWrite, zassetAllow, zassetUrl, s3GetImage, s3PutObject, type TabState } from '../common/ipc';
+import { fontRead, fileStat, imageWrite, defaultImageDir, zassetAllow, zassetUrl, s3GetImage, s3PutObject, type TabState } from '../common/ipc';
 import { writeClipboardText } from '../common/clipboard';
 import type { EditorView } from '@codemirror/view';
 import type { ImageHostConfig, IngestPlan, trackImageTarget } from '../markdown-view/imagehost';
@@ -318,8 +318,7 @@ export function createImageIngest(ctx: ImageIngestCtx) {
   async function getImageDir(): Promise<string | null> {
     if (cachedImageDir) return cachedImageDir;
     try {
-      const { invoke } = await import('@tauri-apps/api/core');
-      const dir = await invoke<string>('default_image_dir');
+      const dir = await defaultImageDir();
       cachedImageDir = dir.replace(/\\/g, '/');
       return cachedImageDir;
     } catch { return null; }

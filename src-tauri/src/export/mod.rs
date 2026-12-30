@@ -579,6 +579,8 @@ pub struct MediaResolver {
     config_dir: PathBuf,
     doc_dir: Option<PathBuf>,
     image_host: ImageHostSettings,
+    /// 可选审查白名单：设置后仅允许嵌入白名单内远程图片，未勾选远程资源一律降级占位。
+    chosen_refs: Option<HashSet<String>>,
     cache: RefCell<HashMap<String, Media>>,
     warnings: RefCell<Vec<String>>,
     /// 已登记的告警（去重用集合：线性判定，不随告警数增长）
@@ -606,12 +608,19 @@ impl MediaResolver {
             config_dir,
             doc_dir,
             image_host,
+            chosen_refs: None,
             cache: RefCell::new(HashMap::new()),
             warnings: RefCell::new(Vec::new()),
             warned: RefCell::new(HashSet::new()),
             embedded: Cell::new(0),
             figure_seen: RefCell::new(HashSet::new()),
         }
+    }
+
+    /// 绑定受检导出的远程资源白名单；直接调用 `export_markdown_*` 不经过 review 时保持 `None`。
+    pub fn with_chosen_refs(mut self, refs: HashSet<String>) -> Self {
+        self.chosen_refs = Some(refs);
+        self
     }
 
     pub fn warnings(&self) -> Vec<String> {
@@ -651,7 +660,14 @@ impl MediaResolver {
         let media = if let Some(media) = self.resolve_data_url(trimmed) {
             media
         } else if is_remote(trimmed) {
-            self.resolve_remote(trimmed)
+            if let Some(ref allowed) = self.chosen_refs
+                && !allowed.contains(trimmed)
+                && !allowed.contains(src)
+            {
+                Media::PlaceHolder("IMG_NOT_SELECTED".into(), trimmed.to_string())
+            } else {
+                self.resolve_remote(trimmed)
+            }
         } else {
             self.resolve_local(trimmed)
         };
@@ -1708,5 +1724,64 @@ mod tests {
             language: Some("zh-CN".into()),
         };
         assert!(!ir_zh.is_english());
+    }
+
+    #[test]
+    fn chosen_refs_whitelist_blocks_unselected_remote_images() {
+        let dir = temp_dir("chosen-refs");
+        let doc = dir.join("doc.md");
+        std::fs::write(&doc, b"x").unwrap();
+        let png = png_bytes(4, 3);
+        std::fs::write(dir.join("local.png"), &png).unwrap();
+
+        let config = dir.join("config");
+        let cache = config.join("cache").join("images");
+        std::fs::create_dir_all(&cache).unwrap();
+        let url_selected = "https://cdn.example.test/selected.png";
+        let url_unselected = "https://cdn.example.test/unselected.png";
+        std::fs::write(cache.join(image_cache_key(url_selected)), &png).unwrap();
+        std::fs::write(cache.join(image_cache_key(url_unselected)), &png).unwrap();
+
+        let ir = MarkdownExportIr {
+            title: "t".into(),
+            doc_path: Some(doc.to_string_lossy().to_string()),
+            blocks: Vec::new(),
+            footnotes: BTreeMap::new(),
+            language: None,
+        };
+        let settings = ImageHostSettings {
+            enabled: true,
+            public_base_url: "https://cdn.example.test".into(),
+        };
+
+        // 传入白名单：仅已勾选远程图与同目录本地图可嵌入，未勾选远程图严格降级为 IMG_NOT_SELECTED。
+        let mut allowed = HashSet::new();
+        allowed.insert(url_selected.to_string());
+        let resolver = MediaResolver::new(MediaMode::Docx, config.clone(), &ir, settings.clone())
+            .with_chosen_refs(allowed);
+
+        assert!(matches!(resolver.resolve("local.png"), Media::Png(_, 4, 3)));
+        assert!(matches!(
+            resolver.resolve(url_selected),
+            Media::Png(_, 4, 3)
+        ));
+        assert_eq!(
+            resolver.resolve(url_unselected),
+            Media::PlaceHolder("IMG_NOT_SELECTED".into(), url_unselected.into())
+        );
+        assert_eq!(
+            resolver.warnings(),
+            vec![format!("IMG_NOT_SELECTED:{url_unselected}")]
+        );
+
+        // 空选白名单拒绝全部远程图。
+        let empty_resolver = MediaResolver::new(MediaMode::Docx, config, &ir, settings)
+            .with_chosen_refs(HashSet::new());
+        assert_eq!(
+            empty_resolver.resolve(url_selected),
+            Media::PlaceHolder("IMG_NOT_SELECTED".into(), url_selected.into())
+        );
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -450,8 +450,9 @@ function keyboard(options: MarkdownInputOptions) {
     'Mod-K': toggleMark(marks.code),
     'Shift-Mod-k': toggleMark(marks.code),
     'Mod-k': callback(options.onEditLink),
-    'Ctrl-/': callback(options.onToggleSource),
-    'Mod-0': setBlockType(nodes.paragraph),
+    'Mod-/': callback(options.onToggleSource),
+    'Shift-Mod-0': setBlockType(nodes.paragraph),
+    'Shift-Mod-)': setBlockType(nodes.paragraph),
     ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(level => [`Mod-${level}`, setBlockType(nodes.heading, { level })])),
   });
 }

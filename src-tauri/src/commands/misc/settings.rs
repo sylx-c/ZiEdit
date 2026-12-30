@@ -55,40 +55,47 @@ pub(crate) fn settings_snapshot(app: tauri::AppHandle) -> serde_json::Value {
 }
 
 #[tauri::command]
-pub fn settings_load(app: tauri::AppHandle) -> Result<serde_json::Value, ZiEditError> {
-    let dir = crate::paths::config_dir(&app)?;
-    // 读取失败（权限 / 共享冲突等）原样报错，交前端决定回落与后续写回——不在此吞成空对象，
-    // 否则「读不到」与「尚无设置文件」对前端无从区分。
-    let mut settings = settings_value_or_object(crate::store::load(&crate::store::config_file(
-        &dir,
-        "settings.json",
-    ))?);
-    settings["protectionRetentionDays"] = retention_days(&settings, now_ms()).into();
-    Ok(settings)
+pub async fn settings_load(app: tauri::AppHandle) -> Result<serde_json::Value, ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = crate::paths::config_dir(&app)?;
+        // 读取失败（权限 / 共享冲突等）原样报错，交前端决定回落与后续写回——不在此吞成空对象，
+        // 否则「读不到」与「尚无设置文件」对前端无从区分。
+        let mut settings = settings_value_or_object(crate::store::load(
+            &crate::store::config_file(&dir, "settings.json"),
+        )?);
+        settings["protectionRetentionDays"] = retention_days(&settings, now_ms()).into();
+        Ok(settings)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 #[tauri::command]
-pub fn settings_save(
+pub async fn settings_save(
     app: tauri::AppHandle,
     mut settings: serde_json::Value,
 ) -> Result<(), ZiEditError> {
-    let dir = crate::paths::config_dir(&app)?;
-    let _tx = crate::commands::persistence_lock();
-    require_settings_object(&settings)?;
-    // 纵深防御：无论前端哪条路径写入 settings.json，后端一律剥离遗留明文凭据字段 s3Credentials
-    if let Some(map) = settings.as_object_mut() {
-        map.remove("s3Credentials");
-    }
-    crate::store::save_limited(
-        &crate::store::config_file(&dir, "settings.json"),
-        &settings,
-        8 * 1024 * 1024,
-    )?;
-    // 日志目录变更后即时热切换写入流，无需重启应用
-    if let Ok((next_log_dir, _)) = effective_log_dir(&app) {
-        crate::app_log::set_dir(next_log_dir);
-    }
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = crate::paths::config_dir(&app)?;
+        let _tx = crate::commands::persistence_lock();
+        require_settings_object(&settings)?;
+        // 纵深防御：无论前端哪条路径写入 settings.json，后端一律剥离遗留明文凭据字段 s3Credentials
+        if let Some(map) = settings.as_object_mut() {
+            map.remove("s3Credentials");
+        }
+        crate::store::save_limited(
+            &crate::store::config_file(&dir, "settings.json"),
+            &settings,
+            8 * 1024 * 1024,
+        )?;
+        // 日志目录变更后即时热切换写入流，无需重启应用
+        if let Ok((next_log_dir, _)) = effective_log_dir(&app) {
+            crate::app_log::set_dir(next_log_dir);
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 #[cfg(test)]

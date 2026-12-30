@@ -2,10 +2,15 @@
 // 按需动态加载，避免首屏静态打包表单构建与校验逻辑。
 
 import { isCompositionKey } from '../common/composition-key';
-import { t, tf } from '../common/i18n';
-import { textJobCancel, textJobResult, textJobStart, type TextJobSnapshot, type TextJobSpec } from '../common/ipc';
+import { errorText, t, tf } from '../common/i18n';
+import { revealInDir, type TextJobSnapshot, type TextJobSpec, textJobCancel, textJobResult, textJobStart } from '../common/ipc';
 import type { ColumnNumberingOptions } from '../text-view/rect';
-import { flash, overlayDialog, type OverlayMask } from './chrome';
+import { flash, type OverlayMask, overlayDialog } from './chrome';
+
+const tr = (k: string, fb: string): string => {
+  const v = t(k);
+  return v === k ? fb : v;
+};
 
 type FormControl = HTMLInputElement | HTMLSelectElement;
 
@@ -284,8 +289,55 @@ export function newFileDialog() {
   ]);
 }
 
-/** 大文件提取、拆分与合并对话框：支持顺序预览、后台进度轮询与安全取消（保持源文件只读）。 */
-export function openTextJobDialog(initialSource = ''): OverlayMask {
+export interface TextJobDialogOptions {
+  initialSourcePath?: string;
+  onOpenOutputFile?: (path: string) => void;
+  onRevealInFolder?: (path: string) => void;
+}
+
+/** 带图形化路径浏览按钮的输入行（标签与输入框保留语义关联）。 */
+function formPathField(
+  labelText: string,
+  input: HTMLInputElement,
+  buttonLabel: string,
+  buttonClass: string,
+  onBrowse: () => Promise<void>,
+): { field: HTMLDivElement; caption: HTMLSpanElement; browseBtn: HTMLButtonElement } {
+  const field = document.createElement('div');
+  field.className = 'form-field';
+  const caption = document.createElement('span');
+  caption.textContent = labelText;
+  input.setAttribute('aria-label', labelText);
+  input.style.flex = '1';
+  input.style.minWidth = '0';
+  const row = document.createElement('div');
+  row.style.cssText = 'display:flex;gap:6px;align-items:center;width:100%';
+  const browseBtn = document.createElement('button');
+  browseBtn.type = 'button';
+  browseBtn.className = `dlg-btn ${buttonClass}`;
+  browseBtn.textContent = buttonLabel;
+  browseBtn.addEventListener('click', () => {
+    void onBrowse().catch(err => flash(tf('err.openSysFail', errorText(err))));
+  });
+  row.append(input, browseBtn);
+  field.append(caption, row);
+  return { field, caption, browseBtn };
+}
+
+/** 大文件提取、拆分与合并对话框：支持图形化浏览、顺序预览、后台进度轮询、安全取消与产出直达打开（保持源文件只读）。 */
+export function openTextJobDialog(
+  initialSourceOrOpts: string | TextJobDialogOptions = '',
+  extraOpts?: Omit<TextJobDialogOptions, 'initialSourcePath'>,
+): OverlayMask {
+  const opts: TextJobDialogOptions = typeof initialSourceOrOpts === 'string'
+    ? { initialSourcePath: initialSourceOrOpts, ...extraOpts }
+    : initialSourceOrOpts;
+  const initialSource = opts.initialSourcePath ?? '';
+  const onOpenOutputFile = opts.onOpenOutputFile;
+  const onRevealInFolder = opts.onRevealInFolder ?? ((targetPath: string) => {
+    void revealInDir(targetPath).catch(err => flash(tf('err.openSysFail', errorText(err))));
+  });
+
   const body = document.createElement('div');
   body.className = 'ov-body dlg-form';
 
@@ -394,16 +446,68 @@ export function openTextJobDialog(initialSource = ''): OverlayMask {
 
   const mergeBox = document.createElement('div');
   mergeBox.className = 'dlg-form';
-  const partsLabel = document.createElement('label');
-  partsLabel.className = 'form-field';
+  const partsField = document.createElement('div');
+  partsField.className = 'form-field';
+  const partsHead = document.createElement('div');
+  partsHead.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%';
   const partsCap = document.createElement('span');
   partsCap.textContent = t('textJob.parts');
-  partsLabel.append(partsCap, partsInput);
-  mergeBox.appendChild(partsLabel);
+  partsInput.setAttribute('aria-label', t('textJob.parts'));
+  const addPartsBtn = document.createElement('button');
+  addPartsBtn.type = 'button';
+  addPartsBtn.className = 'dlg-btn textjob-browse-parts';
+  addPartsBtn.textContent = tr('textJob.addParts', 'Add parts…');
+  addPartsBtn.addEventListener('click', () => {
+    void import('@tauri-apps/plugin-dialog').then(({ open }) => open({ multiple: true, directory: false })).then(picked => {
+      if (!picked) return;
+      const items = (Array.isArray(picked) ? picked : [picked]).map(p => p.trim()).filter(Boolean);
+      if (!items.length) return;
+      const existing = partsInput.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+      partsInput.value = [...existing, ...items].join('\n');
+    }).catch(err => flash(tf('err.openSysFail', errorText(err))));
+  });
+  partsHead.append(partsCap, addPartsBtn);
+  partsField.append(partsHead, partsInput);
+  mergeBox.appendChild(partsField);
 
-  const sourceField = formField(t('textJob.source'), sourceInput);
-  const outputField = formField(t('textJob.output'), outputInput);
-  const outputCaption = outputField.querySelector('span');
+  const browseLabel = tr('textJob.browse', 'Browse…');
+  const { field: sourceField } = formPathField(
+    t('textJob.source'),
+    sourceInput,
+    browseLabel,
+    'textjob-browse-source',
+    async () => {
+      const { open } = await import('@tauri-apps/plugin-dialog');
+      const picked = await open({
+        multiple: false,
+        directory: false,
+        defaultPath: sourceInput.value.trim() || undefined,
+      });
+      if (typeof picked === 'string' && picked.trim()) sourceInput.value = picked;
+    },
+  );
+  const { field: outputField, caption: outputCaption } = formPathField(
+    t('textJob.output'),
+    outputInput,
+    browseLabel,
+    'textjob-browse-output',
+    async () => {
+      const dialog = await import('@tauri-apps/plugin-dialog');
+      if (kindSel.value === 'split') {
+        const picked = await dialog.open({
+          directory: true,
+          multiple: false,
+          defaultPath: outputInput.value.trim() || undefined,
+        });
+        if (typeof picked === 'string' && picked.trim()) outputInput.value = picked;
+      } else {
+        const picked = await dialog.save({
+          defaultPath: outputInput.value.trim() || sourceInput.value.trim() || undefined,
+        });
+        if (typeof picked === 'string' && picked.trim()) outputInput.value = picked;
+      }
+    },
+  );
 
   const syncKind = (): void => {
     const kind = kindSel.value;
@@ -411,16 +515,20 @@ export function openTextJobDialog(initialSource = ''): OverlayMask {
     extractBox.hidden = kind !== 'extract';
     splitBox.hidden = kind !== 'split';
     mergeBox.hidden = kind !== 'merge';
-    if (outputCaption) outputCaption.textContent = kind === 'split' ? t('textJob.outputDir') : t('textJob.output');
+    const label = kind === 'split' ? t('textJob.outputDir') : t('textJob.output');
+    outputCaption.textContent = label;
+    outputInput.setAttribute('aria-label', label);
   };
   kindSel.addEventListener('change', syncKind);
   syncKind();
 
   const statusEl = document.createElement('div');
   statusEl.style.cssText = 'font-size:12px;color:var(--muted);min-height:1.5em;white-space:pre-wrap;overflow-wrap:anywhere';
-  const listEl = document.createElement('pre');
+  const listEl = document.createElement('div');
+  listEl.className = 'textjob-outputs';
+  listEl.setAttribute('role', 'list');
   listEl.hidden = true;
-  listEl.style.cssText = 'max-height:10em;overflow:auto;font-size:11px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere';
+  listEl.style.cssText = 'max-height:10em;overflow:auto;font-size:12px;margin:0;display:flex;flex-direction:column;gap:4px';
 
   const row = document.createElement('div');
   row.className = 'ov-row';
@@ -451,7 +559,34 @@ export function openTextJobDialog(initialSource = ''): OverlayMask {
     statusEl.textContent = tf('textJob.progress', snap.state, snap.linesProcessed, snap.bytesRead, snap.totalBytes, snap.itemsDone);
     if (snap.outputs.length) {
       listEl.hidden = false;
-      listEl.textContent = snap.outputs.map(o => `${o.index}. ${o.fileName} (${o.bytes} B, sha256=${o.sha256.slice(0, 12)}…)`).join('\n');
+      listEl.replaceChildren(...snap.outputs.map(o => {
+        const item = document.createElement('div');
+        item.className = 'textjob-output-item';
+        item.setAttribute('role', 'listitem');
+        item.style.cssText = 'display:flex;align-items:center;gap:6px;flex-wrap:wrap';
+        const openBtn = document.createElement('button');
+        openBtn.type = 'button';
+        openBtn.className = 'dlg-btn textjob-output-open';
+        openBtn.dataset.path = o.path;
+        openBtn.title = tr('textJob.openOutputTip', 'Open this file in a tab');
+        openBtn.style.cssText = 'flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+        openBtn.textContent = `${o.index}. ${o.fileName} (${o.bytes} B, sha256=${o.sha256.slice(0, 12)}…)`;
+        openBtn.addEventListener('click', () => {
+          if (onOpenOutputFile) {
+            onOpenOutputFile(o.path);
+          } else {
+            body.dispatchEvent(new CustomEvent('ziedit:open-file', { bubbles: true, detail: { path: o.path } }));
+          }
+        });
+        const revealBtn = document.createElement('button');
+        revealBtn.type = 'button';
+        revealBtn.className = 'dlg-btn textjob-output-reveal';
+        revealBtn.dataset.path = o.path;
+        revealBtn.textContent = t('ctx.revealInExplorer');
+        revealBtn.addEventListener('click', () => onRevealInFolder(o.path));
+        item.append(openBtn, revealBtn);
+        return item;
+      }));
     }
     if (snap.state === 'completed') statusEl.textContent = tf('textJob.done', snap.outputs.length);
     else if (snap.state === 'partial') statusEl.textContent = tf('textJob.partial', snap.outputs.length, snap.error ?? '');
@@ -504,7 +639,7 @@ export function openTextJobDialog(initialSource = ''): OverlayMask {
     startBtn.disabled = true;
     cancelBtn.disabled = false;
     listEl.hidden = true;
-    listEl.textContent = '';
+    listEl.replaceChildren();
     void textJobStart(spec).then(({ jobId }) => {
       activeJobId = jobId;
       timer = setInterval(() => {

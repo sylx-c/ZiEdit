@@ -71,14 +71,33 @@ try {
       manifest.licenseDelivery.push(fileEvidence(root, path.join(extraction, 'verification-report.json')));
     }
   }
-  if (manifest.exitCode === 0 && process.platform === 'linux') {
-    const packages = artifacts.filter(file => file.endsWith('.deb'));
-    if (!packages.length) throw new Error('No Linux package available for license delivery verification');
+  if (manifest.exitCode === 0 && process.platform === 'darwin') {
+    const dmgs = artifacts.filter(file => file.endsWith('.dmg'));
+    if (!dmgs.length) throw new Error('No macOS .dmg package available for license delivery verification');
     manifest.licenseDelivery = [];
-    for (const [index, pkg] of packages.entries()) {
-      const extraction = path.join(staging, `license-extraction-${index}`);
+    for (const [index, dmg] of dmgs.entries()) {
+      const extraction = path.join(staging, `license-extraction-dmg-${index}`);
+      const check = spawnSync(process.execPath, ['scripts/verify-dmg-licenses.mjs', dmg, extraction], { cwd: root, stdio: 'inherit' });
+      if (check.status !== 0) throw new Error('macOS .dmg license/source payload was not verified');
+      manifest.licenseDelivery.push(fileEvidence(root, path.join(extraction, 'verification-report.json')));
+    }
+  }
+  if (manifest.exitCode === 0 && process.platform === 'linux') {
+    const debPackages = artifacts.filter(file => file.endsWith('.deb'));
+    const rpmPackages = artifacts.filter(file => file.endsWith('.rpm'));
+    // CI 的 Linux 构建同时产出 .deb 与 .rpm：缺任何一个都说明构建不完整，不能只靠发版时远端四包齐备兜底
+    if (!debPackages.length || !rpmPackages.length) throw new Error('Linux build must provide both .deb and .rpm packages for license delivery verification');
+    manifest.licenseDelivery = [];
+    for (const [index, pkg] of debPackages.entries()) {
+      const extraction = path.join(staging, `license-extraction-deb-${index}`);
       const check = spawnSync(process.execPath, ['scripts/verify-deb-licenses.mjs', pkg, extraction], { cwd: root, stdio: 'inherit' });
-      if (check.status !== 0) throw new Error('Linux package license/source payload was not verified');
+      if (check.status !== 0) throw new Error('Linux .deb package license/source payload was not verified');
+      manifest.licenseDelivery.push(fileEvidence(root, path.join(extraction, 'verification-report.json')));
+    }
+    for (const [index, pkg] of rpmPackages.entries()) {
+      const extraction = path.join(staging, `license-extraction-rpm-${index}`);
+      const check = spawnSync(process.execPath, ['scripts/verify-rpm-licenses.mjs', pkg, extraction], { cwd: root, stdio: 'inherit' });
+      if (check.status !== 0) throw new Error('Linux .rpm package license/source payload was not verified');
       manifest.licenseDelivery.push(fileEvidence(root, path.join(extraction, 'verification-report.json')));
     }
   }

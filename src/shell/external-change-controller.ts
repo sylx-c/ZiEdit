@@ -1,3 +1,4 @@
+import { parseError } from '../common/errors';
 import { listen } from '@tauri-apps/api/event';
 import { pollingPaused, setTrayHidden } from '../common/webview-idle';
 import { isSourceView, isTableView } from './view-capabilities';
@@ -280,7 +281,7 @@ export function createExternalChangeController(ctx: ActionRegistryCtx, tools: Re
           if (receipt.applyToSession) flash($t('operation.staleWrite'));
           return 'stale';
         } catch (error) {
-          if (String(error).includes('PROTECTION_REVIEW_REQUIRED') || ctx.docs.reviewWrite(error, ticket)) {
+          if (parseError(error).code === 'PROTECTION_REVIEW_REQUIRED' || ctx.docs.reviewWrite(error, ticket)) {
             if (store.bound(ticket)) store.review.set(path, true);
             flash(errorText(error));
             return 'review';

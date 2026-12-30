@@ -5,7 +5,7 @@ import {
   type ChangePreview,
   type ChangeSourceRef,
 } from '../common/change-preview';
-import { t, tf } from '../common/i18n';
+import { errorText, t, tf } from '../common/i18n';
 import type { AssetInspectionReport } from '../markdown-view/asset-refs';
 import { planChapterSplit, type ChapterSplitPlan } from '../markdown-view/chapters';
 import { buildReplacePreview, type ReplaceOpts } from '../text-view/replace';
@@ -78,12 +78,12 @@ export function openReplacePreviewDialog(input: {
       [`${input.sourceRef.origin}:${input.sourceRef.path}`]: input.getCurrentRef(),
     });
     if (!checked.ok) {
-      status.textContent = checked.reason;
+      status.textContent = errorText(checked.reason);
       return;
     }
     const computed = applyItemsToText(input.text, checked.items);
     if (!computed.ok) {
-      status.textContent = computed.reason;
+      status.textContent = errorText(computed.reason);
       return;
     }
     input.onApply(computed.text, computed.count);
@@ -137,7 +137,8 @@ export function openAssetInventoryDialog(report: AssetInspectionReport): Overlay
   list.className = 'asset-list';
   for (const ref of report.refs) {
     const li = document.createElement('li');
-    li.textContent = `[${ref.state}] ${ref.originalSpelling}`;
+    const stateLabel = t(`wf.assetState.${ref.state}`);
+    li.textContent = `[${stateLabel === `wf.assetState.${ref.state}` ? ref.state : stateLabel}] ${ref.originalSpelling}`;
     list.appendChild(li);
   }
   let mask: OverlayMask | null = null;
@@ -288,7 +289,8 @@ export function openExportReviewDialog(input: {
     } else {
       for (const issue of review.issues) {
         const li = document.createElement('li');
-        li.textContent = `[${issue.severity}] L${issue.line}: ${issue.message}`;
+        const sevLabel = t(`wf.severity.${issue.severity}`);
+        li.textContent = `[${sevLabel === `wf.severity.${issue.severity}` ? issue.severity : sevLabel}] L${issue.line}: ${issue.message}`;
         issuesEl.appendChild(li);
       }
     }

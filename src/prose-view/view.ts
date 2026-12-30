@@ -3,10 +3,9 @@
 // 右轨：视图只实现 RailParticipant.railAdapter() 提供数据，创建、同步、拆除都在壳层的右轨宿主。
 // 段落即行：摘要来自有界提取的段落序列（阅读窗口内的直接取，窗口外的经离散请求小批补取，不进阅读窗口）；
 // 滚动几何用实际段落排版刻度——已排版段落量真实顶边，未加载段落按平均节距估算，地图落点与视口框共用这一刻度。
-import { invoke } from '@tauri-apps/api/core';
 import { DEFAULT_DOM_FIND_OPTIONS, DomTextSearch } from '../common/dom-text-search';
 import { errorText, t } from '../common/i18n';
-import { docxLines, fileStat, type FindOptions } from '../common/ipc';
+import { docxLines, fileStat, legacyOutline, type FindOptions } from '../common/ipc';
 import { pollingPaused, TRAY_RESTORED } from '../common/webview-idle';
 import { summarizeLine } from '../common/rail-samples';
 import type { MinimapAbstractSample, MinimapAdapter, OverviewSample, RailScrollSurface, ScrollLayoutSnapshot } from '../common/rail-surface';
@@ -664,5 +663,5 @@ function copy(key: string, fallback: string): string {
 }
 
 async function loadLegacyOutline(path: string): Promise<ProseOutline> {
-  return invoke<ProseOutline>('legacy_outline', { path });
+  return legacyOutline(path);
 }

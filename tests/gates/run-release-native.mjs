@@ -13,6 +13,13 @@ import { resetGateState } from './gate-state.mjs';
 const rawArgs = process.argv.slice(2);
 const resume = rawArgs.includes('--resume');
 const fullCorpus = rawArgs.includes('--full-corpus');
+const switchConsole = rawArgs.includes('--switch-console');
+const KNOWN_FLAGS = new Set(['--resume', '--full-corpus', '--switch-console']);
+const unknownFlags = rawArgs.filter(a => a.startsWith('--') && !KNOWN_FLAGS.has(a));
+if (unknownFlags.length) {
+  console.error(`未知参数：${unknownFlags.join(' ')}（支持 --resume / --full-corpus / --switch-console）`);
+  process.exit(2);
+}
 const positional = rawArgs.filter(a => !a.startsWith('--'));
 const [kind, outputArg] = positional;
 
@@ -71,6 +78,8 @@ try {
   ];
   result = spawnSync(process.execPath, childArgs, { cwd: root, windowsHide: true,
     stdio: ['ignore', log, log], env: { ...process.env, ZIEDIT_GATE_EXE: EXE,
+      // 显式确认切换本地 console 时转给子脚本：预检失败且会话未锁屏、仍是 RDP 才会执行 tscon
+      ...(switchConsole ? { ZIEDIT_GATE_SWITCH_CONSOLE: '1' } : {}),
       // 矩阵据此区分冷 / 热轮：热轮补跑保留浏览器 profile（冷启动会改变被测语义）；functional 不复用冷/热轮 profile
       ...((kind === 'markdown-cold' || kind === 'markdown-warm') ? { ZIEDIT_GATE_PROFILE_ROOT: profileRoot, ZIEDIT_GATE_MATRIX_KIND: kind } : {}) } });
 } finally { fs.closeSync(log); }

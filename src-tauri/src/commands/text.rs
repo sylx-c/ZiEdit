@@ -334,34 +334,46 @@ pub(crate) fn ensure_open(
 #[tauri::command]
 pub async fn text_open(
     app: AppHandle,
-    registry: tauri::State<'_, TextRegistry>,
     path: String,
     encoding_name: Option<String>,
 ) -> Result<TextOpenResult, ZiEditError> {
-    ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
-    let mut reg = registry
-        .0
-        .lock()
-        .map_err(|e| ZiEditError::Msg(e.to_string()))?;
-    let tf = reg
-        .get_mut(&path)
-        .ok_or_else(|| ZiEditError::Msg("Internal state missing".into()))?;
-    // 块缓存持有打开瞬间的权威长度（不再 stat 一次磁盘，减少读）
-    let len = tf
-        .cache
-        .lock()
-        .map_err(|e| ZiEditError::Msg(e.to_string()))?
-        .len();
-    let (newline, mixed) = detect_newline(tf);
-    Ok(TextOpenResult {
-        path: path.clone(),
-        len,
-        encoding: tf.encoding.clone(),
-        newline,
-        mixed,
-        total_lines: tf.index.as_ref().map(|i| i.total_lines).unwrap_or(0),
-        index_ready: tf.index.is_some(),
+    tauri::async_runtime::spawn_blocking(move || {
+        let registry = app.state::<TextRegistry>();
+        ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
+        // 短锁克隆 Arc 句柄后立即释放全局 TextRegistry 锁，绝不持全局锁做读块或换行探测
+        let (cache, encoding, total_lines, index_ready) = {
+            let mut reg = registry
+                .0
+                .lock()
+                .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            let tf = reg
+                .get_mut(&path)
+                .ok_or_else(|| ZiEditError::Msg("Internal state missing".into()))?;
+            tf.last_used = Instant::now();
+            (
+                Arc::clone(&tf.cache),
+                tf.encoding.clone(),
+                tf.index.as_ref().map(|i| i.total_lines).unwrap_or(0),
+                tf.index.is_some(),
+            )
+        };
+        let len = cache
+            .lock()
+            .map_err(|e| ZiEditError::Msg(e.to_string()))?
+            .len();
+        let (newline, mixed) = detect_newline_from_cache(&cache, &encoding.name);
+        Ok(TextOpenResult {
+            path,
+            len,
+            encoding,
+            newline,
+            mixed,
+            total_lines,
+            index_ready,
+        })
     })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 磁盘 mtime（毫秒）
@@ -378,8 +390,11 @@ fn disk_mtime(p: &std::path::Path) -> u64 {
 /// 修复：块尾 `\r` 与下一块首字节联合判定（不再把 `\r\n` 误报成 cr）；
 /// 混合判定：至少两类行尾且次类 ≥ 总数的 2%（可感知才报 mixed）。
 /// 块读取走 ChunkCache（ensure_open 已用编码探测的头部采样预热块 0，通常零额外 I/O）。
-fn detect_newline(tf: &mut TextFile) -> (String, bool) {
-    let mut cache = match tf.cache.lock() {
+fn detect_newline_from_cache(
+    cache_arc: &Arc<Mutex<ChunkCache>>,
+    encoding_name: &str,
+) -> (String, bool) {
+    let mut cache = match cache_arc.lock() {
         Ok(c) => c,
         Err(_) => return ("none".into(), false),
     };
@@ -390,7 +405,7 @@ fn detect_newline(tf: &mut TextFile) -> (String, bool) {
     if raw.is_empty() {
         return ("none".into(), false);
     }
-    let (decoded, _) = encoding::decode(&raw, &tf.encoding.name);
+    let (decoded, _) = encoding::decode(&raw, encoding_name);
     let chunk = decoded.as_bytes();
     let mut crlf = 0u64;
     let mut lf = 0u64;
@@ -415,7 +430,7 @@ fn detect_newline(tf: &mut TextFile) -> (String, bool) {
                     let next_first = cache
                         .read_chunk(1)
                         .ok()
-                        .and_then(|c| encoding::decode(&c, &tf.encoding.name).0.bytes().next());
+                        .and_then(|c| encoding::decode(&c, encoding_name).0.bytes().next());
                     if next_first == Some(b'\n') {
                         crlf += 1;
                     } else {
@@ -444,6 +459,11 @@ fn detect_newline(tf: &mut TextFile) -> (String, bool) {
     let second = total - major_n;
     let mixed = second > 0 && second * 50 >= total;
     (major.into(), mixed)
+}
+
+#[cfg(test)]
+fn detect_newline(tf: &mut TextFile) -> (String, bool) {
+    detect_newline_from_cache(&tf.cache, &tf.encoding.name)
 }
 
 /// 逻辑行切分：`\n` 或 lone `\r` 均为行界（`\r\n` 只切一次）；行内容不含行尾。
@@ -485,7 +505,6 @@ fn split_lines(text: &str) -> Vec<&str> {
 #[tauri::command]
 pub async fn text_lines(
     app: AppHandle,
-    registry: tauri::State<'_, TextRegistry>,
     path: String,
     from: u64,
     to: u64,
@@ -498,59 +517,62 @@ pub async fn text_lines(
     }
     // 服务端窗口钳制：单次 ≤5000 行，防大相等块整读触碰性能红线
     let to = to.min(from.saturating_add(4999));
-    ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
-    // registry 锁内只取快照（cache 与 index 的 Arc + 编码名 + 空文件判定）
-    let (cache, index, enc_name, empty) = {
-        let mut reg = registry
-            .0
-            .lock()
-            .map_err(|e| ZiEditError::Msg(e.to_string()))?;
-        let tf = reg
-            .get_mut(&path)
-            .ok_or_else(|| ZiEditError::Msg("File is not open".into()))?;
-        tf.last_used = Instant::now();
-        let empty = tf
-            .cache
+    tauri::async_runtime::spawn_blocking(move || {
+        let registry = app.state::<TextRegistry>();
+        ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
+        // registry 锁内只取快照（cache 与 index 的 Arc + 编码名）
+        let (cache, index, enc_name) = {
+            let mut reg = registry
+                .0
+                .lock()
+                .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            let tf = reg
+                .get_mut(&path)
+                .ok_or_else(|| ZiEditError::Msg("File is not open".into()))?;
+            tf.last_used = Instant::now();
+            (
+                tf.cache.clone(),
+                tf.index.clone(),
+                encoding_name.unwrap_or_else(|| tf.encoding.name.clone()),
+            )
+        };
+        let empty = cache
             .lock()
             .map_err(|e| ZiEditError::Msg(e.to_string()))?
             .is_empty();
-        (
-            tf.cache.clone(),
-            tf.index.clone(),
-            encoding_name.unwrap_or_else(|| tf.encoding.name.clone()),
-            empty,
-        )
-    };
-    if empty {
-        return Ok(vec![TextLine {
-            no: 1,
-            text: String::new(),
-        }]);
-    }
-    let index = index.ok_or(ZiEditError::Indexing)?;
-    let total = index.total_lines;
-    if from > total {
-        return Ok(Vec::new());
-    }
-    let want = (to - from + 1).min(total.saturating_sub(from - 1)).max(1);
-    // 锁外：跳转 + 窗口读取 + 解码 + 切行 + collect（仅持 per-file cache 锁）
-    let (raw, want) = {
-        let mut cache = cache.lock().map_err(|e| ZiEditError::Msg(e.to_string()))?;
-        let offset = jump_to_line(&mut cache, &index, from - 1)
-            .ok_or_else(|| ZiEditError::Msg("Locate failed".into()))?;
-        read_window(&mut cache, offset, want, index.unit)?
-    };
-    let (text, _replaced) = encoding::decode(&raw, &enc_name);
-    let lines: Vec<TextLine> = split_lines(&text)
-        .into_iter()
-        .take(want as usize)
-        .enumerate()
-        .map(|(i, l)| TextLine {
-            no: from + i as u64,
-            text: l.to_string(),
-        })
-        .collect();
-    Ok(lines)
+        if empty {
+            return Ok(vec![TextLine {
+                no: 1,
+                text: String::new(),
+            }]);
+        }
+        let index = index.ok_or(ZiEditError::Indexing)?;
+        let total = index.total_lines;
+        if from > total {
+            return Ok(Vec::new());
+        }
+        let want = (to - from + 1).min(total.saturating_sub(from - 1)).max(1);
+        // 锁外：跳转 + 窗口读取 + 解码 + 切行 + collect（仅持 per-file cache 锁）
+        let (raw, want) = {
+            let mut cache = cache.lock().map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            let offset = jump_to_line(&mut cache, &index, from - 1)
+                .ok_or_else(|| ZiEditError::Msg("Locate failed".into()))?;
+            read_window(&mut cache, offset, want, index.unit)?
+        };
+        let (text, _replaced) = encoding::decode(&raw, &enc_name);
+        let lines: Vec<TextLine> = split_lines(&text)
+            .into_iter()
+            .take(want as usize)
+            .enumerate()
+            .map(|(i, l)| TextLine {
+                no: from + i as u64,
+                text: l.to_string(),
+            })
+            .collect();
+        Ok(lines)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 const LINE_SEGMENT_BYTES: u64 = 256 * 1024;
@@ -643,7 +665,6 @@ fn read_raw_range(cache: &mut ChunkCache, from: u64, len: u64) -> Result<Vec<u8>
 #[tauri::command]
 pub async fn text_line_segment(
     app: AppHandle,
-    registry: tauri::State<'_, TextRegistry>,
     path: String,
     line: u64,
     offset: u64,
@@ -653,54 +674,59 @@ pub async fn text_line_segment(
     if line == 0 {
         return Err(ZiEditError::Msg("Line numbers start at 1".into()));
     }
-    ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
-    // registry 锁内只取快照（锁收窄，同 text_lines）
-    let (cache, index, enc_name) = {
-        let mut reg = registry
-            .0
-            .lock()
-            .map_err(|e| ZiEditError::Msg(e.to_string()))?;
-        let tf = reg
-            .get_mut(&path)
-            .ok_or_else(|| ZiEditError::Msg("File is not open".into()))?;
-        (tf.cache.clone(), tf.index.clone(), tf.encoding.name.clone())
-    };
-    let index = index.ok_or(ZiEditError::Indexing)?;
-    if line > index.total_lines {
-        return Err(ZiEditError::Msg("Line is out of range".into()));
-    }
-    // 锁外：跳转 + 行边界扫描 + 分段读取（仅持 per-file cache 锁）
-    let mut cache = cache.lock().map_err(|e| ZiEditError::Msg(e.to_string()))?;
-    let line_start = jump_to_line(&mut cache, &index, line - 1)
-        .ok_or_else(|| ZiEditError::Msg("Locate failed".into()))?;
-    let content_end = line_content_end(&mut cache, line_start, index.unit)?;
-    let total = content_end.saturating_sub(line_start);
-    let wanted = max_bytes
-        .unwrap_or(LINE_SEGMENT_BYTES)
-        .clamp(1024, LINE_SEGMENT_BYTES);
-    let actual_start =
-        aligned_segment_start(&mut cache, line_start, offset, total, &enc_name, index.unit)?;
-    let mut raw = read_raw_range(
-        &mut cache,
-        actual_start,
-        wanted.min(content_end.saturating_sub(actual_start)),
-    )?;
-    if enc_name.eq_ignore_ascii_case("UTF-8") {
-        trim_partial_utf8(&mut raw);
-    }
-    let consumed = raw.len() as u64;
-    let (text, _) = encoding::decode(&raw, &enc_name);
-    let next = actual_start
-        .saturating_add(consumed)
-        .checked_sub(line_start)
-        .filter(|v| *v < total);
-    Ok(TextLineSegment {
-        no: line,
-        offset: actual_start - line_start,
-        next_offset: next,
-        total_bytes: total,
-        text,
+    tauri::async_runtime::spawn_blocking(move || {
+        let registry = app.state::<TextRegistry>();
+        ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
+        // registry 锁内只取快照（锁收窄，同 text_lines）
+        let (cache, index, enc_name) = {
+            let mut reg = registry
+                .0
+                .lock()
+                .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            let tf = reg
+                .get_mut(&path)
+                .ok_or_else(|| ZiEditError::Msg("File is not open".into()))?;
+            (tf.cache.clone(), tf.index.clone(), tf.encoding.name.clone())
+        };
+        let index = index.ok_or(ZiEditError::Indexing)?;
+        if line > index.total_lines {
+            return Err(ZiEditError::Msg("Line is out of range".into()));
+        }
+        // 锁外：跳转 + 行边界扫描 + 分段读取（仅持 per-file cache 锁）
+        let mut cache = cache.lock().map_err(|e| ZiEditError::Msg(e.to_string()))?;
+        let line_start = jump_to_line(&mut cache, &index, line - 1)
+            .ok_or_else(|| ZiEditError::Msg("Locate failed".into()))?;
+        let content_end = line_content_end(&mut cache, line_start, index.unit)?;
+        let total = content_end.saturating_sub(line_start);
+        let wanted = max_bytes
+            .unwrap_or(LINE_SEGMENT_BYTES)
+            .clamp(1024, LINE_SEGMENT_BYTES);
+        let actual_start =
+            aligned_segment_start(&mut cache, line_start, offset, total, &enc_name, index.unit)?;
+        let mut raw = read_raw_range(
+            &mut cache,
+            actual_start,
+            wanted.min(content_end.saturating_sub(actual_start)),
+        )?;
+        if enc_name.eq_ignore_ascii_case("UTF-8") {
+            trim_partial_utf8(&mut raw);
+        }
+        let consumed = raw.len() as u64;
+        let (text, _) = encoding::decode(&raw, &enc_name);
+        let next = actual_start
+            .saturating_add(consumed)
+            .checked_sub(line_start)
+            .filter(|v| *v < total);
+        Ok(TextLineSegment {
+            no: line,
+            offset: actual_start - line_start,
+            next_offset: next,
+            total_bytes: total,
+            text,
+        })
     })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 大行窗口自动缩小，但单行超预算显式报错，绝不静默截断内容。
@@ -955,73 +981,80 @@ pub struct TextRefreshResult {
 }
 
 #[tauri::command]
-pub async fn text_refresh(
-    app: AppHandle,
-    registry: tauri::State<'_, TextRegistry>,
-    path: String,
-) -> Result<TextRefreshResult, ZiEditError> {
-    let p = PathBuf::from(&path);
-    let meta = std::fs::metadata(&p)?;
-    let disk_len = meta.len();
-    let disk_m = disk_mtime(&p);
-    // 刷新必须先比较旧基线，不能让 ensure_open 提前重开而吞掉 changed 信号。
-    let is_open = registry
-        .0
-        .lock()
-        .map_err(|e| ZiEditError::Msg(e.to_string()))?
-        .contains_key(&path);
-    if !is_open {
-        ensure_open(&registry, &app, &path, None)?;
-    }
-    let mut reg = registry
-        .0
-        .lock()
-        .map_err(|e| ZiEditError::Msg(e.to_string()))?;
-    let tf = reg
-        .get_mut(&path)
-        .ok_or_else(|| ZiEditError::Msg("File is not open".into()))?;
-    // 等长改写也能检测（M11）：长度或 mtime 任一变化即判定变更
-    {
-        let cache_len = tf
-            .cache
+pub async fn text_refresh(app: AppHandle, path: String) -> Result<TextRefreshResult, ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let registry = app.state::<TextRegistry>();
+        let p = PathBuf::from(&path);
+        let meta = std::fs::metadata(&p)?;
+        let disk_len = meta.len();
+        let disk_m = disk_mtime(&p);
+        // 刷新必须先比较旧基线，不能让 ensure_open 提前重开而吞掉 changed 信号。
+        let is_open = registry
+            .0
+            .lock()
+            .map_err(|e| ZiEditError::Msg(e.to_string()))?
+            .contains_key(&path);
+        if !is_open {
+            ensure_open(&registry, &app, &path, None)?;
+        }
+        // 在全局锁外打开新文件句柄（若需要）避免持全局锁做磁盘 open
+        let current_snapshot = {
+            let reg = registry
+                .0
+                .lock()
+                .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+            let tf = reg
+                .get(&path)
+                .ok_or_else(|| ZiEditError::Msg("File is not open".into()))?;
+            (Arc::clone(&tf.cache), tf.mtime)
+        };
+        let cache_len = current_snapshot
+            .0
             .lock()
             .map_err(|e| ZiEditError::Msg(e.to_string()))?
             .len();
-        if cache_len == disk_len && tf.mtime == disk_m {
+        if cache_len == disk_len && current_snapshot.1 == disk_m {
             return Ok(TextRefreshResult {
                 len: disk_len,
                 changed: false,
             });
         }
-    }
-    let encoding = tf.encoding.clone();
-    let fresh = ChunkCache::open(&p)?;
-    // 换新缓存（Arc 替换）：持旧 Arc 快照的并发读取继续读旧内容，不撕裂（Arc 快照模式）
-    tf.cache = Arc::new(Mutex::new(fresh));
-    tf.index = None;
-    tf.mtime = disk_m;
-    tf.generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
-    let generation = tf.generation;
-    tf.encoding = encoding;
-    let index_encoding = tf.encoding.name.clone();
-    // 已在跑全量扫描：本次只换缓存，索引由收尾的一方发现换代后按当前代重启（合并期间多次刷新）
-    let start_build = tf.index_build.is_none();
-    if start_build {
-        tf.index_build = Some(generation);
-    }
-    drop(reg);
-    if start_build {
-        let key = path.clone();
-        let app2 = app.clone();
-        let pp = p.clone();
-        std::thread::spawn(move || {
-            spawn_index_build_worker(app2, key, pp, index_encoding, generation);
-        });
-    }
-    Ok(TextRefreshResult {
-        len: disk_len,
-        changed: true,
+        let fresh = ChunkCache::open(&p)?;
+        let mut reg = registry
+            .0
+            .lock()
+            .map_err(|e| ZiEditError::Msg(e.to_string()))?;
+        let tf = reg
+            .get_mut(&path)
+            .ok_or_else(|| ZiEditError::Msg("File is not open".into()))?;
+        // 换新缓存（Arc 替换）：持旧 Arc 快照的并发读取继续读旧内容，不撕裂（Arc 快照模式）
+        tf.cache = Arc::new(Mutex::new(fresh));
+        tf.index = None;
+        tf.mtime = disk_m;
+        tf.generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+        let generation = tf.generation;
+        let index_encoding = tf.encoding.name.clone();
+        // 已在跑全量扫描：本次只换缓存，索引由收尾的一方发现换代后按当前代重启（合并期间多次刷新）
+        let start_build = tf.index_build.is_none();
+        if start_build {
+            tf.index_build = Some(generation);
+        }
+        drop(reg);
+        if start_build {
+            let key = path.clone();
+            let app2 = app.clone();
+            let pp = p.clone();
+            std::thread::spawn(move || {
+                spawn_index_build_worker(app2, key, pp, index_encoding, generation);
+            });
+        }
+        Ok(TextRefreshResult {
+            len: disk_len,
+            changed: true,
+        })
     })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 后台建索引收尾：换代（期间又刷新过）时本代结果作废并按当前代重启一份；否则装入索引并发

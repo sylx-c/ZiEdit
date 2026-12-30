@@ -7,8 +7,11 @@ import { EditorView, type DirectEditorProps, type NodeViewConstructor } from 'pr
 import { toLf } from '../../common/text';
 import { beginReconfigure, endReconfigure } from './reconfigure-guard';
 import { buildSourceSpans, serializeWithSourceSpans, trailingNewlineRun, type SourceSpan, type SourceSpanIndex } from './source-spans';
-import { serializeBlock } from './markdown-writer';
-import { reviewMarkdownWrite, type MarkdownWriteReview } from './write-review';
+import { collectDocumentReferences, serializeBlock } from './markdown-writer';
+import { getDocEmojiTable } from './markdown-parser';
+import type { EmojiTable } from './markdown-rules';
+import { reviewMarkdownWrite, semanticOutlineChunked, type MarkdownWriteReview, type ReviewUnchangedSpan } from './write-review';
+import { reviewMarkdownInWorker } from './write-review-worker-client';
 
 export type MarkdownRenderMode = 'md' | 'wysiwyg';
 
@@ -58,6 +61,11 @@ export interface MarkdownSaveSnapshot {
   readonly unchangedSpans?: readonly SourceSpan[];
 }
 
+export interface VerifiedMarkdownExport {
+  readonly snapshot: MarkdownSaveSnapshot;
+  readonly review: MarkdownWriteReview;
+}
+
 /** Owns the rich document and history independently of its mounted DOM. */
 export class MarkdownKernel {
   readonly initialText: string;
@@ -77,6 +85,8 @@ export class MarkdownKernel {
   private trailingGap: string;
   /** 延迟构建的顶层块源码跨度索引（仅编辑后需要局部保真序列化时解析一次，不拖慢打开首屏）。 */
   private spanIndex?: SourceSpanIndex;
+  /** 打开文档解析时所使用的表情表快照：保证全生命周期内复核口径确定性一致，不受异步加载竞态影响。 */
+  private readonly emojiTable: EmojiTable | null | undefined;
   private transient?: TransientDocController;
   private readonly guardPlugin: Plugin;
   private readonly historyPlugin: Plugin;
@@ -90,6 +100,7 @@ export class MarkdownKernel {
     this.renderMode = options.mode;
     this.locked = options.readOnly === true;
     this.trailingGap = options.source === '' ? '\n' : trailingNewlineRun(options.source);
+    this.emojiTable = getDocEmojiTable(options.doc);
     this.guardPlugin = new Plugin({ filterTransaction: tr => !tr.docChanged || this.editable });
     this.historyPlugin = history();
     this.basePlugins = [...(options.plugins ?? [])];
@@ -173,7 +184,7 @@ export class MarkdownKernel {
     if (this.disposed) throw new Error('Markdown document has been disposed');
     if (this.mountedView) throw new Error('Markdown document already has a mounted editor');
     this.viewGeneration++;
-    this.mountedView = new EditorView(host, {
+    const view = new EditorView(host, {
       ...this.options.viewProps,
       state: this.content,
       editable: () => this.editable,
@@ -181,7 +192,30 @@ export class MarkdownKernel {
       // 外壳放在 viewProps 之后：直接 props 里的 nodeViews 优先于各插件提供的同名构造器
       ...(this.windowMountedAtStart && this.options.window ? { nodeViews: this.options.window.nodeViews } : {}),
     });
-    return this.mountedView;
+    // 窗口化文档在 view.dom 顶部常驻数千个隐藏占位节点：EditorView.focus() 会先调原生
+    // view.dom.focus() 再调 domSel.sync()；焦点从内嵌子编辑器（如代码块 CM）或外部控件切回时，
+    // 浏览器在无内部选区的情况下会触发 Blink FrameSelection::SetSelection 从子索引 0 线性回扫
+    // 数千占位节点（实测 8.5s 卡顿）。聚焦前先把 DOM 选区预折叠到当前 PM 选区的真实节点即可规避。
+    if (this.options.window) {
+      const rawFocus = view.focus.bind(view);
+      view.focus = () => {
+        if (view.editable && !view.hasFocus()) {
+          const { head, $head } = view.state.selection;
+          if ($head.parent.inlineContent && $head.parent.type.name !== 'code_block') {
+            try {
+              const at = view.domAtPos(head);
+              const sel = view.dom.ownerDocument.getSelection();
+              if (sel && at.node && at.node !== view.dom && view.dom.contains(at.node)) {
+                sel.collapse(at.node, at.offset);
+              }
+            } catch { /* 尚未落入 DOM 时退回默认 focus */ }
+          }
+        }
+        rawFocus();
+      };
+    }
+    this.mountedView = view;
+    return view;
   }
 
   private refreshEditable(wasEditable: boolean): void {
@@ -274,7 +308,8 @@ export class MarkdownKernel {
       return { text: '' };
     }
     const spans = this.ensureSourceSpans();
-    const partial = serializeWithSourceSpans(spans, doc, serializeBlock);
+    const refs = collectDocumentReferences(doc);
+    const partial = serializeWithSourceSpans(spans, doc, (node, prev, sep, first) => serializeBlock(node, prev, sep, first, refs));
     if (partial && partial.unchangedSpans.length > 0) {
       this.writerCache = { revision: this.revision, doc, text: partial.text, unchangedSpans: partial.unchangedSpans };
       return { text: partial.text, unchangedSpans: partial.unchangedSpans };
@@ -305,7 +340,7 @@ export class MarkdownKernel {
     return snapshot;
   }
 
-  /** 对即将写盘的快照做独立语义与未改源段复核。 */
+  /** 对即将写盘或切换源码的快照做独立语义与未改源段复核。 */
   reviewSave(snapshot: MarkdownSaveSnapshot): MarkdownWriteReview {
     return reviewMarkdownWrite({
       revision: snapshot.revision,
@@ -313,7 +348,64 @@ export class MarkdownKernel {
       candidateDoc: snapshot.doc,
       candidateText: toLf(snapshot.text),
       unchangedSpans: snapshot.unchangedSpans,
+      ...(this.emojiTable !== undefined ? { emojiTable: this.emojiTable } : {}),
     });
+  }
+
+  /**
+   * 统一带复核导出入口（直存、切回源码、草稿保存与自动恢复快照共用同一复核管线）。
+   * 未发生实质改写（与原文或已接受保存快照完全一致）时 O(1) 放行，零额外重解析开销与误杀。
+   */
+  serializeVerified(): VerifiedMarkdownExport {
+    const snapshot = this.captureSave();
+    const save = this.acceptedSave;
+    const isUneditedClean = snapshot.text === this.initialText && this.initialDoc.eq(snapshot.doc);
+    const isSavedClean = save !== undefined && (save.revision === snapshot.revision || save.doc.eq(snapshot.doc))
+      && snapshot.text === save.text;
+    if (isUneditedClean || isSavedClean) {
+      return { snapshot, review: { status: 'ok', revision: snapshot.revision, diffs: [] } };
+    }
+    return { snapshot, review: this.reviewSave(snapshot) };
+  }
+
+  /**
+   * 大文档后台恢复快照专用的异步带复核导出：与 serializeVerified 执行完全一致的语义轮廓与未改源段校验，
+   * 但将大文档的语义轮廓分片与重解析卸载到一次性后台 Worker，避免持续键入期间主线程长任务阻塞。
+   */
+  async serializeVerifiedAsync(): Promise<VerifiedMarkdownExport> {
+    const snapshot = this.captureSave();
+    const save = this.acceptedSave;
+    const isUneditedClean = snapshot.text === this.initialText && this.initialDoc.eq(snapshot.doc);
+    const isSavedClean = save !== undefined && (save.revision === snapshot.revision || save.doc.eq(snapshot.doc))
+      && snapshot.text === save.text;
+    if (isUneditedClean || isSavedClean) {
+      return { snapshot, review: { status: 'ok', revision: snapshot.revision, diffs: [] } };
+    }
+    if (snapshot.text.length < 32_768 || typeof Worker === 'undefined') {
+      return { snapshot, review: this.reviewSave(snapshot) };
+    }
+    const stale = (): boolean => this.disposed || this.revision !== snapshot.revision;
+    const expectedLines = await semanticOutlineChunked(snapshot.doc, stale);
+    if (!expectedLines || stale()) {
+      return { snapshot, review: { status: 'stale', revision: snapshot.revision, reason: 'REVISION_CHANGED', diffs: [] } };
+    }
+    const compactSpans: ReviewUnchangedSpan[] | undefined = snapshot.unchangedSpans?.map(span => ({
+      kind: span.kind,
+      raw: span.raw,
+      sourceRange: span.sourceRange,
+      nodeRange: span.nodeRange,
+    }));
+    const workerReview = await reviewMarkdownInWorker({
+      revision: snapshot.revision,
+      candidateText: toLf(snapshot.text),
+      expectedLines,
+      unchangedSpans: compactSpans,
+      ...(this.emojiTable !== undefined ? { emojiTable: this.emojiTable } : {}),
+    });
+    if (stale()) {
+      return { snapshot, review: { status: 'stale', revision: snapshot.revision, reason: 'REVISION_CHANGED', diffs: [] } };
+    }
+    return { snapshot, review: workerReview ?? this.reviewSave(snapshot) };
   }
 
   /** Called after a confirmed write. A newer in-memory edit stays dirty. */

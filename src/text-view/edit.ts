@@ -671,16 +671,16 @@ export class EditView {
       e.preventDefault();
       this.onContextMenu(e.clientX, e.clientY);
     });
-    // Ctrl+滚轮字号缩放（与查看态同值联动）
+    // Ctrl+滚轮字号缩放（与查看态同值联动）。监听在滚动容器的父节点上，必须是 passive：非 passive 会让每笔滚轮先派发到主线程，
+    // 合成器线程的即时滚动就没了。宿主已关闭 WebView2 的缩放控制，没有浏览器默认动作需要 preventDefault。
     this.view.dom.addEventListener(
       'wheel',
       e => {
         if (!e.ctrlKey) return;
-        e.preventDefault();
         this.setFontSize(this.fontSize - Math.sign(e.deltaY));
         this.onFontSize?.(this.fontSize);
       },
-      { passive: false }
+      { passive: true }
     );
     // 滚动 → 请求右轨同步（经壳层传入的同步请求，宿主按帧合并；组件本身在右轨宿主里）
     this.view.scrollDOM.addEventListener('scroll', () => this.onRailSync?.(), { passive: true });

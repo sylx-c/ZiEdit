@@ -13,7 +13,7 @@ import { shell, startShell, settle, tabNames } from './shell-behavior-harness';
 import { settingsLoad, settingsSave } from '../src/common/ipc';
 import { setLang, t, tf } from '../src/common/i18n';
 import type { MenuDef } from '../src/shell/menubar-toolbar';
-import type { TitlebarState } from '../src/shell/titlebar';
+import { disposeTitlebar, type TitlebarState } from '../src/shell/titlebar';
 
 const read = (rel: string): string => readFileSync(path.resolve(rel), 'utf8');
 const INDEX_HTML = read('index.html');
@@ -35,9 +35,7 @@ afterEach(() => {
   localStorage.clear();
   setLang('zh-CN');
   shell.invoke.mockImplementation(async () => null);
-  // 标题栏把刷新钩子挂在 window 上：清掉，免得下一个用例刷新标题时调到上一个用例的闭包
-  delete (window as unknown as { __ZiEditTitleRefresh?: unknown }).__ZiEditTitleRefresh;
-  delete (window as unknown as { __ZiEditChromeTitles?: unknown }).__ZiEditChromeTitles;
+  disposeTitlebar();
   document.title = '';
 });
 

@@ -2,6 +2,7 @@
 // 本测试只防止已删除的 CM6 IR / 静态预览 / 分屏选择器与旧矩阵计数回潮，不以静态检查冒充原生 PASS。
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { required } from './required';
 
 const read = (path: string): string => readFileSync(path, 'utf8');
 const migrated = [
@@ -42,19 +43,16 @@ describe('原生 Markdown 门禁统一 PM 迁移', () => {
     expect(test).toContain('MARKDOWN_FUNCTIONAL_COUNT');
   });
 
-  it('显示环境变化只记录不否决：矩阵子项与整轮结论不因远程桌面刷新率 / 分辨率 / 缩放变化作废，发布验收只核对冷热两轮是同一个 EXE', () => {
+  it('60Hz 显示环境硬一致性判据：矩阵首尾校验显示环境与 WebView 环境变化并硬否决，发布验收核对冷热同 EXE 与同显示环境', () => {
     const matrix = read('tests/gates/run-md-matrix.mjs');
-    // 子项只看自己的退出码与业务判定；整轮结论不再被 displayChanged 改判
-    expect(matrix).toContain('verdict: exitCode === 0 && data.verdict === true,');
-    expect(matrix).not.toContain('&& !displayChanged && !webviewChanged');
-    expect(matrix).not.toMatch(/if \(matrix\.displayChanged\) matrix\.verdict = false/);
-    // 显示环境只在矩阵首尾各读一次留档：子项循环里不再逐项前后拉起 PowerShell
+    expect(matrix).toContain('ensure60HzDisplay()');
+    expect(matrix).toContain('&& !matrix.displayChanged');
     expect(matrix.match(/readDisplayEnvironment\(\)/g)).toHaveLength(2);
     expect(matrix).toContain('matrix.displayChanged =');
-    expect(read('tests/gates/run-release-native.mjs')).not.toContain('JSON.stringify(environment.display) === JSON.stringify(displayAfter)');
     const acceptance = read('scripts/release-acceptance.mjs');
-    expect(acceptance).not.toContain('displayChanged === false');
-    expect(acceptance).not.toContain('JSON.stringify(cold.matrix.display)');
+    expect(acceptance).toContain('displayChanged === false');
+    expect(acceptance).toContain('sameWebviewEnvironment(cold.matrix?.webviewEnvironment, warm.matrix?.webviewEnvironment)');
+    expect(acceptance).toContain('sameDisplayEnvironment(cold.matrix?.display, warm.matrix?.display)');
     expect(acceptance).toContain('cold.exeSha256 !== warm.exeSha256');
   });
 
@@ -69,7 +67,7 @@ describe('原生 Markdown 门禁统一 PM 迁移', () => {
     expect(generator).toContain('buildExact(PM_ADMISSION_BYTES, 0,');
     expect(generator).toContain('buildExact(PM_ADMISSION_BYTES, 1,');
     // 各门禁的准入常量与 mode.ts 同值
-    const limit = /export const WYSIWYG_LIMIT = ([^;]+);/.exec(read('src/common/mode.ts'))![1]!;
+    const limit = required(required(/export const WYSIWYG_LIMIT = ([^;]+);/.exec(read('src/common/mode.ts')))[1]);
     for (const gate of ['gate-md-surfaces.mjs', 'stress/gate-writer-capacity.mjs', 'gate-walk-f.mjs', 'gen-corpus.mjs']) {
       expect(read(`tests/gates/${gate}`), gate).toContain(`= ${limit};`);
     }

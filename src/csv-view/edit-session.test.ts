@@ -133,3 +133,51 @@ it('组词时快照只能拼装已确认值，拒绝过期回执，原件写入�
   expect(session.pendingInput).toBe(true);
   expect(session.dirty).toBe(true);
 });
+
+it('redoStack 对称重做，并在新编辑或保存成功后清空重做栈', async () => {
+  const session = new CsvEditSession('a.csv', 'UTF-8', ',', { len: 10, modifiedMs: 2 }, true);
+  const base = ['001', 'alpha'];
+  expect(session.canUndo()).toBe(false);
+  expect(session.canRedo()).toBe(false);
+
+  expect(session.edit(2, base, 1, 'beta')).toBe(true);
+  expect(session.edit(2, base, 1, 'gamma')).toBe(true);
+  expect([session.undoDepth, session.redoDepth, session.canUndo(), session.canRedo()]).toEqual([2, 0, true, false]);
+
+  expect(session.undo(() => base)).toEqual({ recordNo: 2, cells: ['001', 'beta'] });
+  expect([session.undoDepth, session.redoDepth, session.canRedo()]).toEqual([1, 1, true]);
+
+  expect(session.undo(() => base)).toEqual({ recordNo: 2, cells: ['001', 'alpha'] });
+  expect([session.undoDepth, session.redoDepth, session.dirty]).toEqual([0, 2, false]);
+
+  expect(session.redo(() => base)).toEqual({ recordNo: 2, cells: ['001', 'beta'] });
+  expect(session.redo(() => base)).toEqual({ recordNo: 2, cells: ['001', 'gamma'] });
+  expect([session.undoDepth, session.redoDepth, session.canRedo()]).toEqual([2, 0, false]);
+
+  // 撤销后再做新编辑必须清空 redoStack
+  expect(session.undo(() => base)).toEqual({ recordNo: 2, cells: ['001', 'beta'] });
+  expect(session.canRedo()).toBe(true);
+  expect(session.edit(2, base, 1, 'delta')).toBe(true);
+  expect([session.canRedo(), session.redoDepth]).toEqual([false, 0]);
+
+  // 保存后同时清空撤销栈和重做栈
+  expect(session.undo(() => base)).toEqual({ recordNo: 2, cells: ['001', 'beta'] });
+  expect(session.redoDepth).toBe(1);
+  save.mockResolvedValueOnce({ len: 12, modifiedMs: 3 });
+  await session.save();
+  expect([session.undoDepth, session.redoDepth, session.canUndo(), session.canRedo()]).toEqual([0, 0, false, false]);
+});
+
+it('headerEditable 控制首行（recordNo=1）是否允许编辑', () => {
+  const session = new CsvEditSession('a.csv', 'UTF-8', ',', { len: 10, modifiedMs: 2 }, true);
+  expect(session.headerEditable).toBe(false);
+  expect(session.edit(1, ['name', 'score'], 0, 'title')).toBe(false);
+  expect(session.patches).toEqual([]);
+
+  session.setHeaderEditable(true);
+  expect(session.headerEditable).toBe(true);
+  expect(session.edit(1, ['name', 'score'], 0, 'title')).toBe(true);
+  expect(session.patches).toEqual([{ recordNo: 1, cells: ['title', 'score'] }]);
+  expect(session.undo(() => ['name', 'score'])).toEqual({ recordNo: 1, cells: ['name', 'score'] });
+  expect(session.redo(() => ['name', 'score'])).toEqual({ recordNo: 1, cells: ['title', 'score'] });
+});

@@ -98,35 +98,37 @@ describe('设置面板的语言切换：成功才提交，最后请求优先（�
     return { i18n, releaseEn: releaseAndWait };
   }
 
-  it('连续两次切换、第一次分片晚到：只有最后请求提交；真实下拉的「选回当前语言」不被忽略', async () => {
+  it('连续两次保存切换、第一次分片晚到：只有最后提交的语言生效；选回当前语言同样作废慢分片', async () => {
     const { i18n, releaseEn } = await coldShellWithPendingEnChunk();
     try {
-      // 第一次：下拉选 en-US（分片挂起，未提交、未持久化）
+      // 第一次：下拉选 en-US（草稿事务模式下未保存不写盘），点击保存发起异步分片加载
       pickLanguage('en-US');
       await settle();
       expect(i18n.getLang()).toBe('zh-CN');
       expect((await saveCalls()).length).toBe(0);
-      // 第二次：真实下拉选回当前语言 zh-CN——按「最后请求的语言」去重，这次选择照常发起并
-      // 作废第一次请求（旧实现按当前语言提前返回，慢分片落地后反而切到英文）
+      const form1 = document.querySelector('form.settings-form') as HTMLFormElement;
+      form1.requestSubmit();
+      await settle();
+      expect(i18n.getLang()).toBe('zh-CN');
+      for (const write of await saveCalls()) expect(write?.language).not.toBe('en-US');
+
+      // 再次打开设置并切回 zh-CN 保存，按「最后请求的语言」作废前一次挂起的 en 分片
+      shell.actions.run('tools.settings');
+      await vi.waitFor(() => expect(document.querySelector('select[name="language"]')).toBeTruthy(), { timeout: MODULE_LOAD_WAIT_MS });
       pickLanguage('zh-CN');
+      (document.querySelector('form.settings-form') as HTMLFormElement).requestSubmit();
       await vi.waitFor(() => expect(i18n.getLang()).toBe('zh-CN'));
-      await vi.waitFor(() => expect(languageSelect().value).toBe('zh-CN')); // 成功重建后重开的面板
-      const writes = await saveCalls();
-      expect(writes.length).toBeGreaterThan(0); // 最后请求（zh）经成功提交点落盘
-      for (const write of writes) expect(write?.language).not.toBe('en-US');
-      // 放行第一次的 en 分片：晚到但代次已过期，不得提交语言、不得再写盘
       const writesBeforeRelease = (await saveCalls()).length;
       await releaseEn();
       await settle();
       expect(i18n.getLang()).toBe('zh-CN');
-      expect(languageSelect().value).toBe('zh-CN');
-      expect((await saveCalls()).length).toBe(writesBeforeRelease); // en 从未持久化
+      expect((await saveCalls()).length).toBe(writesBeforeRelease); // en 慢分片被作废，从未覆盖
     } finally {
       vi.doUnmock('../src/common/i18n/en-US');
     }
   });
 
-  it('下拉选择的目标分片加载失败：提示失败、下拉恢复为当前语言、原设置原样保留', async () => {
+  it('保存时目标分片加载失败：提示失败、语言保持当前语种、不落盘新语言', async () => {
     vi.doMock('../src/common/i18n/en-US', () => { throw new Error('en chunk missing'); });
     try {
       vi.resetModules();
@@ -140,10 +142,11 @@ describe('设置面板的语言切换：成功才提交，最后请求优先（�
       shell.actions.run('tools.settings');
       await vi.waitFor(() => expect(document.querySelector('select[name="language"]')).toBeTruthy(), { timeout: MODULE_LOAD_WAIT_MS });
       pickLanguage('en-US');
+      expect((await saveCalls()).length).toBe(0); // 仅下拉选择不落盘
+      (document.querySelector('form.settings-form') as HTMLFormElement).requestSubmit();
       await vi.waitFor(() => expect(shell.flash).toHaveBeenCalled(), { timeout: MODULE_LOAD_WAIT_MS }); // 失败提示
       expect(i18n.getLang()).toBe('zh-CN');
-      expect(languageSelect().value).toBe('zh-CN'); // 下拉已恢复
-      expect((await saveCalls()).length).toBe(0); // 原设置原样保留（失败路径不落盘）
+      for (const write of await saveCalls()) expect(write?.language).not.toBe('en-US');
     } finally {
       vi.doUnmock('../src/common/i18n/en-US');
     }
@@ -176,39 +179,39 @@ describe('设置面板的语言切换：成功才提交，最后请求优先（�
     }
   });
 
-  it('下拉发起请求后面板被取消：晚到的分片被作废，不提交、不重建、不重开面板', async () => {
-    const { i18n, releaseEn } = await coldShellWithPendingEnChunk();
+  it('下拉修改语言后点取消并确认放弃：不提交、不落盘、不加载分片也不重开面板', async () => {
+    const { i18n } = await coldShellWithPendingEnChunk();
     try {
-      pickLanguage('en-US'); // 分片挂起
+      pickLanguage('en-US'); // 草稿态脏值，未保存
       await settle();
-      // 取消设置面板
       const cancel = document.querySelector('.settings-footer button[type="button"]') as HTMLButtonElement;
       expect(cancel, '取消按钮存在').toBeTruthy();
+      shell.confirm.mockResolvedValueOnce(true);
       cancel.click();
       await settle();
       expect(document.querySelector('.settings-mask')).toBeNull();
-      await releaseEn(); // 晚到的分片：请求绑定发起面板，面板已关闭 → 作废
-      await settle();
       expect(i18n.getLang()).toBe('zh-CN');
-      expect(document.querySelector('.settings-mask')).toBeNull(); // 没有用旧草稿重开面板
-      expect((await saveCalls()).length).toBe(0); // 未提交任何状态
-      expect(shell.flash).not.toHaveBeenCalled(); // 作废静默：不当作失败提示用户
+      expect(Object.keys(i18n.dict('en-US')).length).toBe(0);
+      expect((await saveCalls()).length).toBe(0);
+      expect(shell.flash).not.toHaveBeenCalled();
     } finally {
       vi.doUnmock('../src/common/i18n/en-US');
     }
   });
 
-  it('下拉发起请求后继续编辑，分片就位：成功重建前再采集当前草稿，编辑不丢', async () => {
+  it('下拉选择语言后继续编辑再保存，分片就位后新语言与草稿字段一同落盘', async () => {
     const { i18n, releaseEn } = await coldShellWithPendingEnChunk();
     try {
-      pickLanguage('en-US'); // 分片挂起
+      pickLanguage('en-US');
+      fontSizeInput().value = '15';
+      expect((await saveCalls()).length).toBe(0); // 事务未提交前零落盘
+      (document.querySelector('form.settings-form') as HTMLFormElement).requestSubmit();
       await settle();
-      fontSizeInput().value = '15'; // 挂起期间继续编辑
       await releaseEn();
       await vi.waitFor(() => expect(i18n.getLang()).toBe('en-US'));
-      // 成功重建重开的面板带「此刻」的草稿：挂起期间的编辑值保留（旧实现用发起切换那一刻的快照）
-      await vi.waitFor(() => expect(fontSizeInput().value).toBe('15'));
-      expect(languageSelect().value).toBe('en-US');
+      const writes = await saveCalls();
+      expect(writes.at(-1)?.language).toBe('en-US');
+      expect(shell.getSettings().fontSize).toBe(15);
     } finally {
       vi.doUnmock('../src/common/i18n/en-US');
     }

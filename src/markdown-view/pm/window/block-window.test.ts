@@ -13,7 +13,12 @@ import { mergeAdjacent, onlyAddsRanges, type ReadingAnchor } from './block-windo
 import { SlotTable } from './layout-table';
 import { APPEND_PASS_MAX, attachWindowHost, windowStateKey, windowStatePlugin, type BlockRange, type WindowHost } from './window-plugin';
 import type { MarkdownSurface } from '../view';
-import { setWindowEditingEnabled } from './window-policy';
+import { setScrollSwapDeferralEnabled, setWindowEditingEnabled } from './window-policy';
+import { required } from '../../../../tests/required';
+import { __columnMeasureStatsForTest, __forgetColumnWidthsForTest, measureColumnWidths, SAMPLE_HEAD_ROWS, SAMPLE_MAX_ROWS, selectRepresentativeRows } from './table-columns';
+import { ensureRenderService, renderNodeViewPlugin } from '../nodeviews/render';
+import { markdownSchema } from '../schema';
+import { markdownWordStats, requestMarkdownWordStats } from '../word-count';
 import { markUserScroll } from '../../../common/user-scroll';
 import {
   BLOCK_PX, GAP_PX, ROW_PX, SLOT_PX, VIEWPORT_PX, SCROLLER_TOP, childrenOf, flush, isOffWindow, isSpacer, open, paragraphs, heightOverrides,
@@ -1048,6 +1053,56 @@ describe('中段代码块下方连续分段：不卡死、不塌陷', () => {
       expect(swaps() - initial).toBe(budget + 2);
     } finally { warn.mockRestore(); vi.useRealTimers(); }
   });
+
+  it('滚动触发的迟滞换窗推迟到当前帧之后：scroll 事件里不换窗，帧后的任务才换；选区触发的换窗照旧立即执行', async () => {
+    // 真机 dense-500k（60Hz、合成滚动）：换窗 11–18ms 跟处理滚轮的主帧挤在一起，下一主帧整拍迟到，滚轮响应 p95 54–68ms 超出 50ms 预算。
+    useBatchedTimers();
+    try {
+      const { surface, scroller, view } = await open(paragraphs(400));
+      setScrollSwapDeferralEnabled(true);
+      const window_ = internals(surface);
+      const pluginRanges = (): readonly BlockRange[] => required(windowStateKey.getState(view.state)).ranges;
+      const swaps = (): number => required(surface.windowStats()).apply.swaps;
+      const before = required(pluginRanges()[0]);
+      expect(before.first).toBe(0);
+      // 滚过迟滞余量（600px）：窗口该换了；syncSpy 钉住"scroll 事件里只直跑一次、帧后只补一次"（去重守卫）
+      const syncSpy = vi.spyOn(window_ as unknown as { sync: () => void }, 'sync');
+      scroller.scrollTop = 20 * SLOT_PX;
+      await flush();
+      // scroll 事件里没换：控制器与插件里的区间都原样
+      expect(pluginRanges()[0]).toEqual(before);
+      expect(window_.windowRanges[0]).toEqual(before);
+      // 紧接着再滚一笔（同样需要换窗）：已排期的帧回调不重复排，scroll 事件里也只各直跑一次
+      scroller.scrollTop = 40 * SLOT_PX;
+      await flush();
+      expect(syncSpy).toHaveBeenCalledTimes(2);
+      // 帧回调之后的任务里补跑一次 sync 完成换窗，换窗后的链式对齐再直跑一次：恰好两次，多出来就是重复排程
+      await vi.advanceTimersByTimeAsync(40);
+      await flush();
+      expect(syncSpy).toHaveBeenCalledTimes(4);
+      syncSpy.mockRestore();
+      // 窗口按新视口加完整余量重新框定，两处区间一致
+      const after = required(pluginRanges()[0]);
+      expect(after.first).toBeGreaterThan(before.first);
+      expect(after.last).toBeGreaterThan(before.last);
+      expect(window_.windowRanges[0]).toEqual(after);
+      // 又滚出去很远：滚动换窗仍排在帧后，此刻目标块还不在页面里
+      scroller.scrollTop = 300 * SLOT_PX;
+      await flush();
+      expect(isOffWindow(required(childrenOf(view)[300]))).toBe(true);
+      // 同一时刻选区钉住那一块：选区触发的对齐不等帧，立即把它换进来
+      const doc = view.state.doc;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, blockStart(doc, 300) + 1)));
+      await flush();
+      expect(isOffWindow(required(childrenOf(view)[300]))).toBe(false);
+      // 帧后那次补对齐照常跑完，不重复换窗：区间仍一致、换窗计数只多这一笔钉入
+      const swapsBefore = swaps();
+      await vi.advanceTimersByTimeAsync(40);
+      await flush();
+      expect(window_.windowRanges).toEqual(pluginRanges());
+      expect(swaps()).toBeLessThanOrEqual(swapsBefore + 1);
+    } finally { setScrollSwapDeferralEnabled(false); vi.useRealTimers(); }
+  });
 });
 
 describe('换窗途中带二级窗口的容器', () => {
@@ -1106,5 +1161,212 @@ describe('换窗途中带二级窗口的容器', () => {
     scroller.scrollTop = requested; await flush();
     expect(window_.table.height(20)).toBe(known + 1);
     expect(scroller.scrollTop).toBeCloseTo(requested + 1, 6);
+  });
+});
+
+describe('US6：6,501 行大表格 O(1) 有界抽样列宽、300 公式单一主题观察器与字数统计按实例隔离', () => {
+  it('6,501 行大表格 selectRepresentativeRows 与 measureColumnWidths：样本 DOM 行数恒 ≤ 128，保留行内标签并覆盖远端极值行', () => {
+    __forgetColumnWidthsForTest();
+    const { table, table_row: tableRow, table_header: tableHeader, table_cell: tableCell, paragraph, math_inline: mathInline } = markdownSchema.nodes;
+    const codeMark = markdownSchema.marks.code.create();
+    const strongMark = markdownSchema.marks.strong.create();
+    const rows = [
+      tableRow.create(null, [
+        tableHeader.create(null, paragraph.create(null, markdownSchema.text('ColA'))),
+        tableHeader.create(null, paragraph.create(null, markdownSchema.text('ColB'))),
+        tableHeader.create(null, paragraph.create(null, markdownSchema.text('ColC'))),
+      ]),
+    ];
+    for (let i = 1; i < 6501; i++) {
+      if (i === 5123) {
+        rows.push(tableRow.create(null, [
+          tableCell.create(null, paragraph.create(null, [markdownSchema.text('very-long-code-token-5123', [codeMark])])),
+          tableCell.create(null, paragraph.create(null, [markdownSchema.text('重点：', [strongMark]), markdownSchema.text('中文长单元格内容'.repeat(4))])),
+          tableCell.create(null, paragraph.create(null, [mathInline.create({ source: '\\sum_{i=1}^{n} x_i^2 + y_i^2' })])),
+        ]));
+      } else {
+        rows.push(tableRow.create(null, [
+          tableCell.create(null, paragraph.create(null, markdownSchema.text(`r${i}`))),
+          tableCell.create(null, paragraph.create(null, markdownSchema.text(`v${i % 50}`))),
+          tableCell.create(null, paragraph.create(null, markdownSchema.text('x'))),
+        ]));
+      }
+    }
+    const tableNode = table.create(null, rows);
+    expect(tableNode.childCount).toBe(6501);
+
+    const sample = selectRepresentativeRows(tableNode);
+    expect(sample.length).toBeLessThanOrEqual(SAMPLE_MAX_ROWS);
+    // 首屏前 64 行全部纳入
+    for (let i = 0; i < SAMPLE_HEAD_ROWS; i++) expect(sample).toContain(i);
+    // 位于第 5,123 行的极值长行必须被选入样本
+    expect(sample).toContain(5123);
+    // 有序且无重复
+    expect(new Set(sample).size).toBe(sample.length);
+    for (let i = 1; i < sample.length; i++) expect(sample[i]).toBeGreaterThan(sample[i - 1]);
+
+    // 验证隐藏测量宿主中实际创建的样本 DOM 行数 ≤ 128 且保留 <code> / <strong> 真实行内标签结构
+    const live = document.createElement('table');
+    const host = document.createElement('div');
+    document.body.append(live, host);
+    let capturedHtml = '';
+    const originalAppend = host.append.bind(host);
+    host.append = (...nodes: (string | Node)[]) => {
+      originalAppend(...nodes);
+      const sampleTable = host.querySelector('table');
+      if (sampleTable) capturedHtml = sampleTable.innerHTML;
+    };
+    vi.spyOn(live, 'getBoundingClientRect').mockReturnValue({ width: 764, height: 300, top: 0, left: 0, right: 764, bottom: 300, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === live) return { width: 764, height: 300, top: 0, left: 0, right: 764, bottom: 300, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      if (this.tagName === 'TD' || this.tagName === 'TH') {
+        const w = (this.textContent?.length ?? 0) * 6 + 20;
+        return { width: w, height: 28, top: 0, left: 0, right: w, bottom: 28, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      }
+      return { width: 0, height: 0, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      const widths = measureColumnWidths(tableNode, live, host);
+      expect(widths).toHaveLength(3);
+      expect(__columnMeasureStatsForTest().lastSampleRows).toBeLessThanOrEqual(SAMPLE_MAX_ROWS);
+      expect(__columnMeasureStatsForTest().lastSampleRows).toBe(sample.length);
+      expect(capturedHtml).toContain('<code>very-long-code-token-5123</code>');
+      expect(capturedHtml).toContain('<strong>重点：</strong>');
+    } finally {
+      live.remove();
+      host.remove();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('300 个公式节点共享单一 document.documentElement 主题 MutationObserver，且普通正文打字为 O(1) 不触发公式交叉引用重排', async () => {
+    await ensureRenderService();
+    const OriginalMutationObserver = globalThis.MutationObserver;
+    const activeRootObservers = new Set<object>();
+    let totalRootObserveCalls = 0;
+
+    class CountingMutationObserver {
+      private readonly real: MutationObserver;
+      constructor(cb: MutationCallback) {
+        this.real = new OriginalMutationObserver(cb);
+      }
+      observe(target: Node, options?: MutationObserverInit): void {
+        if (target === document.documentElement && options?.attributeFilter?.includes('data-tone')) {
+          activeRootObservers.add(this);
+          totalRootObserveCalls += 1;
+        }
+        this.real.observe(target, options);
+      }
+      disconnect(): void {
+        activeRootObservers.delete(this);
+        this.real.disconnect();
+      }
+      takeRecords(): MutationRecord[] { return this.real.takeRecords(); }
+    }
+
+    globalThis.MutationObserver = CountingMutationObserver as unknown as typeof MutationObserver;
+    const renderCalls: Array<{ editor: string; source: string; dark: boolean }> = [];
+    const makeRender = (editor: string) => async (block: { source: string }, _ctx: unknown, dark: boolean) => {
+      renderCalls.push({ editor, source: block.source, dark });
+      return { html: `<svg data-src="${block.source}"></svg>` };
+    };
+    const hostA = document.createElement('div');
+    const hostB = document.createElement('div');
+    document.body.append(hostA, hostB);
+    const { doc, paragraph, math_block: mathBlock } = markdownSchema.nodes;
+    const nodesA = [
+      paragraph.create(null, markdownSchema.text('普通正文段落')),
+      mathBlock.create({ source: 'a = b \\label{eq-a}', display: true }),
+      mathBlock.create({ source: '\\eqref{eq-a}', display: true }),
+      ...Array.from({ length: 298 }, (_, i) => mathBlock.create({ source: `x_${i} = ${i}`, display: true })),
+    ];
+    const docA = doc.create(null, nodesA);
+    const docB = doc.create(null, [
+      mathBlock.create({ source: 'y = z \\label{eq-b}', display: true }),
+      mathBlock.create({ source: '\\eqref{eq-b}', display: true }),
+    ]);
+    let viewA: EditorView | undefined;
+    let viewB: EditorView | undefined;
+    try {
+      viewA = new EditorView(hostA, {
+        state: EditorState.create({ doc: docA, plugins: [renderNodeViewPlugin({ render: makeRender('A') })] }),
+        editable: () => true,
+      });
+      viewB = new EditorView(hostB, {
+        state: EditorState.create({ doc: docB, plugins: [renderNodeViewPlugin({ render: makeRender('B') })] }),
+        editable: () => true,
+      });
+      await vi.waitFor(() => expect(renderCalls.filter(c => c.editor === 'A').length).toBe(300));
+      await vi.waitFor(() => expect(renderCalls.filter(c => c.editor === 'B').length).toBe(2));
+      // 300 + 2 个公式节点挂载在 document.documentElement 上的主题 MutationObserver 实例数恒为 1
+      expect(activeRootObservers.size).toBe(1);
+      expect(totalRootObserveCalls).toBe(1);
+
+      // 在编辑器 A 的普通正文段落打字：不触发任何公式重排（O(1) 空操作）
+      renderCalls.length = 0;
+      viewA.dispatch(viewA.state.tr.insertText('新增文字', 1));
+      await flush();
+      expect(renderCalls).toHaveLength(0);
+
+      // 编辑编辑器 A 中含 \label 的公式：只刷新编辑器 A 内的公式，绝不串扰编辑器 B
+      const labelPos = viewA.state.doc.child(0).nodeSize;
+      viewA.dispatch(viewA.state.tr.setNodeMarkup(labelPos, undefined, { source: 'a = b + 1 \\label{eq-a}', display: true }));
+      await vi.waitFor(() => expect(renderCalls.some(c => c.editor === 'A' && c.source === '\\eqref{eq-a}')).toBe(true));
+      expect(renderCalls.some(c => c.editor === 'B')).toBe(false);
+    } finally {
+      viewA?.destroy();
+      viewB?.destroy();
+      hostA.remove();
+      hostB.remove();
+      // 所有公式节点销毁后自动 disconnect 释放单一主题观察器
+      expect(activeRootObservers.size).toBe(0);
+      globalThis.MutationObserver = OriginalMutationObserver;
+    }
+  });
+
+  it('word-count 按实例作用域与独立句柄隔离：多标签大文档并行异步统计互不丢弃完成回调', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const makeBigDoc = (marker: string) => markdownSchema.nodes.doc.create(
+        null,
+        Array.from({ length: 3200 }, (_, i) =>
+          markdownSchema.nodes.paragraph.create(null, markdownSchema.text(i === 3199 ? marker : '字'.repeat(400))),
+        ),
+      );
+      const docA = makeBigDoc('甲');
+      const docB = makeBigDoc('乙乙');
+      const tabA = { id: 'tab-a' };
+      const tabB = { id: 'tab-b' };
+
+      let readyA = 0;
+      let readyB = 0;
+      expect(markdownWordStats(docA, () => { readyA++; }, tabA)).toBeNull();
+      expect(markdownWordStats(docB, () => { readyB++; }, tabB)).toBeNull();
+      for (let round = 0; round < 500 && (readyA === 0 || readyB === 0); round++) {
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(readyA).toBe(1);
+      expect(readyB).toBe(1);
+      expect(markdownWordStats(docA, undefined, tabA)?.cjkChars).toBe(3199 * 400 + 1);
+      expect(markdownWordStats(docB, undefined, tabB)?.cjkChars).toBe(3199 * 400 + 2);
+
+      // 独立句柄模式：两个并行文档互不干扰，取消其中一个不影响另一个完成
+      const docC = makeBigDoc('丙丙丙');
+      const docD = makeBigDoc('丁丁丁丁');
+      let gotC = 0;
+      let gotD = 0;
+      const reqC = requestMarkdownWordStats(docC, () => { gotC++; });
+      const reqD = requestMarkdownWordStats(docD, () => { gotD++; });
+      expect(reqC.stats).toBeNull();
+      expect(reqD.stats).toBeNull();
+      reqC.handle?.cancel();
+      for (let round = 0; round < 500 && gotD === 0; round++) {
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(gotC).toBe(0);
+      expect(gotD).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

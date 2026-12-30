@@ -58,8 +58,8 @@ export function stripManifestVersion(relPath, content) {
 }
 
 /**
- * 将单个产品文件路径映射到受影响的能力域列表：
- *   markdown / formats / recovery / shell / metadata
+ * 将单个产品文件路径映射到受影响的能力域列表（9 大能力域）：
+ *   markdown / text-edit / search-replace / compare / csv / formats / recovery / shell / metadata
  * 未知的新产品文件默认归入 shell（fail-closed，避免漏测）。
  */
 export function domainsForProductPath(relPath) {
@@ -74,45 +74,83 @@ export function domainsForProductPath(relPath) {
     || p.startsWith('public/third-party-licenses/')
     || p.startsWith('public/font-licenses/')
   ) return ['metadata'];
-  // 表格记录的拼装、投影和写入同时参与格式阅读与崩溃恢复。
+  // CSV 表格查看、排序筛选投影与原地编辑：同时归入 csv 与 recovery 域
   if (
     p.startsWith('src/csv-view/')
     || p === 'src-tauri/src/commands/csv.rs'
     || p === 'src-tauri/src/file_engine/csv_edit.rs'
     || p === 'src-tauri/src/file_engine/csv_projection.rs'
   ) {
-    return ['formats', 'recovery'];
+    return ['csv', 'recovery'];
+  }
+  // 对比视图与差异引擎
+  // 双向取回控制器会建脏标签、写内存缓冲并驱动内核事务与历史：改动它同样作废 shell 与 data-safety 域
+  if (p === 'src/shell/adapters/compare-apply-controller.ts') {
+    return ['compare', 'shell', 'recovery'];
+  }
+  if (
+    p.startsWith('src/compare-view/')
+    || p.startsWith('src-tauri/src/compare/')
+    || p.startsWith('src-tauri/src/commands/compare/')
+  ) {
+    return ['compare'];
+  }
+  if (p === 'src/shell/adapters/compare-table-adapters.ts') {
+    return ['compare', 'csv', 'shell'];
+  }
+  // 搜索与跨文件批量替换/回退（写盘与批次清单同时归入 search-replace 与 recovery）
+  if (
+    p === 'src-tauri/src/commands/search.rs'
+    || p === 'src-tauri/src/file_engine/batch_replace.rs'
+    || p === 'src-tauri/src/file_engine/change_record.rs'
+  ) {
+    return ['search-replace', 'recovery'];
+  }
+  if (
+    p === 'src/text-view/replace.ts'
+    || p === 'src-tauri/src/file_engine/search_pages.rs'
+    || p === 'src-tauri/src/file_engine/text_match.rs'
+    || p === 'src-tauri/src/search_ignore.rs'
+  ) {
+    return ['search-replace'];
+  }
+  // 纯文本编辑、流式查看与大文件拆分/提取/合并
+  if (
+    p === 'src-tauri/src/commands/text.rs'
+    || p === 'src-tauri/src/commands/misc/text_io.rs'
+    || p === 'src-tauri/src/file_engine/text_jobs.rs'
+  ) {
+    return ['text-edit', 'recovery'];
+  }
+  if (
+    p.startsWith('src/text-view/')
+    || p === 'src-tauri/src/file_engine/line_ranges.rs'
+    || p === 'src-tauri/src/file_engine/text_transform.rs'
+  ) {
+    return ['text-edit'];
   }
   if (p === 'src/common/mode.ts') return ['markdown', 'recovery'];
   if (
     p.startsWith('src/markdown-view/')
+    || p.startsWith('src-tauri/src/export/')
+    || p === 'src-tauri/src/commands/export.rs'
     || p.startsWith('public/renderers/mathjax/')
     || p.startsWith('public/renderers/mermaid/')
     || p.startsWith('public/renderers/font/')
     || ['src/common/rail-surface.ts', 'src/common/rail-samples.ts', 'src/common/scroll-surface.ts', 'src/common/prose-anchor.ts'].includes(p)
   ) return ['markdown'];
   if (
-    /^src\/(pdf-view|docx-rich|pptx-view|prose-view|image-view|compare-view)\//.test(p)
-    || /^src-tauri\/src\/(ooxml|kind_detect|compare)\//.test(p)
-    || p.startsWith('src-tauri/src/commands/compare/')
+    /^src\/(pdf-view|docx-rich|pptx-view|prose-view|image-view)\//.test(p)
+    || /^src-tauri\/src\/(ooxml|kind_detect)\//.test(p)
     || p === 'src-tauri/src/file_engine/image_clipboard.rs'
     || p.startsWith('public/pdfjs-assets/')
   ) return ['formats'];
   if (
-    p.startsWith('src/text-view/')
-    || [
+    [
       'src-tauri/src/commands/recovery.rs',
-      'src-tauri/src/commands/text.rs',
       'src-tauri/src/file_engine/mod.rs',
-      'src-tauri/src/file_engine/batch_replace.rs',
-      'src-tauri/src/file_engine/change_record.rs',
-      'src-tauri/src/file_engine/line_ranges.rs',
       'src-tauri/src/file_engine/private_store.rs',
       'src-tauri/src/file_engine/protection.rs',
-      'src-tauri/src/file_engine/search_pages.rs',
-      'src-tauri/src/file_engine/text_jobs.rs',
-      'src-tauri/src/file_engine/text_match.rs',
-      'src-tauri/src/file_engine/text_transform.rs',
       'src-tauri/src/file_engine/version.rs',
       'src-tauri/src/file_engine/write_target.rs',
       'src-tauri/src/store.rs',
@@ -122,7 +160,17 @@ export function domainsForProductPath(relPath) {
   return ['shell'];
 }
 
-export const PRODUCT_DOMAINS = Object.freeze(['markdown', 'formats', 'recovery', 'shell', 'metadata']);
+export const PRODUCT_DOMAINS = Object.freeze([
+  'markdown',
+  'text-edit',
+  'search-replace',
+  'compare',
+  'csv',
+  'formats',
+  'recovery',
+  'shell',
+  'metadata',
+]);
 
 function computeDomainHashes(root, productFiles) {
   const buckets = Object.fromEntries(PRODUCT_DOMAINS.map(domain => [domain, []]));

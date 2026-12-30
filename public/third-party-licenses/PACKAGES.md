@@ -522,7 +522,6 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | html5ever | 0.39.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | http-body-util | 0.1.5 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | http-body | 1.1.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | http-range | 0.1.5 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | http | 1.5.0 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | httparse | 1.10.1 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | hyper-rustls | 0.27.10 | all-targets-conservative-superset | Apache-2.0 OR ISC OR MIT | 3 | LOCAL_TEXT_COLLECTED |

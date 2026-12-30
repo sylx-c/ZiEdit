@@ -110,7 +110,7 @@ describe('表格全宽布局与默认柔和表头', () => {
   it('默认表头、斑马纹与边框走主题令牌', () => {
     const pm = pmStyles();
     expect(pm).toMatch(/\.md-prose th\{[^}]*background:var\(--md-table-head-bg\)/);
-    expect(pm).toMatch(/\.md-prose tbody tr:nth-child\(odd\) > td\{[^}]*background:var\(--md-table-stripe-bg\)/);
+    expect(pm).toMatch(/\.md-prose tbody tr\[data-md-row-odd="1"\] > td\{[^}]*background:var\(--md-table-stripe-bg\)/);
     expect(pm).toMatch(/\.md-prose :is\(th,td\)\{[^}]*border:1px solid var\(--md-table-border\)[^}]*padding:8px 13px/);
   });
 

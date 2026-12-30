@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const call = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke: call }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn() }));
-import { csvClose, textJobCancel, textJobResult, textJobStart, textReadAll, textSave, textTargetVersion, zassetUrl } from './ipc';
+import { clipboardReadImage, csvClose, defaultImageDir, legacyOutline, textJobCancel, textJobResult, textJobStart, textReadAll, textSave, textTargetVersion, zassetUrl } from './ipc';
 
 type Runtime = { convertFileSrc?: (filePath: string, protocol?: string) => string };
 const setRuntime = (value: Runtime | undefined) => {
@@ -137,4 +137,18 @@ it('textJobStart / textJobCancel / textJobResult 传递完整契约与进度/部
     outputPath: 'out.log',
     overwrite: false,
   })).rejects.toBe('MERGE_DUPLICATE_PART:a.log');
+});
+
+it('收口媒体与大纲 IPC 封装（clipboardReadImage / defaultImageDir / legacyOutline）', async () => {
+  call.mockResolvedValueOnce({ mime: 'image/png', dataBase64: 'AA==', width: 1, height: 1 });
+  expect(await clipboardReadImage()).toEqual({ mime: 'image/png', dataBase64: 'AA==', width: 1, height: 1 });
+  expect(call).toHaveBeenLastCalledWith('clipboard_read_image');
+
+  call.mockResolvedValueOnce('D:\\imgs');
+  expect(await defaultImageDir()).toBe('D:\\imgs');
+  expect(call).toHaveBeenLastCalledWith('default_image_dir');
+
+  call.mockResolvedValueOnce({ headings: [], source: 'none', truncated: false });
+  expect(await legacyOutline('D:\\a.doc')).toEqual({ headings: [], source: 'none', truncated: false });
+  expect(call).toHaveBeenLastCalledWith('legacy_outline', { path: 'D:\\a.doc' });
 });

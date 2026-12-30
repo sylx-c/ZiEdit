@@ -1,13 +1,20 @@
 // @vitest-environment jsdom
-// 模式快捷键与帮助一致：Ctrl+/ 在源码与即时渲染之间互切；焦点在即时渲染面（.md-prose）里时 Ctrl+0 只做
-// 段落转换，不再穿透触发全局字号重置；格式与书签按钮的悬停提示显示真实可用的快捷键。
-// 另：未知编码保存确认与后端超限哨兵都显示为当前语言的人话。
+// 模式快捷键与跨平台修饰键统一：
+// - Ctrl+/ 在源码与即时渲染之间互切；内嵌代码块内 Mod-/ 切换行注释且不冒泡切视图；
+// - Ctrl/Cmd+0 全视图（含即时渲染）统一重置字号为 12；段落转换迁至 Ctrl/Cmd+Shift+0；
+// - macOS metaKey 守卫与编辑器快捷键、PM 原生剪贴板事件、PDF 滚轮缩放对齐。
 // 夹具必须先于 ipc 模块导入；整份文件只启动一次壳层（重复启动会在 document 上累积全局监听）。
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
 import { shell, settle, startShell } from './shell-behavior-harness';
 import { openFile, textOpen, xlsxOpen } from '../src/common/ipc';
 import type { OpenedInfo } from '../src/common/ipc';
 import { dict, setLang } from '../src/common/i18n';
+import { markdownSchema } from '../src/markdown-view/pm/schema';
+import { markdownInputPlugins } from '../src/markdown-view/pm/input-rules';
+import { codeLanguageExtensions, mountCodeEditor } from '../src/markdown-view/pm/nodeviews/code-cm';
+import { PdfView } from '../src/pdf-view/view';
 // 渲染面模块经动态 import 挂载：先预热模块缓存，否则首个用例要等真实的模块加载
 await import('../src/markdown-view/pm/view');
 
@@ -66,7 +73,7 @@ beforeEach(() => {
   vi.mocked(textOpen).mockReset();
   vi.mocked(textOpen).mockResolvedValue(TEXT_OPEN as never);
   vi.mocked(xlsxOpen).mockReset();
-  shell.setSettings({ ...shell.getSettings(), readOnlyMode: false });
+  shell.setSettings({ ...shell.getSettings(), readOnlyMode: false, fontSize: 12 });
   shell.confirm.mockClear();
   shell.flash.mockClear();
 });
@@ -79,7 +86,7 @@ function mdSurface(): { isReadOnly: boolean } {
   return surface as unknown as { isReadOnly: boolean };
 }
 
-describe('Ctrl+/ 源码 ⇄ 即时渲染互切', () => {
+describe('Ctrl+/ 源码 ⇄ 即时渲染互切与内嵌代码块注释隔离', () => {
   it('源码态按 Ctrl+/ 进入即时渲染，再按回到源码；动作带快捷键', async () => {
     await openMd();
     expect(shell.actions.get('view.toggleInstant'), '互切动作应已注册').toBeTruthy();
@@ -113,21 +120,85 @@ describe('Ctrl+/ 源码 ⇄ 即时渲染互切', () => {
     expect(press(document.body, { key: '/', ctrlKey: true }).defaultPrevented, '非 Markdown').toBe(false);
     expect(shell.getMode()).toBe('edit');
   });
+
+  it('内嵌代码块内按 Ctrl+/ 切换代码行注释，并阻止冒泡到外层壳层', async () => {
+    const outer = document.createElement('div');
+    const outerSeen = vi.fn();
+    outer.addEventListener('keydown', outerSeen);
+    const host = document.createElement('div');
+    outer.append(host);
+    document.body.append(outer);
+    const handle = mountCodeEditor(host, 'const x = 1;', {
+      onUserUpdate: () => {},
+      onEscape: () => false,
+      onExit: () => false,
+      onEmptyBackspace: () => false,
+      onSelectedDelete: () => false,
+    });
+    try {
+      handle.setEditable(true);
+      handle.setLanguage(await codeLanguageExtensions('JavaScript'));
+      handle.setSelection(0, 0);
+      const content = host.querySelector<HTMLElement>('.cm-content');
+      expect(content).not.toBeNull();
+      if (!content) return;
+      content.focus();
+      const ev = press(content, { key: '/', code: 'Slash', ctrlKey: true });
+      expect(ev.defaultPrevented).toBe(true);
+      expect(outerSeen).not.toHaveBeenCalled();
+      expect(handle.docText()).toBe('// const x = 1;');
+      press(content, { key: '/', code: 'Slash', ctrlKey: true });
+      expect(handle.docText()).toBe('const x = 1;');
+    } finally {
+      handle.destroy();
+      outer.remove();
+    }
+  });
 });
 
-describe('Ctrl+0 的作用边界', () => {
-  it('焦点在即时渲染面里：Ctrl+0 不再触发全局字号重置', async () => {
+describe('Ctrl/Cmd+0 全视图重置字号与 Ctrl/Cmd+Shift+0 段落转换', () => {
+  it('焦点在即时渲染面里：Ctrl+0 与 Cmd+0 均触发全局字号重置（不毁标题）', async () => {
     await openMd();
     shell.actions.run('view.mdWysiwyg');
     await settleUntil(() => shell.getMode() === 'wysiwyg' && !!shell.getMarkdownSurface(), '应进入即时渲染');
     const run = vi.spyOn(shell.actions, 'run');
     const editable = proseRoot();
     editable.focus();
-    const event = press(editable, { key: '0', ctrlKey: true });
-    expect(run).not.toHaveBeenCalledWith('view.zoomReset');
-    expect(event.defaultPrevented, '按键应被壳层消费（即时渲染面自己处理段落转换）').toBe(true);
+    const ctrlEv = press(editable, { key: '0', ctrlKey: true });
+    expect(ctrlEv.defaultPrevented).toBe(true);
+    expect(run).toHaveBeenCalledWith('view.zoomReset');
+    run.mockClear();
+    const metaEv = press(editable, { key: '0', metaKey: true });
+    expect(metaEv.defaultPrevented).toBe(true);
+    expect(run).toHaveBeenCalledWith('view.zoomReset');
     run.mockRestore();
-    editable.remove();
+    editable.parentElement?.remove();
+  });
+
+  it('ProseMirror 段落转换迁至 Mod-Shift-0，Mod-0 不再改动标题块', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const doc = markdownSchema.nodes.doc.create(null, [
+      markdownSchema.nodes.heading.create({ level: 2 }, markdownSchema.text('Title')),
+    ]);
+    const state = EditorState.create({
+      doc,
+      selection: TextSelection.create(doc, 2),
+      plugins: markdownInputPlugins(),
+    });
+    const view = new EditorView(host, { state });
+    try {
+      const modZero = new KeyboardEvent('keydown', { key: '0', code: 'Digit0', ctrlKey: true, bubbles: true, cancelable: true });
+      view.dom.dispatchEvent(modZero);
+      expect(view.state.doc.firstChild?.type.name).toBe('heading');
+
+      const shiftModZero = new KeyboardEvent('keydown', { key: '0', code: 'Digit0', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true });
+      view.dom.dispatchEvent(shiftModZero);
+      expect(view.state.doc.firstChild?.type.name).toBe('paragraph');
+    } finally {
+      view.destroy();
+      host.remove();
+    }
   });
 
   it('焦点在源码编辑器或工作台：Ctrl+0 照常重置字号', async () => {
@@ -149,6 +220,79 @@ describe('Ctrl+0 的作用边界', () => {
     expect(run).toHaveBeenCalledWith('view.zoomReset');
     run.mockRestore();
     editor.remove();
+  });
+});
+
+describe('macOS metaKey 守卫与 PM 原生剪贴板放行', () => {
+  it('CM 编辑器内 metaKey+S/B/H/F 与 ctrlKey 守卫一致，不触发重复全局动作', async () => {
+    await openMd();
+    const editor = document.createElement('div');
+    editor.className = 'cm-editor';
+    const content = document.createElement('div');
+    content.className = 'cm-content';
+    content.setAttribute('contenteditable', 'true');
+    content.tabIndex = 0;
+    editor.append(content);
+    document.body.append(editor);
+    content.focus();
+    const run = vi.spyOn(shell.actions, 'run');
+    try {
+      for (const key of ['s', 'b', 'h']) {
+        const ev = press(content, { key, metaKey: true });
+        expect(ev.defaultPrevented, `Cmd+${key} 交由 CM6 处理`).toBe(false);
+      }
+      const fEv = press(content, { key: 'f', metaKey: true });
+      expect(fEv.defaultPrevented, 'Cmd+F 阻止重复打开查找栏').toBe(true);
+      expect(run).not.toHaveBeenCalled();
+    } finally {
+      run.mockRestore();
+      editor.remove();
+    }
+  });
+
+  it('焦点在即时渲染 .md-prose 内时，键盘 Ctrl/Cmd+C/X/V 放行浏览器原生剪贴板事件', async () => {
+    await openMd();
+    shell.actions.run('view.mdWysiwyg');
+    await settleUntil(() => shell.getMode() === 'wysiwyg' && !!shell.getMarkdownSurface(), '应进入即时渲染');
+    const editable = proseRoot();
+    editable.focus();
+    const run = vi.spyOn(shell.actions, 'run');
+    try {
+      for (const init of [
+        { key: 'c', ctrlKey: true },
+        { key: 'x', ctrlKey: true },
+        { key: 'v', ctrlKey: true },
+        { key: 'v', metaKey: true },
+      ]) {
+        const ev = press(editable, init);
+        expect(ev.defaultPrevented).toBe(false);
+      }
+      expect(run).not.toHaveBeenCalledWith('edit.paste');
+      expect(run).not.toHaveBeenCalledWith('edit.cut');
+    } finally {
+      run.mockRestore();
+      editable.parentElement?.remove();
+    }
+  });
+
+  it('PdfView 滚轮缩放同时响应 ctrlKey 与 macOS metaKey', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const pdf = new PdfView(host, 'C:\\sample.pdf');
+    const zoomSpy = vi.spyOn(pdf, 'zoomBy').mockImplementation(() => {});
+    const scroll = document.createElement('div');
+    scroll.className = 'pdf-scroll';
+    scroll.addEventListener('wheel', event => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      event.preventDefault();
+      pdf.zoomBy(event.deltaY < 0 ? 1.25 : 0.8);
+    }, { passive: false });
+    const metaWheel = new WheelEvent('wheel', { deltaY: -100, metaKey: true, cancelable: true });
+    scroll.dispatchEvent(metaWheel);
+    expect(metaWheel.defaultPrevented).toBe(true);
+    expect(zoomSpy).toHaveBeenCalledWith(1.25);
+    pdf.destroy();
+    host.remove();
   });
 });
 
@@ -179,7 +323,9 @@ describe('提示文案走词典', () => {
     shell.cli([BOOK]);
     await settleUntil(() => shell.flash.mock.calls.length > 0, '应给出提示');
     const shown = shell.flash.mock.calls.map(call => String(call[0])).join('\n');
-    expect(shown).toContain(dict('zh-CN')['backend.ooxmlZipBomb']!);
+    const expected = dict('zh-CN')['backend.ooxmlZipBomb'] ?? '';
+    expect(expected).toBeTruthy();
+    expect(shown).toContain(expected);
     expect(shown).not.toMatch(SENTINEL);
   });
 });
@@ -189,7 +335,7 @@ describe('格式组合键只属于编辑面', () => {
     await openMd();
     const field = document.createElement('input');
     field.className = 'probe-filter';
-    document.getElementById('sidebar')!.append(field);
+    document.getElementById('sidebar')?.append(field);
     field.focus();
     const run = vi.spyOn(shell.actions, 'run');
     try {

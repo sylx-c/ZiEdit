@@ -1,67 +1,156 @@
 // 可见块、表格列宽与异步内容的实测。
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
+import { userScrollVersion } from '../../../common/user-scroll';
 import { blockKey, collapsedGapPx, estimateBlockHeight } from './height-memory';
 import { SlotTable } from './layout-table';
-import { PLACEHOLDER_CLASS } from './placeholder';
 import { snapScrollOffset, snapToLayout } from './layout-unit';
-import { knownColumnWidths, lockRowWidths, measureColumnWidths, rememberColumnWidths, unlockRowWidths } from './table-columns';
-import { isChildContainer } from './window-policy';
-import { userScrollVersion } from '../../../common/user-scroll';
-import { childStarts, topBlockIndexAt, topBlockSpan, type BlockRange } from './window-plugin';
-import { type SubWindow, mainRange } from './window-types';
+import { PLACEHOLDER_CLASS } from './placeholder';
+import {
+  analyzeTableColumns,
+  type BoundedTableColumnLayout,
+  buildTableColumnKey,
+  checkTableColumnDelta,
+  knownBoundedColumnLayout,
+  lockTableColumns,
+  measureColumnWidths,
+  rememberColumnWidths,
+  unlockTableColumns,
+} from './table-columns';
 import { WindowCalibration } from './window-calibration';
+import { type BlockRange, childStarts, topBlockIndexAt, topBlockSpan } from './window-plugin';
+import { isChildContainer } from './window-policy';
+import { mainRange, type SubWindow } from './window-types';
+
+/** 暂停 ProseMirror 的 DOMObserver 再写入表格 <colgroup>/样式，避免误触发整表结构重解析。 */
+function withDomObserverStopped(view: unknown, work: () => void): void {
+  const observer = (view as { domObserver?: { stopped?: (fn: () => void) => void } }).domObserver;
+  if (typeof observer?.stopped === 'function') observer.stopped(work);
+  else work();
+}
 
 export abstract class WindowMeasurement extends WindowCalibration {
+  /** 各表格二级窗口的有界列宽缓存（含 colMaxWeights），用于编辑态零重排增量判定。 */
+  protected readonly columnLayouts = new WeakMap<SubWindow, BoundedTableColumnLayout>();
+  /** 列宽已失效（突破某列最大权重、列数变化或排版环境变化）、待重测的表格二级窗口集合。 */
+  protected readonly dirtyColumnSubs = new WeakSet<SubWindow>();
+  /** 累计表格列宽重测次数（测试与性能诊断读取）。 */
+  protected tableColumnRemeasureCount = 0;
 
   /** 容器的二级窗口（没有就按记忆与估算建一张子块表）。lockColumns 为假时不读页面、不锁表格列宽（只读路径用）。 */
   protected subwindow(parent: number, container: ProseMirrorNode, lockColumns = true): SubWindow {
     let sub = this.subs.get(parent);
     if (sub && sub.container !== container) {
-      // 同一位置上的容器变了（表格 / 列表被编辑、增删行）：按新容器重建；行高有记忆兜底
+      // 同一位置上的容器变了（表格 / 列表被编辑、增删行）：按新容器重建；
+      // 表格编辑未突破列最大权重时 dirtyColumnSubs 不置位，完全跳过 lockColumns DOM 测量。
       this.rebuildSub(sub, container);
-      if (lockColumns && container.type.name === 'table') this.lockColumns(sub);
+      if (lockColumns && container.type.name === 'table' && (!sub.columns.length || this.dirtyColumnSubs.has(sub))) {
+        this.lockColumns(sub);
+        this.applyTableColumnWidths(sub);
+      }
+    } else if (sub && lockColumns && container.type.name === 'table' && this.dirtyColumnSubs.has(sub)) {
+      // trackDocument 先行调用了 rebuildSub 并发现突破了列最大权重：在此触发单次重测并即时更新 <colgroup>。
+      this.lockColumns(sub);
+      this.applyTableColumnWidths(sub);
     }
     if (!sub) {
       sub = { parent, container, table: new SlotTable(container.childCount), range: [0, 0], factor: 1, columns: [], lockedWidth: 0, topSpacer: null, bottomSpacer: null };
       this.rebuildSub(sub, container);
-      if (lockColumns && container.type.name === 'table') this.lockColumns(sub);
+      if (lockColumns && container.type.name === 'table') {
+        this.lockColumns(sub);
+        this.applyTableColumnWidths(sub);
+      }
       this.subs.set(parent, sub);
     }
     return sub;
   }
 
   /**
-   * 表格的二级窗口：让引擎按整张表的内容算出各列宽度，写进窗口里各真实单元格（见 table-columns.ts）。
-   * 自动布局下，窗口外的行换成占位后参与定列宽的只剩窗口里那几行，列宽会变；锁上之后与整篇呈现一致。
+   * 表格的二级窗口：用有界样本（首屏 64 行 ∪ 每列 Top-8，封顶 ≤ 128 行）算出各列宽度，
+   * 通过 <colgroup><col> + table-layout: fixed 锁定列宽（见 table-columns.ts）。
    * 这一步也会在换窗**之前**被调到（算目标区间、按需换入时）：那时表格块还是不进布局的隐藏占位，量不到可用宽度——
    * 不量、不写进记忆（按 0 宽量出来的是各列的最小内容宽，记下就一直用错），等它在页面里真实呈现后由 updateSpacers 补量。
    */
   protected lockColumns(sub: SubWindow): void {
     const live = this.view.nodeDOM(sub.parent);
     if (live?.nodeType !== 1) { sub.columns = []; return; }
-    if ((live as HTMLElement).hidden || (live as HTMLElement).classList.contains(PLACEHOLDER_CLASS)) { sub.columns = []; return; }
-    // 缓存键必须含表格此刻的实际宽度：阅读栏宽度不变时，垂直滚动条出现会把表收窄一两像素，
-    // 滚动条出现前量到的列宽若被复用，第二列文本会相对整篇呈现偏出亚像素，逐像素比对失败。
-    const liveWidth = (live as HTMLElement).getBoundingClientRect().width;
+    const liveEl = live as HTMLElement;
+    if (liveEl.hidden || liveEl.classList.contains(PLACEHOLDER_CLASS)) { sub.columns = []; return; }
+    // 缓存键必须含表格此刻的实际宽度：阅读栏宽度不变时，垂直滚动条出现会把表收窄一两像素。
+    const liveWidth = liveEl.getBoundingClientRect().width;
     if (!(liveWidth > 0)) { sub.columns = []; return; }
+
+    const existing = this.columnLayouts.get(sub);
+    const envUnchanged = existing !== undefined
+      && existing.contentWidthPx === this.layout.contentWidthPx
+      && existing.fontSizePx === this.layout.fontSizePx
+      && Math.abs(existing.availableWidthPx - liveWidth) < 0.5;
+    if (existing && envUnchanged && !this.dirtyColumnSubs.has(sub) && sub.columns.length) {
+      return;
+    }
+
     sub.lockedWidth = liveWidth;
     const key = `${blockKey(sub.container)}|${Math.round(this.layout.contentWidthPx * 100)}|${Math.round(this.layout.fontSizePx * 100)}|${Math.round(liveWidth * 100)}`;
-    let widths = knownColumnWidths(key);
-    if (!widths) {
-      if (!this.columnHost) {
-        // 隐形表的宿主：与阅读栏同一套样式（字号、字体、表格样式），不占版面、不进辅助树
-        this.columnHost = document.createElement('div');
-        this.columnHost.className = 'md-prose';
-        this.columnHost.setAttribute('aria-hidden', 'true');
-        this.columnHost.contentEditable = 'false';
-        this.columnHost.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;margin:0;padding:0;border:0;box-sizing:content-box;contain:layout style';
-        this.scroller.append(this.columnHost);
-      }
-      widths = measureColumnWidths(sub.container, live as HTMLElement, this.columnHost);
-      if (!widths.length) { sub.columns = []; return; }
-      rememberColumnWidths(key, widths);
+    const cached = knownBoundedColumnLayout(key);
+    if (cached) {
+      const colMaxWeights = cached.colMaxWeights.length
+        ? cached.colMaxWeights
+        : analyzeTableColumns(sub.container).colMaxWeights;
+      const sampleRowIndices = cached.sampleRowIndices;
+      const columnCount = cached.columnCount || cached.widths.length;
+      sub.columns = [...cached.widths];
+      this.columnLayouts.set(sub, {
+        tableKey: buildTableColumnKey(columnCount, colMaxWeights),
+        sampleRowIndices: [...sampleRowIndices],
+        colWidthsPx: [...cached.widths],
+        colMaxWeights: [...colMaxWeights],
+        columnCount,
+        availableWidthPx: liveWidth,
+        contentWidthPx: this.layout.contentWidthPx,
+        fontSizePx: this.layout.fontSizePx,
+        container: sub.container,
+      });
+      this.dirtyColumnSubs.delete(sub);
+      return;
     }
+
+    if (!this.columnHost) {
+      // 隐形表的宿主：与阅读栏同一套样式（字号、字体、表格样式），不占版面、不进辅助树
+      this.columnHost = document.createElement('div');
+      this.columnHost.className = 'md-prose';
+      this.columnHost.setAttribute('aria-hidden', 'true');
+      this.columnHost.contentEditable = 'false';
+      this.columnHost.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;pointer-events:none;margin:0;padding:0;border:0;box-sizing:content-box;contain:layout style';
+      this.scroller.append(this.columnHost);
+    }
+
+    const analysis = analyzeTableColumns(sub.container);
+    const measured = measureColumnWidths(sub.container, liveEl, this.columnHost, analysis);
+    if (!measured.length) { sub.columns = []; return; }
+
+    // 同一排版环境下的编辑态增量扩宽：保留未突破列的既有宽度，仅平滑扩宽突破列（不抖动）。
+    const widths = existing && envUnchanged && measured.length === existing.colWidthsPx.length
+      ? measured.map((width, col) => Math.max(width, existing.colWidthsPx[col] ?? 0))
+      : measured;
+
+    this.tableColumnRemeasureCount += 1;
+    rememberColumnWidths(key, widths, {
+      colMaxWeights: analysis.colMaxWeights,
+      sampleRowIndices: analysis.sampleRowIndices,
+      columnCount: analysis.columnCount,
+    });
     sub.columns = widths;
+    this.columnLayouts.set(sub, {
+      tableKey: buildTableColumnKey(analysis.columnCount, analysis.colMaxWeights),
+      sampleRowIndices: analysis.sampleRowIndices,
+      colWidthsPx: [...widths],
+      colMaxWeights: analysis.colMaxWeights,
+      columnCount: analysis.columnCount,
+      availableWidthPx: liveWidth,
+      contentWidthPx: this.layout.contentWidthPx,
+      fontSizePx: this.layout.fontSizePx,
+      container: sub.container,
+    });
+    this.dirtyColumnSubs.delete(sub);
   }
 
   /**
@@ -90,31 +179,38 @@ export abstract class WindowMeasurement extends WindowCalibration {
     this.holds.clear();
   }
 
-  /** 把锁定的列宽写进各二级窗口里真实呈现的行（换窗、挂载后各调一次）。 */
-  protected applyColumnWidths(): void {
-    for (const sub of this.subs.values()) {
-      if (!sub.columns.length) continue;
-      for (const run of this.liveRuns(sub.parent)) {
-        for (let index = run.first; index < run.last; index++) {
-          const row = this.childElement(sub.parent, index);
-          if (row && !row.classList.contains(PLACEHOLDER_CLASS)) lockRowWidths(row, sub.columns);
-        }
-      }
-    }
+  /** 将单个表格的锁定量测列宽通过 <colgroup> + table-layout: fixed 写入活动表格。 */
+  protected applyTableColumnWidths(sub: SubWindow): void {
+    if (!sub.columns.length || sub.container.type.name !== 'table') return;
+    const live = this.view.nodeDOM(sub.parent);
+    if (live?.nodeType !== 1) return;
+    const element = live as HTMLElement;
+    if (element.tagName !== 'TABLE' || element.hidden || element.classList.contains(PLACEHOLDER_CLASS)) return;
+    withDomObserverStopped(this.view, () => {
+      lockTableColumns(element as HTMLTableElement, sub.columns, sub.lockedWidth);
+    });
   }
 
-  /** 回到整篇呈现前撤掉列宽：整篇呈现时自动布局自己给出同样的宽度。 */
+  /** 把锁定的列宽通过 <colgroup> + table-layout: fixed 写进各活动表格（换窗、挂载后各调一次，零逐行遍历）。 */
+  protected applyColumnWidths(): void {
+    for (const sub of this.subs.values()) this.applyTableColumnWidths(sub);
+  }
+
+  /** 回到整篇呈现前撤掉 <colgroup> 与固定列宽：整篇呈现时自动布局自己给出同样的宽度。 */
   protected unlockColumns(): void {
-    for (const sub of this.subs.values()) {
-      if (!sub.columns.length) continue;
-      for (const run of this.liveRuns(sub.parent)) for (let index = run.first; index < run.last; index++) {
-        const row = this.childElement(sub.parent, index);
-        if (row) unlockRowWidths(row);
+    withDomObserverStopped(this.view, () => {
+      for (const sub of this.subs.values()) {
+        if (sub.container.type.name !== 'table') continue;
+        const live = this.view.nodeDOM(sub.parent);
+        if (live && live.nodeType === 1 && (live as HTMLElement).tagName === 'TABLE') {
+          unlockTableColumns(live as HTMLTableElement);
+        }
       }
-    }
+    });
   }
 
   protected rebuildSub(sub: SubWindow, container: ProseMirrorNode): void {
+    const previous = sub.container;
     sub.container = container;
     sub.table = new SlotTable(container.childCount);
     // 表格行的边框在行盒里，行间没有间隙；列表项之间是折叠后的 0.2em。没量过的行乘上该容器的校准系数
@@ -123,6 +219,27 @@ export abstract class WindowMeasurement extends WindowCalibration {
       const child = container.child(index);
       const remembered = this.memory.get(blockKey(child));
       sub.table.set(index, remembered ?? estimateBlockHeight(child, this.layout) * sub.factor, index === container.childCount - 1 ? 0 : gap);
+    }
+
+    if (container.type.name !== 'table') {
+      this.columnLayouts.delete(sub);
+      this.dirtyColumnSubs.delete(sub);
+      return;
+    }
+
+    const existing = this.columnLayouts.get(sub);
+    if (!existing) return;
+    // 排版环境变化（容器宽度或字号变动）：标记需重测
+    if (existing.contentWidthPx !== this.layout.contentWidthPx || existing.fontSizePx !== this.layout.fontSizePx) {
+      this.dirtyColumnSubs.add(sub);
+      return;
+    }
+    // 编辑态增量判定：仅检查变更行/单元格是否突破 colMaxWeights；未突破则保持既有列宽、跳过重测
+    const delta = checkTableColumnDelta(previous, container, existing);
+    if (delta.needsRemeasure) {
+      this.dirtyColumnSubs.add(sub);
+    } else {
+      this.columnLayouts.set(sub, { ...existing, container });
     }
   }
 

@@ -1,5 +1,5 @@
 // titlebar —— 单行合并标题栏与系统窗口标题同步
-// 依赖方向：icons ← titlebar；标题刷新经 window 钩子，不 import 其它 chrome 子模块。
+// 依赖方向：icons ← titlebar；标题刷新经模块级回调注册，不在 window 挂载全局私有属性。
 
 import { t } from '../common/i18n';
 import { icon } from './icons';
@@ -20,6 +20,21 @@ export const RESIZE_SYNC_INTERVAL_MS = 120;
 
 const UNSAVED_MARK = '● ';
 
+let titleRefreshCallback: (() => void) | null = null;
+let chromeTitlesCallback: (() => void) | null = null;
+let unlistenResized: (() => void) | null = null;
+let titlebarInitEpoch = 0;
+
+/** 卸载当前标题栏的模块级回调与窗口尺寸监听（单测或重复初始化时调用）。 */
+export function disposeTitlebar(): void {
+  titlebarInitEpoch++;
+  titleRefreshCallback = null;
+  chromeTitlesCallback = null;
+  const unlisten = unlistenResized;
+  unlistenResized = null;
+  unlisten?.();
+}
+
 /** 系统窗口标题：有文档为「应用名 — [● ]文档名」，无文档还原为应用名；应用名原样沿用，不写死。 */
 export function windowTitleOf(base: string, state: TitlebarState): string {
   const { displayName, dirty } = state;
@@ -37,6 +52,8 @@ const nativeWindow = (): Promise<NativeWindow> =>
 export function initTitlebar(getState: () => TitlebarState): void {
   const text = document.getElementById('titleText');
   if (!text) return;
+  disposeTitlebar();
+  const epoch = titlebarInitEpoch;
   const inTauri = '__TAURI_INTERNALS__' in window;
   // 基准应用名：纯 Web 环境取页面初始标题；Tauri 环境以原生窗口的初始标题为准——隔离门禁构建会改写它，
   // 所以读回之前（base 为 null）不下发标题，免得把那一个标识盖掉。
@@ -64,8 +81,7 @@ export function initTitlebar(getState: () => TitlebarState): void {
     pushNative(title);
   };
   render();
-  // 由 app 在标签变化时调用（挂在 window 上避免循环依赖）
-  (window as unknown as { __ZiEditTitleRefresh?: () => void }).__ZiEditTitleRefresh = render;
+  titleRefreshCallback = render;
 
   // 窗口控制三键：type 与无障碍名称常驻（悬停提示被自定义气泡临时改写时不丢名称）。
   const min = document.getElementById('winMin');
@@ -92,9 +108,13 @@ export function initTitlebar(getState: () => TitlebarState): void {
     applyMaximized();
   };
   const syncMaximized = (): void => {
-    if (!inTauri) return;
+    if (!inTauri || epoch !== titlebarInitEpoch) return;
     void nativeWindow().then(win => win.isMaximized()).then(
-      now => { maximized = now; titles(); },
+      now => {
+        if (epoch !== titlebarInitEpoch) return;
+        maximized = now;
+        titles();
+      },
       () => { /* 读不到最大化状态：保持当前图标，按钮功能不受影响 */ },
     );
   };
@@ -115,7 +135,7 @@ export function initTitlebar(getState: () => TitlebarState): void {
     if (action === 'toggleMaximize') syncMaximized();
   };
   titles();
-  (window as unknown as { __ZiEditChromeTitles?: () => void }).__ZiEditChromeTitles = titles;
+  chromeTitlesCallback = titles;
   // 窗口控制按钮的失败不留成未处理拒绝（与本文件其余 nativeWindow 调用同一口径）
   const control = (action: 'minimize' | 'toggleMaximize' | 'close') => (): void => {
     winAction(action).catch(err => console.warn('window_action', String(err)));
@@ -127,12 +147,25 @@ export function initTitlebar(getState: () => TitlebarState): void {
     void nativeWindow().then(win => {
       // 尺寸事件涵盖全部最大化 / 还原入口：双击标题栏、系统菜单、拖到屏幕边缘、点按钮。
       void win.onResized(() => syncMaximizedThrottled())
-        .then(() => syncMaximized())
+        .then(unlisten => {
+          if (epoch !== titlebarInitEpoch) {
+            unlisten();
+            return;
+          }
+          unlistenResized = unlisten;
+          syncMaximized();
+        })
         .catch(err => console.warn('window_resize_listen', String(err)));
       if (base !== null) return; // 基准应用名已知（页面重载后复用）：不必再读原生标题
       void win.title().then(
-        title => { base = title || 'ZiEdit'; storeBaseTitle(base); render(); },
+        title => {
+          if (epoch !== titlebarInitEpoch) return;
+          base = title || 'ZiEdit';
+          storeBaseTitle(base);
+          render();
+        },
         err => {
+          if (epoch !== titlebarInitEpoch) return;
           console.warn('window_title_read', String(err));
           base = pageTitle; // 读不到原生标题：退回页面初始标题，标题同步照常工作（不记存，下次重载再试）
           render();
@@ -160,6 +193,6 @@ function storeBaseTitle(value: string): void {
 }
 
 export function refreshTitlebar(): void {
-  (window as unknown as { __ZiEditTitleRefresh?: () => void }).__ZiEditTitleRefresh?.();
-  (window as unknown as { __ZiEditChromeTitles?: () => void }).__ZiEditChromeTitles?.();
+  titleRefreshCallback?.();
+  chromeTitlesCallback?.();
 }

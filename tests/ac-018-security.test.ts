@@ -99,7 +99,7 @@ describe('remote image exception', () => {
     const directives = new Map(config.app.security.csp.split(';').map(part => {
       const [name, ...values] = part.trim().split(/\s+/); return [name, values.join(' ')];
     }));
-    expect(directives.get('img-src')).toBe("'self' data: asset: http://asset.localhost http://zasset.localhost zasset: zasset://localhost https: http:");
+    expect(directives.get('img-src')).toBe("'self' data: asset: http://asset.localhost http://zasset.localhost zasset: zasset://localhost https:");
     expect(directives.get('default-src')).toBe("'self'");
     expect(directives.get('script-src')).toBe("'self'");
     expect(directives.get('connect-src')).toBe("'self' ipc: http://ipc.localhost asset: http://asset.localhost http://zasset.localhost zasset: zasset://localhost");

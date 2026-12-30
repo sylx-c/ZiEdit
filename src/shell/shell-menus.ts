@@ -35,6 +35,7 @@ import type { MarkdownContextAction, MarkdownContextHit, MarkdownSurface as Mark
 
 import { dlgAlert, dlgConfirm, dlgPrompt, flash, overlayDialog, type ActionRegistry, type CtxMenuChildren, type CtxMenuLeaf, type CtxMenuItem } from './chrome';
 
+import { parseError } from '../common/errors';
 import { errorText, t as $t, tf as $tf } from '../common/i18n';
 
 import { normLocal, dirOf, joinPath } from '../common/paths';
@@ -379,7 +380,7 @@ export function createShellMenus(ctx: ShellMenusCtx) {
           if (!isDir) await ctx.docs.openPath(full);
         })
         .catch(err =>
-          dlgAlert(String(err).includes('EXISTS') ? $t('msg.nameExists') : $tf('err.createFail', errorText(err)))
+          dlgAlert(parseError(err).code === 'EXISTS' ? $t('msg.nameExists') : $tf('err.createFail', errorText(err)))
         );
     },
     closeTabsForDeletedPath: function closeTabsForDeletedPath(path: string): void {

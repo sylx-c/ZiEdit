@@ -6,7 +6,7 @@ import {
   recoveryClearAll, recoveryStats, revealInDir, s3CredentialsStatus, trayAvailable, validateUserDir,
   RETIRED_SETTING_KEYS, type S3CredentialStatus, type Settings, type StorageDirStats,
 } from '../common/ipc';
-import { dlgConfirm, overlayDialog, DLG_SEARCH_ICON, THEMES, type OverlayMask } from './chrome';
+import { applyTheme, dlgConfirm, overlayDialog, DLG_SEARCH_ICON, THEMES, type OverlayMask } from './chrome';
 import { openUserGuide } from './help';
 import './settings.css';
 
@@ -18,22 +18,124 @@ export interface SettingsFormDraft {
   activeGroupId: SettingsGroupId;
   values: Partial<Settings>;
   dirty: boolean;
+  committed?: Settings;
+}
+
+/** 设置弹窗纯草稿事务模型（见 data-model.md §3）：打开期间所有表单控件仅改 draft，保存前不落盘。 */
+export interface SettingsDraftTransaction {
+  readonly committed: Settings;
+  draft: Settings;
+  readonly dirtyKeys: Set<keyof Settings>;
+}
+
+const TRANSACTION_KEYS: ReadonlyArray<keyof Settings> = [
+  'language',
+  'closeBehavior',
+  'rememberedCloseAction',
+  'theme',
+  'lineHl',
+  'fileTreeShowAll',
+  'readOnlyMode',
+  'editorFont',
+  'localFontPath',
+  'fontSize',
+  'showMinimap',
+  'minimapAutoHideShort',
+  'mdDefaultMode',
+  'mdReadingWidth',
+  'mdAllowRemoteImages',
+  's3AllowLocalNetwork',
+  'newDocSaveMode',
+  'newDocSaveDir',
+  'newDocDirAsRoot',
+  'autoSaveSec',
+  'autoSaveTarget',
+  'closeAutoSave',
+  'backupEnabled',
+  'backupKeep',
+  'protectionRetentionDays',
+  'snapshotDir',
+  'backupDir',
+  'logDir',
+];
+
+function normalizeTransactionValue(key: keyof Settings, source: Settings): unknown {
+  switch (key) {
+    case 'language': return source.language ?? getLang();
+    case 'closeBehavior': return source.closeBehavior ?? 'ask';
+    case 'theme': return source.theme ?? 'paper';
+    case 'lineHl': return source.lineHl || undefined;
+    case 'fileTreeShowAll': return source.fileTreeShowAll === true;
+    case 'readOnlyMode': return source.readOnlyMode === true;
+    case 'editorFont': return source.editorFont === 'local' ? 'local' : 'bundled';
+    case 'localFontPath': return source.editorFont === 'local' ? (source.localFontPath || undefined) : undefined;
+    case 'fontSize': return clampFontSize(source.fontSize ?? 12);
+    case 'showMinimap': return source.showMinimap !== false;
+    case 'minimapAutoHideShort': return source.minimapAutoHideShort === true;
+    case 'mdDefaultMode': {
+      const m = source.mdDefaultMode;
+      return m === 'ir' || m === 'preview' || m === 'source' ? m : 'preview';
+    }
+    case 'mdReadingWidth': return source.mdReadingWidth ?? 'standard';
+    case 'mdAllowRemoteImages': return source.mdAllowRemoteImages === true;
+    case 's3AllowLocalNetwork': return source.s3AllowLocalNetwork === true;
+    case 'newDocSaveMode': {
+      const m = source.newDocSaveMode;
+      return m === 'fixed' || m === 'system' ? m : 'current';
+    }
+    case 'newDocSaveDir': return source.newDocSaveDir || null;
+    case 'newDocDirAsRoot': return source.newDocDirAsRoot === true;
+    case 'autoSaveSec': return Math.max(0, source.autoSaveSec ?? 15);
+    case 'autoSaveTarget': return source.autoSaveTarget === 'file' ? 'file' : 'sidecar';
+    case 'closeAutoSave': return source.closeAutoSave === true;
+    case 'backupEnabled': return source.backupEnabled !== false;
+    case 'backupKeep': return Math.min(10, Math.max(0, source.backupKeep ?? 3));
+    case 'protectionRetentionDays': return source.protectionRetentionDays;
+    case 'snapshotDir': return source.snapshotDir || undefined;
+    case 'backupDir': return source.backupDir || undefined;
+    case 'logDir': return source.logDir || undefined;
+    case 'rememberedCloseAction': return source.rememberedCloseAction || undefined;
+    default: return source[key];
+  }
+}
+
+export function createSettingsDraftTransaction(committedSource: Settings, draftPatch?: Partial<Settings>): SettingsDraftTransaction {
+  const committed: Settings = {
+    ...committedSource,
+    language: committedSource.language ?? getLang(),
+    s3AllowLocalNetwork: committedSource.s3AllowLocalNetwork === true,
+  };
+  const draft: Settings = draftPatch ? { ...committed, ...draftPatch } : { ...committed };
+  const dirtyKeys = new Set<keyof Settings>();
+  const tx: SettingsDraftTransaction = { committed, draft, dirtyKeys };
+  syncTransactionDirtyKeys(tx);
+  return tx;
+}
+
+export function syncTransactionDirtyKeys(tx: SettingsDraftTransaction): void {
+  tx.dirtyKeys.clear();
+  for (const key of TRANSACTION_KEYS) {
+    if (normalizeTransactionValue(key, tx.draft) !== normalizeTransactionValue(key, tx.committed)) {
+      tx.dirtyKeys.add(key);
+    }
+  }
 }
 
 /** The shell retains ownership of persistence, language switching and view effects. */
 export interface SettingsDialogContext {
   getSettings(): Settings;
   save(settings: Settings): void;
-  /** 在途语言请求的目标语种（无在途请求返回 undefined）：设置面板以「最后请求的语言」判断选择是否要发起 */
+  /** 在途语言请求的目标语种（无在途请求返回 undefined）。 */
   pendingLanguage?(): Lang | undefined;
-  /** 语言请求落定回调（ok=false = 词典分片加载失败）：设置面板用它把语言下拉恢复为当前语言并保留表单 */
+  /** 语言请求落定回调（ok=false = 词典分片加载失败）。 */
   onLanguageSettled?(ok: boolean): void;
-  /** 切换语言：草稿是取值函数，壳层在词典就位、成功提交前再调用一次——以面板此刻的表单为准，
-   *  不用发起切换那一刻的旧快照（挂起期间继续编辑的值不丢失） */
+  /** 切换语言回调（兼容旧宿主接口；在事务模式下语言改动延迟至保存时生效）。 */
   switchLanguage(language: Lang, draft: () => SettingsFormDraft): void;
   clearRemembered(): void;
   browseSnapshot(defaultPath?: string): Promise<string | null>;
-  /** 「编辑与排版」分组的本地字体行：走编辑器已有的「导入本地字体」入口（不另做对话框）。 */
+  /** 可选纯草稿本地字体选择器：仅返回选中文件路径而不立即写盘。 */
+  pickLocalFont?(): Promise<string | null>;
+  /** 「编辑与排版」分组的本地字体行（兼容旧宿主接口）。 */
   importLocalFont(): void | Promise<void>;
   /** 图床摘要卡的「配置图床…」按钮：复用已有的图床配置弹窗；返回值落定（面板关闭）后按落盘的最新配置刷新摘要。 */
   openImageHost(): void | Promise<void>;
@@ -43,7 +145,7 @@ export interface SettingsDialogContext {
   group?: SettingsGroupId;
   /** 打开时滚动并聚焦到指定配置行（input/select 的 name，或目录行的 data-setting）。 */
   focus?: string;
-  /** 语言切换后带回来的未保存表单。 */
+  /** 带入的未保存表单草稿。 */
   draft?: SettingsFormDraft;
 }
 
@@ -62,9 +164,21 @@ function loadStats(load: () => Promise<StorageDirStats>): Promise<StorageDirStat
   }
 }
 
+/** 新增词条安全回退：在词典未合入前同时支持 zh-CN 与 en-US，合入后自动切换至词典译文。 */
+function tr(key: string, zhFallback: string, enFallback: string): string {
+  const value = t(key);
+  if (value !== key) return value;
+  return getLang() === 'en-US' ? enFallback : zhFallback;
+}
+
 export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const draft = ctx.draft;
-  const initial: Settings = draft ? { ...ctx.getSettings(), ...draft.values } : ctx.getSettings();
+  const tx = createSettingsDraftTransaction(draft?.committed ?? ctx.getSettings(), draft?.values);
+  const initial: Settings = tx.draft;
+  const committedLineHlProp = document.documentElement.style.getPropertyValue('--line-hl');
+  let previewedTheme = false;
+  let previewedLineHl = false;
+
   const prefix = `settings-${++dialogSequence}`;
   let controlSequence = 0;
   const node = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] => {
@@ -75,6 +189,11 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   };
   const button = (key: string, cls = 'dlg-btn'): HTMLButtonElement => {
     const el = node('button', cls, t(key));
+    el.type = 'button';
+    return el;
+  };
+  const buttonText = (text: string, cls = 'dlg-btn'): HTMLButtonElement => {
+    const el = node('button', cls, text);
     el.type = 'button';
     return el;
   };
@@ -127,20 +246,24 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     el.value = value;
     return el;
   };
-  const row = (key: string, input: HTMLInputElement | HTMLSelectElement | HTMLElement, ...extra: HTMLElement[]): HTMLElement => {
+  const rowText = (labelText: string, input: HTMLInputElement | HTMLSelectElement | HTMLElement, ...extra: HTMLElement[]): HTMLElement => {
     const el = node('div', 'settings-row');
     const controls = node('div', 'settings-controls');
     let label: HTMLElement;
     if (input instanceof HTMLInputElement || input instanceof HTMLSelectElement) {
-      label = node('label', 'settings-label', t(key)); (label as HTMLLabelElement).htmlFor = input.id;
+      const labEl = node('label', 'settings-label', labelText);
+      labEl.htmlFor = input.id;
+      label = labEl;
     } else {
-      label = node('span', 'settings-label', t(key));
+      label = node('span', 'settings-label', labelText);
     }
     if (input instanceof HTMLInputElement || input instanceof HTMLSelectElement) el.dataset.setting = input.name;
     controls.append(input, ...extra);
     el.append(label, controls);
     return el;
   };
+  const row = (key: string, input: HTMLInputElement | HTMLSelectElement | HTMLElement, ...extra: HTMLElement[]): HTMLElement =>
+    rowText(t(key), input, ...extra);
   const addHint = (target: HTMLElement, text: string): HTMLElement => {
     const hint = node('p', 'settings-hint', text);
     target.querySelector('.settings-label')?.append(hint);
@@ -173,38 +296,72 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   };
 
   // ---- 常规与外观 ----
-  const language = select('language', getLang(), [['zh-CN', t('common.langZh')], ['en-US', t('common.langEn')]]);
+  const initialLang: Lang = initial.language === 'en-US' || initial.language === 'zh-CN' ? initial.language : getLang();
+  const language = select('language', initialLang, [['zh-CN', t('common.langZh')], ['en-US', t('common.langEn')]]);
   const close = select('closeBehavior', initial.closeBehavior ?? 'ask', [
     ['ask', t('set.closeAsk')], ['exit', t('set.closeExit')], ['tray', t('set.closeTray')],
   ]);
+  let draftRememberedClose = initial.rememberedCloseAction;
   const clear = button('set.clearRemembered');
-  const refreshClear = (): void => { clear.hidden = close.value !== 'ask' || !ctx.getSettings().rememberedCloseAction; };
-  clear.addEventListener('click', () => { ctx.clearRemembered(); refreshClear(); });
-  close.addEventListener('change', refreshClear); refreshClear();
+  const refreshClear = (): void => { clear.hidden = close.value !== 'ask' || !draftRememberedClose; };
+  clear.addEventListener('click', () => {
+    draftRememberedClose = undefined;
+    refreshClear();
+    syncDraftState();
+  });
+  close.addEventListener('change', () => {
+    refreshClear();
+    syncDraftState();
+  });
+  refreshClear();
   const closeRow = row('set.closeBehavior', close, clear);
   // 托盘是运行期能力：没有托盘宿主的系统上启动即创建失败，这时「最小化到托盘」选不了，关闭按钮一律走
   // 「直接退出」。已保存的取值原样留着，换到有托盘的环境仍然生效。
-  const trayOption = Array.from(close.options).find(option => option.value === 'tray')!;
+  const trayOption = Array.from(close.options).find(option => option.value === 'tray');
   const noTrayHint = addHint(closeRow, t('set.closeTrayUnavailable'));
   noTrayHint.hidden = true;
   void Promise.resolve()
     .then(() => trayAvailable())
     .then(available => {
-      if (available) return;
+      if (available || !trayOption) return;
       trayOption.disabled = true;
       noTrayHint.hidden = false;
     }, () => undefined);
   const theme = select('theme', initial.theme ?? 'paper', THEMES.map(({ key, name }) => [key, t(name)] as [string, string]));
+  theme.addEventListener('change', () => {
+    previewedTheme = true;
+    applyTheme(theme.value);
+    syncDraftState();
+  });
   const line = color('lineHl', 'set.lineHl', initial.lineHl, '#f5f5f4');
   const resetLineHl = button('set.lineHlReset');
   resetLineHl.dataset.action = 'resetLineHl';
+  const applyLinePreview = (): void => {
+    previewedLineHl = true;
+    if (line.enabled.checked) document.documentElement.style.setProperty('--line-hl', line.picker.value);
+    else document.documentElement.style.removeProperty('--line-hl');
+  };
   const syncLineHlReset = (): void => { resetLineHl.disabled = !line.enabled.checked; };
-  line.enabled.addEventListener('change', syncLineHlReset);
+  line.enabled.addEventListener('change', () => {
+    syncLineHlReset();
+    applyLinePreview();
+    syncDraftState();
+  });
+  line.picker.addEventListener('input', () => {
+    applyLinePreview();
+    syncDraftState();
+  });
+  line.picker.addEventListener('change', () => {
+    applyLinePreview();
+    syncDraftState();
+  });
   resetLineHl.addEventListener('click', () => {
     line.enabled.checked = false;
     line.picker.disabled = true;
     line.picker.value = '#f5f5f4';
     syncLineHlReset();
+    applyLinePreview();
+    syncDraftState();
   });
   syncLineHlReset();
   const lineRow = row('set.lineHl', line.enabled, line.picker, resetLineHl);
@@ -221,17 +378,63 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
 
   // ---- 编辑与排版 ----
   const readOnly = checkbox('readOnlyMode', initial.readOnlyMode === true);
+  let draftEditorFont: 'bundled' | 'local' = initial.editorFont === 'local' ? 'local' : 'bundled';
+  let draftLocalFontPath: string | undefined = draftEditorFont === 'local' ? initial.localFontPath : undefined;
   const fontRow = node('div', 'settings-row');
   fontRow.dataset.setting = 'editorFont';
   const fontControls = node('div', 'settings-controls');
-  const fontSummary = node('span', 'settings-font', t(initial.editorFont === 'local' ? 'set.fontLocal' : 'set.fontBuiltin'));
+  const fontSummary = node('span', 'settings-font', '');
   const pickFont = button('set.chooseFont');
+  const resetFont = buttonText(tr('set.fontReset', '恢复默认字体', 'Reset to default font'));
+  resetFont.dataset.action = 'resetFont';
+  const refreshFontRow = (): void => {
+    fontSummary.textContent = t(draftEditorFont === 'local' ? 'set.fontLocal' : 'set.fontBuiltin');
+    fontSummary.title = draftLocalFontPath ?? '';
+    resetFont.disabled = draftEditorFont !== 'local';
+  };
+  refreshFontRow();
   pickFont.addEventListener('click', () => {
-    void Promise.resolve(ctx.importLocalFont()).then(() => {
-      fontSummary.textContent = t(ctx.getSettings().editorFont === 'local' ? 'set.fontLocal' : 'set.fontBuiltin');
-    });
+    pickFont.disabled = true;
+    void (async () => {
+      try {
+        if (ctx.pickLocalFont) {
+          const picked = await ctx.pickLocalFont();
+          if (!mask.isConnected || !picked) return;
+          draftEditorFont = 'local';
+          draftLocalFontPath = picked;
+        } else if (canInvoke()) {
+          const { open: openDialog } = await import('@tauri-apps/plugin-dialog');
+          const picked = (await openDialog({
+            multiple: false,
+            filters: [{ name: 'Font', extensions: ['ttf', 'otf', 'woff', 'woff2'] }],
+          })) as string | null;
+          if (!mask.isConnected || !picked) return;
+          draftEditorFont = 'local';
+          draftLocalFontPath = picked;
+        } else {
+          // 测试替身路径：仅采集结果进草稿，不跳过保存事务
+          await Promise.resolve(ctx.importLocalFont());
+          if (!mask.isConnected) return;
+          const after = ctx.getSettings();
+          if (after.editorFont === 'local') {
+            draftEditorFont = 'local';
+            draftLocalFontPath = after.localFontPath;
+          }
+        }
+        refreshFontRow();
+        syncDraftState();
+      } finally {
+        pickFont.disabled = false;
+      }
+    })();
   });
-  fontControls.append(fontSummary, pickFont);
+  resetFont.addEventListener('click', () => {
+    draftEditorFont = 'bundled';
+    draftLocalFontPath = undefined;
+    refreshFontRow();
+    syncDraftState();
+  });
+  fontControls.append(fontSummary, pickFont, resetFont);
   fontRow.append(node('span', 'settings-label', t('set.localFont')), fontControls);
   const fontSize = number('fontSize', initial.fontSize ?? 12, 10, 18);
   const minimap = checkbox('showMinimap', initial.showMinimap !== false);
@@ -256,6 +459,20 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const remoteImages = checkbox('mdAllowRemoteImages', initial.mdAllowRemoteImages === true);
   const remoteRow = row('set.mdAllowRemoteImages', remoteImages);
   addHint(remoteRow, t('set.mdRemoteHint'));
+  // 图床局域网/本机自建服务开关（缺省 false，云元数据地址在任何配置下永久拦截）
+  const s3AllowLocalNetwork = checkbox('s3AllowLocalNetwork', initial.s3AllowLocalNetwork === true);
+  const s3LocalNetRow = rowText(
+    tr('set.s3AllowLocalNetwork', '允许连接本机或局域网自建服务', 'Allow localhost or LAN self-hosted services'),
+    s3AllowLocalNetwork,
+  );
+  addHint(
+    s3LocalNetRow,
+    tr(
+      'set.s3AllowLocalNetworkHint',
+      '默认仅允许公网图床；开启后可连接自建 MinIO 等本机/局域网服务（云元数据地址始终拦截）。',
+      'Public image hosts only by default; enable for self-hosted localhost/LAN services such as MinIO (cloud metadata addresses remain blocked).',
+    ),
+  );
   const imageHostRow = node('div', 'settings-row');
   imageHostRow.dataset.setting = 'imageHost';
   const imageHostControls = node('div', 'settings-controls');
@@ -270,6 +487,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     markdownRow,
     row('set.mdWidth', readingWidth),
     remoteRow,
+    s3LocalNetRow,
     imageHostRow);
 
   // ---- 文件与备份 ----
@@ -300,12 +518,14 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       saveDir = selected;
       refreshSavePath();
       syncAsRoot();
+      syncDraftState();
     }).catch(() => void 0).finally(() => { browseSave.disabled = false; });
   });
   clearSave.addEventListener('click', () => {
     saveDir = '';
     refreshSavePath();
     syncAsRoot();
+    syncDraftState();
   });
   saveControls.append(savePath, browseSave, clearSave);
   saveRow.append(saveTitle, saveControls);
@@ -369,6 +589,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const snapshotDefault = button('set.snapDirDefault');
   const snapshotOpen = button('set.openDir');
   const snapshotClear = button('set.snapDirClear');
+  snapshotClear.dataset.maintenanceAction = 'clearSnapshots';
   const snapshotStatsFor = (): StorageDirStats | null => {
     if (!snapshotStats) return null;
     if (snapshotDir === undefined) return snapshotStats.isCustom ? null : snapshotStats;
@@ -382,7 +603,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       : dir || t('set.snapDirUnset');
     snapshotPath.title = dir ?? '';
     // 目录只是暂存、尚未落盘时：清空会作用于已保存目录，打开也不该猜一个未保存的位置。
-    const unsaved = (snapshotDir || undefined) !== (ctx.getSettings().snapshotDir || undefined);
+    const unsaved = (snapshotDir || undefined) !== (tx.committed.snapshotDir || undefined);
     snapshotClear.disabled = unsaved;
     snapshotOpen.disabled = unsaved && !dir;
   };
@@ -402,6 +623,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
         const dir = await validateUserDir(selected);
         snapshotDir = dir; snapshotStats = null; snapshotError.hidden = true;
         refreshSnapshot();
+        syncDraftState();
       } catch (error) {
         showError(snapshotError, error);
       }
@@ -410,6 +632,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   snapshotDefault.addEventListener('click', () => {
     snapshotDir = undefined; snapshotStats = null; snapshotError.hidden = true;
     refreshSnapshot();
+    syncDraftState();
   });
   snapshotOpen.addEventListener('click', () => {
     const targetDir = snapshotStatsFor()?.dir ?? snapshotDir;
@@ -418,13 +641,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       : loadStats(recoveryStats).then(stats => stats?.dir ?? '');
     void open.then(dir => (dir ? revealInDir(dir) : undefined)).catch(error => showError(snapshotError, error));
   });
-  snapshotClear.addEventListener('click', () => {
-    void dlgConfirm(t('set.clearSnapshotsConfirm')).then(ok => {
-      if (!ok) return;
-      return recoveryClearAll().then(() => { snapshotError.hidden = true; refreshSnapshot(); });
-    }).catch(error => showError(snapshotError, error));
-  });
-  snapshotControls.append(snapshotPath, snapshotError, snapshotBrowse, snapshotDefault, snapshotOpen, snapshotClear);
+  snapshotControls.append(snapshotPath, snapshotError, snapshotBrowse, snapshotDefault, snapshotOpen);
   snapshotRow.append(snapshotTitle, snapshotControls);
 
   let backupDir = initial.backupDir;
@@ -442,6 +659,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const backupDefault = button('set.snapDirDefault');
   const backupOpen = button('set.openDir');
   const backupClear = button('set.backupDirClear');
+  backupClear.dataset.maintenanceAction = 'clearBackups';
   const backupStatsFor = (): StorageDirStats | null => {
     if (!backupStatsData) return null;
     if (backupDir === undefined) return backupStatsData.isCustom ? null : backupStatsData;
@@ -454,7 +672,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       ? `${dir} · ${tf('set.dirStats', active.fileCount, fmtSize(active.totalBytes))}`
       : dir || t('set.backupDirUnset');
     backupPath.title = dir ?? '';
-    const unsaved = (backupDir || undefined) !== (ctx.getSettings().backupDir || undefined);
+    const unsaved = (backupDir || undefined) !== (tx.committed.backupDir || undefined);
     backupClear.disabled = unsaved;
     backupOpen.disabled = unsaved && !dir;
   };
@@ -474,6 +692,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
         const dir = await validateUserDir(selected);
         backupDir = dir; backupStatsData = null; backupError.hidden = true;
         refreshBackup();
+        syncDraftState();
       } catch (error) {
         showError(backupError, error);
       }
@@ -482,6 +701,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   backupDefault.addEventListener('click', () => {
     backupDir = undefined; backupStatsData = null; backupError.hidden = true;
     refreshBackup();
+    syncDraftState();
   });
   backupOpen.addEventListener('click', () => {
     const targetDir = backupStatsFor()?.dir ?? backupDir;
@@ -490,13 +710,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       : loadStats(backupStats).then(stats => stats?.dir ?? '');
     void open.then(dir => (dir ? revealInDir(dir) : undefined)).catch(error => showError(backupError, error));
   });
-  backupClear.addEventListener('click', () => {
-    void dlgConfirm(t('set.clearBackupsConfirm')).then(ok => {
-      if (!ok) return;
-      return backupClearAll().then(() => { backupError.hidden = true; refreshBackup(); });
-    }).catch(error => showError(backupError, error));
-  });
-  backupControls.append(backupPath, backupError, backupBrowse, backupDefault, backupOpen, backupClear);
+  backupControls.append(backupPath, backupError, backupBrowse, backupDefault, backupOpen);
   backupRow.append(backupTitle, backupControls);
 
   function syncAsRoot(): void {
@@ -535,6 +749,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   const logDefault = button('set.snapDirDefault');
   const openLogs = button('set.openLogDir');
   const clearLogs = button('set.clearLogs');
+  clearLogs.dataset.maintenanceAction = 'clearLogs';
   const logStatsFor = (): StorageDirStats | null => {
     if (!logInfo) return null;
     if (logDir === undefined) return logInfo.isCustom ? null : logInfo;
@@ -547,7 +762,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       ? `${dir} · ${tf('set.logSize', fmtSize(active.totalBytes))}`
       : dir || t('set.logDirUnset');
     logPath.title = dir ?? '';
-    const unsaved = (logDir || undefined) !== (ctx.getSettings().logDir || undefined);
+    const unsaved = (logDir || undefined) !== (tx.committed.logDir || undefined);
     clearLogs.disabled = unsaved;
     openLogs.disabled = unsaved && !dir;
   };
@@ -567,6 +782,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
         const dir = await validateUserDir(selected);
         logDir = dir; logInfo = null; logError.hidden = true;
         refreshLog();
+        syncDraftState();
       } catch (error) {
         showError(logError, error);
       }
@@ -575,6 +791,7 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   logDefault.addEventListener('click', () => {
     logDir = undefined; logInfo = null; logError.hidden = true;
     refreshLog();
+    syncDraftState();
   });
   openLogs.addEventListener('click', () => {
     if (!canInvoke()) return;
@@ -582,14 +799,8 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     const open = targetDir ? Promise.resolve(targetDir) : logOpenDir();
     void open.then(dir => revealInDir(dir)).catch(error => showError(logError, error));
   });
-  clearLogs.addEventListener('click', () => {
-    void dlgConfirm(t('set.clearLogsConfirm')).then(ok => {
-      if (!ok) return;
-      return logClear().then(() => { logError.hidden = true; refreshLog(); });
-    }).catch(error => showError(logError, error));
-  });
   const logNote = node('p', 'settings-hint', t('set.logBoundNote'));
-  logControls.append(logPath, logError, logBrowse, logDefault, openLogs, clearLogs, logNote);
+  logControls.append(logPath, logError, logBrowse, logDefault, openLogs, logNote);
   logRow.append(logTitle, logControls);
   const guideRow = node('div', 'settings-row');
   const guideControls = node('div', 'settings-controls');
@@ -601,6 +812,54 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   guideRow.append(node('span', 'settings-label', t('set.diagnosticsLinks')), guideControls);
   group('diagnostics', 'set.grpDiagnostics', logRow, guideRow);
 
+  // ---- 独立破坏性维护操作区（位于 <form> 外，不进入保存/取消事务，均带显式二次确认） ----
+  const maintenance = node('section', 'settings-group settings-maintenance');
+  maintenance.dataset.section = 'maintenance';
+  const maintenanceTitle = tr('set.maintenanceSection', '维护操作', 'Maintenance');
+  maintenance.setAttribute('aria-label', maintenanceTitle);
+  const maintenanceHeading = node('h5', 'settings-maintenance-heading', maintenanceTitle);
+  maintenanceHeading.style.cssText = 'margin:2px 0 4px;font-size:11.5px;font-weight:600;color:var(--fg)';
+  const maintenanceHint = node(
+    'p',
+    'settings-hint',
+    tr(
+      'set.maintenanceHint',
+      '以下清空操作会立即生效且不可撤销，与上方表单的保存/取消相互独立。',
+      'The clear actions below take effect immediately and cannot be undone; they are independent of Save/Cancel above.',
+    ),
+  );
+  const maintenanceError = errorLine();
+  const makeMaintenanceRow = (labelKey: string, actionBtn: HTMLButtonElement, onConfirm: () => Promise<unknown>): HTMLElement => {
+    const r = node('div', 'settings-row');
+    const controls = node('div', 'settings-controls');
+    controls.append(actionBtn);
+    r.append(node('span', 'settings-label', t(labelKey)), controls);
+    actionBtn.addEventListener('click', () => {
+      void onConfirm().catch(error => showError(maintenanceError, error));
+    });
+    return r;
+  };
+  const snapMaintRow = makeMaintenanceRow('set.snapDir', snapshotClear, () =>
+    dlgConfirm(t('set.clearSnapshotsConfirm')).then(ok => {
+      if (!ok) return;
+      return recoveryClearAll().then(() => { maintenanceError.hidden = true; snapshotError.hidden = true; refreshSnapshot(); });
+    }),
+  );
+  const backupMaintRow = makeMaintenanceRow('set.backupDir', backupClear, () =>
+    dlgConfirm(t('set.clearBackupsConfirm')).then(ok => {
+      if (!ok) return;
+      return backupClearAll().then(() => { maintenanceError.hidden = true; backupError.hidden = true; refreshBackup(); });
+    }),
+  );
+  const logMaintRow = makeMaintenanceRow('set.logFile', clearLogs, () =>
+    dlgConfirm(t('set.clearLogsConfirm')).then(ok => {
+      if (!ok) return;
+      return logClear().then(() => { maintenanceError.hidden = true; logError.hidden = true; refreshLog(); });
+    }),
+  );
+  maintenance.append(maintenanceHeading, maintenanceHint, maintenanceError, snapMaintRow, backupMaintRow, logMaintRow);
+  scroll.append(maintenance);
+
   // 分类页签：默认单组展示，搜索时为跨组扁平结果。
   const groups = Array.from(form.querySelectorAll<HTMLElement>('.settings-group'));
   const navItems = new Map<HTMLElement, HTMLButtonElement>();
@@ -608,15 +867,17 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   empty.hidden = true;
   scroll.append(empty);
   let activeGroupId: SettingsGroupId = ctx.group ?? draft?.activeGroupId ?? 'general';
-  let activeGroup = groups[0]!;
-  const showGroup = (fieldset: HTMLElement): void => {
+  let activeGroup: HTMLElement | undefined = groups[0];
+  const showGroup = (fieldset: HTMLElement | undefined): void => {
+    if (!fieldset) return;
     activeGroup = fieldset;
     activeGroupId = (fieldset.dataset.group as SettingsGroupId | undefined) ?? activeGroupId;
     for (const groupEl of groups) groupEl.hidden = groupEl !== activeGroup;
-    for (const [groupEl, button] of navItems) {
-      if (groupEl === activeGroup) button.setAttribute('aria-current', 'true');
-      else button.removeAttribute('aria-current');
+    for (const [groupEl, navBtn] of navItems) {
+      if (groupEl === activeGroup) navBtn.setAttribute('aria-current', 'true');
+      else navBtn.removeAttribute('aria-current');
     }
+    maintenance.hidden = false;
     scroll.scrollTop = 0;
   };
   for (const fieldset of groups) {
@@ -642,12 +903,20 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       const navItem = navItems.get(fieldset);
       if (navItem) navItem.hidden = hidden;
     }
-    empty.hidden = !(!!query && groups.every(groupEl => groupEl.hidden));
+    let visibleMaintRows = 0;
+    for (const child of Array.from(maintenance.children)) {
+      if (!(child instanceof HTMLElement) || !child.classList.contains('settings-row')) continue;
+      const visible = !query || child.textContent?.toLocaleLowerCase().includes(query) === true;
+      child.hidden = !visible;
+      if (visible) visibleMaintRows++;
+    }
+    maintenance.hidden = !!query && visibleMaintRows === 0;
+    empty.hidden = !(!!query && groups.every(groupEl => groupEl.hidden) && maintenance.hidden);
     searchClear.hidden = search.value.length === 0;
   }
   search.addEventListener('input', filterSettings);
   searchClear.addEventListener('click', () => { search.value = ''; filterSettings(); search.focus(); });
-  const initialFieldset = groups.find(groupEl => groupEl.dataset.group === activeGroupId) ?? groups[0]!;
+  const initialFieldset = groups.find(groupEl => groupEl.dataset.group === activeGroupId) ?? groups[0];
   showGroup(initialFieldset);
   let focusTarget: HTMLElement | null = null;
   if (ctx.focus) {
@@ -662,10 +931,10 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
   }
   body.append(searchWrap, nav, scroll, footer);
 
-  let mask: OverlayMask;
-  cancel.addEventListener('click', () => mask.close());
   const collect = (): Partial<Settings> => ({
     readOnlyMode: readOnly.checked,
+    editorFont: draftEditorFont,
+    localFontPath: draftEditorFont === 'local' ? draftLocalFontPath : undefined,
     fontSize: clampFontSize(parseInt(fontSize.value, 10) || 12),
     autoSaveSec: Math.max(0, parseInt(autosave.value, 10) || 0),
     autoSaveTarget: target.value as Settings['autoSaveTarget'],
@@ -681,28 +950,70 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
     // 保存即视为用户的明确选择：迁移标记一并落盘，启动迁移此后不再改动这个偏好
     mdDefaultModeMigrated: true,
     mdAllowRemoteImages: remoteImages.checked,
+    s3AllowLocalNetwork: s3AllowLocalNetwork.checked,
     mdReadingWidth: readingWidth.value as Settings['mdReadingWidth'],
     showMinimap: minimap.checked,
     minimapAutoHideShort: autoHideMinimap.checked,
     lineHl: line.enabled.checked ? line.picker.value : undefined,
     language: language.value as Lang,
     closeBehavior: close.value as Settings['closeBehavior'],
+    rememberedCloseAction: draftRememberedClose,
     fileTreeShowAll: treeShowAll.checked,
     newDocSaveMode: saveMode.value === 'fixed' || saveMode.value === 'system' ? saveMode.value : 'current',
     newDocSaveDir: saveDir || null,
     newDocDirAsRoot: asRoot.checked,
   });
-  // 切语言前把当前表单（含未保存修改）序列化为草稿：重建后恢复值并停留原分组。
-  // 草稿以取值函数交给壳层：成功提交前再采集一次，挂起期间继续编辑的值不丢失。
-  const collectDraft = (): SettingsFormDraft => ({ activeGroupId, values: collect(), dirty: true });
-  // 以「最后请求的语言」为去重对象（在途请求优先于当前语言）：上一请求的分片还在途时再次选择，
-  // 也照常发起（由壳层的代次令决定谁生效）。按当前语言比较会让「选回当前语言」被提前返回忽略，
-  // 慢分片落地后反而覆盖最后一次选择。
-  language.addEventListener('change', () => {
-    const picked = language.value as Lang;
-    if (picked === (ctx.pendingLanguage?.() ?? getLang())) return;
-    ctx.switchLanguage(picked, collectDraft);
+
+  function syncDraftState(): void {
+    tx.draft = { ...tx.committed, ...collect() };
+    syncTransactionDirtyKeys(tx);
+  }
+  form.addEventListener('input', syncDraftState);
+  form.addEventListener('change', syncDraftState);
+
+  let saved = false;
+  const rollbackPreview = (): void => {
+    if (previewedTheme) {
+      applyTheme(tx.committed.theme ?? 'paper');
+      previewedTheme = false;
+    }
+    if (previewedLineHl) {
+      if (committedLineHlProp) document.documentElement.style.setProperty('--line-hl', committedLineHlProp);
+      else if (tx.committed.lineHl) document.documentElement.style.setProperty('--line-hl', tx.committed.lineHl);
+      else document.documentElement.style.removeProperty('--line-hl');
+      previewedLineHl = false;
+    }
+  };
+
+  const confirmDiscardIfDirty = (): boolean | Promise<boolean> => {
+    syncDraftState();
+    if (tx.dirtyKeys.size === 0) {
+      rollbackPreview();
+      return true;
+    }
+    const promptText = tr(
+      'set.discardConfirm',
+      '当前有未保存的设置修改，确定放弃并还原吗？',
+      'You have unsaved settings changes. Discard them and revert?',
+    );
+    return Promise.resolve(dlgConfirm(promptText)).then(ok => {
+      if (ok) rollbackPreview();
+      return Boolean(ok);
+    });
+  };
+
+  let mask: OverlayMask;
+  cancel.addEventListener('click', () => {
+    const allowed = confirmDiscardIfDirty();
+    if (typeof allowed === 'boolean') {
+      if (allowed) mask.close();
+      return;
+    }
+    void allowed.then(ok => {
+      if (ok && mask.isConnected) mask.close();
+    });
   });
+
   const saveSettings = (): void => {
     if (!validDays(retention.valueAsNumber)) {
       retentionError.textContent = t('backend.protectionRetentionInvalid');
@@ -713,31 +1024,47 @@ export function openSettingsDialog(ctx: SettingsDialogContext): OverlayMask {
       retention.focus();
       return;
     }
+    syncDraftState();
+    const rememberedCleared = tx.committed.rememberedCloseAction !== undefined && draftRememberedClose === undefined;
     const next: Record<string, unknown> = { ...ctx.getSettings(), ...collect() };
     // 已下线的设置字段不再随设置写回（凭据字段由壳层落盘前剔除）。
     for (const key of RETIRED_SETTING_KEYS) delete next[key];
+    saved = true;
+    if (rememberedCleared) ctx.clearRemembered();
     ctx.save(next as Settings);
     mask.close();
   };
+
   // Keep the action bar outside the scrolling form while retaining native Enter submission.
   form.id = `${prefix}-form`;
   form.noValidate = true; // Values retain the existing clamp-on-save behavior.
   save.setAttribute('form', form.id);
   form.addEventListener('submit', event => { event.preventDefault(); saveSettings(); });
-  mask = overlayDialog(t('set.title'), body, () => void 0);
+  mask = overlayDialog(
+    t('set.title'),
+    body,
+    () => {
+      if (!saved) rollbackPreview();
+    },
+    { beforeClose: confirmDiscardIfDirty },
+  );
   mask.classList.add('settings-mask');
-  mask.querySelector('.ov-box')!.classList.add('settings-dialog');
+  mask.querySelector('.ov-box')?.classList.add('settings-dialog');
   document.body.append(mask);
   // 词典分片加载失败：把语言下拉恢复为当前语言（原设置原样保留），表单留在面板里供重试
   ctx.onLanguageSettled = ok => {
-    if (!ok && mask.isConnected) language.value = getLang();
+    if (!ok && mask.isConnected) {
+      language.value = getLang();
+      syncDraftState();
+    }
   };
   if (focusTarget) {
+    const targetEl = focusTarget;
     // 让通用弹窗的首次聚焦落到目标控件（而不是对话框盒子），挂载后再滚动与聚焦。
-    focusTarget.setAttribute('autofocus', '');
+    targetEl.setAttribute('autofocus', '');
     setTimeout(() => {
-      focusTarget!.scrollIntoView?.({ block: 'center' });
-      focusTarget!.focus({ preventScroll: true });
+      targetEl.scrollIntoView?.({ block: 'center' });
+      targetEl.focus({ preventScroll: true });
     }, 0);
   }
   // 打开时读取目录统计与图床凭据状态（原生能力缺失时保持静态占位）。

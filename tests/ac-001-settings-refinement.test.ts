@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dict, setLang, t, tf } from '../src/common/i18n';
-import { DEFAULT_SETTINGS, RETIRED_SETTING_KEYS, s3CredentialsStatus, trayAvailable, type S3CredentialStatus, type Settings } from '../src/common/ipc';
+import { DEFAULT_SETTINGS, RETIRED_SETTING_KEYS, recoveryClearAll, s3CredentialsStatus, trayAvailable, type S3CredentialStatus, type Settings } from '../src/common/ipc';
 import { openSettingsDialog, type SettingsFormDraft, type SettingsGroupId } from '../src/shell/settings';
+import { imageHostConfigOf } from '../src/markdown-view/imagehost';
 import type { OverlayMask } from '../src/shell/chrome';
 
 vi.mock('../src/common/ipc', async importOriginal => {
@@ -11,6 +12,7 @@ vi.mock('../src/common/ipc', async importOriginal => {
     ...actual,
     validateUserDir: vi.fn(async (path: string) => path),
     trayAvailable: vi.fn(async () => true),
+    recoveryClearAll: vi.fn(async () => ({ clearedFiles: 1, freedBytes: 100, skippedOtherFiles: 0 })),
     s3CredentialsStatus: vi.fn(async (): Promise<S3CredentialStatus> => ({
       configured: false, storageMode: 'memory-only', maskedAccessKey: null, targetMatched: true, corrupted: false, locked: false,
     })),
@@ -21,9 +23,19 @@ const masks: OverlayMask[] = [];
 afterEach(() => {
   for (const mask of masks.splice(0).reverse()) mask.close();
   document.body.replaceChildren(); setLang('zh-CN');
+  document.documentElement.className = 'th-paper';
+  document.documentElement.dataset.tone = 'light';
+  document.documentElement.style.removeProperty('--line-hl');
   delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  vi.clearAllMocks();
 });
-function fixture(initial: Settings = {}, options: { group?: SettingsGroupId; draft?: SettingsFormDraft; focus?: string } = {}) {
+
+function must<T>(value: T | null | undefined, label: string): T {
+  if (value == null) throw new Error(`Missing ${label}`);
+  return value;
+}
+
+function fixture(initial: Settings = {}, options: { group?: SettingsGroupId; draft?: SettingsFormDraft; focus?: string; pickLocalFont?: () => Promise<string | null> } = {}) {
   let current: Settings = { ...DEFAULT_SETTINGS, ...initial };
   const save = vi.fn((next: Settings) => { current = next; });
   const switchLanguage = vi.fn();
@@ -39,9 +51,9 @@ function fixture(initial: Settings = {}, options: { group?: SettingsGroupId; dra
     importLocalFont, openImageHost, openAbout, ...options,
   });
   masks.push(mask);
-  const input = (name: string) => mask.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
-  const select = (name: string) => mask.querySelector<HTMLSelectElement>(`select[name="${name}"]`)!;
-  const button = (key: string) => [...mask.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === t(key))!;
+  const input = (name: string) => must(mask.querySelector<HTMLInputElement>(`input[name="${name}"]`), `input[name="${name}"]`);
+  const select = (name: string) => must(mask.querySelector<HTMLSelectElement>(`select[name="${name}"]`), `select[name="${name}"]`);
+  const button = (key: string) => must([...mask.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === t(key)), `button ${key}`);
   return { mask, input, select, button, save, switchLanguage, clearRemembered, browseSnapshot, importLocalFont, openImageHost, setCurrent, current: () => current };
 }
 function change(el: HTMLInputElement | HTMLSelectElement, value: string | boolean) {
@@ -59,6 +71,10 @@ const rowOf = (mask: HTMLElement, key: string): HTMLElement | undefined =>
   [...mask.querySelectorAll<HTMLElement>('.settings-row')]
     .find(row => row.querySelector('.settings-label')?.textContent?.startsWith(t(key)));
 const visibleGroups = (mask: HTMLElement) => [...mask.querySelectorAll<HTMLElement>('fieldset')].filter(g => !g.hidden);
+const confirmButton = (primary: boolean): HTMLButtonElement => must(
+  document.querySelector<HTMLButtonElement>(`.ov-mask:not(.settings-mask) .dlg-btn${primary ? '.primary' : ':not(.primary)'}`),
+  primary ? 'confirm OK' : 'confirm Cancel',
+);
 
 describe('设置结构与状态', () => {
   it.each(['zh-CN', 'en-US'] as const)('五个分组与全部字段均有可访问标签，操作栏不随正文滚动（%s）', lang => {
@@ -75,23 +91,27 @@ describe('设置结构与状态', () => {
     }
     expect(f.mask.textContent).not.toMatch(/set\.(intro|hint\w+)/);
     expect(f.mask.querySelector('.settings-scroll .settings-footer')).toBeNull();
-    const submit = f.mask.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const submit = must(f.mask.querySelector<HTMLButtonElement>('button[type=submit]'), 'submit');
     expect(submit.form).toBe(f.mask.querySelector('form'));
     expect([...f.select('theme').options].map(o => o.value)).toEqual(['paper', 'warm', 'classic', 'graphite', 'black', 'pine']);
     expect(f.mask.querySelector('[role=region]')?.getAttribute('tabindex')).toBe('0');
   });
 
-  it('兼容默认值并保存 Markdown 宽度与缩略图偏好；搜索可过滤分组', () => {
+  it('兼容默认值并保存 Markdown 宽度、图床局域网开关与缩略图偏好；搜索可过滤分组', () => {
     const f = fixture();
     expect(f.select('mdReadingWidth').value).toBe('standard');
     expect(f.input('minimapAutoHideShort').checked).toBe(false);
+    expect(f.input('s3AllowLocalNetwork').checked).toBe(false);
+    expect(imageHostConfigOf({}).cfg.s3AllowLocalNetwork).toBe(false);
     change(f.select('mdReadingWidth'), 'wide');
     change(f.input('minimapAutoHideShort'), true);
-    const search = f.mask.querySelector<HTMLInputElement>('.settings-search')!;
+    change(f.input('s3AllowLocalNetwork'), true);
+    const search = must(f.mask.querySelector<HTMLInputElement>('.settings-search'), 'search');
     search.value = '字号'; search.dispatchEvent(new Event('input', { bubbles: true }));
     expect(f.mask.querySelectorAll('fieldset:not([hidden])')).toHaveLength(1);
     f.button('ed.save').click();
-    expect(f.current()).toMatchObject({ mdReadingWidth: 'wide', minimapAutoHideShort: true });
+    expect(f.current()).toMatchObject({ mdReadingWidth: 'wide', minimapAutoHideShort: true, s3AllowLocalNetwork: true });
+    expect(imageHostConfigOf(f.current() as Record<string, unknown>).cfg.s3AllowLocalNetwork).toBe(true);
   });
 
   it('已有 Markdown 文件默认用渲染预览打开（选项依次为 渲染预览 / 即时渲染 / 源码视图）；远程图片默认不加载，可显式开启', () => {
@@ -126,10 +146,10 @@ describe('设置结构与状态', () => {
     expect(f.mask.querySelector('[name="columnMarkers"]')).toBeNull();
     // 六套皮肤完整保留
     expect([...f.select('theme').options].map(o => o.value)).toEqual(['paper', 'warm', 'classic', 'graphite', 'black', 'pine']);
-    // Markdown 分组只剩：默认打开形态、阅读宽度、远程图片
-    const group = [...f.mask.querySelectorAll('fieldset')].find(g => g.querySelector('legend')?.textContent === t('set.grpMarkdown'))!;
+    // Markdown 分组：默认打开形态、阅读宽度、远程图片、局域网图床开关
+    const group = must([...f.mask.querySelectorAll('fieldset')].find(g => g.querySelector('legend')?.textContent === t('set.grpMarkdown')), 'markdown group');
     const names = [...group.querySelectorAll('input, select')].map(control => control.getAttribute('name'));
-    expect(names).toEqual(['mdDefaultMode', 'mdReadingWidth', 'mdAllowRemoteImages']);
+    expect(names).toEqual(['mdDefaultMode', 'mdReadingWidth', 'mdAllowRemoteImages', 's3AllowLocalNetwork']);
   });
 
   it('携带历史旧键的配置：打开不报错、没有对应控件，保存后无关偏好原样保留', () => {
@@ -151,13 +171,28 @@ describe('设置结构与状态', () => {
     for (const key of RETIRED_SETTING_KEYS) expect(saved).not.toHaveProperty(key);
   });
 
-  it('编辑暂存，取消不保存；保存限制数值并保留无关设置', () => {
-    const cancel = fixture({ imageHostEnabled: true, s3Region: 'existing' });
+  it('纯草稿事务：脏状态下取消或按 Esc 弹窗确认并完整回滚瞬态预览，保存前全部偏好不落盘', async () => {
+    const cancel = fixture({ theme: 'paper', imageHostEnabled: true, s3Region: 'existing' });
     change(cancel.select('theme'), 'black');
+    expect(document.documentElement.classList.contains('th-black')).toBe(true);
     expect(cancel.save).not.toHaveBeenCalled();
+
+    // 取消触发二次确认：先点「取消」留在面板，再点「确定」放弃并回滚主题预览
     cancel.button('common.cancel').click();
-    expect(cancel.mask.isConnected).toBe(false);
+    expect(cancel.mask.isConnected).toBe(true);
+    confirmButton(false).click();
+    await Promise.resolve();
+    expect(cancel.mask.isConnected).toBe(true);
+    expect(document.documentElement.classList.contains('th-black')).toBe(true);
+
+    cancel.input('fontSize').focus();
+    cancel.input('fontSize').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(cancel.mask.isConnected).toBe(true);
+    confirmButton(true).click();
+    await vi.waitFor(() => expect(cancel.mask.isConnected).toBe(false));
     expect(cancel.save).not.toHaveBeenCalled();
+    expect(document.documentElement.classList.contains('th-paper')).toBe(true);
+
     const f = fixture({ imageHostEnabled: true, s3Region: 'existing' });
     change(f.select('theme'), 'graphite');
     change(f.input('readOnlyMode'), true);
@@ -173,10 +208,62 @@ describe('设置结构与状态', () => {
     expect(f.mask.isConnected).toBe(false);
   });
 
+  it('语言、导入字体与清除关闭记忆全部收敛至草稿事务：点保存才持久化，放弃则完全不提交', async () => {
+    const pickLocalFont = vi.fn(async () => 'C:\\Fonts\\Custom.ttf');
+    const f = fixture({ rememberedCloseAction: 'tray', language: 'zh-CN' }, { pickLocalFont });
+    const clear = f.button('set.clearRemembered');
+    expect(clear.hidden).toBe(false);
+    change(f.select('closeBehavior'), 'exit');
+    expect(clear.hidden).toBe(true);
+    change(f.select('closeBehavior'), 'ask');
+    expect(clear.hidden).toBe(false);
+    clear.click();
+    // 清除关闭记忆仅作用于草稿，未点保存不调用 clearRemembered 也不写盘
+    expect(f.clearRemembered).not.toHaveBeenCalled();
+    expect(clear.hidden).toBe(true);
+
+    // 切换语言仅修改草稿，不立即持久化
+    change(f.select('language'), 'en-US');
+    expect(f.switchLanguage).not.toHaveBeenCalled();
+    expect(f.save).not.toHaveBeenCalled();
+
+    // 选择本地字体仅作用于草稿
+    f.button('set.chooseFont').click();
+    await vi.waitFor(() => expect(pickLocalFont).toHaveBeenCalledOnce());
+    expect(f.save).not.toHaveBeenCalled();
+
+    // 点击保存统一落盘
+    f.button('ed.save').click();
+    expect(f.clearRemembered).toHaveBeenCalledOnce();
+    expect(f.save).toHaveBeenCalledOnce();
+    expect(f.current()).toMatchObject({
+      language: 'en-US',
+      editorFont: 'local',
+      localFontPath: 'C:\\Fonts\\Custom.ttf',
+    });
+  });
+
+  it('破坏性维护操作（清空快照/备份/日志）独立于表单之外并强制二次确认', async () => {
+    const f = fixture({ snapshotDir: '/snapshots' });
+    const maintenance = must(f.mask.querySelector<HTMLElement>('[data-section="maintenance"]'), 'maintenance section');
+    expect(f.mask.querySelector('form')?.contains(maintenance)).toBe(false);
+    const snapClear = must(maintenance.querySelector<HTMLButtonElement>('[data-maintenance-action="clearSnapshots"]'), 'clearSnapshots');
+    expect(maintenance.querySelector('[data-maintenance-action="clearBackups"]')).not.toBeNull();
+    expect(maintenance.querySelector('[data-maintenance-action="clearLogs"]')).not.toBeNull();
+    snapClear.click();
+    // 二次确认框弹出；点取消不执行清空
+    confirmButton(false).click();
+    await Promise.resolve();
+    expect(recoveryClearAll).not.toHaveBeenCalled();
+    // 再点一次并确认才执行清空
+    snapClear.click();
+    confirmButton(true).click();
+    await vi.waitFor(() => expect(recoveryClearAll).toHaveBeenCalledOnce());
+  });
+
   it('当前行高亮支持自定义与一键恢复默认；备份保留份数随备份开关禁用', () => {
     const f = fixture({ backupEnabled: false });
-    const resetBtn = f.mask.querySelector<HTMLButtonElement>('[data-action="resetLineHl"]')!;
-    expect(resetBtn).toBeTruthy();
+    const resetBtn = must(f.mask.querySelector<HTMLButtonElement>('[data-action="resetLineHl"]'), 'resetLineHl');
     expect(resetBtn.disabled).toBe(true);
     expect(f.input('lineHl').disabled).toBe(true);
     expect(f.input('backupKeep').disabled).toBe(true);
@@ -199,7 +286,6 @@ describe('设置结构与状态', () => {
   });
 
   it('保存结果不再包含旧版文档版式、对比配色与大纲颜色字段', () => {
-    // 旧设置文件仍可能带着这些已废止字段：保存时不能原样写回。
     const legacy = { legacyDocLayout: 'prose', diffColors: { add: '#0f0' }, outlineCur: '#fff' } as unknown as Settings;
     const f = fixture(legacy);
     f.button('ed.save').click();
@@ -214,31 +300,32 @@ describe('设置结构与状态', () => {
 
     const unset = fixture();
     expect(outputOf(unset), '固定目录行必须挂上路径输出节点').not.toBeNull();
-    expect(outputOf(unset)!.textContent).toBe(t('set.saveDirUnset'));
+    expect(outputOf(unset)?.textContent).toBe(t('set.saveDirUnset'));
 
     const chosen = fixture({ newDocSaveDir: 'D:\\notes' });
-    expect(outputOf(chosen)!.textContent).toBe('D:\\notes');
-    expect(outputOf(chosen)!.title, '路径过长省略时悬停能看到全文').toBe('D:\\notes');
-    // 路径输出与「选择」「清除」按钮同在一个容器里，纵向对齐
-    const controls = outputOf(chosen)!.parentElement!;
+    const chosenOut = must(outputOf(chosen), 'saveDir output');
+    expect(chosenOut.textContent).toBe('D:\\notes');
+    expect(chosenOut.title, '路径过长省略时悬停能看到全文').toBe('D:\\notes');
+    const controls = must(chosenOut.parentElement, 'saveDir controls');
     expect(controls.classList.contains('settings-directory')).toBe(true);
     expect([...controls.children].map(el => el.tagName)).toEqual(['OUTPUT', 'BUTTON', 'BUTTON']);
-    expect(controls.querySelectorAll('button')[0]!.textContent).toBe(t('set.saveDirBrowse'));
-    expect(controls.querySelectorAll('button')[1]!.textContent).toBe(t('set.saveDirClear'));
+    const buttons = controls.querySelectorAll<HTMLButtonElement>('button');
+    expect(buttons[0]?.textContent).toBe(t('set.saveDirBrowse'));
+    expect(buttons[1]?.textContent).toBe(t('set.saveDirClear'));
 
     chosen.browseSnapshot.mockResolvedValueOnce('E:\\docs');
-    controls.querySelectorAll<HTMLButtonElement>('button')[0]!.click();
+    buttons[0]?.click();
     await flush();
     expect(chosen.browseSnapshot).toHaveBeenCalledWith('D:\\notes');
-    expect(outputOf(chosen)!.textContent).toBe('E:\\docs');
+    expect(chosenOut.textContent).toBe('E:\\docs');
 
     chosen.browseSnapshot.mockResolvedValueOnce(null); // 取消选择：保留原路径
-    controls.querySelectorAll<HTMLButtonElement>('button')[0]!.click();
+    buttons[0]?.click();
     await flush();
-    expect(outputOf(chosen)!.textContent).toBe('E:\\docs');
+    expect(chosenOut.textContent).toBe('E:\\docs');
 
-    controls.querySelectorAll<HTMLButtonElement>('button')[1]!.click();
-    expect(outputOf(chosen)!.textContent).toBe(t('set.saveDirUnset'));
+    buttons[1]?.click();
+    expect(chosenOut.textContent).toBe(t('set.saveDirUnset'));
     chosen.button('ed.save').click();
     expect(chosen.current().newDocSaveDir).toBeNull();
   });
@@ -259,54 +346,33 @@ describe('设置结构与状态', () => {
     const f = fixture({ snapshotDir: '/old' });
     const snapshotOutput = (): HTMLOutputElement | null => snapshotOutputOf(f.mask);
     const snapshotButtons = (): HTMLButtonElement[] =>
-      [...rowOf(f.mask, 'set.snapDir')!.querySelectorAll<HTMLButtonElement>('button')];
+      [...must(rowOf(f.mask, 'set.snapDir'), 'snapDir row').querySelectorAll<HTMLButtonElement>('button')];
     f.browseSnapshot.mockResolvedValueOnce('/chosen');
-    snapshotButtons()[0]!.click();
+    snapshotButtons()[0]?.click();
     await vi.waitFor(() => expect(snapshotOutput()?.textContent?.startsWith('/chosen')).toBe(true));
     expect(f.browseSnapshot).toHaveBeenCalledWith('/old');
     expect(f.save).not.toHaveBeenCalled();
-    snapshotButtons()[0]!.click();
-    await vi.waitFor(() => expect(snapshotButtons()[0]!.disabled).toBe(false));
+    snapshotButtons()[0]?.click();
+    await vi.waitFor(() => expect(snapshotButtons()[0]?.disabled).toBe(false));
     expect(snapshotOutput()?.textContent?.startsWith('/chosen')).toBe(true);
-    snapshotButtons()[1]!.click();
+    snapshotButtons()[1]?.click();
     f.button('ed.save').click();
     expect(f.current().snapshotDir).toBeUndefined();
     const late = fixture({ snapshotDir: '/old' });
-    let resolve!: (value: string) => void;
+    let resolve: (value: string) => void = () => {};
     late.browseSnapshot.mockReturnValue(new Promise(done => { resolve = done; }));
-    [...rowOf(late.mask, 'set.snapDir')!.querySelectorAll<HTMLButtonElement>('button')][0]!.click();
+    [...must(rowOf(late.mask, 'set.snapDir'), 'late snapDir row').querySelectorAll<HTMLButtonElement>('button')][0]?.click();
     late.mask.close(); resolve('/late');
     await Promise.resolve();
     expect(snapshotOutputOf(late.mask)?.textContent?.startsWith('/old')).toBe(true);
     expect(late.save).not.toHaveBeenCalled();
   });
 
-  it('语言与关闭记忆立即生效，关闭行为仍需保存', () => {
-    const f = fixture({ rememberedCloseAction: 'tray' });
-    const clear = f.button('set.clearRemembered');
-    expect(clear.hidden).toBe(false);
-    change(f.select('closeBehavior'), 'exit');
-    expect(clear.hidden).toBe(true);
-    change(f.select('closeBehavior'), 'ask');
-    expect(clear.hidden).toBe(false);
-    clear.click();
-    expect(f.clearRemembered).toHaveBeenCalledOnce();
-    expect(clear.hidden).toBe(true);
-    expect(f.save).not.toHaveBeenCalled();
-    change(f.select('language'), 'en-US');
-    // 草稿以取值函数交给壳层（成功提交前才采集）：核对接到的函数此刻取到的是「有未保存修改」的草稿
-    expect(f.switchLanguage).toHaveBeenCalledWith('en-US', expect.any(Function));
-    expect((f.switchLanguage.mock.calls[0] as [string, () => SettingsFormDraft])[1]().dirty).toBe(true);
-    expect(f.save).not.toHaveBeenCalled();
-    f.button('ed.save').click();
-    expect(f.current().rememberedCloseAction).toBeUndefined();
-  });
-
   it('没有系统托盘时「最小化到托盘」不可选并说明原因；有托盘时保持可选', async () => {
     vi.mocked(trayAvailable).mockResolvedValue(false);
     const noTray = fixture({ closeBehavior: 'ask' });
-    const trayOption = [...noTray.select('closeBehavior').options].find(o => o.value === 'tray')!;
-    const noTrayHint = rowOf(noTray.mask, 'set.closeBehavior')!.querySelector<HTMLElement>('.settings-hint')!;
+    const trayOption = must([...noTray.select('closeBehavior').options].find(o => o.value === 'tray'), 'tray option');
+    const noTrayHint = must(rowOf(noTray.mask, 'set.closeBehavior')?.querySelector<HTMLElement>('.settings-hint'), 'tray hint');
     await vi.waitFor(() => expect(trayOption.disabled).toBe(true));
     expect(noTrayHint.hidden).toBe(false);
     expect(noTrayHint.textContent).toBe(t('set.closeTrayUnavailable'));
@@ -314,30 +380,20 @@ describe('设置结构与状态', () => {
     vi.mocked(trayAvailable).mockResolvedValue(true);
     const withTray = fixture({ closeBehavior: 'tray' });
     for (let i = 0; i < 10; i++) await Promise.resolve();
-    expect([...withTray.select('closeBehavior').options].find(o => o.value === 'tray')!.disabled).toBe(false);
-    expect(rowOf(withTray.mask, 'set.closeBehavior')!.querySelector<HTMLElement>('.settings-hint')!.hidden).toBe(true);
+    expect([...withTray.select('closeBehavior').options].find(o => o.value === 'tray')?.disabled).toBe(false);
+    expect(rowOf(withTray.mask, 'set.closeBehavior')?.querySelector<HTMLElement>('.settings-hint')?.hidden).toBe(true);
     expect(withTray.select('closeBehavior').value).toBe('tray');
   });
 
-  it('切换语言前序列化未保存修改，重建后保留值并停留原分组', () => {
-    const f = fixture();
-    change(f.input('fontSize'), '16');
-    change(f.select('theme'), 'black');
-    const editorTab = [...f.mask.querySelectorAll<HTMLButtonElement>('.settings-nav-item')]
-      .find(button => button.textContent === t('set.grpEditor'))!;
-    editorTab.click();
-    change(f.select('language'), 'en-US');
-    expect(f.switchLanguage).toHaveBeenCalledOnce();
-    const [language, takeDraft] = f.switchLanguage.mock.calls[0] as [string, () => SettingsFormDraft];
-    const draft = takeDraft();
-    expect(language).toBe('en-US');
-    expect(draft.activeGroupId).toBe('editor');
-    expect(draft.dirty).toBe(true);
-    expect(draft.values).toMatchObject({ theme: 'black', fontSize: 16 });
-
+  it('带入草稿重建后保留未保存值并停留原分组', () => {
+    const draft: SettingsFormDraft = {
+      activeGroupId: 'editor',
+      values: { theme: 'black', fontSize: 16 },
+      dirty: true,
+    };
     const rebuilt = fixture({}, { draft });
     expect(visibleGroups(rebuilt.mask)).toHaveLength(1);
-    expect(visibleGroups(rebuilt.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpEditor'));
+    expect(visibleGroups(rebuilt.mask)[0]?.querySelector('legend')?.textContent).toBe(t('set.grpEditor'));
     expect(rebuilt.select('theme').value).toBe('black');
     expect(rebuilt.input('fontSize').value).toBe('16');
   });
@@ -348,7 +404,7 @@ describe('设置结构与状态', () => {
   ] as const)('搜索可跨组命中常用关键词（%s）', (lang, keywords) => {
     setLang(lang);
     const f = fixture();
-    const search = f.mask.querySelector<HTMLInputElement>('.settings-search')!;
+    const search = must(f.mask.querySelector<HTMLInputElement>('.settings-search'), 'search');
     const allGroups = [...f.mask.querySelectorAll<HTMLElement>('fieldset')];
     for (const keyword of keywords) {
       search.value = keyword;
@@ -370,10 +426,9 @@ describe('设置结构与状态', () => {
     }
   });
 
-  it('Escape取消暂存并恢复原焦点', async () => {
+  it('未修改时 Escape 直接关闭并恢复原焦点', async () => {
     const trigger = document.createElement('button'); document.body.append(trigger); trigger.focus();
     const f = fixture();
-    // 对话框的初始聚焦是 0ms 定时器落的：等它从触发钮移进对话框，再模拟用户聚焦字号框
     await vi.waitFor(() => expect(document.activeElement).not.toBe(trigger));
     f.input('fontSize').focus();
     f.input('fontSize').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
@@ -384,8 +439,8 @@ describe('设置结构与状态', () => {
 });
 
 describe('分类页签与搜索扁平模式', () => {
-  const search = (f: { mask: HTMLElement }) => f.mask.querySelector<HTMLInputElement>('.settings-search')!;
-  const clearBtn = (f: { mask: HTMLElement }) => f.mask.querySelector<HTMLButtonElement>('.dlg-search-clear')!;
+  const search = (f: { mask: HTMLElement }) => must(f.mask.querySelector<HTMLInputElement>('.settings-search'), 'search');
+  const clearBtn = (f: { mask: HTMLElement }) => must(f.mask.querySelector<HTMLButtonElement>('.dlg-search-clear'), 'clearBtn');
   const tabs = (f: { mask: HTMLElement }) => [...f.mask.querySelectorAll<HTMLButtonElement>('.settings-nav-item')];
   const type = (f: { mask: HTMLElement }, value: string) => {
     const el = search(f); el.value = value; el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -394,33 +449,33 @@ describe('分类页签与搜索扁平模式', () => {
   it('初始仅显示一个分组，首个页签携带 aria-current', () => {
     const f = fixture();
     expect(visibleGroups(f.mask)).toHaveLength(1);
-    expect(visibleGroups(f.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpGeneral'));
+    expect(visibleGroups(f.mask)[0]?.querySelector('legend')?.textContent).toBe(t('set.grpGeneral'));
     const current = tabs(f).filter(b => b.getAttribute('aria-current') === 'true');
     expect(current).toHaveLength(1);
-    expect(current[0]!.textContent).toBe(t('set.grpGeneral'));
+    expect(current[0]?.textContent).toBe(t('set.grpGeneral'));
   });
 
   it('点击页签切换可见分组并转移 aria-current', () => {
     const f = fixture();
-    const filesTab = tabs(f).find(b => b.textContent === t('set.grpFiles'))!;
+    const filesTab = must(tabs(f).find(b => b.textContent === t('set.grpFiles')), 'files tab');
     filesTab.click();
     expect(visibleGroups(f.mask)).toHaveLength(1);
-    expect(visibleGroups(f.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpFiles'));
+    expect(visibleGroups(f.mask)[0]?.querySelector('legend')?.textContent).toBe(t('set.grpFiles'));
     expect(filesTab.getAttribute('aria-current')).toBe('true');
-    expect(tabs(f).find(b => b.textContent === t('set.grpGeneral'))!.hasAttribute('aria-current')).toBe(false);
+    expect(tabs(f).find(b => b.textContent === t('set.grpGeneral'))?.hasAttribute('aria-current')).toBe(false);
   });
 
   it('搜索跨组扁平展示，清除钮恢复当前分组并回焦输入框', () => {
     const f = fixture();
-    tabs(f).find(b => b.textContent === t('set.grpGeneral'))!.click();
+    tabs(f).find(b => b.textContent === t('set.grpGeneral'))?.click();
     type(f, '字号');
-    expect(visibleGroups(f.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpEditor'));
+    expect(visibleGroups(f.mask)[0]?.querySelector('legend')?.textContent).toBe(t('set.grpEditor'));
     expect(clearBtn(f).hidden).toBe(false);
     clearBtn(f).click();
     expect(search(f).value).toBe('');
     expect(clearBtn(f).hidden).toBe(true);
     expect(visibleGroups(f.mask)).toHaveLength(1);
-    expect(visibleGroups(f.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpGeneral'));
+    expect(visibleGroups(f.mask)[0]?.querySelector('legend')?.textContent).toBe(t('set.grpGeneral'));
     expect(document.activeElement).toBe(search(f));
   });
 
@@ -428,25 +483,24 @@ describe('分类页签与搜索扁平模式', () => {
     const f = fixture();
     type(f, '字号');
     expect(clearBtn(f).hidden).toBe(false);
-    const mdTab = tabs(f).find(b => b.textContent === t('set.grpMarkdown'))!;
-    mdTab.click();
+    tabs(f).find(b => b.textContent === t('set.grpMarkdown'))?.click();
     expect(search(f).value).toBe('');
     expect(visibleGroups(f.mask)).toHaveLength(1);
-    expect(visibleGroups(f.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpMarkdown'));
-    expect(f.mask.querySelector<HTMLElement>('.settings-empty')!.hidden).toBe(true);
+    expect(visibleGroups(f.mask)[0]?.querySelector('legend')?.textContent).toBe(t('set.grpMarkdown'));
+    expect(f.mask.querySelector<HTMLElement>('.settings-empty')?.hidden).toBe(true);
   });
 
   it('无匹配查询显示空态，恢复匹配后空态隐去、页签可见性同步', () => {
     const f = fixture();
     type(f, '绝不存在的查询词xyz');
     expect(visibleGroups(f.mask)).toHaveLength(0);
-    const empty = f.mask.querySelector<HTMLParagraphElement>('.settings-empty')!;
+    const empty = must(f.mask.querySelector<HTMLParagraphElement>('.settings-empty'), 'empty');
     expect(empty.hidden).toBe(false);
     expect(tabs(f).every(b => b.hidden)).toBe(true);
     type(f, '主题');
     expect(empty.hidden).toBe(true);
     expect(tabs(f).some(b => !b.hidden)).toBe(true);
-    expect(visibleGroups(f.mask)[0]!.querySelector('legend')?.textContent).toBe(t('set.grpGeneral'));
+    expect(visibleGroups(f.mask)[0]?.querySelector('legend')?.textContent).toBe(t('set.grpGeneral'));
   });
 
   it('直达分组并聚焦指定配置行', () => {
@@ -458,7 +512,7 @@ describe('分类页签与搜索扁平模式', () => {
 
 describe('图床摘要行', () => {
   const statusOf = (mask: HTMLElement): string =>
-    rowOf(mask, 'set.ihSummary')!.querySelector('.settings-status')!.textContent!;
+    must(rowOf(mask, 'set.ihSummary')?.querySelector('.settings-status')?.textContent, 'image host status');
   const status = (patch: Partial<S3CredentialStatus>): S3CredentialStatus => ({
     configured: false, storageMode: 'os-secret-service', maskedAccessKey: null, targetMatched: true, corrupted: false, locked: false, ...patch,
   });
@@ -468,16 +522,13 @@ describe('图床摘要行', () => {
     vi.mocked(s3CredentialsStatus).mockResolvedValue(status({ configured: true, maskedAccessKey: 'WLAC…EY01' }));
     const f = fixture();
     expect(statusOf(f.mask)).toBe(t('set.ihOff'));
-    // 专项面板里启用图床并保存凭据（专项工具直接落盘）：关闭后摘要不再停在打开设置时的旧状态
     f.openImageHost.mockImplementation(async () => { f.setCurrent({ imageHostEnabled: true }); });
     f.button('set.ihConfigure').click();
     await vi.waitFor(() => expect(statusOf(f.mask)).toBe([t('set.ihOn'), tf('set.ihCredSaved', 'WLAC…EY01')].join(' · ')));
-    // 钥匙串被锁定：提示解锁，不误报成未配置
     vi.mocked(s3CredentialsStatus).mockResolvedValue(status({ locked: true }));
     f.openImageHost.mockImplementation(async () => void 0);
     f.button('set.ihConfigure').click();
     await vi.waitFor(() => expect(statusOf(f.mask)).toBe([t('set.ihOn'), t('set.ihLocked')].join(' · ')));
-    // 面板里停用图床：摘要回到未启用，且不再查询凭据
     const calls = vi.mocked(s3CredentialsStatus).mock.calls.length;
     f.openImageHost.mockImplementation(async () => { f.setCurrent({ imageHostEnabled: false }); });
     f.button('set.ihConfigure').click();

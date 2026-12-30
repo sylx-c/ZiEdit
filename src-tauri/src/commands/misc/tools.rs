@@ -213,11 +213,15 @@ fn checksum_impl(path: &str, algo: &str) -> Result<String, ZiEditError> {
     Ok(hasher.finalize_hex())
 }
 
-/// 删除到系统回收站（二次确认由 UI 负责）
+/// 删除到系统回收站（二次确认由 UI 负责；移入阻塞池防止网络盘/慢速回收站冻结 UI）
 #[tauri::command]
-pub fn delete_to_trash(path: String) -> Result<(), ZiEditError> {
+pub async fn delete_to_trash(path: String) -> Result<(), ZiEditError> {
     crate::paths::reject_device_path(&path)?;
-    trash::delete(&path).map_err(|e| ZiEditError::Msg(e.to_string()))
+    tauri::async_runtime::spawn_blocking(move || {
+        trash::delete(&path).map_err(|e| ZiEditError::Msg(e.to_string()))
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 #[cfg(test)]

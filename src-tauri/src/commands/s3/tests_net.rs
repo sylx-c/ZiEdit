@@ -28,6 +28,7 @@ fn cache_atomic_write_failure_does_not_fall_back_to_overwrite() {
 
 #[test]
 fn network_errors_do_not_expose_request_urls() {
+    guard::install_rustls_provider();
     let sensitive_url = reqwest::Url::parse(
         "https://sample-user:sample-password@example.test/private?token=sample-token#sample-fragment",
     )
@@ -271,17 +272,76 @@ fn cloud_metadata_ips_are_rejected() {
 }
 
 #[test]
-fn private_and_loopback_ips_are_allowed() {
-    for ip in [
+fn private_and_loopback_ips_follow_allow_local_network_policy() {
+    let local_ips = [
         "10.0.0.5",
         "172.16.4.2",
         "192.168.1.10",
+        "100.64.0.1",
         "127.0.0.1",
         "::1",
+        "fc00::1",
+        "fd12:3456::1",
         "::ffff:192.168.1.10",
-    ] {
-        validate_resolved_ips("minio.local", &[addr(ip, 9000)])
+        // 6to4 (2002::/16) 内嵌 127.0.0.1 与 192.168.1.1
+        "2002:7f00:0001::",
+        "2002:c0a8:0101::",
+        // 本地 NAT64 (64:ff9b:1::/48) 内嵌 192.168.1.1
+        "64:ff9b:1::c0a8:0101",
+        // Teredo (2001:0000::/32) 客户端 IPv4 为 segments[6..=7] ^ 0xffff → 127.0.0.1 (0x7f00 ^ 0xffff = 0x80ff, 0x0001 ^ 0xffff = 0xfffe)
+        "2001:0000:4136:e378:8000:63bf:80ff:fffe",
+    ];
+    for ip in local_ips {
+        // 默认策略 allow_local_network == false：一律拒绝并返回 S3_FORBIDDEN_PRIVATE_IP
+        let parsed: IpAddr = ip.parse().unwrap();
+        assert!(
+            forbidden_ip_with_policy(parsed, false),
+            "{ip} must be blocked by default"
+        );
+        let err = validate_resolved_ips_with_policy("minio.local", &[addr(ip, 9000)], false)
+            .expect_err("private/loopback must be rejected when allow_local_network is false");
+        assert!(
+            err.starts_with("S3_FORBIDDEN_PRIVATE_IP:"),
+            "{ip}: unexpected error {err}"
+        );
+
+        // 显式放行 allow_local_network == true：局域网/回环放行
+        assert!(
+            !forbidden_ip_with_policy(parsed, true),
+            "{ip} should be allowed when allow_local_network is true"
+        );
+        validate_resolved_ips_with_policy("minio.local", &[addr(ip, 9000)], true)
             .unwrap_or_else(|error| panic!("{ip} should be allowed: {error}"));
+    }
+
+    // 即使 allow_local_network == true，云元数据与保留段（含 6to4 / 本地 NAT64 / Teredo 伪装）依然永久拦截 E6009
+    let always_blocked = [
+        "169.254.169.254",
+        "100.100.100.200",
+        "fd00:ec2::254",
+        "2002:a9fe:a9fe::",
+        "64:ff9b:1::a9fe:a9fe",
+        // Teredo 内嵌 169.254.169.254 (0xa9fe ^ 0xffff = 0x5601)
+        "2001:0000:4136:e378:8000:63bf:5601:5601",
+        // Teredo 内嵌 192.0.2.45 文档段 (0xc000 ^ 0xffff = 0x3fff, 0x022d ^ 0xffff = 0xfdd2)
+        "2001:0000:4136:e378:8000:63bf:3fff:fdd2",
+    ];
+    for ip in always_blocked {
+        let parsed: IpAddr = ip.parse().unwrap();
+        assert!(
+            forbidden_ip_with_policy(parsed, true),
+            "{ip} must stay blocked"
+        );
+        let err = validate_resolved_ips_with_policy("minio.local", &[addr(ip, 9000)], true)
+            .expect_err("metadata/reserved must stay blocked even with allow_local_network=true");
+        assert!(err.starts_with("E6009:"), "{ip}: unexpected error {err}");
+    }
+
+    // 公网地址在两种策略下均放行
+    for ip in ["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"] {
+        let parsed: IpAddr = ip.parse().unwrap();
+        assert!(!forbidden_ip_with_policy(parsed, false), "{ip}");
+        assert!(!forbidden_ip_with_policy(parsed, true), "{ip}");
     }
 }
 
@@ -293,6 +353,7 @@ fn test_config(endpoint: &str) -> ImageHostConfig {
         bucket: "ZiEdit-bucket".to_string(),
         style: "path".to_string(),
         allow_insecure: false,
+        allow_local_network: false,
         public_base_url: "https://cdn.example.local".to_string(),
         strip_metadata: true,
         key_prefix: "img".to_string(),
@@ -343,12 +404,18 @@ fn settings_defaults_enable_metadata_stripping() {
     assert_eq!(config.region, "us-east-1");
     assert_eq!(config.style, "path");
     assert!(!config.allow_insecure);
+    assert!(
+        !config.allow_local_network,
+        "absent s3AllowLocalNetwork defaults to false"
+    );
     std::fs::write(
         &path,
-        br#"{"imageHostEnabled":true,"s3Endpoint":"https://s3.example.local","s3Bucket":"b","s3StripMetadata":false}"#,
+        br#"{"imageHostEnabled":true,"s3Endpoint":"https://s3.example.local","s3Bucket":"b","s3StripMetadata":false,"s3AllowLocalNetwork":true}"#,
     )
     .unwrap();
-    assert!(!ImageHostConfig::load(&path).unwrap().strip_metadata);
+    let updated = ImageHostConfig::load(&path).unwrap();
+    assert!(!updated.strip_metadata);
+    assert!(updated.allow_local_network);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -561,7 +628,17 @@ fn forbidden_ip_blocks_nat64_compat_v6_and_multicast() {
     assert!(forbidden_ip("224.0.0.1".parse().unwrap()));
     assert!(forbidden_ip("240.0.0.1".parse().unwrap()));
     assert!(forbidden_ip("ff02::1".parse().unwrap()));
-    assert!(!forbidden_ip("::1".parse().unwrap()));
-    assert!(!forbidden_ip("127.0.0.1".parse().unwrap()));
-    assert!(!forbidden_ip("192.168.1.10".parse().unwrap()));
+    // 默认策略（allow_local_network = false）同样拒绝回环与私网，显式开启时放行
+    assert!(forbidden_ip("::1".parse().unwrap()));
+    assert!(forbidden_ip("127.0.0.1".parse().unwrap()));
+    assert!(forbidden_ip("192.168.1.10".parse().unwrap()));
+    assert!(!forbidden_ip_with_policy("::1".parse().unwrap(), true));
+    assert!(!forbidden_ip_with_policy(
+        "127.0.0.1".parse().unwrap(),
+        true
+    ));
+    assert!(!forbidden_ip_with_policy(
+        "192.168.1.10".parse().unwrap(),
+        true
+    ));
 }

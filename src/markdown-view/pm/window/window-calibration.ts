@@ -91,6 +91,8 @@ export abstract class WindowCalibration {
   protected anchor: ReadingAnchor = { mode: 'free', generation: 0, index: -1, offset: 0, viewportTop: 0, input: 0 };
   /** 布局代次：排版环境变了、发起了新的导航、停用或重挂时前进。排好的帧回调与定时器带着排它们时的代次，对不上就是旧回调，作废。 */
   protected epoch = 0;
+  /** 这一轮 sync 是否由滚动事件触发（见构造函数里的监听）：只有滚动触发的迟滞换窗才推迟到帧后（见 WindowAnchor.align）。 */
+  protected scrollDriven = false;
   /** 排版代次：只在排版环境变了、布局表整表重建时前进（见 relayout）。等起跑的重估定时器按它判旧——程序化的导航（落点、恢复锚点）不推迟重估，真实滚轮另有停手判定。 */
   protected relayoutEpoch = 0;
   /** 布局表在换窗之外变了（延迟到位的高度、校准重估、文档改动）：合并占位还没按新表重写，下一次提交时一并补（见 commitTable）。 */
@@ -125,7 +127,10 @@ export abstract class WindowCalibration {
     protected readonly options: WindowContext['options'] = {},
   ) {
     this.memory = options.memory ?? sharedHeightMemory();
-    this.scroller.addEventListener('scroll', () => this.sync(), { passive: true, signal: this.listeners.signal });
+    this.scroller.addEventListener('scroll', () => {
+      this.scrollDriven = true;
+      try { this.sync(); } finally { this.scrollDriven = false; }
+    }, { passive: true, signal: this.listeners.signal });
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(entries => this.resized(entries));
       this.resizeObserver.observe(this.scroller);

@@ -1,7 +1,13 @@
 // 崩溃恢复快照的提示判决（灾备可观测；纯函数）。
 // 快照心跳按自动保存节拍触发（默认 15s），超限提示以 60s 窗口去重，
 // 待快照恢复成功（文件缩小/内容不再超限）后复位，再次超限可再次提示；淘汰是低频事件，如实提示。
-import type { CsvMaterialized, FileVersion, RecoveryMeta, RecoveryRecord } from '../common/ipc';
+import type { CsvMaterialized, FileVersion, RecoveryItem, RecoveryMeta, RecoveryRecord } from '../common/ipc';
+
+/** 判定崩溃恢复条目是否因密文损坏或密钥变更导致解密失败（优先结构化字段，兼容旧中文前缀）。 */
+export function isDecryptionFailedItem(item: RecoveryItem): boolean {
+  if (item.decryptionFailed === true) return true;
+  return item.key.startsWith('无法解密：');
+}
 
 /** 只读行尾，不拆行也不改写单元格内的换行。 */
 export function tableRecoveryMeta({ content, delimiter, encoding }: CsvMaterialized): RecoveryMeta {

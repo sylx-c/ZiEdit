@@ -1,3 +1,4 @@
+import { parseError } from '../common/errors';
 import { documentDir, homeDir } from '@tauri-apps/api/path';
 import { migrateLegacySettings, WYSIWYG_LIMIT } from '../common/mode';
 import { DEFAULT_SETTINGS, cliTakeMissing, fileStat, loadSession, onCliOpen, onCliMissing, cliTakePending, protectionList, RETIRED_SETTING_KEYS, saveSession, setSaveDefaults, settingsLoad, traySetLanguage, windowReady, type Settings, type SessionState } from '../common/ipc';
@@ -98,7 +99,7 @@ export function prepareBoot() {
       return {} as Settings;
     }),
     loadSession().catch(err => {
-      if (String(err).includes('SESSION_UNREADABLE')) blocked.session = true;
+      if (parseError(err).code === 'SESSION_UNREADABLE') blocked.session = true;
       return null;
     }),
     homeDir().catch(() => 'C:\\'),

@@ -1,10 +1,10 @@
 ; ZiEdit installer script, rendered by tauri-bundler 2.12.2.
-; Kept identical to the pinned upstream copy (compliance/third-party-sources/windows-installer/tauri-cli-2.12.2-installer.nsi.txt,
-; MIT OR Apache-2.0) except for one token: SetCompressor below runs without /SOLID.
-; Why: a solid zlib stream starts with raw deflate data and carries no signature. 7-Zip tells solid from non-solid by
-; byte 3 of that stream, and most ZiEdit builds landed on 0x80 there, so a valid installer was rejected as unreadable.
-; Non-solid blocks carry their own size header, which every archive tool reads the same way.
-; scripts/verify-native-license-inputs.mjs fails the build when this file drifts from upstream by anything else.
+; Derived from the pinned upstream copy (compliance/third-party-sources/windows-installer/tauri-cli-2.12.2-installer.nsi.txt,
+; MIT OR Apache-2.0) with strictly bounded, reviewed customizations verified by scripts/verify-native-license-inputs.mjs:
+;   1) SetCompressor runs without /SOLID (non-solid zlib blocks carry their own size header so 7-Zip never misreads them).
+;   2) Optional 5-group file-association wizard page (nsDialogs; defaults to Markdown only, safe on /S silent install & uninstall).
+;   3) Offline WebView2 downloadBootstrapper failure guidance pointing to Microsoft's official WebView2 Evergreen Standalone Installer.
+; Any drift outside the reviewed customization blocks fails scripts/verify-native-license-inputs.mjs.
 Unicode true
 ManifestDPIAware true
 ; Add in `dpiAwareness` `PerMonitorV2` to manifest for Windows 10 1607+ (note this should not affect lower versions since they should be able to ignore this and pick up `dpiAware` `true` set by `ManifestDPIAware true`)
@@ -83,6 +83,68 @@ Var UpdateMode
 Var NoShortcutMode
 Var WixMode
 Var OldMainBinaryName
+; ZIEDIT-CUSTOM-BEGIN file-assoc-vars
+Var AssocMarkdown
+Var AssocPlainText
+Var AssocCode
+Var AssocData
+Var AssocImages
+Var AssocMarkdownCb
+Var AssocPlainTextCb
+Var AssocCodeCb
+Var AssocDataCb
+Var AssocImagesCb
+
+!macro ZIEDIT_APP_ASSOCIATE_GROUPED EXT FILECLASS DESCRIPTION ICON COMMANDTEXT COMMAND
+  !if "${EXT}" == "md"
+    StrCpy $R9 $AssocMarkdown
+  !else if "${EXT}" == "markdown"
+    StrCpy $R9 $AssocMarkdown
+  !else if "${EXT}" == "txt"
+    StrCpy $R9 $AssocPlainText
+  !else if "${EXT}" == "log"
+    StrCpy $R9 $AssocPlainText
+  !else if "${EXT}" == "ini"
+    StrCpy $R9 $AssocPlainText
+  !else if "${EXT}" == "cfg"
+    StrCpy $R9 $AssocPlainText
+  !else if "${EXT}" == "conf"
+    StrCpy $R9 $AssocPlainText
+  !else if "${EXT}" == "env"
+    StrCpy $R9 $AssocPlainText
+  !else if "${EXT}" == "csv"
+    StrCpy $R9 $AssocData
+  !else if "${EXT}" == "tsv"
+    StrCpy $R9 $AssocData
+  !else if "${EXT}" == "png"
+    StrCpy $R9 $AssocImages
+  !else if "${EXT}" == "jpg"
+    StrCpy $R9 $AssocImages
+  !else if "${EXT}" == "jpeg"
+    StrCpy $R9 $AssocImages
+  !else if "${EXT}" == "webp"
+    StrCpy $R9 $AssocImages
+  !else if "${EXT}" == "gif"
+    StrCpy $R9 $AssocImages
+  !else if "${EXT}" == "bmp"
+    StrCpy $R9 $AssocImages
+  !else if "${EXT}" == "svg"
+    StrCpy $R9 $AssocImages
+  !else
+    StrCpy $R9 $AssocCode
+  !endif
+  ${If} $R9 = 1
+    !insertmacro APP_ASSOCIATE "${EXT}" "${FILECLASS}" "${DESCRIPTION}" "${ICON}" "${COMMANDTEXT}" "${COMMAND}"
+  ${EndIf}
+!macroend
+
+!macro ZIEDIT_APP_UNASSOCIATE_SAFE EXT FILECLASS
+  ReadRegStr $R8 SHCTX "Software\Classes\.${EXT}" ""
+  ${If} $R8 == "${FILECLASS}"
+    !insertmacro APP_UNASSOCIATE "${EXT}" "${FILECLASS}"
+  ${EndIf}
+!macroend
+; ZIEDIT-CUSTOM-END file-assoc-vars
 
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
@@ -405,6 +467,97 @@ Var AppStartMenuFolder
   !define MUI_PAGE_CUSTOMFUNCTION_PRE Skip
 !endif
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
+; ZIEDIT-CUSTOM-BEGIN file-assoc-page
+
+; 6b. Custom page to select optional file-type association groups (defaults to Markdown only)
+Page custom PageFileAssoc PageLeaveFileAssoc
+Function PageFileAssoc
+  ${If} $PassiveMode = 1
+  ${OrIf} $UpdateMode = 1
+    Abort
+  ${EndIf}
+
+  !insertmacro MUI_HEADER_TEXT "$(zieditAssocTitle)" "$(zieditAssocSubtitle)"
+
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${IfThen} $(^RTL) = 1 ${|} nsDialogs::SetRTL $(^RTL) ${|}
+
+  ${NSD_CreateLabel} 0 0 100% 24u "$(zieditAssocIntro)"
+  Pop $0
+
+  ${NSD_CreateCheckBox} 8u 28u 100% 12u "$(zieditAssocMarkdown)"
+  Pop $AssocMarkdownCb
+  ${If} $AssocMarkdown = 1
+    ${NSD_Check} $AssocMarkdownCb
+  ${EndIf}
+
+  ${NSD_CreateCheckBox} 8u 44u 100% 12u "$(zieditAssocPlainText)"
+  Pop $AssocPlainTextCb
+  ${If} $AssocPlainText = 1
+    ${NSD_Check} $AssocPlainTextCb
+  ${EndIf}
+
+  ${NSD_CreateCheckBox} 8u 60u 100% 12u "$(zieditAssocCode)"
+  Pop $AssocCodeCb
+  ${If} $AssocCode = 1
+    ${NSD_Check} $AssocCodeCb
+  ${EndIf}
+
+  ${NSD_CreateCheckBox} 8u 76u 100% 12u "$(zieditAssocData)"
+  Pop $AssocDataCb
+  ${If} $AssocData = 1
+    ${NSD_Check} $AssocDataCb
+  ${EndIf}
+
+  ${NSD_CreateCheckBox} 8u 92u 100% 12u "$(zieditAssocImages)"
+  Pop $AssocImagesCb
+  ${If} $AssocImages = 1
+    ${NSD_Check} $AssocImagesCb
+  ${EndIf}
+
+  nsDialogs::Show
+FunctionEnd
+Function PageLeaveFileAssoc
+  ${NSD_GetState} $AssocMarkdownCb $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $AssocMarkdown 1
+  ${Else}
+    StrCpy $AssocMarkdown 0
+  ${EndIf}
+
+  ${NSD_GetState} $AssocPlainTextCb $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $AssocPlainText 1
+  ${Else}
+    StrCpy $AssocPlainText 0
+  ${EndIf}
+
+  ${NSD_GetState} $AssocCodeCb $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $AssocCode 1
+  ${Else}
+    StrCpy $AssocCode 0
+  ${EndIf}
+
+  ${NSD_GetState} $AssocDataCb $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $AssocData 1
+  ${Else}
+    StrCpy $AssocData 0
+  ${EndIf}
+
+  ${NSD_GetState} $AssocImagesCb $0
+  ${If} $0 == ${BST_CHECKED}
+    StrCpy $AssocImages 1
+  ${Else}
+    StrCpy $AssocImages 0
+  ${EndIf}
+FunctionEnd
+; ZIEDIT-CUSTOM-END file-assoc-page
 
 ; 7. Installation page
 !insertmacro MUI_PAGE_INSTFILES
@@ -481,8 +634,40 @@ FunctionEnd
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+; ZIEDIT-CUSTOM-BEGIN file-assoc-lang
+!ifdef LANG_SIMPCHINESE
+  LangString zieditAssocTitle ${LANG_SIMPCHINESE} "文件类型关联"
+  LangString zieditAssocSubtitle ${LANG_SIMPCHINESE} "选择希望默认使用 ${PRODUCTNAME} 打开的文件类型。"
+  LangString zieditAssocIntro ${LANG_SIMPCHINESE} "默认仅勾选 Markdown 文档，其余分组可按需勾选（安装后也可随时在系统设置中更改）："
+  LangString zieditAssocMarkdown ${LANG_SIMPCHINESE} "Markdown 文档 (.md, .markdown)"
+  LangString zieditAssocPlainText ${LANG_SIMPCHINESE} "纯文本与日志 (.txt, .log, .ini, .cfg, .conf)"
+  LangString zieditAssocCode ${LANG_SIMPCHINESE} "源代码 (.js, .ts, .rs, .py, .json, .yaml, .yml, .toml, .xml, .html, .css 等)"
+  LangString zieditAssocData ${LANG_SIMPCHINESE} "结构化数据 (.csv, .tsv)"
+  LangString zieditAssocImages ${LANG_SIMPCHINESE} "图片 (.png, .jpg, .jpeg, .webp, .gif, .bmp, .svg)"
+  LangString zieditWebview2OfflineGuide ${LANG_SIMPCHINESE} "无法在线下载 Microsoft Edge WebView2 运行库（当前可能处于离线环境）。$\r$\n$\r$\n请先从微软官网下载并安装“WebView2 Evergreen 独立安装程序”（Evergreen Standalone Installer）：$\r$\nhttps://developer.microsoft.com/microsoft-edge/webview2/$\r$\n$\r$\n安装完成后重新运行 ${PRODUCTNAME} 安装程序即可。"
+!endif
+!ifdef LANG_ENGLISH
+  LangString zieditAssocTitle ${LANG_ENGLISH} "File Type Associations"
+  LangString zieditAssocSubtitle ${LANG_ENGLISH} "Choose which file types to associate with ${PRODUCTNAME}."
+  LangString zieditAssocIntro ${LANG_ENGLISH} "Only Markdown is checked by default. Select any additional groups below (you can change them anytime in Windows Settings):"
+  LangString zieditAssocMarkdown ${LANG_ENGLISH} "Markdown (.md, .markdown)"
+  LangString zieditAssocPlainText ${LANG_ENGLISH} "Plain text & logs (.txt, .log, .ini, .cfg, .conf)"
+  LangString zieditAssocCode ${LANG_ENGLISH} "Source code (.js, .ts, .rs, .py, .json, .yaml, .yml, .toml, .xml, .html, .css, ...)"
+  LangString zieditAssocData ${LANG_ENGLISH} "Structured data (.csv, .tsv)"
+  LangString zieditAssocImages ${LANG_ENGLISH} "Images (.png, .jpg, .jpeg, .webp, .gif, .bmp, .svg)"
+  LangString zieditWebview2OfflineGuide ${LANG_ENGLISH} "Could not download the Microsoft Edge WebView2 Runtime (this computer may be offline).$\r$\n$\r$\nPlease download and install Microsoft's official WebView2 Evergreen Standalone Installer first:$\r$\nhttps://developer.microsoft.com/microsoft-edge/webview2/$\r$\n$\r$\nThen re-run the ${PRODUCTNAME} installer."
+!endif
+; ZIEDIT-CUSTOM-END file-assoc-lang
 
 Function .onInit
+; ZIEDIT-CUSTOM-BEGIN file-assoc-init
+  ; Default association groups (also used when /S silent or /P passive skips the wizard page)
+  StrCpy $AssocMarkdown 1
+  StrCpy $AssocPlainText 0
+  StrCpy $AssocCode 0
+  StrCpy $AssocData 0
+  StrCpy $AssocImages 0
+; ZIEDIT-CUSTOM-END file-assoc-init
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
     StrCpy $PassiveMode 1
@@ -582,6 +767,11 @@ Section WebView2
           DetailPrint "$(webview2DownloadSuccess)"
         ${Else}
           DetailPrint "$(webview2DownloadError)"
+; ZIEDIT-CUSTOM-BEGIN webview2-offline-guide
+          ${IfNot} ${Silent}
+            MessageBox MB_ICONEXCLAMATION "$(zieditWebview2OfflineGuide)"
+          ${EndIf}
+; ZIEDIT-CUSTOM-END webview2-offline-guide
           Abort "$(webview2AbortError)"
         ${EndIf}
         StrCpy $6 "$TEMP\MicrosoftEdgeWebview2Setup.exe"
@@ -677,7 +867,9 @@ Section Install
   ; Create file associations
   {{#each file_associations as |association| ~}}
     {{#each association.ext as |ext| ~}}
-       !insertmacro APP_ASSOCIATE "{{ext}}" "{{or association.name ext}}" "{{association-description association.description ext}}" "$INSTDIR\${MAINBINARYNAME}.exe,0" "Open with ${PRODUCTNAME}" "$INSTDIR\${MAINBINARYNAME}.exe $\"%1$\""
+; ZIEDIT-CUSTOM-BEGIN file-assoc-install
+       !insertmacro ZIEDIT_APP_ASSOCIATE_GROUPED "{{ext}}" "{{or association.name ext}}" "{{association-description association.description ext}}" "$INSTDIR\${MAINBINARYNAME}.exe,0" "Open with ${PRODUCTNAME}" "$INSTDIR\${MAINBINARYNAME}.exe $\"%1$\""
+; ZIEDIT-CUSTOM-END file-assoc-install
     {{/each}}
   {{/each}}
 
@@ -812,7 +1004,9 @@ Section Uninstall
   ; Delete app associations
   {{#each file_associations as |association| ~}}
     {{#each association.ext as |ext| ~}}
-      !insertmacro APP_UNASSOCIATE "{{ext}}" "{{or association.name ext}}"
+; ZIEDIT-CUSTOM-BEGIN file-assoc-uninstall
+      !insertmacro ZIEDIT_APP_UNASSOCIATE_SAFE "{{ext}}" "{{or association.name ext}}"
+; ZIEDIT-CUSTOM-END file-assoc-uninstall
     {{/each}}
   {{/each}}
 

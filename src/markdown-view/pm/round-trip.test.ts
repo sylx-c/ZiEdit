@@ -7,9 +7,11 @@ import { TextSelection } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { MarkdownKernel } from './kernel';
 import { parseMarkdown, parseMarkdownSafely } from './markdown-parser';
+import { ensureEmojiTable } from './markdown-rules';
 import { serializeMarkdown } from './markdown-writer';
 import { markdownSchema } from './schema';
 import { InlineRevealController, inlineRevealKey, inlineRevealPlugin, syntaxEdges } from './inline-reveal';
+import { buildMultiSpanPreservationDoc } from '../../../tests/helpers/audit-remediation-fixtures';
 
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => new DOMRect() as DOMRect;
@@ -273,7 +275,7 @@ describe('就地展开编辑后的往返保真（行内语法按光标展开）'
     expect(text).toBe(`前 ${written} 后\n`);
     expect(marked(reparsed)).toEqual([[marks, inner]]);
     const link = required(required(reparsed.firstChild).firstChild).marks.find(mark => mark.type.name === 'link');
-    if (link) expect(link.attrs).toEqual({ href: 'https://example.com', title: '标题' });
+    if (link) expect(link.attrs).toEqual({ href: 'https://example.com', title: '标题', refId: null });
     expect(`${serializeMarkdown(reparsed)}\n`).toBe(text); // 再保存一次（写入器不输出末尾换行，保存层按原文件特征补）
   });
 
@@ -405,5 +407,120 @@ describe('跨软件语法兼容往返', () => {
     // 以引用块里的链接定义等方括号开头的普通引用不会被误认成提示块
     const plain = stable('> [! 注意]不是提示块\n');
     expect(parseMarkdown(plain).firstChild?.type.name).toBe('blockquote');
+  });
+});
+
+describe('块级 LCS 多段局部保真与表情短码确定性（T049 / T050 / T052）', () => {
+  it('同时修改首段与末段时，夹在首尾之间的表格列宽空格、连续空行、Mermaid、Callout、引用式链接、表情短码与 Details 全部原字节保留', () => {
+    const source = buildMultiSpanPreservationDoc();
+    const doc = parseMarkdown(source);
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc, write: serializeMarkdown });
+
+    // 定位首段（「第一段原始导语文本…」）与末段（「最后一段结尾总结…」）
+    let firstParaPos = -1;
+    let lastParaPos = -1;
+    kernel.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'paragraph') {
+        if (node.textContent.startsWith('第一段原始导语')) firstParaPos = pos;
+        if (node.textContent.startsWith('最后一段结尾总结')) lastParaPos = pos;
+      }
+      return true;
+    });
+    expect(firstParaPos).toBeGreaterThan(0);
+    expect(lastParaPos).toBeGreaterThan(firstParaPos);
+
+    // 先改末段，再改首段（不偏移前段位置）
+    kernel.dispatch(kernel.state.tr.insertText('【末段已改】', lastParaPos + 1));
+    kernel.dispatch(kernel.state.tr.insertText('【首段已改】', firstParaPos + 1));
+
+    const saved = kernel.captureSave();
+    expect(saved.text).toContain('【首段已改】第一段原始导语文本');
+    expect(saved.text).toContain('【末段已改】最后一段结尾总结');
+
+    // 中间所有未改段落、表格原列宽空格、连续空行、Mermaid、Callout、引用链接与 Details 100% 逐字节保留
+    const expectedPreservedFragments = [
+      '---\ntitle: 多段保真测试文稿\nversion: 1.0.4\n---',
+      '\n\n\n| 列一      | 列二        | 对齐数值 |\n|:----------|:-----------:|---------:|\n| 保持空格  |  原样对齐   |     1024 |\n| 第二行    |  中间未改   |     2048 |\n\n\n',
+      '```mermaid\ngraph LR\n  A[开始] --> B[复核]\n```',
+      '> [!NOTE] 提示标题\n> 这一段提示块不应在修改首尾段落时丢失类型或标题。',
+      '这里包含一个引用式链接 [项目说明][guide-ref] 以及表情短码 :smile:。',
+      '<details open>\n<summary>展开细节</summary>\n\n折叠区内部保留原文。\n\n</details>',
+      '[guide-ref]: https://example.invalid/guide "参考标题"\n',
+    ];
+    for (const fragment of expectedPreservedFragments) {
+      expect(saved.text).toContain(fragment);
+    }
+
+    expect(saved.unchangedSpans?.length).toBeGreaterThanOrEqual(8);
+    expect(kernel.reviewSave(saved).status).toBe('ok');
+    expect(kernel.serializeVerified().review.status).toBe('ok');
+    kernel.destroy();
+  });
+
+  it('超过 2000 块的超大文档首尾分散修改走安全分块回退，不退化为 O(N^2) 且中间块全部保真', () => {
+    const blocks: string[] = [];
+    for (let i = 0; i < 2050; i++) {
+      blocks.push(`第 ${i} 段唯一正文，保留  双空格特征。`);
+    }
+    const source = `${blocks.join('\n\n')}\n`;
+    const doc = parseMarkdown(source);
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc, write: serializeMarkdown });
+
+    const lastChild = required(kernel.state.doc.lastChild);
+    const lastPos = kernel.state.doc.content.size - lastChild.nodeSize;
+    kernel.dispatch(kernel.state.tr.insertText('末改 ', lastPos + 1));
+    kernel.dispatch(kernel.state.tr.insertText('首改 ', 1));
+
+    const start = performance.now();
+    const saved = kernel.captureSave();
+    const elapsedMs = performance.now() - start;
+
+    expect(elapsedMs).toBeLessThan(2000);
+    expect(saved.text).toContain('首改 第 0 段唯一正文');
+    expect(saved.text).toContain('末改 第 2049 段唯一正文');
+    expect(saved.text).toContain('第 1024 段唯一正文，保留  双空格特征。');
+    expect(saved.unchangedSpans?.length).toBe(2048);
+    kernel.destroy();
+  });
+
+  it('表情短码 :smile: 确定性保真：即使打开时表情表未就绪、保存前已加载，也绝不触发 SEMANTIC_DRIFT 误报', async () => {
+    const source = '# 标题\n\n未改动段落保留 :smile: 短码。\n';
+    // 模拟打开时表情表尚未加载（emojiTable: null）
+    const docBeforeEmojiLoad = parseMarkdown(source, { emojiTable: null });
+    expect(docBeforeEmojiLoad.textContent).toContain(':smile:');
+
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc: docBeforeEmojiLoad, write: serializeMarkdown });
+    // 打开后确保全局表情表已加载就绪
+    await ensureEmojiTable(':smile:');
+
+    // 编辑首段标题，未动第二段 :smile:
+    kernel.dispatch(kernel.state.tr.insertText('新', 1));
+    const verified = kernel.serializeVerified();
+    expect(verified.review.status).toBe('ok');
+    expect(verified.snapshot.text).toBe('# 新标题\n\n未改动段落保留 :smile: 短码。\n');
+    kernel.destroy();
+  });
+
+  it('表情表已加载时编辑态输入字面 :smile: 会安全转义，避免保存重解析发生 SEMANTIC_DRIFT', async () => {
+    await ensureEmojiTable(':smile:');
+    const source = '正文\n';
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc: parseMarkdown(source), write: serializeMarkdown });
+    kernel.dispatch(kernel.state.tr.insertText(' :smile:', 3));
+    const verified = kernel.serializeVerified();
+    expect(verified.review.status).toBe('ok');
+    expect(verified.snapshot.text).toBe('正文 \\:smile:\n');
+    expect(parseMarkdown(verified.snapshot.text).textContent).toBe('正文 :smile:');
+    kernel.destroy();
+  });
+
+  it('serializeVerifiedAsync 与同步 serializeVerified 复核口径完全一致，并在修订变更时返回 stale', async () => {
+    const source = '# 标题\n\n第一段正文。\n\n第二段正文。\n';
+    const kernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc: parseMarkdown(source), write: serializeMarkdown });
+    kernel.dispatch(kernel.state.tr.insertText('更新', 1));
+    const asyncOk = await kernel.serializeVerifiedAsync();
+    const syncOk = kernel.serializeVerified();
+    expect(asyncOk.review.status).toBe('ok');
+    expect(asyncOk.snapshot.text).toBe(syncOk.snapshot.text);
+    kernel.destroy();
   });
 });

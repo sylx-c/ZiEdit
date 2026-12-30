@@ -7,7 +7,10 @@
    （正文列随容器收缩并允许断词，宽表格、长代码、公式与图片各自在卡片内横向滚动）。
    ::-webkit-scrollbar 规则只作旧引擎回退，与 .cm-scroller 同一写法。
    滚动容器本身、position:relative、overflow:auto 都不变：链接卡、表格工具条与行内公式的编辑卡都绝对定位在它上面。 */
-.md-pm-scroll{flex:1;min-height:0;overflow:auto;user-select:text;overscroll-behavior:contain;scrollbar-width:none;position:relative}
+/* 滚动容器必须成为合成滚动层：否则 Chromium 只能靠 impl-side invalidation 滚它——每笔滚轮都重栅格根图层的可见瓦片，
+   主帧提交后挂起树赶不上当拍激活，下一拍主帧被跳过，滚轮期间 rAF 隔拍（60Hz 实测 p95 33.4ms）。
+   用 scroll-position 提示而非 transform：不改变 fixed 后代的定位基准，也不关闭 LCD 文字。 */
+.md-pm-scroll{flex:1;min-height:0;overflow:auto;user-select:text;overscroll-behavior:contain;scrollbar-width:none;position:relative;will-change:scroll-position}
 .md-pm-scroll::-webkit-scrollbar{width:0;height:10px}
 .md-pm-scroll::-webkit-scrollbar:vertical{width:0;display:none}
 .md-pm-scroll::-webkit-scrollbar-corner{background:transparent}
@@ -183,7 +186,7 @@
 /* 表头恒为随主题的柔和浅色底；令牌在主题层定义，.md-prose 开头的规则不得出现十六进制颜色。 */
 .md-prose th{background:var(--md-table-head-bg);font-weight:600;text-align:left}
 /* 奇数行温和分层；表头行由 th 规则单独铺底。 */
-.md-prose tbody tr:nth-child(odd) > td{background:var(--md-table-stripe-bg)}
+.md-prose tbody tr[data-md-row-odd="1"] > td{background:var(--md-table-stripe-bg)}
 .md-prose :is(th,td) > :first-child{margin-top:0}
 .md-prose :is(th,td) > :last-child{margin-bottom:0}
 .md-prose :is(th,td) p{margin:0.2em 0}
@@ -325,7 +328,7 @@
 .md-prose.ProseMirror tr.md-window-spacer{display:table-row;contain:none}
 .md-prose.ProseMirror tbody tr.md-window-spacer>td{padding:0;border:0;background:none;position:relative}
 /* 末行是占位时，表格的下边线由它补上：整篇呈现时这条线来自最后一个单元格的下边框 */
-.md-prose.ProseMirror tbody tr.md-window-spacer:last-child>td{border-bottom:1px solid var(--border)}
+.md-prose.ProseMirror tbody tr.md-window-spacer[data-spacer-edge="bottom"]>td{border-bottom:1px solid var(--border)}
 .md-prose.ProseMirror li.md-window-spacer{list-style:none}
 /* 合并占位上的「载入」入口：给读屏与键盘用户按需把占位那一侧的内容换进窗口。不占高度、平时不可见
    （可见区与整篇呈现逐像素一致）、也不拦指针（占位区看起来是空白，不能一击就跳）；聚焦时才显形、可点。 */

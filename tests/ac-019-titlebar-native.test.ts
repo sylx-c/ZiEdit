@@ -49,7 +49,7 @@ vi.mock('@tauri-apps/api/window', () => ({
     },
   }),
 }));
-import { ICONS, initTitlebar, refreshTitlebar, RESIZE_SYNC_INTERVAL_MS, type TitlebarState } from '../src/shell/chrome';
+import { disposeTitlebar, ICONS, initTitlebar, refreshTitlebar, RESIZE_SYNC_INTERVAL_MS, type TitlebarState } from '../src/shell/chrome';
 import { setLang, t } from '../src/common/i18n';
 
 const INDEX_BODY = required(required(/<body\b[^>]*>([\s\S]*?)<script\b/.exec(readFileSync(path.resolve('index.html'), 'utf8')))[1]);
@@ -72,8 +72,7 @@ afterEach(() => {
   document.body.replaceChildren();
   sessionStorage.clear();
   delete (window as unknown as { __TAURI_INTERNALS__?: object }).__TAURI_INTERNALS__;
-  delete (window as unknown as { __ZiEditTitleRefresh?: unknown }).__ZiEditTitleRefresh;
-  delete (window as unknown as { __ZiEditChromeTitles?: unknown }).__ZiEditChromeTitles;
+  disposeTitlebar();
   document.title = '';
   document.documentElement.removeAttribute('data-header-layout');
   localStorage.clear();

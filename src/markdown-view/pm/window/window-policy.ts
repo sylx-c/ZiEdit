@@ -31,6 +31,15 @@ export function setWindowingEnabled(enabled: boolean): void { windowingEnabled =
 let windowEditingEnabled = true;
 export function isWindowEditingEnabled(): boolean { return windowEditingEnabled; }
 export function setWindowEditingEnabled(enabled: boolean): void { windowEditingEnabled = !!enabled; }
+
+/**
+ * 滚动触发的迟滞换窗是否推迟到当前帧渲染之后（默认开）。换窗要把新进入窗口的块建出来并强制排版（重内容实测 11–18ms），
+ * 跟处理滚轮的主帧挤在一起会把这一帧顶到 20–30ms，下一主帧整拍迟到。迟滞余量还有 600px，推后一帧只多滚过几十像素。
+ * 夹具里写 scrollTop 会同步派发 scroll 事件并随即检查版面，测试环境关掉它走同步路径；选区、跳转、重排触发的换窗不受此开关影响。
+ */
+let scrollSwapDeferralEnabled = true;
+export function isScrollSwapDeferralEnabled(): boolean { return scrollSwapDeferralEnabled; }
+export function setScrollSwapDeferralEnabled(enabled: boolean): void { scrollSwapDeferralEnabled = !!enabled; }
 export function windowEligible(doc: ProseMirrorNode): boolean {
   if (doc.childCount >= WINDOW_MIN_BLOCKS || doc.content.size >= WINDOW_MIN_CHARS) return true;
   for (let index = 0; index < doc.childCount; index++) {
@@ -65,10 +74,21 @@ export function isChildContainer(node: ProseMirrorNode): boolean {
   return CHILD_CONTAINER_TYPES.has(node.type.name) && node.childCount >= CHILD_WINDOW_MIN_COUNT;
 }
 
+/** 二级窗口首次挂载前的临时子块上界：仅覆盖一屏加两倍余量，避免巨型表格首帧构造数千行旋即被占位回收。 */
+function provisionalChildLast(container: ProseMirrorNode, overscanPx = OVERSCAN_PX, viewportPx = PROVISIONAL_VIEWPORT_PX): number {
+  let height = 0, last = 0;
+  const budget = viewportPx + 2 * overscanPx;
+  for (let index = 0; index < container.childCount; index++) {
+    if (height >= budget) break;
+    height += estimateBlockHeight(container.child(index));
+    last = index + 1;
+  }
+  return Math.max(1, Math.min(container.childCount, last));
+}
+
 /**
- * 挂载时的初始区间：临时区间，加上其中每个二级窗口容器的「全部子块」区间。
- * 容器的子块必须从创建那一刻起就带着窗口标记：PM 对装饰没有变化的节点走复用快路径，不会重新评估——
- * 子块若一开始没有标记，之后窗口收窄时它也不会让位给占位。先全部标记、再收窄，就是正常的「有标记 → 无标记」切换。
+ * 挂载时的初始区间：顶层临时区间，加上其中每个二级窗口容器的首屏加余量临时子区间。
+ * 容器在 ranges 中登记后，窗口外的子块从首个挂载帧即以轻量占位呈现，不再全量构建再丢弃。
  */
 export function initialRanges(doc: ProseMirrorNode): BlockRange[] {
   const top = provisionalRange(doc);
@@ -76,7 +96,7 @@ export function initialRanges(doc: ProseMirrorNode): BlockRange[] {
   let start = 0;
   for (let index = 0; index < top.last; index++) {
     const node = doc.child(index);
-    if (isChildContainer(node)) ranges.push({ parent: start, first: 0, last: node.childCount });
+    if (isChildContainer(node)) ranges.push({ parent: start, first: 0, last: provisionalChildLast(node) });
     start += node.nodeSize;
   }
   return ranges;

@@ -13,14 +13,56 @@ import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { workDir } from '../../scripts/work-dir.mjs';
+import { evaluate60HzDisplayPreflight } from './gate-criteria.mjs';
 const run = promisify(execFile);
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const RUN_DIR = process.env.ZIEDIT_GATE_RUN_DIR ? path.resolve(process.env.ZIEDIT_GATE_RUN_DIR) : workDir('gates-run');
 export const EXE = process.env.ZIEDIT_GATE_EXE ? path.resolve(process.env.ZIEDIT_GATE_EXE) : path.join(RUN_DIR, 'native-gate-build/src-tauri/target/release/ziedit.exe');
-export const PORT = 18430; // 隔离构建经 prepare-gate-build.mjs 烤入 lib.rs（env 注入已证失效）
+export const PORT = Number(process.env.ZIEDIT_GATE_CDP_PORT ?? 18430); // 经受控隔离门禁环境变量 ZIEDIT_GATE_CDP_PORT 启用本地回环调试端口，严禁源码篡改
 export const FAST_DEV_PORT = 18431; // fast-dev 开发快检模式本地托管 dist/ 的回环端口（正式嵌入式构建不使用）
 export const GATES_DIR = path.dirname(fileURLToPath(import.meta.url)); // 脚本自身目录（伴随资产定位）
+
+/** 正式应用内建受控门禁环境变量契约（去特供化：不再通过正则篡改 Rust 源码或注入反节流浏览器开关）。 */
+export const GATE_ENV_CONTRACT = Object.freeze({
+  cdpPort: 'ZIEDIT_GATE_CDP_PORT',
+  configDir: 'ZIEDIT_GATE_CONFIG_DIR',
+  configRootLegacy: 'ZIEDIT_GATE_CONFIG_ROOT',
+  fastDevPort: 'ZIEDIT_GATE_FAST_DEV_PORT',
+  windowTitle: 'ZIEDIT_GATE_WINDOW_TITLE',
+  belowNormal: 'ZIEDIT_GATE_BELOW_NORMAL',
+});
+
+/**
+ * 构造启动隔离门禁二进制所需的受控环境变量（仅开放本地回环 CDP 端口与隔离数据目录，绝不关闭正式包节流/遮挡调度）。
+ * @param {{ profileDir?: string, configDir?: string, port?: number, extraEnv?: Record<string, string>, baseEnv?: NodeJS.ProcessEnv }} [opts]
+ */
+export function gateLaunchEnv({
+  profileDir = '',
+  configDir = profileDir ? `${profileDir}-config` : '',
+  port = PORT,
+  extraEnv = {},
+  baseEnv = process.env,
+} = {}) {
+  let fastDev = false;
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(RUN_DIR, 'native-gate-build/gate-build.json'), 'utf8'));
+    fastDev = manifest?.mode === 'fast-dev';
+  } catch {}
+  return {
+    ...baseEnv,
+    ...(profileDir ? { WEBVIEW2_USER_DATA_FOLDER: profileDir } : {}),
+    ...(configDir ? {
+      [GATE_ENV_CONTRACT.configDir]: configDir,
+      [GATE_ENV_CONTRACT.configRootLegacy]: configDir,
+    } : {}),
+    [GATE_ENV_CONTRACT.cdpPort]: String(port),
+    [GATE_ENV_CONTRACT.windowTitle]: 'ZiEdit Gates',
+    [GATE_ENV_CONTRACT.belowNormal]: '1',
+    ...(fastDev ? { [GATE_ENV_CONTRACT.fastDevPort]: String(FAST_DEV_PORT) } : {}),
+    ...extraEnv,
+  };
+}
 
 const MIME_TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8',
@@ -99,10 +141,14 @@ export async function assertDistServerServes(baseUrl, { timeoutMs = 5000, fetchI
  */
 async function ensureFastDevDistServer() {
   if (!hostsFastDevDistServer()) return;
+  process.env[GATE_ENV_CONTRACT.cdpPort] ??= String(PORT);
+  process.env[GATE_ENV_CONTRACT.windowTitle] ??= 'ZiEdit Gates';
+  process.env[GATE_ENV_CONTRACT.belowNormal] ??= '1';
   const manifestFile = path.join(RUN_DIR, 'native-gate-build/gate-build.json');
   let mode = null;
   try { mode = JSON.parse(fs.readFileSync(manifestFile, 'utf8'))?.mode; } catch { return; }
   if (mode !== 'fast-dev') return;
+  process.env[GATE_ENV_CONTRACT.fastDevPort] ??= String(FAST_DEV_PORT);
   const distRoot = path.resolve(REPO_ROOT, 'dist');
   const server = http.createServer((req, res) => {
     try {
@@ -124,7 +170,7 @@ async function ensureFastDevDistServer() {
     }
   });
   const hosting = await new Promise((resolve, reject) => {
-    server.once('error', err => {
+    server.once('error', /** @param {NodeJS.ErrnoException} err */ err => {
       if (err.code === 'EADDRINUSE') resolve(false);
       else reject(err);
     });
@@ -321,8 +367,63 @@ export async function measureAccessibilityTree(cdp) {
   const { nodes } = await cdp.send('Accessibility.getFullAXTree');
   return { axNodes: nodes.length, axReadMs: Math.round(performance.now() - started) };
 }
+async function runDisplayScript(scriptArgs) {
+  const scriptPath = path.join(REPO_ROOT, 'scripts', 'ensure-60hz-display.ps1');
+  try {
+    const { stdout } = await run('pwsh', ['-NoProfile', '-File', scriptPath, ...scriptArgs], { windowsHide: true, timeout: 30000 });
+    return JSON.parse(stdout.trim());
+  } catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error)?.code === 'ENOENT') {
+      const { stdout } = await run('powershell', ['-NoProfile', '-File', scriptPath, ...scriptArgs], { windowsHide: true, timeout: 30000 });
+      return JSON.parse(stdout.trim());
+    }
+    throw error;
+  }
+}
+
+/**
+ * 60Hz 显示环境硬预检：
+ * - 启动前校验桌面未锁屏且稳态刷新率达到 ≥55Hz（远程桌面需 DWMFRAMEINTERVAL=15）；
+ * - 不满足时立即暂停报错并提示运行 scripts/ensure-60hz-display.ps1 -ApplyRdp60Hz 或显式传 --switch-console；
+ * - 绝不静默调用 tscon 踢断活跃远程桌面，也绝不静默降级至 32Hz 豁免模式。
+ */
+export async function ensure60HzDisplay({
+  platform = process.platform,
+  argv = process.argv,
+  env = process.env,
+  probeFn = null,
+  switchFn = null,
+} = {}) {
+  if (platform !== 'win32') {
+    return { ok: true, skipped: true, platform };
+  }
+  const readInfo = async () => {
+    if (typeof probeFn === 'function') return probeFn();
+    if (env.ZIEDIT_GATE_DISPLAY_PREFLIGHT_JSON) return JSON.parse(env.ZIEDIT_GATE_DISPLAY_PREFLIGHT_JSON);
+    return runDisplayScript(['-Json']);
+  };
+  let info = await readInfo();
+  let verdict = evaluate60HzDisplayPreflight(info);
+  if (!verdict.ok) {
+    const wantsSwitch = argv.includes('--switch-console') || env.ZIEDIT_GATE_SWITCH_CONSOLE === '1';
+    if (wantsSwitch && !info?.session?.IsLocked && info?.session?.IsRdp) {
+      if (typeof switchFn === 'function') {
+        info = await switchFn();
+      } else {
+        info = await runDisplayScript(['-SwitchConsole', '-ConfirmSwitch', '-Json']);
+      }
+      verdict = evaluate60HzDisplayPreflight(info);
+    }
+  }
+  if (!verdict.ok) {
+    throw new Error(`${verdict.reason}\n${verdict.guidance}`);
+  }
+  return { ...verdict, info };
+}
+
 async function enterHostGuard() {
   await acquireGateLock('native gate');
+  await ensure60HzDisplay();
   const started = Date.now();
   while (freeMemoryMB() < HOST_GUARD.minFreeMemoryMB) {
     // 应用由各门禁先启动、再到这里：余量不够时先等，等不到就收掉它并明确拒绝，不把整机拖进换页。
@@ -717,24 +818,33 @@ export async function switchMdMode(cdp, label, attempts = 3) {
 }
 
 async function switchMdModeOnce(cdp, label) {
+  const modeAliases = {
+    '源码视图': ['源码视图', 'Source View', '源码', 'Source'],
+    'Source View': ['Source View', '源码视图', 'Source', '源码'],
+    '渲染预览': ['渲染预览', 'Rendered preview', '预览', 'Preview'],
+    'Rendered preview': ['Rendered preview', '渲染预览', 'Preview', '预览'],
+    '即时渲染': ['即时渲染', 'Instant Rendering', '即时', 'Instant'],
+    'Instant Rendering': ['Instant Rendering', '即时渲染', 'Instant', '即时'],
+  };
+  const candidates = modeAliases[label] ?? [label];
   const at = expr => cdp.evaluate(`(() => { const el = ${expr}; if (!el) return null; const r = el.getBoundingClientRect(); return r.width > 0 ? { x: r.left + Math.min(r.width / 2, 40), y: r.top + r.height / 2 } : null; })()`);
   await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18, modifiers: 1 });
   await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Alt', code: 'AltLeft', windowsVirtualKeyCode: 18 });
   await sleep(350);
-  const view = await at(`[...document.querySelectorAll('.menu-item')].find(e => (e.querySelector('.mi-label')?.textContent ?? e.textContent ?? '').trim().includes('视图'))`);
+  const view = await at(`[...document.querySelectorAll('.menu-item')].find(e => /视图|\\bView\\b/i.test((e.querySelector('.mi-label')?.textContent ?? e.textContent ?? '').trim()))`);
   if (!view) throw new Error('view menu not visible after Alt');
   await clickXY(cdp, view.x, view.y); await sleep(350);
   const sub = await at(`[...document.querySelectorAll('.menu-dropdown .menu-action.has-sub')].find(e => (e.querySelector('.ma-label')?.textContent ?? '').trim() === 'Markdown')`);
   if (!sub) { await pressKey(cdp, 'Escape', 'Escape', 27); throw new Error('Markdown submenu missing'); }
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: sub.x, y: sub.y }); await sleep(400);
-  // 形态三项并成一行内联控件后行内只显示短名（源码 / 预览 / 即时）：全名在无障碍名称上，两处都认
-  const act = await at(`[...document.querySelectorAll('.menu-dropdown.sub .menu-action')].find(e => [(e.querySelector('.ma-label')?.textContent ?? ''), e.getAttribute('aria-label') ?? ''].some(text => text.trim() === ${JSON.stringify(label)}) && !e.classList.contains('disabled'))`);
+  // 形态三项并成一行内联控件后行内只显示短名（源码 / 预览 / 即时）：全名在无障碍名称上，中英文两处都认
+  const act = await at(`[...document.querySelectorAll('.menu-dropdown.sub .menu-action')].find(e => [(e.querySelector('.ma-label')?.textContent ?? ''), e.getAttribute('aria-label') ?? ''].some(text => ${JSON.stringify(candidates)}.includes(text.trim())) && !e.classList.contains('disabled'))`);
   if (!act) { await pressKey(cdp, 'Escape', 'Escape', 27); throw new Error('mode item missing/disabled: ' + label); }
   await clickXY(cdp, act.x, act.y);
-  if (label === '即时渲染' || label === '渲染预览') {
-    const mode = label === '即时渲染' ? 'wysiwyg' : 'md';
+  if (label === '即时渲染' || label === '渲染预览' || label === 'Instant Rendering' || label === 'Rendered preview') {
+    const mode = (label === '即时渲染' || label === 'Instant Rendering') ? 'wysiwyg' : 'md';
     await waitFor(cdp, `!!document.querySelector('.md-pm-surface .md-prose') && window.__zieditTest?.getMarkdownSurface?.()?.kernel?.mode === ${JSON.stringify(mode)}`, 180000);
-  } else if (label === '源码视图') {
+  } else if (label === '源码视图' || label === 'Source View') {
     await waitFor(cdp, `!!document.querySelector('.view-host:not([hidden]) .cm-content') && !window.__zieditTest?.getMarkdownSurface?.()`, 180000);
   }
 }

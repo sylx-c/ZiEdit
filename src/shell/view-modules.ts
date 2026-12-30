@@ -86,25 +86,34 @@ export const loadEdit = (): Promise<EditModule> =>
 
     EDIT_LIMIT = m.EDIT_LIMIT;
     snapshotEditorBufferState = m.snapshotEditorBufferState;
-    // 伴生模块（highlight/mdformat/commands/imagehost）均为 edit 的静态依赖——
-    // 主模块就位时其模块体已求值，下列 import 只取缓存引用（微任务级），后台补绑定即可：
-    // 菜单/撤销深度/滚动定位/粘贴入稿都发生在挂载完成之后，不存在同挂载链的同步依赖
-    // 登记为后台加载：测试环境收尾前会等在途加载落定（否则用例先结束时，迟到的 import 撞上环境拆除
-    // 会被当成伴生加载失败记下来）；产品逻辑不变，照旧不等待
-    void background(Promise.all([
-      import('../text-view/highlight'),
-      import('../markdown-view/mdformat'),
-      import('@codemirror/commands'),
-      ensureImagehost(), // 粘贴/拖放图片入稿（md 源码态）依赖
-    ]).then(([hl, md, cmd]) => {
-      HIGHLIGHT_LANGS = hl.HIGHLIGHT_LANGS;
-      runMdFormat = md.runMdFormat;
-      editMarkdownLink = md.editMarkdownLink;
-      MD_INLINE_COMMANDS = md.MD_INLINE_COMMANDS;
-      MD_BLOCK_COMMANDS = md.MD_BLOCK_COMMANDS;
-      undoDepth = cmd.undoDepth;
-      redoDepth = cmd.redoDepth;
-    }).catch(reportCompanionFailure('highlight / mdformat / @codemirror/commands / imagehost')));
+    // 各伴生模块拆分为独立容错后台绑定：单个非核心模块（如 highlight / imagehost）失败绝不连坐
+    // 导致 undoDepth / redoDepth 或 mdformat 永久失效，同时保持不阻塞编辑器主挂载链。
+    void background(
+      import('@codemirror/commands')
+        .then(cmd => {
+          undoDepth = cmd.undoDepth;
+          redoDepth = cmd.redoDepth;
+        })
+        .catch(reportCompanionFailure('@codemirror/commands')),
+    );
+    void background(
+      import('../markdown-view/mdformat')
+        .then(md => {
+          runMdFormat = md.runMdFormat;
+          editMarkdownLink = md.editMarkdownLink;
+          MD_INLINE_COMMANDS = md.MD_INLINE_COMMANDS;
+          MD_BLOCK_COMMANDS = md.MD_BLOCK_COMMANDS;
+        })
+        .catch(reportCompanionFailure('mdformat')),
+    );
+    void background(
+      import('../text-view/highlight')
+        .then(hl => { HIGHLIGHT_LANGS = hl.HIGHLIGHT_LANGS; })
+        .catch(reportCompanionFailure('highlight')),
+    );
+    void background(
+      ensureImagehost().catch(reportCompanionFailure('imagehost')),
+    );
     return m;
   }), () => { editPromise = null; }));
 type MdCommandsModule = typeof import('../markdown-view/md-commands');

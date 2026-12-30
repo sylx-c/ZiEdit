@@ -44,12 +44,36 @@ export async function mountSource(req: MountRequest): Promise<void> {
       return;
     }
   }
-  let fromMarkdown: { text: string; revision: number } | undefined;
+  let fromMarkdown: { text: string; revision: number; reviewWarned?: boolean } | undefined;
   if (rich?.kind === 'rich') {
     try {
       await ctx.docs.markdownSaves.drain(rich.kernel);
       if (stale()) return;
-      fromMarkdown = { text: rich.kernel.getMarkdown(), revision: rich.kernel.revision };
+      const verified = typeof rich.kernel.serializeVerified === 'function'
+        ? rich.kernel.serializeVerified()
+        : {
+          snapshot: { text: rich.kernel.getMarkdown(), revision: rich.kernel.revision },
+          review: { status: 'ok' as const, revision: rich.kernel.revision, diffs: [] },
+        };
+      let reviewWarned = false;
+      if (verified.review.status !== 'ok') {
+        const first = verified.review.diffs[0];
+        const detail = first
+          ? `${verified.review.reason ?? first.code}: ${first.message}`
+          : (verified.review.reason ?? 'UNKNOWN');
+        const proceed = await dlgConfirm($tf('err.mdWriteBlocked', detail));
+        if (stale()) return;
+        if (!proceed) {
+          ctx.state.setMode(tab, rich.kernel.mode);
+          return;
+        }
+        reviewWarned = true;
+      }
+      fromMarkdown = {
+        text: verified.snapshot.text,
+        revision: verified.snapshot.revision,
+        reviewWarned,
+      };
     } catch (error) {
       if (!stale()) flash($tf('err.openFail', errorText(error)));
       if (!stale()) ctx.state.setMode(tab, rich.kernel.mode);
@@ -83,7 +107,7 @@ export async function mountSource(req: MountRequest): Promise<void> {
   // 内核交接：渲染面卸载后内核并不销毁。源码面接手文档期间，只要源码里没有改动，切回渲染面时
   // 原样复用这个内核（不重新解析，撤销历史也在，见 markdown-kernel-cache.ts）。重载与崩溃恢复以
   // 磁盘 / 快照为权威，内核连同它的寄存条目一起作废。
-  const keepWarm = !!fromMarkdown && rich?.kind === 'rich' && !recovered && !reloaded;
+  const keepWarm = !!fromMarkdown && !fromMarkdown.reviewWarned && rich?.kind === 'rich' && !recovered && !reloaded;
   const handoff = (): void => {
     if (keepWarm && rich?.kind === 'rich' && fromMarkdown) {
       const detached = ctx.docs.store.detachMarkdownContent(tab.path);
@@ -131,8 +155,9 @@ export async function mountSource(req: MountRequest): Promise<void> {
     initialDoc: fromTable ?? fromMarkdown?.text ?? (tab.path.startsWith('draft://')
       ? ctx.docs.store.drafts.get(tab.path) ?? tab.draftContent ?? ''
       : recovered?.content ?? reloaded?.text),
-    // 脏标在构造这一刻读内核（等待期间可能有保存刚刚完成）
-    startDirty: (fromMarkdown && rich?.kind === 'rich' ? rich.kernel.dirty : undefined)
+    // 脏标在构造这一刻读内核（等待期间可能有保存刚刚完成）；若经复核告警后切源码修正则保持脏标
+    startDirty: (fromMarkdown?.reviewWarned ? true : undefined)
+      ?? (fromMarkdown && rich?.kind === 'rich' ? rich.kernel.dirty : undefined)
       ?? (fromTable !== undefined || !!recovered || (tab.path.startsWith('draft://') && typeof tab.draftContent === 'string')),
     buffer: fromTable === undefined ? ctx.docs.store.buffers.get(tab.path) : undefined,
     initialLine: anchor === undefined ? undefined : Math.max(1, Math.round(anchor)),
@@ -480,6 +505,14 @@ export async function mountStream(req: MountRequest): Promise<void> {
     language: tab.language,
     onRailSync: () => ctx.chrome.syncRail(), // 滚动与填充完成 → 请求右轨同步
     showLineNumbers: ctx.state.settings.showLineNumbers !== false,
+    onOpenTextJob: (filePath: string) => {
+      void import('../dialogs-forms')
+        .then(m => m.openTextJobDialog({
+          initialSourcePath: filePath,
+          onOpenOutputFile: p => void ctx.docs.openPath(p),
+        }))
+        .catch(() => flash($t('action.unavailable')));
+    },
     fontSize: ctx.state.settings.fontSize ?? 12,
     onFontSize: (n: number) => ctx.applyFontSize(n),
     onNotice: (msg: string) => flash(msg),

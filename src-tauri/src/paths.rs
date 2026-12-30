@@ -73,7 +73,7 @@ fn is_dos_device_name(segment: &str) -> bool {
 
 /// 仅剥离 Windows `std::fs::canonicalize` 产出的本地盘符 verbatim 前缀（`\\?\C:\...` → `C:\...`）；
 /// 绝不剥离 `\\?\UNC\...`、`\\?\GLOBALROOT\...` 或 `\\.\...`，让它们继续被设备路径/UNC 规则拦截。
-fn strip_windows_verbatim_drive(path: &str) -> &str {
+pub(crate) fn strip_windows_verbatim_drive(path: &str) -> &str {
     if let Some(rest) = path.strip_prefix(r"\\?\") {
         let bytes = rest.as_bytes();
         if bytes.len() >= 3
@@ -297,12 +297,43 @@ pub fn with_profile(path: PathBuf) -> PathBuf {
     }
 }
 
+/// 解析受控门禁隔离配置目录：优先读 `ZIEDIT_GATE_CONFIG_DIR`，兼容旧键 `ZIEDIT_GATE_CONFIG_ROOT`；
+/// 非空时必须为合法非设备绝对路径，拒绝相对路径与设备路径。
+fn resolve_gate_config_dir(
+    primary: Option<&str>,
+    legacy: Option<&str>,
+) -> Result<Option<PathBuf>, crate::error::ZiEditError> {
+    let raw = primary
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| legacy.map(str::trim).filter(|s| !s.is_empty()));
+    let Some(trimmed) = raw else {
+        return Ok(None);
+    };
+    reject_device_path(trimmed)?;
+    let path = PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err(crate::error::ZiEditError::Msg(
+            "Gate config directory must be an absolute path".into(),
+        ));
+    }
+    Ok(Some(path))
+}
+
 /// 应用配置目录（会话/设置/最近/恢复快照/备份的唯一根）
 pub fn config_dir(app: &tauri::AppHandle) -> Result<PathBuf, crate::error::ZiEditError> {
-    app.path()
-        .app_config_dir()
-        .map(with_profile)
-        .map_err(|e| crate::error::ZiEditError::Msg(format!("Cannot get config directory: {e}")))
+    let primary = std::env::var("ZIEDIT_GATE_CONFIG_DIR").ok();
+    let legacy = std::env::var("ZIEDIT_GATE_CONFIG_ROOT").ok();
+    if let Some(dir) = resolve_gate_config_dir(primary.as_deref(), legacy.as_deref())? {
+        crate::zasset::set_own_config_dir(dir.clone());
+        return Ok(dir);
+    }
+    let dir =
+        app.path().app_config_dir().map(with_profile).map_err(|e| {
+            crate::error::ZiEditError::Msg(format!("Cannot get config directory: {e}"))
+        })?;
+    crate::zasset::set_own_config_dir(dir.clone());
+    Ok(dir)
 }
 
 /// 自定义存储目录（恢复快照 / 历史备份，ADR 012 v2）裁决：目录可以指向任意普通文件夹，但 MUST NOT
@@ -324,6 +355,111 @@ pub fn validate_document_dir(path: &str) -> Result<PathBuf, crate::error::ZiEdit
     resolve_dir_path(path, &document_dir_policy())
 }
 
+/// 校验拆分/生成文件名前缀：仅允许纯文件名字符，严禁包含路径分隔符、上级目录引用、
+/// 控制字符、非法文件名字符或 Windows DOS 保留设备名。
+pub fn validate_pure_filename_stem(prefix: &str) -> Result<String, crate::error::ZiEditError> {
+    let trimmed = prefix.trim();
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return Err(crate::error::ZiEditError::coded(
+            "INVALID_FILENAME_PREFIX",
+            "Prefix must be a non-empty plain filename stem",
+        ));
+    }
+    if trimmed.ends_with('.') || trimmed.ends_with(' ') {
+        return Err(crate::error::ZiEditError::coded(
+            "INVALID_FILENAME_PREFIX",
+            "Prefix cannot end with a dot or space",
+        ));
+    }
+    if trimmed.chars().any(|c| {
+        c.is_control() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
+    }) {
+        return Err(crate::error::ZiEditError::coded(
+            "INVALID_FILENAME_PREFIX",
+            "Prefix contains forbidden path or filename characters",
+        ));
+    }
+    if is_dos_device_name(trimmed) {
+        return Err(crate::error::ZiEditError::coded(
+            "INVALID_FILENAME_PREFIX",
+            "Prefix cannot be a reserved device name",
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// 统一用户输出目标路径守卫（用于导出、规范化另存、编码转换另存、CSV 导出与大文件提取/拆分/合并）：
+/// 1. 拒绝设备路径、相对路径、指向已有目录或操作系统核心禁区目录；
+/// 2. 目标文件已存在且为符号链接时，除非显式允许，否则拒绝穿透覆盖；
+/// 3. 校验父目录满足 `validate_document_dir` 规则，返回规范化父目录 + 末段文件名。
+pub fn validate_user_output_target(
+    target: &std::path::Path,
+    allow_symlink_target: bool,
+) -> Result<PathBuf, crate::error::ZiEditError> {
+    use crate::error::ZiEditError;
+    let raw = target.to_string_lossy();
+    reject_device_path(&raw)?;
+    if !target.is_absolute() {
+        return Err(ZiEditError::coded(
+            "SYSTEM_PATH_FORBIDDEN",
+            "Output path must be absolute",
+        ));
+    }
+    let file_name = target.file_name().ok_or_else(|| {
+        ZiEditError::coded(
+            "SYSTEM_PATH_FORBIDDEN",
+            "Output path must include a file name",
+        )
+    })?;
+    let parent = target.parent().ok_or_else(|| {
+        ZiEditError::coded(
+            "SYSTEM_PATH_FORBIDDEN",
+            "Output path has no parent directory",
+        )
+    })?;
+    let canonical_parent =
+        validate_document_dir(&parent.to_string_lossy()).map_err(|err| {
+            match err.to_string().as_str() {
+                s if s.starts_with("DIR_FORBIDDEN_SYSTEM")
+                    || s.starts_with("DIR_FORBIDDEN_ROOT") =>
+                {
+                    ZiEditError::coded("SYSTEM_PATH_FORBIDDEN", s)
+                }
+                _ => err,
+            }
+        })?;
+    let resolved_target = canonical_parent.join(file_name);
+    if let Ok(meta) = std::fs::symlink_metadata(&resolved_target) {
+        if meta.file_type().is_symlink() {
+            if !allow_symlink_target {
+                return Err(ZiEditError::coded(
+                    "SYMLINK_TARGET_REJECTED",
+                    "Refusing to overwrite symlink output target",
+                ));
+            }
+            if let Ok(real_target) = std::fs::canonicalize(&resolved_target)
+                && let Some(real_parent) = real_target.parent()
+            {
+                validate_document_dir(&real_parent.to_string_lossy()).map_err(|_| {
+                    ZiEditError::coded(
+                        "SYSTEM_PATH_FORBIDDEN",
+                        "Symlink target resolves into a forbidden system directory",
+                    )
+                })?;
+            }
+        } else if meta.is_dir() {
+            return Err(ZiEditError::coded(
+                "DIR_NOT_DIRECTORY",
+                "Output target points to an existing directory",
+            ));
+        }
+    }
+    Ok(PathBuf::from(strip_windows_verbatim_drive(
+        &resolved_target.to_string_lossy(),
+    )))
+}
+
+/// 符号链接解析：若目标是已存在文件，返回其规范化路径。
 /// 目录裁决的共同流程：设备路径 → 相对路径 → 从末尾逐段回退到第一个存在的祖先（这一步交给文件系统判定，
 /// 所以符号链接 / 重解析点与跟在它后面的 `..` 都按真实语义解析）→ 把回退掉的尾段拼回去（尚不存在的那一段
 /// 里 `..` 与 `.` 按词法折叠）→ 按策略裁决。返回裁决后的路径：已存在即规范路径，否则为规范祖先 + 余下各段；
@@ -427,7 +563,7 @@ pub(crate) fn lexical_normalize(path: &std::path::Path) -> PathBuf {
 }
 
 /// 路径逐段比较（Windows 大小写不敏感）；child 等于 parent 也算落在其中。
-fn path_is_within(child: &std::path::Path, parent: &std::path::Path) -> bool {
+pub(crate) fn path_is_within(child: &std::path::Path, parent: &std::path::Path) -> bool {
     fn same(a: &std::ffi::OsStr, b: &std::ffi::OsStr) -> bool {
         if cfg!(windows) {
             a.to_string_lossy()
@@ -525,6 +661,25 @@ fn windows_system_drive() -> Option<PathBuf> {
         .map(|drive| PathBuf::from(format!("{}\\", drive.to_string_lossy())))
 }
 
+/// macOS 核心系统目录前缀表：放行外接卷挂载根 `/Volumes`（U 盘 / 移动硬盘 / 外置磁盘），
+/// 仍严格封禁 `/System`、`/Library`、`/Applications`、`/private/var` 等系统核心目录。
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+const MACOS_FORBIDDEN_SYSTEM_PREFIXES: &[&str] = &[
+    "/System",
+    "/Library",
+    "/Applications",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/etc",
+    "/private/etc",
+    "/var",
+    "/private/var",
+    "/cores",
+    "/dev",
+    "/proc",
+];
+
 /// 操作系统核心系统目录（前缀列表，连带子目录一并拒绝）：Windows 取自环境变量，类 Unix 为固定路径。
 pub(crate) fn forbidden_system_prefixes() -> Vec<PathBuf> {
     let mut prefixes: Vec<PathBuf> = Vec::new();
@@ -555,26 +710,7 @@ pub(crate) fn forbidden_system_prefixes() -> Vec<PathBuf> {
             }
         }
     } else if cfg!(target_os = "macos") {
-        prefixes.extend(
-            [
-                "/System",
-                "/Library",
-                "/Applications",
-                "/usr",
-                "/bin",
-                "/sbin",
-                "/etc",
-                "/private/etc",
-                "/var",
-                "/private/var",
-                "/Volumes",
-                "/cores",
-                "/dev",
-                "/proc",
-            ]
-            .iter()
-            .map(PathBuf::from),
-        );
+        prefixes.extend(MACOS_FORBIDDEN_SYSTEM_PREFIXES.iter().map(PathBuf::from));
     } else {
         prefixes.extend(
             [
@@ -586,6 +722,21 @@ pub(crate) fn forbidden_system_prefixes() -> Vec<PathBuf> {
         );
     }
     canonical_dirs(prefixes)
+}
+
+/// 跨平台纯函数：按 macOS 文档目录策略校验路径（用于验证 `/Volumes` 与用户 `temp_dir` 放行、
+/// 核心系统目录如 `/System` 及解析至 `/System` 的软链目标仍被拒绝）。
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn is_macos_volume_allowed(path: &std::path::Path, temp_roots: &[PathBuf]) -> bool {
+    let policy = DirPolicy {
+        prefixes: MACOS_FORBIDDEN_SYSTEM_PREFIXES
+            .iter()
+            .map(PathBuf::from)
+            .collect(),
+        allowed: temp_roots.to_vec(),
+        exact: vec![PathBuf::from("/root")],
+    };
+    policy.rejection(path).is_none()
 }
 
 /// 磁盘根或操作系统核心系统目录（含子目录）：不触碰文件系统的纯路径判决，供运行期资产授权等
@@ -625,17 +776,28 @@ fn document_only_forbidden_dirs() -> Vec<PathBuf> {
     }
 }
 
-/// 文档目录的放行区：类 Unix 的临时目录。裁决时词法形式与解析后的真实形式各判一次，`/tmp` 在
-/// macOS 上是 `/private/tmp` 的符号链接，所以字面形式与规范形式都收进来。
+/// 文档目录的放行区：类 Unix 的临时目录（含 `/tmp`、`/var/tmp` 与进程 `std::env::temp_dir()`，
+/// 覆盖 macOS 用户临时目录 `/private/var/folders/...`）。裁决时字面形式与规范形式都收进来。
 fn temp_dirs() -> Vec<PathBuf> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if !cfg!(windows) {
-        for base in ["/tmp", "/var/tmp"] {
-            let literal = PathBuf::from(base);
-            if let Ok(canon) = std::fs::canonicalize(&literal) {
+        let mut candidates: Vec<PathBuf> = ["/tmp", "/var/tmp"]
+            .into_iter()
+            .map(PathBuf::from)
+            .collect();
+        let env_tmp = std::env::temp_dir();
+        if !env_tmp.as_os_str().is_empty() {
+            candidates.push(env_tmp);
+        }
+        for literal in candidates {
+            if let Ok(canon) = std::fs::canonicalize(&literal)
+                && !dirs.contains(&canon)
+            {
                 dirs.push(canon);
             }
-            dirs.push(literal);
+            if !dirs.contains(&literal) {
+                dirs.push(literal);
+            }
         }
     }
     dirs
@@ -1355,5 +1517,127 @@ mod tests {
         assert!(super::validate_viewer_path("123456😀.pdf").is_ok());
         // verbatim UNC 前缀判决不受影响：前缀全 ASCII 时 byte 8 仍是字符边界
         assert!(super::validate_viewer_path(r"\\?\UNC\server\share\123456😀.pdf").is_err());
+    }
+
+    #[test]
+    fn pure_filename_stem_rejects_traversal_separators_and_devices() {
+        for bad in [
+            "",
+            "   ",
+            ".",
+            "..",
+            "../escape",
+            "..\\escape",
+            "sub/part",
+            "sub\\part",
+            "C:part",
+            "part*",
+            "part?",
+            "CON",
+            "nul.txt",
+            "trailing.",
+        ] {
+            let err = super::validate_pure_filename_stem(bad).unwrap_err();
+            assert_eq!(err.code(), Some("INVALID_FILENAME_PREFIX"), "{bad:?}");
+        }
+        assert_eq!(
+            super::validate_pure_filename_stem("chunk_2026-part").unwrap(),
+            "chunk_2026-part"
+        );
+    }
+
+    #[test]
+    fn user_output_target_blocks_system_dirs_and_symlink_targets() {
+        let base = storage_test_dir("output-target-guard");
+        let normal = base.join("out.txt");
+        assert!(super::validate_user_output_target(&normal, false).is_ok());
+        assert_eq!(
+            super::validate_user_output_target(std::path::Path::new("relative.txt"), false)
+                .unwrap_err()
+                .code(),
+            Some("SYSTEM_PATH_FORBIDDEN")
+        );
+
+        let real_file = base.join("real.txt");
+        std::fs::write(&real_file, b"keep").unwrap();
+        let link_file = base.join("link.txt");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_file(&real_file, &link_file).is_ok();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&real_file, &link_file).is_ok();
+        if linked {
+            let err = super::validate_user_output_target(&link_file, false).unwrap_err();
+            assert_eq!(err.code(), Some("SYMLINK_TARGET_REJECTED"));
+            assert!(super::validate_user_output_target(&link_file, true).is_ok());
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn macos_volumes_and_user_temp_dir_are_allowed_while_system_targets_stay_blocked() {
+        use std::path::Path;
+        let temp_roots = vec![
+            PathBuf::from("/tmp"),
+            PathBuf::from("/private/tmp"),
+            PathBuf::from("/var/tmp"),
+            PathBuf::from("/private/var/folders/ab/cdef/T"),
+        ];
+        // 外接硬盘 / U 盘与 macOS 用户临时目录均放行
+        for allowed in [
+            "/Volumes/USB",
+            "/Volumes/ExternalSSD/Project/notes.md",
+            "/private/var/folders/ab/cdef/T/ziedit-export",
+            "/tmp/out",
+        ] {
+            assert!(
+                super::is_macos_volume_allowed(Path::new(allowed), &temp_roots),
+                "{allowed} must be allowed on macOS"
+            );
+        }
+        // 核心系统目录（含软链解引用后落入 /System、/Library、/private/var/db 的真实路径）仍被严格拒绝
+        for blocked in [
+            "/",
+            "/System",
+            "/System/Library/CoreServices",
+            "/Library/Preferences",
+            "/private/var/db",
+            "/root",
+        ] {
+            assert!(
+                !super::is_macos_volume_allowed(Path::new(blocked), &temp_roots),
+                "{blocked} must remain blocked on macOS"
+            );
+        }
+        assert!(
+            !super::MACOS_FORBIDDEN_SYSTEM_PREFIXES.contains(&"/Volumes"),
+            "/Volumes must not be in macOS forbidden system prefixes"
+        );
+    }
+
+    #[test]
+    fn resolve_gate_config_dir_enforces_absolute_non_device_path() {
+        assert_eq!(super::resolve_gate_config_dir(None, None).unwrap(), None);
+        assert_eq!(
+            super::resolve_gate_config_dir(Some("  "), Some("")).unwrap(),
+            None
+        );
+        let abs = std::env::temp_dir().join("ziedit-gate-config-test");
+        let abs_str = abs.to_string_lossy().into_owned();
+        assert_eq!(
+            super::resolve_gate_config_dir(Some(&abs_str), None).unwrap(),
+            Some(abs.clone())
+        );
+        assert_eq!(
+            super::resolve_gate_config_dir(None, Some(&abs_str)).unwrap(),
+            Some(abs.clone())
+        );
+        let primary = std::env::temp_dir().join("ziedit-gate-primary");
+        let primary_str = primary.to_string_lossy().into_owned();
+        assert_eq!(
+            super::resolve_gate_config_dir(Some(&primary_str), Some(&abs_str)).unwrap(),
+            Some(primary)
+        );
+        assert!(super::resolve_gate_config_dir(Some("relative/config"), None).is_err());
+        assert!(super::resolve_gate_config_dir(Some(r"\\.\NUL"), None).is_err());
     }
 }

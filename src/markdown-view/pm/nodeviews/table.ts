@@ -133,13 +133,14 @@ export function tableKeymap(): Plugin {
     ArrowDown: moveBetweenCells(1),
     'Mod-Enter': exitTableBelow,
     // 块级转换键位在格内吞掉（否则 Mod-1 会把单元格段落改成标题 → writer 无法序列化）；格外原样放行
-    'Mod-0': swallowInCells,
+    'Shift-Mod-0': swallowInCells,
+    'Shift-Mod-)': swallowInCells,
     ...Object.fromEntries([1, 2, 3, 4, 5, 6].map(level => [`Mod-${level}`, swallowInCells])),
   });
-  const handleKeyDown = tableKeys.props.handleKeyDown!.bind(tableKeys);
+  const handleKeyDown = tableKeys.props.handleKeyDown?.bind(tableKeys);
   return new Plugin({
     props: {
-      handleKeyDown: (view, event) => !isComposing(view, event) && handleKeyDown(view, event),
+      handleKeyDown: (view, event) => !isComposing(view, event) && (handleKeyDown?.(view, event) ?? false),
     },
   });
 }
@@ -631,9 +632,44 @@ export function pasteTsvIntoTable(view: EditorView, text: string): boolean {
   return true;
 }
 
+/** 非窗口化小型表格（< 48 行）斑马纹同步插件：与窗口化大表格共用 `data-md-row-odd="1"`，零 `:nth-child` 样式重算开销。 */
+function tableRowStripePlugin(): Plugin {
+  const syncSmallTables = (view: EditorView): void => {
+    const apply = (): void => {
+      const tables = view.dom.querySelectorAll('table');
+      for (const table of tables) {
+        if (table.getAttribute('data-md-window-table-display') === '1') continue;
+        const body = table.tBodies[0];
+        if (!body || body.rows.length >= 48) continue;
+        for (let i = 0; i < body.rows.length; i++) {
+          const row = body.rows[i];
+          if (i % 2 === 0) {
+            if (row.getAttribute('data-md-row-odd') !== '1') row.setAttribute('data-md-row-odd', '1');
+          } else if (row.hasAttribute('data-md-row-odd')) {
+            row.removeAttribute('data-md-row-odd');
+          }
+        }
+      }
+    };
+    const observer = (view as unknown as { domObserver?: { stopped?: (fn: () => void) => void } }).domObserver;
+    if (typeof observer?.stopped === 'function') observer.stopped(apply);
+    else apply();
+  };
+  return new Plugin({
+    view(editorView) {
+      syncSmallTables(editorView);
+      return {
+        update(view, prevState) {
+          if (!view.state.doc.eq(prevState.doc)) syncSmallTables(view);
+        },
+      };
+    },
+  });
+}
+
 /** 键位与工具条：先于输入规则与粘贴仲裁安装。 */
 export function markdownTablePlugins(): Plugin[] {
-  return [tableKeymap(), tableToolbarPlugin()];
+  return [tableKeymap(), tableToolbarPlugin(), tableRowStripePlugin()];
 }
 
 /** 官方 tableEditing（拖选成 CellSelection、fixTables 规整、格选区删除键、官方表格粘贴）。

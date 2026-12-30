@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setLang, t } from '../src/common/i18n';
+import { type AppDialogsCtx, createAppDialogs } from '../src/shell/app-dialogs';
 import { ActionRegistry, type OverlayMask } from '../src/shell/chrome';
 import { openShortcuts, openUserGuide, shortcutKeys } from '../src/shell/help';
 
@@ -79,5 +80,32 @@ describe('帮助中心查阅交互', () => {
     expect(mask.isConnected).toBe(false);
     expect(document.activeElement).toBe(original);
     expect(original.hasAttribute('inert')).toBe(false);
+  });
+
+  it('关于弹窗「查看最新版本」按钮仅经系统浏览器打开官方 Releases 页面，不发起应用内联网请求', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    try {
+      for (const [lang, expectedLabel] of [['zh-CN', '查看最新版本'], ['en-US', 'Check for Updates']] as const) {
+        setLang(lang);
+        const openExternalUrl = vi.fn();
+        const dialogs = createAppDialogs({
+          docs: { openExternalUrl },
+        } as unknown as AppDialogsCtx);
+        await dialogs.openAboutDialog();
+
+        const btn = document.querySelector<HTMLButtonElement>('.about-check-updates');
+        expect(btn).not.toBeNull();
+        expect(btn?.textContent).toBe(expectedLabel);
+
+        btn?.click();
+        expect(openExternalUrl).toHaveBeenCalledTimes(1);
+        expect(openExternalUrl).toHaveBeenCalledWith('https://github.com/sylx-c/ZiEdit/releases');
+        expect(fetchSpy).not.toHaveBeenCalled();
+
+        document.body.replaceChildren();
+      }
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

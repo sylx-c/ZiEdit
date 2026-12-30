@@ -388,6 +388,8 @@ export class Minimap {
     this.heightRoRaf = 0;
     if (this.dragFrame) cancelAnimationFrame(this.dragFrame);
     this.dragFrame = 0;
+    if (this.canvasRepaintTimer) clearTimeout(this.canvasRepaintTimer);
+    this.canvasRepaintTimer = 0;
     this.heightRo?.disconnect();
     this.heightRo = null;
     this.railRo?.disconnect();
@@ -424,28 +426,42 @@ export class Minimap {
     let version = '';
     let width = 0;
     let dpr = 1;
+    let structuralVersion = '';
+    let deferCanvasRepaint = false;
     if (mapVisible && !this.waitingForPaint) {
       width = this.canvas ? this.barsHost.clientWidth : 0;
       dpr = this.canvas ? window.devicePixelRatio || 1 : 1;
+      structuralVersion = discrete
+        ? `${this.sampleVersion()}|${railH}|${inset}|${total}`
+        : `${this.adapter.cacheVersion?.() ?? -1}|${this.adapter.spansVersion?.() ?? 0}|${railH}|${inset}|${width}|${dpr}|${total}`;
       // 离散路径的版本键只看摘要版本（批完成失效通知）与几何；旧路径沿用行缓存 / 语法分段 / 排版版本
       version = discrete
-        ? `${this.sampleVersion()}|${railH}|${inset}|${total}`
-        : `${this.adapter.cacheVersion?.() ?? -1}|${this.adapter.spansVersion?.() ?? 0}|${layout?.version ?? ''}|${layout?.height ?? ''}|${railH}|${inset}|${width}|${dpr}`;
+        ? structuralVersion
+        : `${structuralVersion}|${layout?.version ?? ''}|${layout?.height ?? ''}`;
       repaint = version !== this.barsVersion || this.barsTotal !== total;
-      count = sampleCount(railH - inset - 10, total);
-      // overview 会读取 CM 高度图和正文几何，必须先于滑块与条纹的任何 DOM 写入。
-      overview = repaint && layout ? this.adapter.surface?.overview(count, layout) : undefined;
-      if (repaint && this.canvas && !this.palette) {
-        const style = getComputedStyle(this.root);
-        this.palette = ['--muted', '--accent', '--syn-cm', '--syn-ty'].map(name => style.getPropertyValue(name).trim());
+      // 缩略图画布已绘制过且仅排版高度/版本细微变化（如滚屏换窗或异步公式测量）时，
+      // 避免在滚屏同一帧内同步重绘整张 2D Canvas，改为 160ms 合并延后重绘；滚动条滑块仍逐帧即时同步。
+      deferCanvasRepaint = repaint && !discrete && !!this.canvas && this.barsVersion !== '' && structuralVersion === this.structuralVersion;
+      if (repaint && !deferCanvasRepaint) {
+        count = sampleCount(railH - inset - 10, total);
+        // overview 会读取 CM 高度图和正文几何，必须先于滑块与条纹的任何 DOM 写入。
+        overview = layout ? this.adapter.surface?.overview(count, layout) : undefined;
+        if (this.canvas && !this.palette) {
+          const style = getComputedStyle(this.root);
+          this.palette = ['--muted', '--accent', '--syn-cm', '--syn-ty'].map(name => style.getPropertyValue(name).trim());
+        }
       }
     }
     // 样式写入一律排在正文采样之后
     this.mapVisible = mapVisible;
     this.applyVisibility();
     this.syncViewport(layout);
-    if (repaint) {
+    if (deferCanvasRepaint) {
+      this.scheduleCanvasRepaint();
+    } else if (repaint) {
+      if (this.canvasRepaintTimer) { clearTimeout(this.canvasRepaintTimer); this.canvasRepaintTimer = 0; }
       this.barsVersion = version;
+      this.structuralVersion = structuralVersion;
       this.barsTotal = total;
       if (this.canvas && overview) this.paintCanvas(overview, width, Math.max(1, railH - inset - 10), dpr);
       else if (discrete) this.rebuildSampleBars(count, total);
@@ -458,7 +474,37 @@ export class Minimap {
   }
 
   private barsVersion = '';
+  private structuralVersion = '';
   private barsTotal = -1;
+  private canvasRepaintTimer = 0;
+
+  private scheduleCanvasRepaint(): void {
+    if (this.canvasRepaintTimer) clearTimeout(this.canvasRepaintTimer);
+    this.canvasRepaintTimer = window.setTimeout(() => {
+      this.canvasRepaintTimer = 0;
+      if (!this.mapVisible || !this.canvas || this.waitingForPaint) return;
+      const layout = this.adapter.surface?.snapshot();
+      const total = layout ? Math.max(1, Math.ceil(layout.height / 20)) : this.adapter.totalLines();
+      const railH = this.vscrollEl.clientHeight || this.root.clientHeight;
+      const inset = this.topInset();
+      const width = this.barsHost.clientWidth;
+      const dpr = window.devicePixelRatio || 1;
+      const structuralVersion = `${this.adapter.cacheVersion?.() ?? -1}|${this.adapter.spansVersion?.() ?? 0}|${railH}|${inset}|${width}|${dpr}|${total}`;
+      const version = `${structuralVersion}|${layout?.version ?? ''}|${layout?.height ?? ''}`;
+      if (version === this.barsVersion && total === this.barsTotal) return;
+      const count = sampleCount(railH - inset - 10, total);
+      const overview = layout ? this.adapter.surface?.overview(count, layout) : undefined;
+      if (!overview) return;
+      if (!this.palette) {
+        const style = getComputedStyle(this.root);
+        this.palette = ['--muted', '--accent', '--syn-cm', '--syn-ty'].map(name => style.getPropertyValue(name).trim());
+      }
+      this.barsVersion = version;
+      this.structuralVersion = structuralVersion;
+      this.barsTotal = total;
+      this.paintCanvas(overview, width, Math.max(1, railH - inset - 10), dpr);
+    }, 160);
+  }
 
   /** 阅读/IR 的结构缩略图共用一张画布，避免几何细化时修改数百个布局节点。 */
   private paintCanvas(samples: OverviewSample[], width: number, height: number, dpr: number): void {

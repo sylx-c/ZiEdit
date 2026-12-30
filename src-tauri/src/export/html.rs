@@ -613,36 +613,47 @@ fn escape_into(out: &mut String, value: &str) {
     }
 }
 
-fn escape_attr(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    escape_into(&mut out, value);
-    out
+/// 统一 SVG 白名单净化策略（HTML 内联导出与 S3 图床资产共用同一引擎与安全规则）。
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SvgSanitizePolicy {
+    /// 是否保留 `<?xml ...?>` 声明（S3 独立 SVG 保留；HTML 内联不输出）
+    pub preserve_xml_decl: bool,
+    /// 是否允许 `href`/`src` 使用安全位图 `data:image/{png,jpeg,jpg,gif,webp,bmp,avif}`
+    pub allow_bitmap_data_href: bool,
+    /// 是否允许 `<a>` / `<image>` / `<filter>` / `<fe*>` / `<animate*>` 等扩展 SVG 元素
+    pub allow_extended_svg_elements: bool,
+    /// 遇到自定义实体引用时直接拒绝
+    pub reject_custom_entities: bool,
 }
 
-fn resolve_reference(event: &quick_xml::events::BytesRef<'_>) -> String {
-    if let Some(character) = event.resolve_char_ref().ok().flatten() {
-        return character.to_string();
-    }
-    if let Some(value) = quick_xml::escape::resolve_predefined_entity(event.as_ref()) {
-        return value.to_string();
-    }
-    format!("&{};", event.as_ref())
+impl SvgSanitizePolicy {
+    /// 独立 HTML 内联 SVG 策略：严格绘图白名单、剥离 `<style>`、仅允许 `#fragment` 引用。
+    pub(crate) const HTML_INLINE: Self = Self {
+        preserve_xml_decl: false,
+        allow_bitmap_data_href: false,
+        allow_extended_svg_elements: false,
+        reject_custom_entities: true,
+    };
+
+    /// S3 独立 SVG 资产策略：保留 XML 声明、允许受限安全位图 data URI 与滤镜/非链接动画，仍彻底剥离 `<style>`/`<script>`。
+    pub(crate) const S3_ASSET: Self = Self {
+        preserve_xml_decl: true,
+        allow_bitmap_data_href: true,
+        allow_extended_svg_elements: true,
+        reject_custom_entities: true,
+    };
 }
 
-fn escape_text(value: &str) -> String {
-    let mut out = String::with_capacity(value.len());
-    for character in value.chars() {
-        match character {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            _ => out.push(character),
-        }
-    }
-    out
+#[derive(Debug)]
+pub(crate) enum SvgSanitizeError {
+    Parse(String),
+    NoSvgRoot,
+    CustomEntity,
+    Write,
 }
 
-const ALLOWED_SVG_ELEMENTS: &[&str] = &[
+/// 基础安全 SVG 绘图元素（全小写比较；有意排除 `<style>`、`<script>`、`<foreignObject>`、`<iframe>`）。
+const BASE_SVG_ELEMENTS: &[&str] = &[
     "svg",
     "g",
     "path",
@@ -654,25 +665,114 @@ const ALLOWED_SVG_ELEMENTS: &[&str] = &[
     "polygon",
     "defs",
     "use",
-    "style",
     "title",
     "desc",
     "text",
     "tspan",
-    "linearGradient",
-    "radialGradient",
+    "lineargradient",
+    "radialgradient",
     "stop",
-    "clipPath",
+    "clippath",
     "mask",
     "pattern",
     "marker",
     "symbol",
 ];
 
-fn all_urls_local_fragment(lower_value: &str) -> bool {
-    let mut rest = lower_value;
-    while let Some(pos) = rest.find("url(") {
-        let after = &rest[pos + 4..];
+/// S3 独立 SVG 资产额外放行的滤镜与安全动画元素（SMIL 仍经 `retargets_href` 拦截）。
+const EXTENDED_SVG_ELEMENTS: &[&str] = &[
+    "image",
+    "switch",
+    "a",
+    "textpath",
+    "filter",
+    "feblend",
+    "fecolormatrix",
+    "fecomponenttransfer",
+    "fecomposite",
+    "feconvolvematrix",
+    "fediffuselighting",
+    "fedisplacementmap",
+    "fedistantlight",
+    "fedropshadow",
+    "feflood",
+    "fefunca",
+    "fefuncb",
+    "fefuncg",
+    "fefuncr",
+    "fegaussianblur",
+    "feimage",
+    "femerge",
+    "femergenode",
+    "femorphology",
+    "feoffset",
+    "fepointlight",
+    "fespecularlighting",
+    "fespotlight",
+    "fetile",
+    "feturbulence",
+    "animate",
+    "animatemotion",
+    "animatetransform",
+];
+
+fn allowed_svg_element(lower_name: &str, policy: SvgSanitizePolicy) -> bool {
+    BASE_SVG_ELEMENTS.contains(&lower_name)
+        || (policy.allow_extended_svg_elements && EXTENDED_SVG_ELEMENTS.contains(&lower_name))
+}
+
+fn is_predefined_ref(name: &str) -> bool {
+    matches!(name, "amp" | "lt" | "gt" | "quot" | "apos") || name.starts_with('#')
+}
+
+fn has_custom_entity_ref(raw: &str) -> bool {
+    let mut rest = raw;
+    while let Some(position) = rest.find('&') {
+        rest = &rest[position + 1..];
+        let Some(end) = rest.find(';') else {
+            return false;
+        };
+        if !is_predefined_ref(&rest[..end]) {
+            return true;
+        }
+        rest = &rest[end + 1..];
+    }
+    false
+}
+
+fn safe_bitmap_data_href(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    matches!(
+        lower.split(';').next().unwrap_or(""),
+        "data:image/png"
+            | "data:image/jpeg"
+            | "data:image/jpg"
+            | "data:image/gif"
+            | "data:image/webp"
+            | "data:image/bmp"
+            | "data:image/avif"
+    )
+}
+
+fn contains_unsafe_svg_url(value: &str) -> bool {
+    let lowered = value.to_ascii_lowercase();
+    if lowered.contains('\\')
+        || lowered.contains("/*")
+        || lowered.contains("@import")
+        || lowered.contains("expression(")
+        || lowered.contains("image-set(")
+        || lowered.contains("javascript:")
+        || lowered.contains("vbscript:")
+    {
+        return true;
+    }
+    let mut rest = lowered.as_str();
+    while let Some(position) = rest.find("url(") {
+        let after = &rest[position + 4..];
         let target = after
             .split(')')
             .next()
@@ -681,229 +781,261 @@ fn all_urls_local_fragment(lower_value: &str) -> bool {
             .trim_matches(['"', '\''])
             .trim();
         if !target.starts_with('#') {
-            return false;
+            return true;
         }
         rest = after;
     }
-    true
+    false
 }
 
-fn attribute_allowed(name: &str, value: &str) -> bool {
-    let lower_name = name.to_ascii_lowercase();
-    if lower_name.starts_with("on")
-        || lower_name == "src"
-        || lower_name == "srcset"
-        || lower_name == "formaction"
-    {
+fn retargets_href(event: &quick_xml::events::BytesStart<'_>) -> bool {
+    let name = event.name().into_inner().to_ascii_lowercase();
+    if !name.starts_with("animate") {
         return false;
     }
-    // 拦截 href、xlink:href 以及任意自定义命名空间前缀 *:href
-    if lower_name == "href" || lower_name.ends_with(":href") {
-        return value.trim().starts_with('#');
-    }
-    let lower_value = value.to_ascii_lowercase();
-    if lower_name == "style"
-        && (lower_value.contains("url(")
-            || lower_value.contains("@import")
-            || lower_value.contains("expression(")
-            || lower_value.contains("image-set(")
-            || lower_value.contains("http:")
-            || lower_value.contains("https:")
-            || lower_value.contains("javascript:")
-            || lower_value.contains("vbscript:")
-            // CSS 转义（\75 rl(…) / \68 ttps:）与注释（url/*x*/(…)）解码后才成 URL：一律不放过
-            || lower_value.contains('\\')
-            || lower_value.contains("/*"))
-    {
-        return false;
-    }
-    if lower_value.contains("image-set(")
-        || lower_value.contains("javascript:")
-        || lower_value.contains("vbscript:")
-    {
-        return false;
-    }
-    if lower_value.contains("url(")
-        && (lower_value.contains('\\')
-            || lower_value.contains("/*")
-            || !all_urls_local_fragment(&lower_value))
-    {
-        return false;
-    }
-    true
+    event.attributes().flatten().any(|attribute| {
+        let key = attribute.key.local_name().as_ref().to_ascii_lowercase();
+        let decoded = quick_xml::escape::unescape(attribute.value.as_ref())
+            .map(|value| value.into_owned())
+            .unwrap_or_else(|_| attribute.value.as_ref().to_string());
+        if key == "attributename" {
+            let target = decoded.trim().to_ascii_lowercase();
+            return target.contains(':')
+                || target.starts_with("on")
+                || matches!(
+                    target.as_str(),
+                    "href" | "src" | "srcset" | "action" | "formaction" | "style"
+                );
+        }
+        if matches!(key.as_str(), "to" | "from" | "values" | "by") {
+            let lower = decoded.to_ascii_lowercase();
+            return contains_unsafe_svg_url(&decoded)
+                || lower.contains("javascript:")
+                || lower.contains("vbscript:")
+                || lower.contains("data:image/svg")
+                || lower.contains("http:")
+                || lower.contains("https:");
+        }
+        false
+    })
 }
 
-/// 白名单净化 SVG：只保留安全绘图元素与属性，脚本、外部引用与事件处理器全部剥离。
-pub fn sanitize_svg(svg: &str) -> Result<String, String> {
-    use quick_xml::events::Event as XmlEvent;
+fn sanitize_svg_start<F>(
+    event: &quick_xml::events::BytesStart<'_>,
+    policy: SvgSanitizePolicy,
+    make_attr: &F,
+) -> Result<quick_xml::events::BytesStart<'static>, SvgSanitizeError>
+where
+    F: for<'a> Fn(
+        quick_xml::name::QName<'a>,
+        std::borrow::Cow<'a, str>,
+    ) -> quick_xml::events::attributes::Attribute<'a>,
+{
+    use quick_xml::events::BytesStart;
+
+    let mut start = BytesStart::new(event.local_name().into_inner().to_string());
+    for attribute in event.attributes().flatten() {
+        let key = attribute.key.local_name().as_ref().to_ascii_lowercase();
+        if key.starts_with("on") || key == "srcset" || key == "formaction" {
+            continue;
+        }
+        let raw_value = attribute.value.as_ref();
+        if policy.reject_custom_entities && has_custom_entity_ref(raw_value) {
+            return Err(SvgSanitizeError::CustomEntity);
+        }
+        let decoded = quick_xml::escape::unescape(raw_value)
+            .map(|value| value.into_owned())
+            .unwrap_or_else(|_| raw_value.to_string());
+        if key == "href" || key == "src" {
+            let ok = if policy.allow_bitmap_data_href {
+                safe_bitmap_data_href(&decoded)
+            } else {
+                key == "href" && decoded.trim().starts_with('#')
+            };
+            if !ok {
+                continue;
+            }
+        }
+        if key == "style" {
+            let lower = decoded.to_ascii_lowercase();
+            if lower.contains("http:") || lower.contains("https:") {
+                continue;
+            }
+        }
+        if contains_unsafe_svg_url(&decoded) {
+            continue;
+        }
+        start.push_attribute(make_attr(
+            attribute.key,
+            quick_xml::escape::escape(&decoded),
+        ));
+    }
+    Ok(start)
+}
+
+/// 唯一 SVG 白名单净化内核（供导出 HTML 与 S3 图床模块共同调用）：
+/// 剥离 `<style>` / `<script>` / `<foreignObject>` / `<iframe>`、事件处理器、外部 URL、
+/// SMIL 链接劫持、DOCTYPE、注释与处理指令，确保外部 HTML 文档样式与脚本零污染。
+pub(crate) fn sanitize_svg_into_writer<F>(
+    svg: &str,
+    policy: SvgSanitizePolicy,
+    mut writer: quick_xml::Writer<Vec<u8>>,
+    make_attr: F,
+) -> Result<Vec<u8>, SvgSanitizeError>
+where
+    F: for<'a> Fn(
+        quick_xml::name::QName<'a>,
+        std::borrow::Cow<'a, str>,
+    ) -> quick_xml::events::attributes::Attribute<'a>,
+{
+    use quick_xml::events::{BytesEnd, BytesText, Event as XmlEvent};
 
     let mut reader = quick_xml::Reader::from_str(svg);
-    let mut out = String::new();
-    let mut stack: Vec<String> = Vec::new();
     let mut skip_depth = 0usize;
-    let mut saw_svg = false;
+    let mut open_depth = 0usize;
+    let mut root_seen = false;
     let mut root_closed = false;
-    let mut style_text: Option<String> = None;
 
     loop {
-        match reader.read_event() {
-            Ok(XmlEvent::Start(event)) => {
+        let event = reader
+            .read_event()
+            .map_err(|e| SvgSanitizeError::Parse(e.to_string()))?;
+        match event {
+            XmlEvent::Eof => break,
+            XmlEvent::Start(start) => {
                 if root_closed {
                     continue;
                 }
-                let name = event.name().as_ref().to_string();
-                if !saw_svg {
-                    // 根之前只允许出现 svg 本身；声明、DOCTYPE 与注释不产生元素事件。
-                    if name != "svg" {
-                        return Err("SVG_INVALID:no svg element".into());
-                    }
-                } else if skip_depth > 0 {
+                if skip_depth > 0 {
                     skip_depth += 1;
                     continue;
                 }
-                if name == "style" {
-                    style_text = Some(String::new());
-                    continue;
+                let lower_name = start.name().into_inner().to_ascii_lowercase();
+                if !root_seen {
+                    if lower_name != "svg" {
+                        return Err(SvgSanitizeError::NoSvgRoot);
+                    }
+                    root_seen = true;
                 }
-                if !ALLOWED_SVG_ELEMENTS.contains(&name.as_str()) {
+                if !allowed_svg_element(&lower_name, policy) || retargets_href(&start) {
                     skip_depth = 1;
                     continue;
                 }
-                if name == "svg" {
-                    saw_svg = true;
-                }
-                out.push('<');
-                out.push_str(&name);
-                push_attributes(&mut out, &event);
-                out.push('>');
-                stack.push(name);
+                open_depth += 1;
+                writer
+                    .write_event(XmlEvent::Start(sanitize_svg_start(
+                        &start, policy, &make_attr,
+                    )?))
+                    .map_err(|_| SvgSanitizeError::Write)?;
             }
-            Ok(XmlEvent::Empty(event)) => {
-                if root_closed {
+            XmlEvent::Empty(start) => {
+                if root_closed || skip_depth > 0 {
                     continue;
                 }
-                let name = event.name().as_ref().to_string();
-                if !saw_svg {
-                    if name != "svg" {
-                        return Err("SVG_INVALID:no svg element".into());
+                let lower_name = start.name().into_inner().to_ascii_lowercase();
+                if !root_seen {
+                    if lower_name != "svg" {
+                        return Err(SvgSanitizeError::NoSvgRoot);
                     }
-                } else if skip_depth > 0 {
+                    root_seen = true;
+                }
+                if !allowed_svg_element(&lower_name, policy) || retargets_href(&start) {
                     continue;
                 }
-                if !ALLOWED_SVG_ELEMENTS.contains(&name.as_str()) || name == "style" {
-                    continue;
-                }
-                if name == "svg" {
-                    saw_svg = true;
-                }
-                out.push('<');
-                out.push_str(&name);
-                push_attributes(&mut out, &event);
-                out.push_str("/>");
-                if name == "svg" {
+                writer
+                    .write_event(XmlEvent::Empty(sanitize_svg_start(
+                        &start, policy, &make_attr,
+                    )?))
+                    .map_err(|_| SvgSanitizeError::Write)?;
+                if open_depth == 0 {
                     root_closed = true;
                 }
             }
-            Ok(XmlEvent::End(event)) => {
+            XmlEvent::End(end) => {
                 if root_closed {
                     continue;
                 }
-                let name = event.name().as_ref().to_string();
                 if skip_depth > 0 {
                     skip_depth -= 1;
                     continue;
                 }
-                if name == "style" {
-                    if saw_svg && let Some(text) = style_text.take() {
-                        let lower = text.to_ascii_lowercase();
-                        // CSS 转义与注释可绕过子串检查（@\69 mport、u\72 l），带反斜杠或注释的样式整体丢弃
-                        if !lower.contains("@import")
-                            && !lower.contains("url(")
-                            && !lower.contains("image-set(")
-                            && !lower.contains("expression(")
-                            && !lower.contains("http:")
-                            && !lower.contains("https:")
-                            && !lower.contains("javascript:")
-                            && !lower.contains('\\')
-                            && !lower.contains("/*")
-                        {
-                            out.push_str("<style>");
-                            out.push_str(&escape_text(&text));
-                            out.push_str("</style>");
-                        }
-                    }
+                if !root_seen || open_depth == 0 {
                     continue;
                 }
-                if !saw_svg || !ALLOWED_SVG_ELEMENTS.contains(&name.as_str()) {
-                    continue;
+                open_depth -= 1;
+                let end_name = end.local_name().into_inner().to_string();
+                writer
+                    .write_event(XmlEvent::End(BytesEnd::new(end_name)))
+                    .map_err(|_| SvgSanitizeError::Write)?;
+                if open_depth == 0 {
+                    root_closed = true;
                 }
-                if let Some(position) = stack.iter().rposition(|item| item == &name) {
-                    while stack.len() > position {
-                        if let Some(open) = stack.pop() {
-                            out.push_str("</");
-                            out.push_str(&open);
-                            out.push('>');
-                            if open == "svg" {
-                                root_closed = true;
-                            }
-                        }
+            }
+            XmlEvent::Text(text) => {
+                if root_seen && !root_closed && skip_depth == 0 {
+                    writer
+                        .write_event(XmlEvent::Text(text))
+                        .map_err(|_| SvgSanitizeError::Write)?;
+                }
+            }
+            XmlEvent::CData(data) => {
+                if root_seen && !root_closed && skip_depth == 0 {
+                    if policy.preserve_xml_decl {
+                        writer
+                            .write_event(XmlEvent::CData(data))
+                            .map_err(|_| SvgSanitizeError::Write)?;
+                    } else {
+                        writer
+                            .write_event(XmlEvent::Text(BytesText::new(data.as_ref())))
+                            .map_err(|_| SvgSanitizeError::Write)?;
                     }
                 }
             }
-            Ok(XmlEvent::Text(event)) => {
-                if !saw_svg || root_closed || skip_depth > 0 {
+            XmlEvent::Decl(decl) => {
+                if policy.preserve_xml_decl && !root_closed && skip_depth == 0 {
+                    writer
+                        .write_event(XmlEvent::Decl(decl))
+                        .map_err(|_| SvgSanitizeError::Write)?;
+                }
+            }
+            XmlEvent::GeneralRef(reference) => {
+                if !is_predefined_ref(reference.as_ref()) {
+                    if policy.reject_custom_entities {
+                        return Err(SvgSanitizeError::CustomEntity);
+                    }
                     continue;
                 }
-                let text = event.xml10_content().into_owned();
-                if let Some(buffer) = style_text.as_mut() {
-                    buffer.push_str(&text);
-                } else {
-                    out.push_str(&escape_text(&text));
+                if root_seen && !root_closed && skip_depth == 0 {
+                    writer
+                        .write_event(XmlEvent::GeneralRef(reference))
+                        .map_err(|_| SvgSanitizeError::Write)?;
                 }
             }
-            Ok(XmlEvent::GeneralRef(event)) => {
-                if !saw_svg || root_closed || skip_depth > 0 {
-                    continue;
-                }
-                let resolved = resolve_reference(&event);
-                if let Some(buffer) = style_text.as_mut() {
-                    buffer.push_str(&resolved);
-                } else {
-                    out.push_str(&escape_text(&resolved));
-                }
-            }
-            Ok(XmlEvent::CData(event)) => {
-                if saw_svg && !root_closed && skip_depth == 0 && style_text.is_none() {
-                    out.push_str(&escape_text(event.as_ref()));
-                }
-            }
-            Ok(XmlEvent::Eof) => break,
-            Ok(_) => {}
-            Err(error) => return Err(format!("SVG_INVALID:{error}")),
+            // 注释、DOCTYPE 与处理指令一律丢弃
+            XmlEvent::Comment(_) | XmlEvent::DocType(_) | XmlEvent::PI(_) => {}
         }
     }
-    if !saw_svg || out.is_empty() {
-        return Err("SVG_INVALID:no svg element".into());
+    if !root_seen {
+        return Err(SvgSanitizeError::NoSvgRoot);
     }
-    Ok(out)
+    Ok(writer.into_inner())
 }
 
-fn push_attributes(out: &mut String, event: &quick_xml::events::BytesStart<'_>) {
-    for attribute in event.attributes().flatten() {
-        let name = attribute.key.as_ref().to_string();
-        let value = attribute
-            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-            .map(|value| value.into_owned())
-            .unwrap_or_default();
-        if !attribute_allowed(&name, &value) {
-            continue;
-        }
-        out.push(' ');
-        out.push_str(&name);
-        out.push_str("=\"");
-        out.push_str(&escape_attr(&value));
-        out.push('"');
-    }
+/// 白名单净化 SVG（HTML 内联导出入口）：剥离 `<style>`、脚本、外部引用与事件处理器。
+pub fn sanitize_svg(svg: &str) -> Result<String, String> {
+    let bytes = sanitize_svg_into_writer(
+        svg,
+        SvgSanitizePolicy::HTML_INLINE,
+        quick_xml::Writer::new(Vec::with_capacity(svg.len())),
+        |key, value| quick_xml::events::attributes::Attribute { key, value },
+    )
+    .map_err(|err| match err {
+        SvgSanitizeError::Parse(msg) => format!("SVG_INVALID:{msg}"),
+        SvgSanitizeError::NoSvgRoot => "SVG_INVALID:no svg element".into(),
+        SvgSanitizeError::CustomEntity => "SVG_INVALID:custom entity".into(),
+        SvgSanitizeError::Write => "SVG_INVALID:write".into(),
+    })?;
+    String::from_utf8(bytes).map_err(|_| "SVG_INVALID:write".into())
 }
 
 const STYLE: &str = "\
@@ -996,11 +1128,41 @@ mod tests {
     #[test]
     fn style_cannot_precede_svg_root() {
         assert!(sanitize_svg("<style>body{display:none}</style><svg/>").is_err());
-        let safe = sanitize_svg("<svg><style>body{display:none}</style></svg>").unwrap();
-        let svg_at = safe.find("<svg").unwrap();
-        let style_at = safe.find("body{display:none}").unwrap();
-        assert!(svg_at < style_at, "{safe}");
+        let safe = sanitize_svg(
+            "<svg><style>body{display:none}</style><rect width=\"4\" height=\"4\"/></svg>",
+        )
+        .unwrap();
+        assert!(!safe.contains("<style"), "{safe}");
+        assert!(!safe.contains("display:none"), "{safe}");
+        assert!(safe.contains("<rect"), "{safe}");
         assert!(sanitize_svg("<?xml version=\"1.0\"?><!--c--><svg/>").is_ok());
+    }
+
+    /// 独立 HTML 导出内联 SVG 时彻底剥离 `<style>`，防止污染整页外部文档样式
+    #[test]
+    fn html_export_inlined_svg_strips_style_pollution() {
+        let dir = temp_dir("svg-style-strip");
+        let ir = MarkdownExportIr {
+            title: "t".into(),
+            doc_path: None,
+            blocks: vec![ExportBlock::MathBlock {
+                latex: "x".into(),
+                svg: Some(
+                    r#"<svg xmlns="http://www.w3.org/2000/svg"><style>body{display:none}</style><path d="M0 0 L2 2"/></svg>"#
+                        .into(),
+                ),
+                png_base64: None,
+                width_px: None,
+                height_px: None,
+            }],
+            footnotes: BTreeMap::new(),
+            language: None,
+        };
+        let media =
+            MediaResolver::new(MediaMode::Html, dir.join("config"), &ir, Default::default());
+        let html = build_html(&ir, &media, "t").unwrap();
+        assert!(!html.contains("body{display:none}"), "{html}");
+        assert!(html.contains(r#"<path d="M0 0 L2 2"/>"#), "{html}");
     }
 
     #[test]

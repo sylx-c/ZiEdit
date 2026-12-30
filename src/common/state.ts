@@ -77,6 +77,20 @@ export class TabStore {
     return 'new';
   }
 
+  /** 后台登记一个标签：只进标签栏，不改变激活标签、不触发视图切换。
+   *  对比视图向尚未打开的目标取回差异时用它：走 `open()` 会把目标标签激活，壳层随即同步销毁并重建
+   *  对比视图（从磁盘重新读两侧文件），取回后的基准刷新落在已销毁的实例上，再次取回就会按错位行号写入。 */
+  openInBackground(tab: TabState): void {
+    const path = normalizePath(tab.path);
+    if (this.tabs.some(t => t.path === path)) return;
+    tab = { ...tab, path };
+    const mdMode = tab.language === 'Markdown' ? restoreMarkdownTabMode(tab.mdMode) : undefined;
+    if (mdMode === undefined) delete tab.mdMode;
+    else tab.mdMode = mdMode;
+    this.tabs.push(tab);
+    this.emit();
+  }
+
   close(index: number): void {
     if (index < 0 || index >= this.tabs.length) return;
     const path = this.tabs[index]?.path;

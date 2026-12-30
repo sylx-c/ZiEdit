@@ -120,3 +120,82 @@ describe('pathCompareSource', () => {
     expect(ipc.compareDetail).toHaveBeenCalledWith('C:\\a', 'C:\\b', 3, 5, 3, 5, true, false);
   });
 });
+
+describe('compare-apply-controller: 冲突对比同步存活 MarkdownKernel 与连续叠加取回 (US2)', () => {
+  it('syncTargetDocumentMemory 同步更新存活可编辑 MarkdownKernel、清空温内核缓存且支持 Ctrl+Z 一步撤销', async () => {
+    const { MarkdownKernel } = await import('../src/markdown-view/pm/kernel');
+    const { parseMarkdown } = await import('../src/markdown-view/pm/markdown-parser');
+    const { serializeMarkdown } = await import('../src/markdown-view/pm/markdown-writer');
+    const { syncTargetDocumentMemory } = await import('../src/shell/adapters/compare-apply-controller');
+
+    const targetPath = 'C:\\docs\\note.md';
+    const initialSource = 'line1-local\n\nline2-local\n';
+    const kernel = new MarkdownKernel({
+      source: initialSource,
+      doc: parseMarkdown(initialSource),
+      write: serializeMarkdown,
+      mode: 'wysiwyg',
+      readOnly: false,
+    });
+    const discard = vi.fn();
+    const setDirty = vi.fn();
+    const setTabDirty = vi.fn();
+    const changed = vi.fn();
+    const session = { sessionId: 'sess-1', revision: 1 };
+
+    const ctx = {
+      state: {
+        store: {
+          tabs: [{ path: targetPath, route: 'text', language: 'Markdown', scroll: 0 }],
+          activeIndex: 0,
+          open: vi.fn(),
+          activate: vi.fn(),
+        },
+        settings: {},
+        tabLock: new Set<string>(),
+        conflictCompareText: new Map<string, string>(),
+      },
+      docs: {
+        store: {
+          ensure: () => session,
+          get: () => session,
+          getMarkdownContent: (p: string) => (p === targetPath ? { kind: 'rich', kernel } : undefined),
+          clearMarkdownContent: vi.fn(),
+          buffers: new Map(),
+          recovery: new Map(),
+          readonly: new Set<string>(),
+          sizes: new Map<string, number>(),
+          changed,
+          setDirty,
+        },
+        markdownKernels: { discard },
+        noteLoaded: vi.fn(),
+        currentEncoding: vi.fn(async () => 'UTF-8'),
+      },
+      chrome: { setTabDirty },
+    } as never;
+
+    // 第一次局部取回
+    await syncTargetDocumentMemory(ctx, targetPath, 'line1-disk\n\nline2-local\n');
+    expect(kernel.getMarkdown()).toContain('line1-disk');
+    expect(kernel.getMarkdown()).toContain('line2-local');
+    expect(discard).toHaveBeenCalledWith(targetPath);
+    expect(setDirty).toHaveBeenCalledWith(targetPath, true);
+    expect(setTabDirty).toHaveBeenCalledWith(targetPath, true);
+
+    // 同一会话内连续第二次叠加取回（不得覆盖第一次结果）
+    await syncTargetDocumentMemory(ctx, targetPath, 'line1-disk\n\nline2-disk\n');
+    expect(kernel.getMarkdown()).toContain('line1-disk');
+    expect(kernel.getMarkdown()).toContain('line2-disk');
+
+    // 一步撤销回到第一次取回后的状态，再撤销一步回到最初本地内容
+    expect(kernel.undo()).toBe(true);
+    expect(kernel.getMarkdown()).toContain('line1-disk');
+    expect(kernel.getMarkdown()).toContain('line2-local');
+
+    expect(kernel.undo()).toBe(true);
+    expect(kernel.getMarkdown()).toContain('line1-local');
+    expect(kernel.getMarkdown()).toContain('line2-local');
+    kernel.destroy();
+  });
+});

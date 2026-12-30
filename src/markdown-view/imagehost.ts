@@ -41,6 +41,7 @@ export interface ImageHostConfig {
   s3NameTemplate: string;
   s3AddressStyle: 'path' | 'virtual-host';
   s3AllowInsecure: boolean;
+  s3AllowLocalNetwork: boolean;
 }
 
 /** 图床启用开关（默认关；未启用=三触发与远程图回填全部不出现，零网络守卫第一闸） */
@@ -59,6 +60,7 @@ export function imageHostConfigOf(s: Record<string, unknown>): { cfg: ImageHostC
     s3NameTemplate: typeof s.s3NameTemplate === 'string' && s.s3NameTemplate ? s.s3NameTemplate : '{date}/{hash}',
     s3AddressStyle: s.s3AddressStyle === 'virtual-host' ? 'virtual-host' : 'path',
     s3AllowInsecure: s.s3AllowInsecure === true,
+    s3AllowLocalNetwork: s.s3AllowLocalNetwork === true,
   };
   const missing: string[] = [];
   if (!cfg.s3Endpoint) missing.push('s3Endpoint');
@@ -221,7 +223,7 @@ export function createUploader(opts: UploaderOpts) {
     const full = await hashHex(bytes);
     const h12 = full.slice(0, HASH_LEN);
     // 去重必须绑定目的地与命名策略；完整哈希避免短指纹碰撞复用错误对象。
-    const destination = JSON.stringify([cfg.s3Endpoint, cfg.s3Region, cfg.s3Bucket, cfg.publicBaseUrl, cfg.s3Prefix, cfg.s3NameTemplate, cfg.s3AddressStyle, mime, cfg.s3NameTemplate.includes('{name}') ? sanitizeName(sourceName ?? '') : null]);
+    const destination = JSON.stringify([cfg.s3Endpoint, cfg.s3Region, cfg.s3Bucket, cfg.publicBaseUrl, cfg.s3Prefix, cfg.s3NameTemplate, cfg.s3AddressStyle, cfg.s3AllowLocalNetwork, mime, cfg.s3NameTemplate.includes('{name}') ? sanitizeName(sourceName ?? '') : null]);
     const cacheKey = destination + '\u0000' + full;
     const cached = results.get(cacheKey);
     if (cached) return { ...cached, deduped: true };

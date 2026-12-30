@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { MarkdownKernel } from '../markdown-view/pm/kernel';
 import { parseMarkdown } from '../markdown-view/pm/markdown-parser';
 import { writeMarkdown } from '../markdown-view/pm/markdown-writer';
+import { buildSourceSpans } from '../markdown-view/pm/source-spans';
+import { reviewMarkdownWrite } from '../markdown-view/pm/write-review';
 import { MarkdownSaveQueue } from './markdown-save';
 
 function fixture() {
@@ -187,5 +189,125 @@ describe('Markdown 末尾换行保持', () => {
     expect(draft.hasTrailingNewline).toBe(true);
     draft.dispatch(draft.state.tr.insertText('hi', 1));
     expect(draft.getMarkdown()).toBe('hi\n');
+  });
+});
+
+describe('全通道写回复核与完整 semanticOutline（T053 / T054 / T055）', () => {
+  const tamperCases: Array<{ readonly name: string; readonly source: string; readonly tampered: string }> = [
+    {
+      name: 'mermaid_block.source 篡改',
+      source: '```mermaid\ngraph LR\n  A --> B\n```',
+      tampered: '```mermaid\ngraph LR\n  A --> C\n```',
+    },
+    {
+      name: 'front_matter.raw 篡改',
+      source: '---\ntitle: 原标题\n---\n\n正文',
+      tampered: '---\ntitle: 被改写\n---\n\n正文',
+    },
+    {
+      name: 'callout.type 篡改',
+      source: '> [!NOTE]+ 原始标题\n> 正文',
+      tampered: '> [!WARNING]+ 原始标题\n> 正文',
+    },
+    {
+      name: 'callout.title 篡改',
+      source: '> [!NOTE]+ 原始标题\n> 正文',
+      tampered: '> [!NOTE]+ 篡改标题\n> 正文',
+    },
+    {
+      name: 'callout.fold 篡改',
+      source: '> [!NOTE]+ 原始标题\n> 正文',
+      tampered: '> [!NOTE]- 原始标题\n> 正文',
+    },
+    {
+      name: 'details.open 篡改',
+      source: '<details open>\n<summary>详情</summary>\n\n正文\n\n</details>',
+      tampered: '<details>\n<summary>详情</summary>\n\n正文\n\n</details>',
+    },
+    {
+      name: 'table_cell / table_header.align 篡改',
+      source: '| 列一 | 列二 |\n| :--- | ---: |\n| A | B |',
+      tampered: '| 列一 | 列二 |\n| ---: | :--- |\n| A | B |',
+    },
+    {
+      name: 'html_align.align 篡改',
+      source: '<div align="center">\n居中内容\n</div>',
+      tampered: '<div align="right">\n居中内容\n</div>',
+    },
+    {
+      name: 'html_align.tag 篡改',
+      source: '<center>\n居中内容\n</center>',
+      tampered: '<div align="center">\n居中内容\n</div>',
+    },
+    {
+      name: 'link.title 篡改',
+      source: '[链接](https://example.invalid/doc "原标题")',
+      tampered: '[链接](https://example.invalid/doc "改标题")',
+    },
+    {
+      name: 'image.width / height / title 篡改',
+      source: '<img src="./a.png" alt="图" title="图题" width="120" height="80">',
+      tampered: '<img src="./a.png" alt="图" title="图题" width="240" height="80">',
+    },
+    {
+      name: 'text_color.color 篡改',
+      source: '<span style="color:#ff0000">红字</span>',
+      tampered: '<span style="color:#00ff00">红字</span>',
+    },
+  ];
+
+  it.each(tamperCases)('semanticOutline 检出 $name 并返回结构化问题码 SEMANTIC_DRIFT', ({ source, tampered }) => {
+    const doc = parseMarkdown(source);
+    expect(reviewMarkdownWrite({ revision: 1, candidateDoc: doc, candidateText: source }).status).toBe('ok');
+
+    const bad = reviewMarkdownWrite({ revision: 1, candidateDoc: doc, candidateText: tampered });
+    expect(bad.status).toBe('unexpected_change');
+    expect(bad.reason).toBe('SEMANTIC_DRIFT');
+    expect(bad.diffs[0]?.code).toBe('SEMANTIC_DRIFT');
+  });
+
+  it('unchangedSpans 位置非单调时检出 UNCHANGED_SPAN_ORDER_BROKEN', () => {
+    const source = '第一段\n\n第二段\n\n第三段';
+    const doc = parseMarkdown(source);
+    const spans = buildSourceSpans(source, doc, 0);
+    expect(spans.usable).toBe(true);
+    const span2 = spans.spans[2];
+    const span0 = spans.spans[0];
+    expect(span2).toBeDefined();
+    expect(span0).toBeDefined();
+    if (!span2 || !span0) throw new Error('Expected source spans');
+    const reversed = [span2, span0];
+    const review = reviewMarkdownWrite({
+      revision: 1,
+      candidateDoc: doc,
+      candidateText: source,
+      unchangedSpans: reversed,
+    });
+    expect(review.status).toBe('unexpected_change');
+    expect(review.reason).toBe('UNCHANGED_SPAN_ORDER_BROKEN');
+    expect(review.diffs[0]?.code).toBe('UNCHANGED_SPAN_ORDER_BROKEN');
+  });
+
+  it('MarkdownKernel.serializeVerified() 对合法编辑零误杀，对异常写出返回结构化拦截', () => {
+    const source = '> [!TIP] 标题\n> 正文\n';
+    const okKernel = new MarkdownKernel({ mode: 'wysiwyg', source, doc: parseMarkdown(source), write: writeMarkdown });
+    expect(okKernel.serializeVerified().review.status).toBe('ok');
+    okKernel.dispatch(okKernel.state.tr.insertText('新', 2));
+    expect(okKernel.serializeVerified().review.status).toBe('ok');
+    okKernel.destroy();
+
+    // 模拟损坏的写出器篡改 callout 类型（通过新建无源 span 文档强制走 write 路径）
+    const brokenKernel = new MarkdownKernel({
+      mode: 'wysiwyg',
+      source: '',
+      doc: parseMarkdown(source),
+      write: () => '> [!WARNING] 标题\n> 新正文',
+    });
+    brokenKernel.dispatch(brokenKernel.state.tr.insertText('新', 2));
+    const failed = brokenKernel.serializeVerified();
+    expect(failed.review.status).toBe('unexpected_change');
+    expect(failed.review.reason).toBe('SEMANTIC_DRIFT');
+    expect(failed.review.diffs[0]?.code).toBe('SEMANTIC_DRIFT');
+    brokenKernel.destroy();
   });
 });

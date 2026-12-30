@@ -278,6 +278,53 @@ export class CompareView {
     void this.init();
   }
 
+  /** 局部取回更新基准文本后原地切换数据源并重绘剩余差异，支持连续多次叠加取回。 */
+  async replaceSource(nextSource: CompareSource): Promise<void> {
+    if (this.destroyed) {
+      nextSource.dispose();
+      return;
+    }
+    const prev = this.source;
+    this.source = nextSource;
+    prev.dispose();
+    const generation = ++this.generation;
+    this.detailCache.clear();
+    this.equalCache.clear();
+    this.detailPages.clear();
+    this.equalPages.clear();
+    this.measuredRows.clear();
+    this.expanded.clear();
+    this.unitsOf = null;
+    this.measuredA = 0;
+    this.measuredB = 0;
+    let res: CmpOpenResult;
+    try {
+      res = await this.source.open();
+    } catch (err) {
+      if (this.destroyed || generation !== this.generation) return;
+      this.opts.flash(tf('cmp.openFail', errorText(err)));
+      return;
+    }
+    if (this.destroyed || generation !== this.generation) return;
+    this.inputState = res.inputState;
+    this.blocks = toViewBlocks(res.blocks);
+    this.metaA = res.metaA;
+    this.metaB = res.metaB;
+    this.officeA = res.officeA ?? null;
+    this.officeB = res.officeB ?? null;
+    this.revisions = res.revisions === true;
+    this.degraded = res.degraded;
+    this.encA = new Set(res.encMarksA.map(m => m[0]));
+    this.encB = new Set(res.encMarksB.map(m => m[0]));
+    this.renderHead();
+    this.measureTop();
+    this.relayout();
+    this.curDiff = this.diffIdxs.length ? Math.min(Math.max(1, this.curDiff), this.diffIdxs.length) : 0;
+    this.render();
+    this.updateNav();
+    this.updateOvView();
+  }
+
   private async init(): Promise<void> {
     this.buildSkeleton();
     const generation = ++this.generation;

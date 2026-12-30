@@ -135,12 +135,80 @@ pub struct ChangeInput<'a> {
     pub days: u64,
 }
 
+#[derive(Debug)]
 pub struct ChangeResult {
     pub receipt: CommitReceipt,
     pub operation_id: String,
     pub target_id: String,
     pub copy_ids: Vec<String>,
     pub cleanup_failed: bool,
+}
+
+/// 批量提交中的单个目标条目。
+pub struct BatchChangeItem {
+    pub target: String,
+    pub before: FileVersion,
+    pub after: Vec<u8>,
+    pub format: Format,
+    pub selected_count: u64,
+}
+
+/// 批量提交中单个目标的执行结果。
+#[derive(Debug)]
+pub struct BatchTargetOutcome {
+    pub target: String,
+    pub target_id: String,
+    pub status: &'static str,
+    pub selected_count: u64,
+    pub actual_count: u64,
+    pub error: Option<String>,
+    pub receipt: Option<CommitReceipt>,
+    pub copy_ids: Vec<String>,
+}
+
+/// 多目标批量提交结果（整批共享单一 `operation_id`）。
+#[derive(Debug)]
+pub struct BatchCommitResult {
+    pub operation_id: String,
+    pub outcomes: Vec<BatchTargetOutcome>,
+    pub cleanup_failed: bool,
+}
+
+struct ActiveOperationGuard {
+    operation_id: String,
+    armed: bool,
+}
+
+impl ActiveOperationGuard {
+    fn new(operation_id: String) -> Self {
+        Self {
+            operation_id,
+            armed: true,
+        }
+    }
+
+    fn disarm(&mut self) {
+        self.armed = false;
+    }
+}
+
+impl Drop for ActiveOperationGuard {
+    fn drop(&mut self) {
+        if self.armed
+            && let Ok(mut active) = registry()
+        {
+            active.remove(&self.operation_id);
+        }
+    }
+}
+
+fn classify_commit_error(e: &ZiEditError) -> &'static str {
+    match e.to_string().split([':', '\n']).next() {
+        Some("CANCELLED") => "CANCELLED",
+        Some("EXTERNAL_CHANGED") => "EXTERNAL_CHANGED",
+        Some("PROTECTION_RECORD_FAILED") => "PROTECTION_RECORD_FAILED",
+        _ => "PROTECTION_FAILED",
+    }
 }
 
 pub fn read_original(path: &Path, expected: &FileVersion) -> Result<Vec<u8>, ZiEditError> {
@@ -418,6 +486,191 @@ pub fn commit(
         operation_id,
         target_id,
         copy_ids,
+        cleanup_failed: !errors.is_empty(),
+    })
+}
+
+/// 多目标批量提交：在写第 1 个目标文件之前，先把包含全部目标的整份 `Operation` 账本
+/// 原子持久化，随后逐目标保护原件并原子替换；单个目标失败（如外部变更）仅标记该目标
+/// `Phase::Failed`，绝不中断其余目标。
+pub fn commit_batch(
+    store: &ProtectionStore,
+    items: Vec<BatchChangeItem>,
+    days: u64,
+    clock: impl Fn() -> u64,
+    cancelled: impl Fn() -> bool,
+) -> Result<BatchCommitResult, ZiEditError> {
+    if items.is_empty() {
+        return Err(error("PROTECTION_EMPTY_BATCH"));
+    }
+    for item in &items {
+        if item.after.len() > private::DISK_LIMIT {
+            return Err(ZiEditError::TooLarge);
+        }
+    }
+    let created_at = clock();
+    let expires_at = expires(created_at, days)?;
+    let operation_id = new_id()?;
+    let mut targets = Vec::with_capacity(items.len());
+    for item in &items {
+        targets.push(Target {
+            target_id: new_id()?,
+            target: item.target.clone(),
+            before: item.before.clone(),
+            intended_after: Intended {
+                digest: digest(&item.after),
+                len: item.after.len() as u64,
+                format: item.format.clone(),
+            },
+            after: None,
+            copies: vec![],
+            phase: Phase::Pending,
+            selected_count: item.selected_count.max(1),
+            actual_count: None,
+            committed_at: None,
+            expires_at,
+            error: None,
+        });
+    }
+    let mut operation = Operation {
+        operation_id: operation_id.clone(),
+        created_at,
+        expires_at,
+        targets,
+    };
+
+    // 在改写第 1 个目标文件之前，先把整批目标清单原子落盘并纳入活动操作登记。
+    {
+        let mut active = registry()?;
+        operation.save(store, true)?;
+        active.insert(operation_id.clone());
+    }
+    let mut active_guard = ActiveOperationGuard::new(operation_id.clone());
+    let mut outcomes = Vec::with_capacity(items.len());
+
+    for (idx, item) in items.iter().enumerate() {
+        let path = Path::new(&item.target);
+        let unchanged = item.before.content_digest == operation.targets[idx].intended_after.digest;
+        let mut prepare = || -> Result<(), ZiEditError> {
+            let original = read_original(path, &item.before)?;
+            let copy_created_at = clock();
+            operation.targets[idx].plan_copy(
+                &operation_id,
+                Role::Disk,
+                Format::disk(&item.before),
+                &original,
+                copy_created_at,
+                days,
+            )?;
+            operation.expires_at = operation.expires_at.max(operation.targets[idx].expires_at);
+            operation.save(store, false)?;
+            let copy = operation.targets[idx].copies.last().ok_or_else(failed)?;
+            store.put(copy, &original)?;
+            operation.targets[idx].phase = Phase::Protected;
+            operation.save(store, false)?;
+            if !operation.targets[idx].copies_verified(store) {
+                return Err(failed());
+            }
+            operation.targets[idx].phase = Phase::Committing;
+            operation.save(store, false)?;
+            Ok(())
+        };
+
+        let result = if unchanged {
+            (|| {
+                item.before.verify(path, None)?;
+                if cancelled() {
+                    return Err(error("CANCELLED"));
+                }
+                prepare()?;
+                item.before.verify(path, None)?;
+                if cancelled() {
+                    return Err(error("CANCELLED"));
+                }
+                Ok(CommitReceipt {
+                    version: item.before.clone(),
+                    cleanup_failed: false,
+                })
+            })()
+        } else {
+            WriteTarget::new(path, item.before.clone(), None)
+                .with_output_encoding(&item.format.encoding)
+                .commit(&item.after, prepare, &cancelled)
+        };
+
+        let (status, actual_count, outcome_err, receipt) = match result {
+            Ok(receipt) => {
+                let target = &mut operation.targets[idx];
+                target.phase = if unchanged {
+                    Phase::Unchanged
+                } else {
+                    Phase::Committed
+                };
+                let applied = if unchanged { 0 } else { item.selected_count };
+                target.actual_count = Some(applied);
+                target.after = Some(receipt.version.clone());
+                target.error = None;
+                if !unchanged {
+                    target.committed_at = Some(clock());
+                }
+                (
+                    if unchanged { "unchanged" } else { "committed" },
+                    applied,
+                    None,
+                    Some(receipt),
+                )
+            }
+            Err(e) if e.to_string().starts_with("WRITE_UNVERIFIED") => {
+                let target = &mut operation.targets[idx];
+                target.phase = Phase::Review;
+                target.actual_count = None;
+                target.error = Some("PROTECTION_REVIEW_REQUIRED".into());
+                ("review", 0, Some("PROTECTION_REVIEW_REQUIRED".into()), None)
+            }
+            Err(e) => {
+                let target = &mut operation.targets[idx];
+                target.phase = Phase::Failed;
+                target.actual_count = Some(0);
+                target.error = Some(classify_commit_error(&e).into());
+                ("failed", 0, Some(e.to_string()), None)
+            }
+        };
+
+        // 实时持久化当前目标结果，单目标失败不中断后续目标。
+        let _ = operation.save(store, false);
+        let target = &operation.targets[idx];
+        outcomes.push(BatchTargetOutcome {
+            target: target.target.clone(),
+            target_id: target.target_id.clone(),
+            status,
+            selected_count: item.selected_count,
+            actual_count,
+            error: outcome_err,
+            receipt,
+            copy_ids: target
+                .copies
+                .iter()
+                .map(|copy| copy.copy_id.clone())
+                .collect(),
+        });
+    }
+
+    let saved = {
+        let mut active = registry()?;
+        let res = operation.save(store, false);
+        active.remove(&operation_id);
+        active_guard.disarm();
+        res
+    };
+    saved?;
+
+    let mut errors = Vec::new();
+    if maintain(store, &mut operation, clock(), false, &mut errors).is_err() {
+        errors.push("PROTECTION_CLEANUP_FAILED".into());
+    }
+    Ok(BatchCommitResult {
+        operation_id,
+        outcomes,
         cleanup_failed: !errors.is_empty(),
     })
 }
@@ -745,6 +998,20 @@ pub fn revert_target(
     days: u64,
     clock: impl Fn() -> u64,
 ) -> Result<ChangeResult, ZiEditError> {
+    revert_target_with_confirm(store, operation_id, target_id, days, false, clock)
+}
+
+/// 支持显式冲突确认的回退入口：当目标处于 `Phase::Review`（或缺失确认 `after` 摘要）时，
+/// 若当前磁盘内容与操作前原件不一致且未传入 `confirm_conflict = true`，拒绝覆写并返回
+/// `REVERT_CONFLICT_REVIEW_REQUIRED` 供调用方拉起差异确认。
+pub fn revert_target_with_confirm(
+    store: &ProtectionStore,
+    operation_id: &str,
+    target_id: &str,
+    days: u64,
+    confirm_conflict: bool,
+    clock: impl Fn() -> u64,
+) -> Result<ChangeResult, ZiEditError> {
     let now = clock();
     let op = Operation::read(store, operation_id)?;
     let target = op
@@ -762,7 +1029,14 @@ pub fn revert_target(
     }
     let orig_bytes = store.get(disk_copy)?;
     let current = FileVersion::capture(Path::new(&target.target), &target.before.encoding)?;
-    if let Some(ref committed_after) = target.after
+    if target.phase == Phase::Review || target.after.is_none() {
+        if current.content_digest != target.before.content_digest && !confirm_conflict {
+            return Err(ZiEditError::coded(
+                "REVERT_CONFLICT_REVIEW_REQUIRED",
+                "target in review state differs from original",
+            ));
+        }
+    } else if let Some(ref committed_after) = target.after
         && current.content_digest != committed_after.content_digest
     {
         // 原件在提交后又被外部改过（第三种内容），禁止自动覆盖，交用户比较。
@@ -925,6 +1199,151 @@ mod tests {
                 .is_empty()
         );
         assert!(store.ids().unwrap().is_empty());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn revert_review_target_blocks_external_conflict_until_confirmed() {
+        let root = temp_dir("revert-review");
+        let target_path = root.join("doc.txt");
+        let store = ProtectionStore::new(&root);
+        let start = 1_700_000_000_000_u64;
+        fs::write(&target_path, b"original-v1").unwrap();
+        let before = FileVersion::capture(&target_path, "UTF-8").unwrap();
+        let format = Format::disk(&before);
+
+        let res = commit(
+            &store,
+            ChangeInput {
+                target: target_path.to_str().unwrap(),
+                before: &before,
+                after: b"committed-v2",
+                format: &format,
+                edited: None,
+                days: private::DEFAULT_DAYS,
+            },
+            || start,
+            || false,
+        )
+        .unwrap();
+
+        // 模拟重启核对进入 Phase::Review 且缺失 after 摘要，同时磁盘已被外部改为第三版。
+        let mut op = Operation::read(&store, &res.operation_id).unwrap();
+        op.targets[0].phase = Phase::Review;
+        op.targets[0].after = None;
+        op.save(&store, false).unwrap();
+        fs::write(&target_path, b"external-v3").unwrap();
+
+        // 默认回退（confirm_conflict = false）必须拦截，绝不覆写磁盘内容。
+        let err = revert_target(
+            &store,
+            &res.operation_id,
+            &res.target_id,
+            private::DEFAULT_DAYS,
+            || start + 1_000,
+        )
+        .unwrap_err();
+        assert_eq!(err.code(), Some("REVERT_CONFLICT_REVIEW_REQUIRED"));
+        assert_eq!(fs::read(&target_path).unwrap(), b"external-v3");
+
+        // 显式确认冲突（confirm_conflict = true）后，先保护 external-v3 再回退为 original-v1。
+        let reverted = revert_target_with_confirm(
+            &store,
+            &res.operation_id,
+            &res.target_id,
+            private::DEFAULT_DAYS,
+            true,
+            || start + 2_000,
+        )
+        .unwrap();
+        assert_eq!(fs::read(&target_path).unwrap(), b"original-v1");
+        assert!(!reverted.copy_ids.is_empty());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn commit_batch_persists_full_manifest_before_first_write_and_isolates_failure() {
+        let root = temp_dir("commit-batch");
+        let a = root.join("a.txt");
+        let b = root.join("b.txt");
+        let c = root.join("c.txt");
+        fs::write(&a, b"alpha-old").unwrap();
+        fs::write(&b, b"beta-old").unwrap();
+        fs::write(&c, b"gamma-old").unwrap();
+
+        let ver_a = FileVersion::capture(&a, "UTF-8").unwrap();
+        let ver_b = FileVersion::capture(&b, "UTF-8").unwrap();
+        let ver_c = FileVersion::capture(&c, "UTF-8").unwrap();
+        // 在批量提交前外部篡改 b.txt，验证仅 b 失败、a 与 c 正常提交，且三者共享同一 operation_id。
+        fs::write(&b, b"beta-external").unwrap();
+
+        let store = ProtectionStore::new(&root);
+        let start = 1_700_000_000_000_u64;
+        let saw_all_targets_before_write = std::cell::Cell::new(false);
+        let items = vec![
+            BatchChangeItem {
+                target: a.to_string_lossy().into_owned(),
+                format: Format::disk(&ver_a),
+                before: ver_a,
+                after: b"alpha-new".to_vec(),
+                selected_count: 1,
+            },
+            BatchChangeItem {
+                target: b.to_string_lossy().into_owned(),
+                format: Format::disk(&ver_b),
+                before: ver_b,
+                after: b"beta-new".to_vec(),
+                selected_count: 2,
+            },
+            BatchChangeItem {
+                target: c.to_string_lossy().into_owned(),
+                format: Format::disk(&ver_c),
+                before: ver_c,
+                after: b"gamma-new".to_vec(),
+                selected_count: 1,
+            },
+        ];
+
+        let batch = commit_batch(
+            &store,
+            items,
+            private::DEFAULT_DAYS,
+            || {
+                // 在首次为第 1 个目标创建副本（写盘前）时，全部 3 个目标的账本必须已经持久化在磁盘上。
+                if !saw_all_targets_before_write.get()
+                    && let Ok(ids) = store.ids()
+                    && let Some(id) = ids.first()
+                    && let Ok(op) = Operation::read(&store, id)
+                    && op.targets.len() == 3
+                    && fs::read(&a).unwrap() == b"alpha-old"
+                {
+                    saw_all_targets_before_write.set(true);
+                }
+                start
+            },
+            || false,
+        )
+        .unwrap();
+
+        assert!(
+            saw_all_targets_before_write.get(),
+            "首次写盘前全部 3 个目标的账本必须已落盘"
+        );
+        assert_eq!(batch.outcomes.len(), 3);
+        assert_eq!(batch.outcomes[0].status, "committed");
+        assert_eq!(batch.outcomes[1].status, "failed");
+        assert_eq!(batch.outcomes[2].status, "committed");
+        assert_eq!(fs::read(&a).unwrap(), b"alpha-new");
+        assert_eq!(fs::read(&b).unwrap(), b"beta-external");
+        assert_eq!(fs::read(&c).unwrap(), b"gamma-new");
+
+        let report = report_operation(&store, &batch.operation_id, start).unwrap();
+        assert_eq!(report.targets.len(), 3);
+        assert_eq!(report.targets[0].phase, "committed");
+        assert_eq!(report.targets[1].phase, "failed");
+        assert_eq!(report.targets[2].phase, "committed");
 
         fs::remove_dir_all(root).unwrap();
     }

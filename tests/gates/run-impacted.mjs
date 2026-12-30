@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { workDir } from '../../scripts/work-dir.mjs';
+import { domainsForProductPath } from '../../scripts/build-provenance.mjs';
 
 const THIS_FILE = fileURLToPath(import.meta.url);
 const GATES_DIR = path.dirname(THIS_FILE);
@@ -36,10 +37,35 @@ export const SCRIPT_TEST_FILES = Object.freeze([
   'scripts/publish-release.test.mjs',
   'scripts/capture-website-assets.test.mjs',
   'scripts/bundle-budget.test.mjs',
+  'scripts/check-lint-baseline.test.mjs',
   'scripts/verify-installer-licenses.test.mjs',
   'scripts/verify-deb-licenses.test.mjs',
+  'scripts/verify-dmg-licenses.test.mjs',
+  'scripts/verify-rpm-licenses.test.mjs',
   'scripts/cleanup-ci-failures.test.mjs',
+  'scripts/license-evidence-dedupe.test.mjs',
+  'scripts/collect-webview2-runtime-notice.test.mjs',
 ]);
+
+/** 9 大能力域到定向原生门禁的默认映射（供增量测试路由与审计）。 */
+export const DOMAIN_TARGETED_GATES = Object.freeze({
+  markdown: ['md-editing', 'md-navigation'],
+  'text-edit': ['recovery'],
+  'search-replace': ['recovery'],
+  compare: ['release-formats'],
+  csv: ['recovery', 'release-formats'],
+  formats: ['release-formats'],
+  recovery: ['recovery'],
+  shell: ['scroll-position'],
+  metadata: [],
+});
+
+/** 非 Windows 平台跳过 Windows 专属原生门禁时的显式 SKIPPED 摘要（严禁静默当成全部通过）。 */
+export function formatNonWin32SkippedNativeGates(nativeGates, platform = process.platform) {
+  if (platform === 'win32' || !Array.isArray(nativeGates) || nativeGates.length === 0) return null;
+  const list = nativeGates.map(g => `${g.id} (${g.script})`).join(', ');
+  return `SKIPPED (non-win32 ${platform}): ${list}`;
+}
 
 /**
  * 进隔离壳二进制或随包资源的原生输入：Rust 源码与 tauri.conf.json 列出的随包资源。
@@ -55,8 +81,10 @@ export const isNativeBuildInput = file => /^src-tauri\/(?!target\/)/.test(file)
  */
 export function computeImpactPlan(rawFiles, options = {}) {
   const files = [...new Set(rawFiles.map(f => String(f).replaceAll('\\', '/').replace(/^\.\//, '')).filter(Boolean))];
+  const domains = [...new Set(files.flatMap(f => domainsForProductPath(f)))];
   const plan = {
     files,
+    domains,
     runTypecheck: false,
     runVitest: false,
     vitestMode: 'none', // 'none' | 'files' | 'related' | 'full'
@@ -146,10 +174,26 @@ export function computeImpactPlan(rawFiles, options = {}) {
     if (f.startsWith('src-tauri/')) {
       touchedRustProd = true;
       plan.runCargoTest = true;
-      if (f.includes('recovery') || f.includes('file_engine') || f.includes('store.rs') || f === 'src-tauri/src/commands/csv.rs') {
+      if (
+        f.includes('recovery')
+        || f.includes('file_engine')
+        || f.includes('store.rs')
+        || f === 'src-tauri/src/commands/csv.rs'
+        || f === 'src-tauri/src/commands/search.rs'
+        || f === 'src-tauri/src/commands/text.rs'
+        || f === 'src-tauri/src/commands/misc/text_io.rs'
+      ) {
         addGate('recovery', '崩溃恢复与保存门禁', 'gate-recovery.mjs');
       }
-      if (f.includes('ooxml') || f.includes('kind_detect')) {
+      if (
+        f.includes('ooxml')
+        || f.includes('kind_detect')
+        || f.startsWith('src-tauri/src/compare/')
+        || f.startsWith('src-tauri/src/commands/compare/')
+        || f === 'src-tauri/src/commands/csv.rs'
+        || f === 'src-tauri/src/file_engine/csv_edit.rs'
+        || f === 'src-tauri/src/file_engine/csv_projection.rs'
+      ) {
         addGate('release-formats', '多格式阅读门禁', 'run-all.mjs', ['release-formats']);
       }
       continue;
@@ -200,10 +244,10 @@ export function computeImpactPlan(rawFiles, options = {}) {
       } else if (f.startsWith('src/markdown-view/')) {
         addGate('md-editing', 'Markdown 编辑门禁', 'gate-md-editing.mjs');
         addGate('md-navigation', 'Markdown 导航门禁（快速采样）', 'gate-md-navigation.mjs', ['corpus/navigation-headings.md'], { ...NAV_FAST_ENV });
-      } else if (/^src\/(pdf-view|csv-view|docx-rich|pptx-view|prose-view|image-view)\//.test(f)) {
+      } else if (/^src\/(pdf-view|csv-view|docx-rich|pptx-view|prose-view|image-view|compare-view)\//.test(f)) {
         addGate('release-formats', '多格式查看与交互门禁', 'run-all.mjs', ['release-formats']);
-      } else if (f.startsWith('src/compare-view/')) {
-        // 对比视图没有原生门禁（恢复门禁只测文本文件的强杀恢复，跑了也是无关陪跑）：只过 L0
+      } else if (f.startsWith('src/text-view/')) {
+        addGate('recovery', '文本编辑、替换与崩溃恢复门禁', 'gate-recovery.mjs');
       } else if (f.startsWith('src/shell/')) {
         addGate('scroll-position', '标签与形态切换位置保持门禁', 'gate-scroll-position.mjs');
       }
@@ -316,9 +360,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
 
   console.log('=== 增量测试与门禁计划（改哪测哪，拒绝全量陪跑） ===');
   console.log(`改动文件 (${plan.files.length}): ${plan.files.slice(0, 12).join(', ')}${plan.files.length > 12 ? ' ...' : ''}`);
+  console.log(`命中能力域 (${plan.domains.length}): ${plan.domains.length ? plan.domains.join(', ') : '无产品域变更'}`);
   console.log(`L0 快检: tsc=${plan.runTypecheck} | vitest=${plan.vitestMode}${plan.vitestTargets.length ? `(${plan.vitestTargets.length})` : ''} | cargo=${plan.runCargoTest} | license=${plan.runLicenseCheck} | provenance=${plan.runProvenanceTests}`);
   console.log(`隔离构建动作: ${action}（原生输入${nativeChanged ? '已' : '未'}变化）`);
   console.log(`定向原生门禁 (${plan.nativeGates.length}): ${plan.nativeGates.length ? plan.nativeGates.map(g => g.id).join(', ') : '无需运行原生门禁'}`);
+  const skippedNotice = formatNonWin32SkippedNativeGates(plan.nativeGates, process.platform);
+  if (skippedNotice) console.log(skippedNotice);
   for (const note of plan.notes) console.log(`提示: ${note}`);
 
   if (dryRun) process.exit(0);
@@ -364,6 +411,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
       }
       execStep(`定向门禁 [${gate.id}] ${gate.label}`, process.execPath, [path.join(GATES_DIR, gate.script), ...resolvedArgs], gate.env);
     }
+    console.log('\n✔ 增量验证全部完成。');
+  } else if (skippedNotice) {
+    console.log(`\n${skippedNotice}`);
+    console.log('✔ 非 Windows 检查完成（上述 Windows 专属原生门禁已显式标记 SKIPPED）。');
+  } else {
+    console.log('\n✔ 增量验证全部完成。');
   }
-  console.log('\n✔ 增量验证全部完成。');
 }

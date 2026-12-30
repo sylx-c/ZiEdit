@@ -119,8 +119,8 @@ describe('产品打磨 P2 Markdown 入口', () => {
       expect(menus, key).toMatch(new RegExp(`\\[\\$t\\('ed\\.${key}'\\), change\\(.*true\\)\\]`));
     expect(menus).toContain("[$t('ed.pasteCol'), change(() => void v.cmdPaste({ force: true }))]");
     expect(menus).toContain("$t('ed.columnFillToEnd')");
-    expect(shellSource('actions/file-edit-actions')).toContain('undoDepth(state)');
-    expect(shellSource('actions/file-edit-actions')).toContain('redoDepth(state)');
+    expect(shellSource('actions/edit-surface-dispatch')).toContain('undoDepth(state)');
+    expect(shellSource('actions/edit-surface-dispatch')).toContain('redoDepth(state)');
   });
 
   it('图片 checked 接线互斥（displayMode getter 由主会话补齐）', () => {

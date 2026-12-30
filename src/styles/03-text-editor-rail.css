@@ -32,6 +32,10 @@
 /* 编辑面（CM）同策略：竖向滚动由右侧自绘 vscroll 承担，原生竖条隐藏（与查看面一致；
  * 此前遗漏——溢出文档会同时出现原生竖条+自绘条双滚动条）。嵌套块（IR 表格块）无自绘条，恢复原生。 */
 .cm-scroller{scrollbar-width:none;font-family:inherit;line-height:1.6}
+/* 主编辑器的滚动容器必须是合成滚动层：滚轮监听 passive 后合成器线程先滚，没有这个提示时调度器按 IMMEDIATE 截止
+   先画再补主帧，每一笔滚轮的滚动同步提交都要等下一拍才激活，rAF 隔拍（60Hz 实测 p95 33.4ms）。Markdown 代码块里
+   嵌套的子编辑器容器不在此列：窗口里同时存在几十个，逐个提示会平白多出几十个合成层。 */
+.cm-scroller:not(.md-code-editor-host .cm-scroller){will-change:scroll-position}
 .cm-scroller::-webkit-scrollbar{width:0;height:10px}
 .cm-scroller::-webkit-scrollbar:vertical{width:0;display:none}
 .cm-scroller::-webkit-scrollbar-corner{background:transparent}

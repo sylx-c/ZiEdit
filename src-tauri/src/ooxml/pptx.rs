@@ -1,6 +1,8 @@
 //! 演示文稿结构化提取。既有 `docx::open_pptx` 纯文本通道不在这里，也不改它。
 //! 本模块只服务幻灯片卡片：演示顺序、标题、要点、表格、图片引用、备注与隐藏页。
-use super::{Package, Result, TEXT_LIMIT, attr, package, resolve_ref, xml};
+use super::{
+    BoundedReader, Package, Result, STREAM_ENTRY_LIMIT, TEXT_LIMIT, attr, package, resolve_ref, xml,
+};
 use quick_xml::events::Event;
 use serde::Serialize;
 
@@ -322,7 +324,7 @@ fn extract_slide(
     slide.subtitle = subtitle;
     slide.bullets = bullets;
     slide.images = images;
-    slide.notes = read_notes(zip, &rels, &mut slide.limits)?;
+    slide.notes = read_notes(zip, &rels, text_bytes, &mut slide.limits)?;
     let _ = deck_limits;
     Ok(slide)
 }
@@ -341,17 +343,48 @@ fn empty_slide(no: u32) -> Slide {
     }
 }
 
+/// 仅解析到首个根 `<p:sld>` 起始标签即刻提前返回，停止解压整页 XML（消除双倍解压）。
 fn slide_hidden(zip: &mut Package, name: &str) -> Result<bool> {
+    let effective_limit = SLIDE_XML_LIMIT.min(STREAM_ENTRY_LIMIT);
+    let entry = zip
+        .by_name(name)
+        .map_err(|e| format!("OOXML_ENTRY:{name}: {e}"))?;
+    if entry.size() > effective_limit {
+        return Err(format!("OOXML_XML_LIMIT:{name}"));
+    }
+    let bounded = BoundedReader::new(
+        entry.take(effective_limit.saturating_add(1)),
+        effective_limit,
+    );
+    let mut reader =
+        quick_xml::Reader::from_reader(std::io::BufReader::with_capacity(4096, bounded));
+    reader.config_mut().expand_empty_elements = true;
+    let mut buf = Vec::new();
     let mut hidden = false;
-    xml(zip, name, SLIDE_XML_LIMIT, |event| {
-        if let Event::Start(e) | Event::Empty(e) = event
-            && e.local_name().as_ref() == "sld"
-            && attr(&e, "show")?.as_deref() == Some("0")
-        {
-            hidden = true;
+    loop {
+        let event = match reader.read_event_into(&mut buf) {
+            Ok(ev) => ev,
+            Err(e) => {
+                if reader.get_ref().get_ref().exceeded() {
+                    return Err(format!("OOXML_XML_LIMIT:{name}"));
+                }
+                return Err(format!("OOXML_XML:{e}"));
+            }
+        };
+        match event {
+            Event::Eof => break,
+            Event::DocType(_) => return Err("OOXML_DTD_UNSUPPORTED".into()),
+            Event::Start(e) | Event::Empty(e) => {
+                if e.local_name().as_ref() == "sld" && attr(&e, "show")?.as_deref() == Some("0") {
+                    hidden = true;
+                }
+                // 首个根元素起始标签解析完毕即刻中止，不再继续读取或解压整页 XML
+                break;
+            }
+            _ => {}
         }
-        Ok(())
-    })?;
+        buf.clear();
+    }
     Ok(hidden)
 }
 
@@ -398,6 +431,7 @@ fn push_image(
 fn read_notes(
     zip: &mut Package,
     rels: &std::collections::HashMap<String, String>,
+    text_bytes: &mut usize,
     limits: &mut Vec<String>,
 ) -> Result<String> {
     let Some(target) = rels
@@ -418,25 +452,44 @@ fn read_notes(
             Event::Text(e) if in_run => {
                 let text =
                     quick_xml::escape::unescape(e.as_ref()).map_err(|err| err.to_string())?;
+                let before = notes.len();
                 if notes.len() < NOTES_LIMIT && push_bounded(&mut notes, &text, NOTES_LIMIT) {
                     note(limits, "PPTX_NOTES_LIMIT");
+                }
+                *text_bytes = text_bytes.saturating_add(notes.len() - before);
+                if *text_bytes > TEXT_LIMIT {
+                    return Err("OOXML_TEXT_LIMIT:10MiB".into());
                 }
             }
             Event::GeneralRef(e) if in_run => {
                 let text = resolve_ref(e.as_ref())?;
+                let before = notes.len();
                 if notes.len() < NOTES_LIMIT && push_bounded(&mut notes, &text, NOTES_LIMIT) {
                     note(limits, "PPTX_NOTES_LIMIT");
                 }
+                *text_bytes = text_bytes.saturating_add(notes.len() - before);
+                if *text_bytes > TEXT_LIMIT {
+                    return Err("OOXML_TEXT_LIMIT:10MiB".into());
+                }
             }
             Event::CData(e) if in_run => {
+                let before = notes.len();
                 if notes.len() < NOTES_LIMIT && push_bounded(&mut notes, e.as_ref(), NOTES_LIMIT) {
                     note(limits, "PPTX_NOTES_LIMIT");
+                }
+                *text_bytes = text_bytes.saturating_add(notes.len() - before);
+                if *text_bytes > TEXT_LIMIT {
+                    return Err("OOXML_TEXT_LIMIT:10MiB".into());
                 }
             }
             Event::End(e) if e.local_name().as_ref() == "t" => {
                 in_run = false;
                 if !notes.is_empty() && !notes.ends_with('\n') {
                     notes.push('\n');
+                    *text_bytes = text_bytes.saturating_add(1);
+                    if *text_bytes > TEXT_LIMIT {
+                        return Err("OOXML_TEXT_LIMIT:10MiB".into());
+                    }
                 }
             }
             _ => {}
@@ -788,5 +841,49 @@ mod tests {
         let mut full = "x".repeat(10);
         assert!(!push_bounded(&mut full, "y", 10));
         assert_eq!(full.len(), 10);
+    }
+
+    /// 幻灯片备注文本纳入全演示文稿 `TEXT_LIMIT`（10 MiB）总预算
+    #[test]
+    fn pptx_notes_count_toward_global_text_limit() {
+        let note_body = format!(
+            r#"<p:notes xmlns:a="a"><p:txBody><a:p><a:r><a:t>{}</a:t></a:r></a:p></p:txBody></p:notes>"#,
+            "n".repeat(NOTES_LIMIT)
+        );
+        // 170 页 × 64 KiB 备注 ≈ 10.6 MiB > 10 MiB（每页单页均未超 64 KiB）
+        let mut entries: Vec<(String, String)> = Vec::new();
+        for i in 1..=170 {
+            entries.push((
+                format!("ppt/slides/slide{i}.xml"),
+                r#"<p:sld xmlns:a="a" xmlns:p="p"><p:txBody><a:p><a:r><a:t>s</a:t></a:r></a:p></p:txBody></p:sld>"#.into(),
+            ));
+            entries.push((
+                format!("ppt/slides/_rels/slide{i}.xml.rels"),
+                format!(
+                    r#"<Relationships xmlns="r"><Relationship Id="rId1" Target="../notesSlides/notesSlide{i}.xml"/></Relationships>"#
+                ),
+            ));
+            entries.push((
+                format!("ppt/notesSlides/notesSlide{i}.xml"),
+                note_body.clone(),
+            ));
+        }
+        let refs: Vec<(&str, &str)> = entries
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let path = deck(&refs);
+        assert_eq!(open(&path).err().unwrap(), "OOXML_TEXT_LIMIT:10MiB");
+    }
+
+    /// `slide_hidden` 解析完根 `<p:sld>` 起始标签后立即提前返回，不再继续读整页 XML
+    #[test]
+    fn slide_hidden_stops_after_root_sld_tag() {
+        let path = deck(&[(
+            "ppt/slides/slide1.xml",
+            r#"<p:sld xmlns:p="p" show="0"><broken><unclosed_tail_never_parsed"#,
+        )]);
+        let mut pkg = package(&path).unwrap();
+        assert!(slide_hidden(&mut pkg, "ppt/slides/slide1.xml").unwrap());
     }
 }

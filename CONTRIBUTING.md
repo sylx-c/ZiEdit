@@ -30,7 +30,10 @@ npm run tauri dev
 | 打安装包 | `npm run tauri build`（正式渠道需环境变量 `ZIEDIT_CHANNEL=release`） |
 | 前端测试（全量） | `npm test`（vitest run） |
 | 前端测试（仅改动关联） | `npm run test:changed`（vitest run --changed）或 `npx vitest related <文件> --run` |
-| 类型检查 | `npx tsc --noEmit` |
+| 类型检查 | `npm run typecheck`（`tsc --noEmit` + `tsconfig.node.json`）与 `npm run typecheck:test` |
+| Lint 与基线检查 | `npm run lint:gate`（`biome lint` + `scripts/check-lint-baseline.mjs`） |
+| 首屏体积预算 | `npm run build && node scripts/bundle-budget.mjs` |
+| 脚本契约单测 | `node --test scripts/*.test.mjs` |
 | Rust 测试 | `cargo test --manifest-path src-tauri/Cargo.toml` |
 | Rust lint | `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` |
 | Rust 格式 | `cargo fmt --manifest-path src-tauri/Cargo.toml --check` |
@@ -47,9 +50,12 @@ npm run tauri dev
 CI（`.github/workflows/ci.yml`）在每次 PR 与 `main` push 上运行前端、Rust、许可与安全审计检查；三平台安装包构建在 `v*` 标签或手动触发时执行。日常开发迭代可先跑 `npm run test:changed` 与目标模块测试；准备提交前请在本地跑齐快速全量检查：
 
 ```bash
-npx tsc --noEmit                                                        # 类型检查
-npm run lint                                                            # 前端 lint
+npm run typecheck                                                       # 应用与 Node/门禁脚本类型检查
+npm run typecheck:test                                                  # 测试套件类型检查
+npm run lint:gate                                                       # 前端 Biome lint + 告警基线（只降不升）
 npm test                                                                # 前端测试（vitest）
+npm run build && node scripts/bundle-budget.mjs                         # 前端构建 + 首屏产物体积预算
+node --test scripts/*.test.mjs                                          # 全量工程与发版脚本单测
 cargo test --manifest-path src-tauri/Cargo.toml                         # Rust 测试
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo fmt --manifest-path src-tauri/Cargo.toml --check

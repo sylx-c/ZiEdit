@@ -326,7 +326,7 @@ describe('InlineRevealController 与内核：判脏、序列化、切模式、�
     caret(view, 1);
     expect(activeOf(view)).toBeNull();
     expect(kernel.dirty).toBe(true);
-    expect(kernel.getMarkdown()).toBe('前 **重点** 后\\!\n'); // writer 对可起图片语法的 ! 按字面转义
+    expect(kernel.getMarkdown()).toBe('前 **重点** 后!\n'); // 行尾独立 ! 后不接 [，按位置感知最小转义不再加多余反斜杠
   });
 
   it('编辑过的片段：移出后按内容判脏，序列化含新内容', () => {

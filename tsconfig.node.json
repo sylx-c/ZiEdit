@@ -2,7 +2,50 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
-    "types": ["node"]
+    "types": ["node"],
+    "allowJs": true,
+    "checkJs": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "noEmit": true
   },
-  "include": ["vite.config.ts", "tests/scripts.d.ts"]
+  "include": [
+    "vite.config.ts",
+    "tests/scripts.d.ts",
+    "scripts/*.mjs",
+    "tests/gates/gate-criteria.mjs",
+    "tests/gates/gate-lib.mjs",
+    "tests/gates/gate-state.mjs",
+    "tests/gates/gate-md-surfaces.mjs",
+    "tests/gates/gate-ir-scroll.mjs",
+    "tests/gates/gate-remote-images.mjs",
+    "tests/gates/prepare-gate-build.mjs",
+    "tests/gates/run-md-matrix.mjs",
+    "tests/gates/run-impacted.mjs",
+    "tests/gates/run-all.mjs",
+    "tests/gates/run-release-native.mjs"
+  ],
+  "exclude": [
+    "scripts/capture-website-assets.mjs",
+    "scripts/capture-website-assets.test.mjs",
+    "scripts/check-lint-baseline.test.mjs",
+    "scripts/cleanup-ci-failures.mjs",
+    "scripts/cleanup-ci-failures.test.mjs",
+    "scripts/collect-installer-notices.mjs",
+    "scripts/collect-upstream-license-evidence.mjs",
+    "scripts/collect-vendored-license-evidence.mjs",
+    "scripts/gate-state.test.mjs",
+    "scripts/generate-third-party-licenses.mjs",
+    "scripts/publish-release.test.mjs",
+    "scripts/verify-asset-provenance.mjs",
+    "scripts/verify-corresponding-sources.mjs",
+    "scripts/verify-default-installer.mjs",
+    "scripts/verify-font-licenses.mjs",
+    "scripts/verify-installer-licenses.mjs",
+    "scripts/verify-installer-licenses.test.mjs",
+    "scripts/verify-other-renderers.mjs",
+    "scripts/verify-public-hygiene.mjs"
+  ]
 }

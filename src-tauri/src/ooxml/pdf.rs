@@ -397,7 +397,7 @@ fn skip_stream_eol(r: &mut impl BufRead) -> Result<()> {
     }
     Ok(())
 }
-/// 扫描到 `endstream` 标记为止并丢弃字节（图片等不解析的流）
+/// 扫描到 `endstream` 标记为止并丢弃字节（图片等不解析的流在 `/Length` 缺失或间接引用时的回退路径）
 fn skip_stream(r: &mut impl BufRead) -> Result<()> {
     let marker = b"endstream";
     let mut window = [0u8; 9];
@@ -409,6 +409,24 @@ fn skip_stream(r: &mut impl BufRead) -> Result<()> {
             return Ok(());
         }
     }
+}
+
+/// 跳过 `StreamKind::Opaque` 二进制流（图片/字体/交叉引用等）：
+/// 优先使用紧邻词典直写的正整数 `/Length N` 精确跳过 `N` 字节并核验紧随其后的 `endstream`
+///（避免二进制载荷内碰巧出现 `endstream` 字样导致提前误截断）；仅当 `/Length` 为间接引用或缺失时回退扫描。
+fn skip_opaque_stream(r: &mut impl BufRead, dictionary: &[(usize, Vec<u8>)]) -> Result<()> {
+    if let Some(length) = direct_length(dictionary) {
+        let skipped = std::io::copy(
+            &mut std::io::Read::take(r.by_ref(), length as u64),
+            &mut std::io::sink(),
+        )
+        .map_err(|e| e.to_string())?;
+        if skipped != length as u64 {
+            return Err("PDF_UNTERMINATED_STREAM".into());
+        }
+        return expect_endstream(r);
+    }
+    skip_stream(r)
 }
 /// 读满一个流后要求紧随 `endstream` 标记：`/Length` 给出的长度若与实际边界不符，
 /// 说明该流被截断或字典撒了谎，按未终结流拒绝
@@ -552,7 +570,7 @@ fn extract(mut r: impl BufRead) -> Result<Document> {
                     b"stream" => {
                         skip_stream_eol(&mut r)?;
                         match stream_kind(&dictionary) {
-                            StreamKind::Opaque => skip_stream(&mut r)?,
+                            StreamKind::Opaque => skip_opaque_stream(&mut r, &dictionary)?,
                             StreamKind::Unsupported => {
                                 return Err(
                                     "PDF_UNSUPPORTED:compressed text stream; use system viewer"
@@ -929,6 +947,36 @@ mod tests {
         assert_eq!(
             extract(bytes.as_slice()).err().unwrap(),
             "PDF_STREAM_LIMIT:20MiB"
+        );
+    }
+
+    /// 二进制 `Opaque` 流有直写 `/Length N` 时按精确长度跳过并核验 `endstream`，
+    /// 二进制载荷内部恰好出现 `endstream` 字样不得提前误截断。
+    #[test]
+    fn opaque_stream_with_direct_length_ignores_embedded_endstream() {
+        let image_payload = b"\xff\xd8endstream\nBT (FAKE_IN_IMAGE) Tj ET\n\xff\xd9";
+        let mut bytes = format!(
+            "%PDF-1.4\n1 0 obj << /Subtype /Image /Filter /DCTDecode /Length {} >> stream\n",
+            image_payload.len()
+        )
+        .into_bytes();
+        bytes.extend_from_slice(image_payload);
+        bytes.extend_from_slice(
+            b"\nendstream\nendobj\n2 0 obj << /Length 28 >> stream\nBT (REAL_BODY) Tj ET\nendstream\nendobj\n",
+        );
+        assert_eq!(extract(bytes.as_slice()).unwrap().lines, ["REAL_BODY"]);
+
+        // 直写 /Length 撒谎（跳过 N 字节后未紧随 endstream）→ 显式报未终结流
+        let mut bogus = format!(
+            "%PDF-1.4\n1 0 obj << /Subtype /Image /Length {} >> stream\n",
+            image_payload.len() + 20
+        )
+        .into_bytes();
+        bogus.extend_from_slice(image_payload);
+        bogus.extend_from_slice(b"\nendstream\nendobj\n");
+        assert_eq!(
+            extract(bogus.as_slice()).err().unwrap(),
+            "PDF_UNTERMINATED_STREAM"
         );
     }
 }

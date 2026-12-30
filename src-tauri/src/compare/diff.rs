@@ -34,20 +34,58 @@ pub fn hash_lines(path: &Path, enc_name: &str, cap: u64) -> std::io::Result<(Vec
 /// 降级窗口对比结果：每窗口哈希 + 每窗口行号区间 `(首行, 末行)`（1 基）
 pub type WindowHashLines = (Vec<LineHash>, Vec<(u64, u64)>);
 
-/// 降级路径：按 4KB 窗口哈希（字节/文本），块级对比。
+/// 降级对比单侧最大窗口数上限（任意超大文件单侧至多 1,000,000 个窗口）
+pub const MAX_DEGRADED_WINDOWS: u64 = 1_000_000;
+/// 降级对比基础窗口与对齐粒度（4 KiB，偶数对齐，UTF-16 码元不跨窗界）
+pub const MIN_WINDOW_BYTES: usize = 4096;
+
+/// 根据文件总长度自适应计算 4 KiB 对齐的窗口大小：
+/// - 常规文件（≤ ~3.81 GiB）保持 4096 字节不变，完全兼容既有块级行为与测试；
+/// - 超大文件（如 10 GiB / 20 GiB）按 `ceil(file_len / 1_000_000)` 向上对齐到 4096 倍数，
+///   保证单侧窗口数 `<= 1_000_000` 且偶数对齐（UTF-16 码元不跨边界）。
+pub fn adaptive_window_size(file_len: u64) -> usize {
+    let raw = file_len.div_ceil(MAX_DEGRADED_WINDOWS);
+    let aligned = raw
+        .checked_next_multiple_of(MIN_WINDOW_BYTES as u64)
+        .unwrap_or(raw);
+    let capped = usize::try_from(aligned).unwrap_or(usize::MAX - (usize::MAX % MIN_WINDOW_BYTES));
+    MIN_WINDOW_BYTES.max(capped)
+}
+
+/// 降级路径：按自适应 4KB 对齐窗口哈希（字节/文本），块级对比。
 /// 同时返回每个窗口的**行号区间** `(首行, 末行)`（1 基，与该窗口字节区间相交的行）——
 /// 降级块的 a/b 坐标是窗口号，而前端契约（textLines/compareDetail 按行号拉取）需要行号，
 /// 调用方用 [`window_blocks_to_lines`] 做块→行映射（不能把块号当行号应答；
 /// 采样降级路径行数极大，映射必须精确）。
-/// 窗口按精确 4KB 边界填满读（read_full），保证窗口号 ↔ 字节偏移对齐；行界按 [`LineCodec`]
-/// 判定（UTF-16 换行码元必落在偶数偏移、不跨 4KB 边界），与行级路径同号。
+/// 窗口按精确 `window_size`（4KB 整数倍）边界填满读（read_full），保证窗口号 ↔ 字节偏移对齐；
+/// 行界按 [`LineCodec`] 判定（UTF-16 换行码元必落在偶数偏移、不跨 4KB 对齐边界），与行级路径同号。
 pub fn hash_windows(path: &Path, enc_name: &str) -> std::io::Result<WindowHashLines> {
     let f = File::open(path)?;
-    let mut r = BufReader::with_capacity(64 * 1024, f);
+    let file_len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    hash_open_windows(f, enc_name, adaptive_window_size(file_len))
+}
+
+/// 以给定窗口大小哈希：对比的两侧必须传同一个窗口（按两文件中较大者自适应）。各自自适应的话，
+/// 大小不同的两份文件窗口边界错开，两侧哈希覆盖的字节区间不同，一个窗口都对不上，整份退化成一处替换。
+pub fn hash_windows_with_size(
+    path: &Path,
+    enc_name: &str,
+    window_size: usize,
+) -> std::io::Result<WindowHashLines> {
+    let f = File::open(path)?;
+    hash_open_windows(f, enc_name, window_size)
+}
+
+fn hash_open_windows(
+    f: File,
+    enc_name: &str,
+    window_size: usize,
+) -> std::io::Result<WindowHashLines> {
+    let mut r = BufReader::with_capacity((64 * 1024).max(window_size), f);
     let codec = line_codec_of(enc_name);
     let mut out = Vec::new();
     let mut lines = Vec::new();
-    let mut buf = vec![0u8; 4096];
+    let mut buf = vec![0u8; window_size];
     let mut nl_before: u64 = 0;
     let mut pos: u64 = 0;
     // 上一窗窗尾的回车：本窗以换行起头则它与回车是同一个行界（CRLF），不另计
@@ -304,4 +342,36 @@ pub fn detail_line_cat(
             LineCat::Encoding
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adaptive_window_size_caps_giant_files_and_preserves_4k_alignment() {
+        // 常规文件（含空文件、小文件与 ~3.81 GiB 边界）仍保持 4096 字节兼容既有行为
+        assert_eq!(adaptive_window_size(0), 4096);
+        assert_eq!(adaptive_window_size(1), 4096);
+        assert_eq!(adaptive_window_size(10_000), 4096);
+        assert_eq!(adaptive_window_size(1u64 << 30), 4096);
+        assert_eq!(adaptive_window_size(4096 * MAX_DEGRADED_WINDOWS), 4096);
+
+        // 超过 4096 * 1_000_000 后自动抬升到下一个 4096 整数倍
+        let just_over = 4096 * MAX_DEGRADED_WINDOWS + 1;
+        assert_eq!(adaptive_window_size(just_over), 8192);
+
+        // 10 GiB 与 20 GiB 超大文件：4KB 对齐（必为偶数）且单侧窗口数严格 ≤ 1,000,000
+        for file_len in [10u64 << 30, 20u64 << 30, 50u64 << 30] {
+            let win = adaptive_window_size(file_len);
+            assert!(win >= MIN_WINDOW_BYTES, "file_len={file_len}, win={win}");
+            assert_eq!(win % MIN_WINDOW_BYTES, 0, "4KB 对齐: win={win}");
+            assert_eq!(win % 2, 0, "偶数对齐（UTF-16 不跨界）: win={win}");
+            let count = file_len.div_ceil(win as u64);
+            assert!(
+                count <= MAX_DEGRADED_WINDOWS,
+                "file_len={file_len}, win={win}, windows={count}"
+            );
+        }
+    }
 }

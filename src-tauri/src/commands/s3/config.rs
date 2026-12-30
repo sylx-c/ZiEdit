@@ -12,6 +12,7 @@ struct SettingsView {
     s3_bucket: String,
     s3_address_style: String,
     s3_allow_insecure: bool,
+    s3_allow_local_network: bool,
     pub(super) public_base_url: String,
     s3_strip_metadata: Option<bool>,
     s3_prefix: String,
@@ -26,6 +27,7 @@ pub(super) struct ImageHostConfig {
     pub(super) bucket: String,
     pub(super) style: String,
     pub(super) allow_insecure: bool,
+    pub(super) allow_local_network: bool,
     pub(super) public_base_url: String,
     pub(super) strip_metadata: bool,
     /// 对象键前缀（settings.s3Prefix，去尾部斜杠）：上传的对象键必须落在其下
@@ -52,6 +54,7 @@ impl ImageHostConfig {
             bucket: settings.s3_bucket.trim().to_string(),
             style,
             allow_insecure: settings.s3_allow_insecure,
+            allow_local_network: settings.s3_allow_local_network,
             public_base_url: settings.public_base_url.trim().to_string(),
             strip_metadata: settings.s3_strip_metadata.unwrap_or(true),
             // 与前端 buildObjectKey 同口径：前缀统一剥离首尾 `/` 与 `\`，杜绝拼出 `//键`

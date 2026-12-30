@@ -87,24 +87,26 @@ pub async fn text_target_version(
 #[tauri::command]
 pub async fn text_read_all(
     app: tauri::AppHandle,
-    registry: tauri::State<'_, crate::commands::text::TextRegistry>,
     path: String,
     encoding_name: Option<String>,
     with_version: Option<bool>,
 ) -> Result<TextReadResult, ZiEditError> {
-    use crate::commands::text::{ensure_open, snapshot, validate_registry_entry};
+    use crate::commands::text::{
+        TextRegistry, ensure_open, invalidate, snapshot, validate_registry_entry,
+    };
+    use tauri::Manager;
 
     crate::paths::reject_device_path(&path)?;
 
-    ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
-    // 版本校验：条目 (len,mtime) ≠ 磁盘当前版本（text_save 落盘 / 外部改写）→ 失效重开
-    if !validate_registry_entry(&registry, &path)? {
+    tauri::async_runtime::spawn_blocking(move || {
+        let registry = app.state::<TextRegistry>();
         ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
-    }
-    // 锁内只取 Arc 快照（块缓存 + 打开瞬间长度 + 编码名），组装与解码在阻塞线程
-    let snap = snapshot(&registry, &path)?;
-    let path_for_lossy = path.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || {
+        // 版本校验：条目 (len,mtime) ≠ 磁盘当前版本（text_save 落盘 / 外部改写）→ 失效重开
+        if !validate_registry_entry(&registry, &path)? {
+            ensure_open(&registry, &app, &path, encoding_name.as_deref())?;
+        }
+        // 锁内只取 Arc 快照（块缓存 + 打开瞬间长度 + 编码名），组装与解码在锁外阻塞线程执行
+        let snap = snapshot(&registry, &path)?;
         let len = snap.len;
         if len > READ_ALL_LIMIT {
             return Err(ZiEditError::Msg(format!(
@@ -125,7 +127,7 @@ pub async fn text_read_all(
             }
             if with_version == Some(true) {
                 Some(FileVersion::from_loaded(
-                    Path::new(&path_for_lossy),
+                    Path::new(&path),
                     &cache,
                     &out,
                     &snap.encoding_name,
@@ -142,7 +144,7 @@ pub async fn text_read_all(
         let (text, had_errors) = encoding::decode(&out, &snap.encoding_name);
         if had_errors {
             // 有损解码的打开要与文件版本绑定登记：写盘入口据此拒绝覆盖原始字节
-            encoding::register_lossy_open(Path::new(&path_for_lossy));
+            encoding::register_lossy_open(Path::new(&path));
         }
         Ok(match version {
             Some(version) => TextReadResult::Versioned {
@@ -151,14 +153,16 @@ pub async fn text_read_all(
             },
             None => TextReadResult::Text(text),
         })
+        .map_err(|err: ZiEditError| {
+            if matches!(err, ZiEditError::ExternalChanged) {
+                encoding::invalidate_probes(Path::new(&path));
+                let _ = invalidate(&registry, &path);
+            }
+            err
+        })
     })
     .await
-    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
-    if matches!(result, Err(ZiEditError::ExternalChanged)) {
-        encoding::invalidate_probes(Path::new(&path));
-        crate::commands::text::invalidate(&registry, &path)?;
-    }
-    result
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 保存：按编码写回（不可映射字符报错，由 UI 引导另存 UTF-8）；原子写；写前按 backup_keep 滚动备份（ADR 012）。
@@ -617,10 +621,10 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("new.txt").to_string_lossy().into_owned();
-        crate::commands::file_create(path.clone()).unwrap();
+        tauri::async_runtime::block_on(crate::commands::file_create(path.clone())).unwrap();
         std::fs::write(&path, b"original").unwrap();
         assert!(matches!(
-            crate::commands::file_create(path),
+            tauri::async_runtime::block_on(crate::commands::file_create(path)),
             Err(ZiEditError::Exists)
         ));
         let image = dir.join("assets/image.png").to_string_lossy().into_owned();

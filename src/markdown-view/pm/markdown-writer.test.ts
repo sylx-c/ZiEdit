@@ -7,6 +7,7 @@ import { MarkdownKernel } from './kernel';
 import { parseMarkdown } from './markdown-parser';
 import { serializeMarkdown } from './markdown-writer';
 import { markdownSchema as schema } from './schema';
+import { PLAIN_PUNCTUATION_LINES, PUNCTUATION_EMPHASIS_CASES } from '../../../tests/helpers/audit-remediation-fixtures';
 
 /** 结构指纹：块层级 + 文本及其标记，列表 / 代码块 / 公式带关键 attrs。只看语义，不逐字节。 */
 function outline(node: Node, depth = 0, out: string[] = []): string[] {
@@ -185,5 +186,104 @@ describe('相邻同类列表', () => {
     const quote = schema.nodes.blockquote.create(null, [list('bullet_list', ['a']), list('bullet_list', ['b'])]);
     // 引用里的空行由 writer 写成 `> `（带尾空格），与既有写法一致
     expect(stable(document(quote))).toBe('> - a\n> \n> <!-- -->\n> \n> - b');
+  });
+});
+
+describe('CommonMark 侧翼规则与 20 类中英文标点邻接强调（T048 / T051）', () => {
+  it.each(PUNCTUATION_EMPHASIS_CASES)('$id：标准 Markdown 标点邻接强调零 HTML 退化且往返幂等', testCase => {
+    const doc = parseMarkdown(testCase.markdown);
+    // 解析必须识别出对应行内格式标记（不得退化为裸星号/波浪线纯文本）
+    let hasEmphasisMark = false;
+    doc.descendants(node => {
+      if (node.isText && node.marks.some(m => ['strong', 'em', 'strikethrough'].includes(m.type.name))) {
+        hasEmphasisMark = true;
+      }
+    });
+    expect(hasEmphasisMark, `${testCase.id} 应解析出强调标记`).toBe(true);
+
+    const written = serializeMarkdown(doc);
+    expect(written, testCase.id).toContain(testCase.expectedSubstring);
+    for (const forbidden of testCase.forbiddenTags) {
+      expect(written, testCase.id).not.toContain(forbidden);
+    }
+    expect(parseMarkdown(written).toJSON(), testCase.id).toEqual(doc.toJSON());
+    expect(serializeMarkdown(parseMarkdown(written)), testCase.id).toBe(written);
+  });
+
+  it('真存在无法闭合的 CommonMark 侧翼歧义时安全回退 HTML 标签且语义等价', () => {
+    // ASCII 冒号紧接 ASCII 字母不符合 CommonMark right-flanking，必须回退 <strong>
+    const doc = paragraph(text('Note:', 'strong'), text('immediately'));
+    const written = stable(doc);
+    expect(written).toBe('<strong>Note:</strong>immediately');
+    // 与相邻 * 粘连时同样安全回退 HTML
+    const starAdjacent = paragraph(text('a*'), text('b', 'strong'));
+    const writtenStar = stable(starAdjacent);
+    expect(writtenStar).toContain('<strong>b</strong>');
+  });
+});
+
+describe('上下文位置感知最小转义（T048 / T051）', () => {
+  it.each(PLAIN_PUNCTUATION_LINES)('普通标点零多余反斜杠：%s', line => {
+    const doc = parseMarkdown(line);
+    const written = serializeMarkdown(doc);
+    expect(written).toBe(line);
+    expect(written).not.toContain('\\');
+    expect(parseMarkdown(written).toJSON()).toEqual(doc.toJSON());
+  });
+
+  it('真正会误触发 Markdown 语法的上下文精确转义并保持往返无损', () => {
+    // 行首 ATX 标题井号
+    const hashStart = stable(paragraph(text('# not heading')));
+    expect(hashStart).toBe('\\# not heading');
+    // 紧邻 [ 的 ! 防图片语法
+    const bangBracket = stable(paragraph(text('![alt](a.png)')));
+    expect(bangBracket).toContain('\\!');
+    // 成对 == 与独立 Setext === 行
+    expect(stable(paragraph(text('literal ==mark== text')))).toContain('\\=');
+    expect(stable(paragraph(text('line1\n===')))).toContain('\\=');
+    // 成对 ~~ 删除线与 ~sub~ 下标
+    expect(stable(paragraph(text('~~not strike~~')))).toContain('\\~');
+    expect(stable(paragraph(text('H~2~O literal')))).toContain('\\~');
+    // 合法 HTML 实体防解码
+    expect(stable(paragraph(text('literal &amp; entity')))).toBe('literal \\&amp; entity');
+    // 裸 URL 协议防 linkify
+    expect(stable(paragraph(text('visit https://example.invalid/path now')))).toContain('https\\://');
+  });
+});
+
+describe('引用式链接 refId 保真（T052）', () => {
+  it('解析并保留完整引用式链接 [text][ref]，编辑文字不改 href 时原样写回', () => {
+    const source = '阅读 [项目说明][guide-ref] 了解更多。\n\n[guide-ref]: https://example.invalid/guide "参考标题"';
+    const doc = parseMarkdown(source);
+    let capturedRefId: string | null = null;
+    doc.descendants(node => {
+      const link = node.marks.find(m => m.type === schema.marks.link);
+      if (link) capturedRefId = link.attrs.refId;
+    });
+    expect(capturedRefId).toBe('guide-ref');
+
+    const written = serializeMarkdown(doc);
+    expect(written).toBe(source);
+    expect(parseMarkdown(written).toJSON()).toEqual(doc.toJSON());
+  });
+
+  it('折叠/简写引用式链接保留 refId，且在引用定义删除或 href 更改时安全退化为内联链接', () => {
+    const collapsed = '参见 [Guide][] 与 [Short]。\n\n[Guide]: https://example.invalid/g\n\n[Short]: https://example.invalid/s';
+    const doc = parseMarkdown(collapsed);
+    const written = serializeMarkdown(doc);
+    expect(written).toContain('[Guide][Guide]');
+    expect(written).toContain('[Short][Short]');
+    expect(parseMarkdown(written).toJSON()).toEqual(doc.toJSON());
+
+    // 删掉定义后：不留下死引用，安全写为内联链接
+    const linkMark = schema.marks.link.create({ href: 'https://example.invalid/g', title: null, refId: 'Guide' });
+    const orphanDoc = paragraph(schema.text('Guide', [linkMark]));
+    expect(serializeMarkdown(orphanDoc)).toBe('[Guide](https://example.invalid/g)');
+
+    // href 被改成与定义不同时：同样安全写为新地址的内联链接
+    const changedLink = schema.marks.link.create({ href: 'https://example.invalid/new', title: null, refId: 'guide-ref' });
+    const defBlock = schema.nodes.raw_block.create(null, schema.text('[guide-ref]: https://example.invalid/old'));
+    const changedDoc = document(schema.nodes.paragraph.create(null, [schema.text('文档', [changedLink])]), defBlock);
+    expect(serializeMarkdown(changedDoc)).toBe('[文档](https://example.invalid/new)\n\n[guide-ref]: https://example.invalid/old');
   });
 });

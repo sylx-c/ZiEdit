@@ -87,7 +87,7 @@ export class PdfView {
         if (page !== this.railPage) { this.railPage = page; this.onRailSync?.(); }
       };
       scroll.addEventListener('wheel', event => {
-        if (!event.ctrlKey) return;
+        if (!(event.ctrlKey || event.metaKey)) return;
         event.preventDefault(); this.zoomBy(event.deltaY < 0 ? 1.25 : 0.8);
       }, { passive: false, signal: controller.signal });
       scroll.addEventListener('dblclick', event => {

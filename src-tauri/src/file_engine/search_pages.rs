@@ -604,9 +604,15 @@ fn collect_directory_sources(
     Ok((frozen, unexplored))
 }
 
+struct ActiveQueryHandle {
+    generation: u64,
+    cancel: Arc<AtomicBool>,
+    state: Arc<Mutex<QueryState>>,
+}
+
 #[derive(Default)]
 pub struct SearchPageRegistry {
-    queries: Mutex<HashMap<String, QueryState>>,
+    queries: Mutex<HashMap<String, ActiveQueryHandle>>,
 }
 
 impl SearchPageRegistry {
@@ -696,6 +702,7 @@ impl SearchPageRegistry {
             }
         };
 
+        let cancel = Arc::new(AtomicBool::new(false));
         let mut state = QueryState {
             query_id: req.query_id.clone(),
             generation: req.generation,
@@ -707,7 +714,7 @@ impl SearchPageRegistry {
             max_files,
             scan_limit,
             unexplored,
-            cancel: Arc::new(AtomicBool::new(false)),
+            cancel: Arc::clone(&cancel),
             token: 0,
             file_index: 0,
             line_no: 1,
@@ -737,7 +744,14 @@ impl SearchPageRegistry {
             map.remove(&oldest);
         }
         if page.cursor.is_some() {
-            map.insert(req.query_id, state);
+            map.insert(
+                req.query_id,
+                ActiveQueryHandle {
+                    generation: req.generation,
+                    cancel,
+                    state: Arc::new(Mutex::new(state)),
+                },
+            );
         } else {
             map.remove(&req.query_id);
         }
@@ -751,8 +765,12 @@ impl SearchPageRegistry {
         generation: u64,
         cursor: SearchCursor,
     ) -> Result<SearchPage, String> {
-        let mut map = self.queries.lock().map_err(|e| e.to_string())?;
-        let Some(state) = map.get_mut(query_id) else {
+        // 短锁克隆单查询 Arc 句柄后立刻释放全局注册表锁，绝不持全局锁做磁盘扫描
+        let state_arc = {
+            let map = self.queries.lock().map_err(|e| e.to_string())?;
+            map.get(query_id).map(|h| Arc::clone(&h.state))
+        };
+        let Some(state_arc) = state_arc else {
             return Ok(SearchPage {
                 query_id: query_id.to_owned(),
                 generation,
@@ -770,26 +788,34 @@ impl SearchPageRegistry {
                 cursor: None,
             });
         };
-        if state.generation != generation || state.token != cursor.token {
-            return Ok(SearchPage {
-                query_id: query_id.to_owned(),
-                generation,
-                hits: Vec::new(),
-                skipped: Vec::new(),
-                skipped_count: 0,
-                files_scanned: state.scanned_files.len(),
-                files_matched: state.matched_files.len(),
-                lines_matched: state.matched_lines.len(),
-                hits_matched: state.hits_matched,
-                limits: state.limits.clone(),
-                complete: false,
-                cancelled: state.cancel.load(Ordering::Acquire),
-                expired: true,
-                cursor: None,
-            });
-        }
-        let page = state.next_page();
-        if page.cursor.is_none() {
+        let page = {
+            let mut state = state_arc.lock().map_err(|e| e.to_string())?;
+            if state.generation != generation || state.token != cursor.token {
+                return Ok(SearchPage {
+                    query_id: query_id.to_owned(),
+                    generation,
+                    hits: Vec::new(),
+                    skipped: Vec::new(),
+                    skipped_count: 0,
+                    files_scanned: state.scanned_files.len(),
+                    files_matched: state.matched_files.len(),
+                    lines_matched: state.matched_lines.len(),
+                    hits_matched: state.hits_matched,
+                    limits: state.limits.clone(),
+                    complete: false,
+                    cancelled: state.cancel.load(Ordering::Acquire),
+                    expired: true,
+                    cursor: None,
+                });
+            }
+            state.next_page()
+        };
+        if page.cursor.is_none()
+            && let Ok(mut map) = self.queries.lock()
+            && map
+                .get(query_id)
+                .is_some_and(|h| h.generation == generation)
+        {
             map.remove(query_id);
         }
         Ok(page)
@@ -797,13 +823,13 @@ impl SearchPageRegistry {
 
     pub fn cancel(&self, query_id: &str, generation: Option<u64>) -> Result<bool, String> {
         let mut map = self.queries.lock().map_err(|e| e.to_string())?;
-        let Some(state) = map.get(query_id) else {
+        let Some(handle) = map.get(query_id) else {
             return Ok(false);
         };
-        if generation.is_some_and(|g| g != state.generation) {
+        if generation.is_some_and(|g| g != handle.generation) {
             return Ok(false);
         }
-        state.cancel.store(true, Ordering::Release);
+        handle.cancel.store(true, Ordering::Release);
         map.remove(query_id);
         Ok(true)
     }

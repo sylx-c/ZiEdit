@@ -78,6 +78,7 @@ export function clearSpacer(element: HTMLElement): void {
   if (!element.classList.contains(PLACEHOLDER_CLASS)) { spacerUnits.delete(element); return; }
   element.hidden = true;
   element.classList.remove(SPACER_CLASS);
+  element.removeAttribute('data-spacer-edge');
   element.style.height = '';
   // 不在这里建单元格：从没撑过高度的行占位必须保持「没有子元素」
   const box = element.tagName === 'TR' ? element.firstElementChild as HTMLElement | null : element;

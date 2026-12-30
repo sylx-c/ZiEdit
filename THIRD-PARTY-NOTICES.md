@@ -94,7 +94,7 @@ THE SOFTWARE.
 
 生成方式：`node scripts/gen-rust-notices.mjs`（执行 `cargo metadata --format-version 1 --locked`，不修改锁文件）。
 
-直接依赖（含构建依赖）：`arboard`、`calamine`、`chardetng`、`core-foundation`、`crc32fast`、`encoding_rs`、`flate2`、`gtk`、`image`、`imagesize`、`log`、`md-5`、`objc2-app-kit`、`objc2-foundation`、`objc2-web-kit`、`ooxml-numfmt`、`quick-xml`、`regex`、`reqwest`、`rustls`、`rwml`、`serde`、`serde_json`、`sha1`、`sha2`、`similar`、`tauri`、`tauri-build`、`tauri-plugin-clipboard-manager`、`tauri-plugin-dialog`、`tauri-plugin-opener`、`tauri-plugin-single-instance`、`thiserror`、`trash`、`unicode-normalization`、`webkit2gtk`、`webview2-com`、`windows-core`、`windows-sys`、`zbus`、`zip`。
+直接依赖（含构建依赖）：`arboard`、`calamine`、`chardetng`、`core-foundation`、`crc32fast`、`encoding_rs`、`flate2`、`gtk`、`image`、`imagesize`、`log`、`md-5`、`objc2`、`objc2-app-kit`、`objc2-foundation`、`objc2-web-kit`、`ooxml-numfmt`、`quick-xml`、`regex`、`reqwest`、`rustls`、`rwml`、`serde`、`serde_json`、`sha1`、`sha2`、`similar`、`tauri`、`tauri-build`、`tauri-plugin-clipboard-manager`、`tauri-plugin-dialog`、`tauri-plugin-opener`、`tauri-plugin-single-instance`、`thiserror`、`trash`、`unicode-normalization`、`webkit2gtk`、`webview2-com`、`windows-core`、`windows-sys`、`zbus`、`zip`。
 
 EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendored 清单及随附许可。
 
@@ -308,7 +308,6 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - gtk3-macros 0.18.2
 - http-body 1.1.0
 - http-body-util 0.1.5
-- http-range 0.1.5
 - hyper 1.12.0
 - hyper-util 0.1.21
 - ico 0.5.0

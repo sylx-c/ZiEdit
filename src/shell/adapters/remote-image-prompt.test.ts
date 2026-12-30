@@ -146,4 +146,33 @@ describe('createRemoteImagePrompter', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     open = false;
   });
+
+  it('远程图片三态弹窗正文与三个按钮文案中英文完全一致，不再残留旧版取消/确定描述 (US3)', async () => {
+    const { dict, setLang, t, tf } = await import('../../common/i18n');
+    const { openRemoteImageDecisionDialog } = await import('../workflow-dialogs');
+    for (const lang of ['zh-CN', 'en-US'] as const) {
+      setLang(lang);
+      const bodyText = tf('md.remoteImagesPrompt', 'sample.md');
+      const blockLabel = t('md.remoteBlock');
+      const onceLabel = t('md.remoteOnce');
+      const alwaysLabel = t('md.remoteAlways');
+      expect(bodyText).toContain(blockLabel);
+      expect(bodyText).toContain(onceLabel);
+      expect(bodyText).toContain(alwaysLabel);
+      if (lang === 'zh-CN') {
+        expect(bodyText).not.toContain('取消则继续阻止');
+        expect(bodyText).not.toContain('「确定」');
+      } else {
+        expect(bodyText).not.toContain('Cancel keeps');
+        expect(bodyText).not.toContain('OK turns on');
+      }
+      const p = openRemoteImageDecisionDialog(bodyText);
+      const buttons = [...document.querySelectorAll<HTMLButtonElement>('.remote-img-dlg .dlg-btn')];
+      expect(buttons.map(b => b.textContent)).toEqual([blockLabel, onceLabel, alwaysLabel]);
+      buttons[1]?.click();
+      expect(await p).toBe('session');
+      expect(dict(lang)['md.remoteImagesPrompt']).toBeTruthy();
+    }
+    setLang('zh-CN');
+  });
 });

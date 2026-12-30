@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { REPO_ROOT, RUN_DIR, EXE, readDisplayEnvironment, acquireGateLock } from './gate-lib.mjs';
+import { REPO_ROOT, RUN_DIR, EXE, PORT, GATE_ENV_CONTRACT, readDisplayEnvironment, acquireGateLock, ensure60HzDisplay } from './gate-lib.mjs';
 import { resetGateState, mergeResumedResults, shouldCleanProfileOnRetry } from './gate-state.mjs';
 import { axGrowthProblems } from './gate-criteria.mjs';
 import { sameWebviewEnvironment } from '../../scripts/release-acceptance.mjs';
@@ -41,7 +41,10 @@ const runFunctional = mode === 'functional' || mode === 'all';
 
 // 主机保护：矩阵全程独占本机串行锁（子门禁经环境变量直接放行），每个子门禁受墙钟上限约束。
 await acquireGateLock('markdown matrix');
+const displayPreflight = await ensure60HzDisplay();
 process.env.ZIEDIT_GATE_LOCK_HELD = '1';
+process.env[GATE_ENV_CONTRACT.cdpPort] ??= String(PORT);
+process.env[GATE_ENV_CONTRACT.belowNormal] ??= '1';
 const WALL_CLOCK_MS = Number(process.env.ZIEDIT_GATE_TIMEOUT_MS ?? 20 * 60000);
 /** 子门禁之间的回收间隔：让前一个应用的 WebView2 子进程树退出、GPU 缓存回收，下一个子门禁在干净环境里起跑（依据见 run() 末尾的实测）。 */
 const SETTLE_MS = Number(process.env.ZIEDIT_GATE_SETTLE_MS ?? 4000);
@@ -112,13 +115,17 @@ const matrix = {
   ...(onlySet.size > 0 ? { filter: [...onlySet] } : {}),
   resumed: resume && priorResultsByKey.size > 0,
   exeSha256: currentExeSha256,
-  // 显示环境：只在矩阵首尾各读一次留档，刷新率 / 分辨率 / 缩放中途变化（如远程桌面断开重连）
-  // 只作诊断记录（displayChanged / 子项 webviewChanged），不再否决任何子项或整轮——计时类判据已按帧节律归一，
-  // 否决一律走与刷新率无关的确定性断言。
+  displayPreflight,
+  // 显示环境硬性一致性判据：矩阵首尾各采集一次，运行期间显示刷新率 / 分辨率 / 缩放或 WebView GPU 变化直接否决整轮。
   display: await readDisplayEnvironment(),
+  displayEnd: /** @type {any} */ (null),
+  displayChanged: false,
+  displayChangeReason: /** @type {string | null} */ (null),
+  currentState: /** @type {any} */ (null),
   webviewEnvironment: priorWebviewEnv,
   results: [],
   axGrowth: [],
+  axGrowthProblems: /** @type {string[]} */ ([]),
 };
 // 落盘时把上一轮已 PASS、本轮还没轮到的子项一并写出：补跑途中被打断（Ctrl+C、休眠、崩溃），磁盘上仍是完整清单，
 // 下一次 --resume 不会把它们全部重跑（只写「本轮已处理」的话，最慢的尾段门禁会被反复陪跑）
@@ -219,13 +226,17 @@ if (runPerf && process.env.ZIEDIT_GATE_BEFORE_EXE) for (const name of ['dense-50
   await run('before-' + name, 'gate-md-surfaces.mjs', report => [path.join(corpus, name + '.md'), report], true);
 
 matrix.axGrowthProblems = matrix.axGrowth.flatMap(group => group.problems.map(problem => `${group.mode}: ${problem}`));
-matrix.verdict = matrix.results.length > 0
-  && matrix.results.filter(result => !result.before).every(result => result.verdict)
-  && matrix.axGrowthProblems.length === 0;
-// 首尾显示环境与中途 WebView 环境的变化只留档：整轮结论已由各子项自己的判定给出，这里不再改判。
+// 60Hz 硬性显示环境一致性判据：矩阵运行期间物理显示或 WebView 环境发生变化时，整轮判为 FAIL。
 matrix.displayEnd = await readDisplayEnvironment();
 matrix.displayChanged = JSON.stringify(matrix.display) !== JSON.stringify(matrix.displayEnd)
   || matrix.results.some(result => result.webviewChanged)
   || (matrix.results.some(r => r.webviewEnvironments?.length) && !matrix.webviewEnvironment);
+if (matrix.displayChanged) {
+  matrix.displayChangeReason = '矩阵运行期间显示环境或 WebView GPU/缩放发生变化（60Hz 硬性一致性否决）';
+}
+matrix.verdict = matrix.results.length > 0
+  && matrix.results.filter(result => !result.before).every(result => result.verdict)
+  && matrix.axGrowthProblems.length === 0
+  && !matrix.displayChanged;
 save();
 process.exitCode = matrix.verdict ? 0 : 1;

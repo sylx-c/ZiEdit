@@ -7,6 +7,7 @@ import { afterEach, expect, vi } from 'vitest';
 import { createMarkdownKernel, MarkdownSurface, preloadBlockWindow } from '../../src/markdown-view/pm/view';
 import type { MarkdownInputOptions } from '../../src/markdown-view/pm/input-rules';
 import { PLACEHOLDER_CLASS, SPACER_CLASS } from '../../src/markdown-view/pm/window/placeholder';
+import { setScrollSwapDeferralEnabled } from '../../src/markdown-view/pm/window/window-policy';
 
 export const BLOCK_PX = 40, GAP_PX = 10, SLOT_PX = BLOCK_PX + GAP_PX, VIEWPORT_PX = 300, SCROLLER_TOP = 100;
 /** 假版面里表格行的高度（真实行）。 */
@@ -202,6 +203,8 @@ afterEach(() => {
 export const flush = async (): Promise<void> => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 
 export async function open(source: string, mode: 'md' | 'wysiwyg' = 'md', input?: MarkdownInputOptions, layoutOptions: LayoutOptions = {}) {
+  // 夹具的滚动事件同步走产品对齐、用例随即检查版面：滚动触发的换窗不推迟到帧后（推迟路径另有用例显式开启覆盖）
+  setScrollSwapDeferralEnabled(false);
   const layout = installLayout(layoutOptions);
   window.addEventListener('error', onError);
   const host = document.createElement('div');

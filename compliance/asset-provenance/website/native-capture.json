@@ -1,14 +1,13 @@
 {
   "schema": 1,
-  "capturedAt": "2026-12-15T16:31:37.221Z",
-  "buildInventoryScope": "Historical inventory of the capture build, which still included tauri-plugin-log. See public/third-party-licenses/manifest.json for the current dependency inventory.",
+  "capturedAt": "2026-12-27T16:56:07.396Z",
   "origin": "New light- and dark-theme capture in this remediation session; historical screenshots are replaced, not retroactively attributed.",
   "authorship": "Sample text and code newly written for ZiEdit in this session; no external article, sample code, image or real personal/project data was copied. Project MIT license applies to these new contributions; depicted application components retain their own notices.",
   "script": {
     "path": "scripts/capture-website-assets.mjs",
     "name": "capture-website-assets.mjs",
-    "bytes": 32066,
-    "sha256": "502c5d1353823754429c3b36419d98f9013f6bbdcc98d9157514e9cb478b961c"
+    "bytes": 32160,
+    "sha256": "11fcf3b8fe71eac151757601770988453b5629c4f62813848b2f6d11ab452834"
   },
   "host": {
     "platform": "win32",
@@ -20,19 +19,64 @@
   "build": {
     "executable": {
       "name": "ziedit-review.exe",
-      "bytes": 21030912,
-      "sha256": "0b2dd2487fde2a1cc82a1cea8b988ab392f0a3618e42de17cfa13d418d552d5a"
+      "bytes": 22499328,
+      "sha256": "cb3eff5a7e2daec2cd3fee5c25b2bac21490309e461e6129fd7dc41ad279e6b0"
     },
     "currentDistSnapshot": [
       {
-        "path": "dist/assets/app-DZYhNCb5.js",
+        "path": "dist/assets/app-DMZAw8XV.js",
         "bytes": 254,
-        "sha256": "49a5cc7c0c60ec6e21d9cc1a53e1b2c0e035095ea02dcec5cc66e05fd6bbd75c"
+        "sha256": "c40f1d9e4ceebfb94d3178d20440bf9b2cfa25de67a53e8d6543d5858547a531"
       },
       {
-        "path": "dist/assets/callout-BomyzVVb.js",
+        "path": "dist/assets/app-dialogs-2-cvFjol.css",
+        "bytes": 5047,
+        "sha256": "cbee7c7f87ef31f060d37871c9d361bfffb1dcc4c3ba80114398c3c6f15095a1"
+      },
+      {
+        "path": "dist/assets/app-dialogs-DUdn5G8T.js",
+        "bytes": 40684,
+        "sha256": "ab9dc64eba17cad899ea3c5a6602bdb6f78921ba4d0dde3a191e6bf7e2c98d05"
+      },
+      {
+        "path": "dist/assets/apply-differences-N3JWVqzS.js",
+        "bytes": 1754,
+        "sha256": "01d6d0edd52c67df065f7ba6ff48829e3b8d5b741d10bd0d5ddcfb649c568530"
+      },
+      {
+        "path": "dist/assets/asset-refs-COLczGvh.js",
+        "bytes": 6053,
+        "sha256": "9a75a48f730b778a4ae9efb68fbd28c007bf9c69df8bbda8197744cfb09793a9"
+      },
+      {
+        "path": "dist/assets/block-window-BSN3vij4.js",
+        "bytes": 55959,
+        "sha256": "ed8b8134d4446a4d4fd2fe1a1eebe2ca5f29d5a44dbda72ba5bb450fbc7aea56"
+      },
+      {
+        "path": "dist/assets/cache-CnMIBqD3.js",
+        "bytes": 77,
+        "sha256": "93836698dd7a6e1895f9453b38dea1a38b70266b77e02c710b40bacf6427677c"
+      },
+      {
+        "path": "dist/assets/callout-D66rj29P.js",
         "bytes": 4686,
-        "sha256": "a7a4071bd533eabe52213013354317eae0db8e15024324eaf6981db9d8f00694"
+        "sha256": "ed153207c3c061cdc7306401da5cd9d07da8acb8d4b42a41c3a5b343dbc211e6"
+      },
+      {
+        "path": "dist/assets/change-preview-BdpFqJOA.js",
+        "bytes": 2060,
+        "sha256": "520f848cc48ac1ddd23a7e76b3eee80834c68554f9f3682e0859234f01a07f54"
+      },
+      {
+        "path": "dist/assets/chapters-C6uW5m47.js",
+        "bytes": 3657,
+        "sha256": "f31efbe078d21559381df36e09026f628b44a5a58c6cf382beda9473fbf2dcc7"
+      },
+      {
+        "path": "dist/assets/chrome-v9HM0_l4.js",
+        "bytes": 13495,
+        "sha256": "6e17ff7dd70aae9c9b431b1d9f8c1f72239ac57828a9fc4848db0d0d0f252331"
       },
       {
         "path": "dist/assets/clamp-BRgCjOCy.js",
@@ -40,14 +84,19 @@
         "sha256": "212928ef6de3388f09cf93bb6bf608280c52877f4be246857708fb3a4c5810e3"
       },
       {
-        "path": "dist/assets/code-cm-BGbOSH56.js",
-        "bytes": 6153,
-        "sha256": "b3b6e1c3df8ea37c0fad6a9a12d0599554674e0f7872dedf9a1c90fde5109967"
+        "path": "dist/assets/clipboard-D6MvlDzW.js",
+        "bytes": 1792,
+        "sha256": "f176c644ab84941dd2f2b22626da9455a93df57663fc4e938ee06a27ddaf6504"
       },
       {
-        "path": "dist/assets/code-highlight-DGSDR9CE.js",
-        "bytes": 3654,
-        "sha256": "5f6ddc5dee9c60474a16745b68ea940ad7ca7111ebe936fec8736a30df696d1a"
+        "path": "dist/assets/code-cm-C8cjSvca.js",
+        "bytes": 6547,
+        "sha256": "1cd28719afa20d3c79eec24df45ce544587a3be282bfe22341b874f72e757280"
+      },
+      {
+        "path": "dist/assets/code-highlight-BKHKTRlp.js",
+        "bytes": 3653,
+        "sha256": "0d0019bf3851fdaba04cba02bbceaa252cacbde5233aaf5601c67f137ef3f687"
       },
       {
         "path": "dist/assets/code-tokens-CVe52gob.js",
@@ -60,14 +109,14 @@
         "sha256": "b23ff2b29e1ddb40655539763542ec0b96cc8c950f62d1634780af675df58e69"
       },
       {
-        "path": "dist/assets/codemirror-D2xREq2x.js",
-        "bytes": 349143,
-        "sha256": "d5a7fe1d62b6cf1de89dbbe806a7e2583f3aeb40369c2f2ce60879b153b6444c"
+        "path": "dist/assets/codemirror-BcszSPjg.js",
+        "bytes": 341911,
+        "sha256": "7a3f00e6740b6c54a31da0376614f3ae7e83637a3cfcaa63d8713a2e217affe4"
       },
       {
-        "path": "dist/assets/composition-DrU0OYku.js",
+        "path": "dist/assets/composition-GCU6S7ut.js",
         "bytes": 1469,
-        "sha256": "b346a2cb0591f65cf0f9132fbf75f63273dea928a634f8d1ef3c8a0839363a7b"
+        "sha256": "8ed700966ff8648e497d878ca19794a1da8fca4b3c4d280e207ae7692353f237"
       },
       {
         "path": "dist/assets/composition-key-6B29Lomk.js",
@@ -75,194 +124,264 @@
         "sha256": "eefa87db4161257380921c28270f0aea949c969a27f32b1eecb4f5efccb8f882"
       },
       {
-        "path": "dist/assets/core-DSxqFbar.js",
-        "bytes": 1219,
-        "sha256": "7ff7c3fcb2ba82dddeba489fc89a3cb60f5e3161d26abdce02d73fb374408c85"
+        "path": "dist/assets/core-C6U9l9cc.js",
+        "bytes": 1076,
+        "sha256": "3008e1d522a0cc761e5a72fc8a061212f0fac635930d36333a9d04721396e147"
       },
       {
-        "path": "dist/assets/dist-BkzoYCAF.js",
-        "bytes": 26828,
-        "sha256": "b57b224a442740becf7e314cdf339b061822a8b8af3927a114badb46ec9f8bdb"
+        "path": "dist/assets/dialogs-DH7My1uh.js",
+        "bytes": 17981,
+        "sha256": "46f646d218958baaa1db80dc7ae7dbbc78c992a04ce8b07569320348bd94e285"
       },
       {
-        "path": "dist/assets/dist-BrOsm-zT.js",
-        "bytes": 83657,
-        "sha256": "e718c558accb1421fb6e2782c533466e0d2e98a198f0773f8282400c72edfedc"
+        "path": "dist/assets/dialogs-forms-DR2e31x-.js",
+        "bytes": 14879,
+        "sha256": "5346707d4606d0b705aee226b84c982a267ddf714ba0e9c429de3803c3c95a12"
       },
       {
-        "path": "dist/assets/dist-BuGZzylY.js",
-        "bytes": 44521,
-        "sha256": "a50f1e429fe7c68e00a9eda0a655833b8ee041d3555671ca06ad7b9f340ead6f"
-      },
-      {
-        "path": "dist/assets/dist-C48dxUtR.js",
+        "path": "dist/assets/dist-76fbJ6RZ.js",
         "bytes": 11532,
-        "sha256": "b397eceaf6d8a7dea31c8ffc3a7fa8bc3b521fdab5617d91d66505f3f49808ce"
+        "sha256": "aea4844e2cbac097f0ca4011e2795216060e41d2ef9a40d8454fe81337284a06"
       },
       {
-        "path": "dist/assets/dist-COoKOggI.js",
-        "bytes": 47704,
-        "sha256": "97e0e0b8b2a66f025551592d9162c053b25218b40fabc11bab4dddf0709437cb"
+        "path": "dist/assets/dist-AcR42O29.js",
+        "bytes": 84440,
+        "sha256": "54c98e6012092e4ea36b5257e7868aabd7e77195a2af5051d43b7a4b1373e0a9"
       },
       {
-        "path": "dist/assets/dist-CcjHQeVp.js",
-        "bytes": 14281,
-        "sha256": "825553d79ac27c7db85546a132076cc9091f8f7c64387cb891d1a971721b5f01"
+        "path": "dist/assets/dist-BRSmjlai.js",
+        "bytes": 83657,
+        "sha256": "e3ffd4019a656083cee81d2dfd8ba2c4f0a211847fe533e3a4af68a8e56c7c46"
       },
       {
-        "path": "dist/assets/dist-CezbIREV.js",
+        "path": "dist/assets/dist-CyIglvDP.js",
+        "bytes": 13676,
+        "sha256": "1f898ca58f5235bb53460e9b03cf2b220c038e6d1e04bd2bc3b54af5b09694f7"
+      },
+      {
+        "path": "dist/assets/dist-D2JVDiIl.js",
         "bytes": 1965,
-        "sha256": "efb7b09d8daf5fcf663b422ea27c3a8e5c1a7679fc00bf0fd14dd33348cb8e1e"
+        "sha256": "f52db4cee07ec7f7b53986d5b8b19bf916f55c0e19fac82d550b585852d42bee"
       },
       {
-        "path": "dist/assets/dist-CnQXrlPe.js",
+        "path": "dist/assets/dist-DkGPAo5-.js",
+        "bytes": 47704,
+        "sha256": "637ad635978c720f6cf7815bb849c5ae925b5ae0cd911b7727b68ea780874ede"
+      },
+      {
+        "path": "dist/assets/dist-Q1e3LgGW.js",
         "bytes": 103871,
-        "sha256": "5f2049b8de4f18fc50e34ddb5e5f8a29fb1fa298d26c9338768d0e1d808b2ea7"
+        "sha256": "156ef52de3272b48078fd5567449697c86bc9253d27bea79068e462ddad90074"
       },
       {
-        "path": "dist/assets/dist-DLlFObN4.js",
-        "bytes": 15783,
-        "sha256": "5dc75f0247d51b92051782e7b9a1d33ca01ba3c8de20b3d0afaf9731c43e8955"
+        "path": "dist/assets/dist-TbzNQW4k.js",
+        "bytes": 44517,
+        "sha256": "dec25220d800b33f30cf36195dd707e81126b18eb466d4769af5f2d1ddc0f304"
       },
       {
-        "path": "dist/assets/dist-Dk_oX0fl.js",
-        "bytes": 28508,
-        "sha256": "3141eba460d3b980a3aa34ce27c96c64f561f3fd7880d1f2d1667c5d6a95fc3a"
+        "path": "dist/assets/dist-W1fp_7va.js",
+        "bytes": 26748,
+        "sha256": "25f2064f907333c7b3df454fece77e52db4e1eeed721c31561165abcc7d874eb"
       },
       {
-        "path": "dist/assets/dist-DnUUNCRm.js",
-        "bytes": 84614,
-        "sha256": "2b55787895a026600e809d9f185c8da1e42ac9b59764d9bdab9abd16399686b9"
+        "path": "dist/assets/dist-a8vTiX5Y.js",
+        "bytes": 28408,
+        "sha256": "1c89751ade4bb41a4cd360a95a6f492983660ade1f821b6570737e1cb06b51e3"
       },
       {
-        "path": "dist/assets/dist-js-BDtGuErw.js",
+        "path": "dist/assets/dist-js-Z7DoSy_G.js",
+        "bytes": 1245,
+        "sha256": "70b0380067ec7ad2e1faebe78ce3ac37d958ba77f332f4535a6eab1fa369489b"
+      },
+      {
+        "path": "dist/assets/dist-js-qlGbBlNZ.js",
         "bytes": 372,
-        "sha256": "bf08fc6b30e9c1662995e580a40174c4c525f60d359efc37a8a40bcee279a8b0"
+        "sha256": "247d4af9bc8d4da352908e3cc252563dcc7d9a10a0c0b9c2a2f4fc342a98939c"
       },
       {
-        "path": "dist/assets/docx-preview-Cu68R345.js",
-        "bytes": 171418,
-        "sha256": "11ae52bdbc156769a7d62228e70ad3e25a0cd1f993747762dbda28fcb9e38dc9"
+        "path": "dist/assets/dist-s0S-2-Eh.js",
+        "bytes": 14281,
+        "sha256": "ac86ea76a42d8c1faa0c9dc2c61b655d2d9ab7c478ef4a1202f31f0595ff1257"
       },
       {
-        "path": "dist/assets/dom-text-search-DCZTm0iF.js",
-        "bytes": 3871,
-        "sha256": "34657bd42578de10507d41c744601da5e4d0db89c42acc7a3b44126e6d92a87c"
+        "path": "dist/assets/document-media-adapters-C4cyculu.js",
+        "bytes": 3432,
+        "sha256": "255443cd48e890e5e00a1ba4f5d2a3c9c4a2248142a15be2d36a9b6db7b7bf83"
       },
       {
-        "path": "dist/assets/draft-image-migrate-NKEwE490.js",
+        "path": "dist/assets/docx-preview-CTB5-OVk.js",
+        "bytes": 171413,
+        "sha256": "a22dd8ea727ee06fad28222a64ab941442697c89158ccfb823d6aadbfa2796ae"
+      },
+      {
+        "path": "dist/assets/dom-text-search-CW_3_P6X.js",
+        "bytes": 3873,
+        "sha256": "93e2be0a5c62865659fb75b3bd838b735d0748f06d2121574c910a9229bd5579"
+      },
+      {
+        "path": "dist/assets/draft-image-migrate-CBh0qHPf.js",
         "bytes": 2746,
-        "sha256": "13f4f9b4f8cf3e9d65b8a7d8465c73e7b30b6c200163d97987fc836fe6735a12"
+        "sha256": "3f1a8ced9ac80ebe2ae3fb9e30b330b0de6d1be38201c52c06dfc92cfccefdf6"
       },
       {
-        "path": "dist/assets/edit-VSG6VG69.js",
-        "bytes": 57060,
-        "sha256": "4f62bd016323ac5839ca3206acfd34ce53daaad55cada44e79e0c0a53d0b6972"
+        "path": "dist/assets/edit-Cb9YzsNw.js",
+        "bytes": 56683,
+        "sha256": "c13dab5f04e02041f5e3c22336351b57282de41f966cef660ad492b7382a708d"
       },
       {
-        "path": "dist/assets/editor-language-BP43yEKK.js",
-        "bytes": 47113,
-        "sha256": "5b2d2d3b9acfc03cdf958670151014e0c8e25568658e9a37530683d5c6c6ba76"
+        "path": "dist/assets/editor-language-CG-oACRl.js",
+        "bytes": 47110,
+        "sha256": "dc1258825d555cd3ef1440e4416c673c1c21e759339f2af85243ebf6aeee749c"
       },
       {
-        "path": "dist/assets/en-US-DnJzUaio.js",
-        "bytes": 73139,
-        "sha256": "b7f0d5d7ee9f7401683b07d892645ab8aa39d175eefdc784660d6e59d4d53c49"
+        "path": "dist/assets/en-US-60ORaxRL.js",
+        "bytes": 86056,
+        "sha256": "8738607e00a2b6754654e6d944b086e6ee7529780197f9fffa5427b6511b7514"
       },
       {
-        "path": "dist/assets/escape-DcP95GLS.js",
-        "bytes": 190,
-        "sha256": "3d11a933a6f23ad4ca3bc76a6803383f5fcf46589a1a90e2e32536832458f8cf"
+        "path": "dist/assets/escape-CrYYmhoM.js",
+        "bytes": 127,
+        "sha256": "f35a35c95842fdf5ae614a19f9fd57685672d4b060739ad75d743d695c29999d"
       },
       {
-        "path": "dist/assets/event-DhBNdhT4.js",
+        "path": "dist/assets/event-BJ1qa4rj.js",
         "bytes": 1315,
-        "sha256": "f7b9475efe9d63b683e52d077a0a20c2943377d685c0197f3fd2c3ba97663ddf"
+        "sha256": "26196e91c1b92523aa4bbbe2aa48eb14b13ee5739575d609c743a01f2c1dc6c3"
       },
       {
-        "path": "dist/assets/export-figures-BMnaqx4X.js",
-        "bytes": 2523,
-        "sha256": "3220cbf6dc617975a9de78dc15f9f167bfdb617a9c187e0861e38cbf8b5c79fc"
+        "path": "dist/assets/export-figures-DJv7CF0q.js",
+        "bytes": 2559,
+        "sha256": "64e3ab5bb41ee3d150241455f9bf0a1244d13844da489d3d2c3ac16b4d888bb6"
       },
       {
-        "path": "dist/assets/export-ir-DMKhsv4a.js",
+        "path": "dist/assets/export-ir-C1-hLpJw.js",
         "bytes": 7641,
-        "sha256": "088584918421f046d9d898c11f830b7c5fef3aef77636f312fab0d988a9e6310"
+        "sha256": "353174743c79ed22ffcf318c3077474f903f4a60ef20f02aff2b6eb035dad9bd"
       },
       {
-        "path": "dist/assets/findbar-Dp3LWbUP.js",
-        "bytes": 7470,
-        "sha256": "f956eb363a83297abbcc1ae46e179df4c90864eba8c01c4e2ab007d793de4e24"
+        "path": "dist/assets/export-ops-D4ikbWQX.js",
+        "bytes": 6145,
+        "sha256": "f1f36c8dc8d1417a441a0b82c486192d8592713b8a9e58e26098dab226dd652a"
       },
       {
-        "path": "dist/assets/highlight-DfJGLQ-B.js",
-        "bytes": 7391,
-        "sha256": "a422107b3e81a0516ad4a66507bf0335ec6ef5906b0010cd942f219d54e11045"
+        "path": "dist/assets/export-review-BI_-yahw.js",
+        "bytes": 2792,
+        "sha256": "7603ecb8d08a0e39058289c53ad65dfd8b0d3b8288cb912b25fcdf02aa002320"
       },
       {
-        "path": "dist/assets/i18n-DU0PvKv-.js",
-        "bytes": 6775,
-        "sha256": "3633a027e460cc8bd0440160b42fa5c4a524af2add175bfb0a69802e7e63cdd5"
+        "path": "dist/assets/findall-BWyF_fgv.js",
+        "bytes": 2301,
+        "sha256": "aad7725e609490d68ec08a898b5f15022adbdc7f5a9e1f5fac86143e44036bfc"
       },
       {
-        "path": "dist/assets/image-CDj9cXtf.js",
+        "path": "dist/assets/findbar-dlcEPq6c.js",
+        "bytes": 7465,
+        "sha256": "5c786397311aabdf69a28b6c73bb44c14d2510302a4f49d1538abca0017cd658"
+      },
+      {
+        "path": "dist/assets/height-memory-CMcjapYz.js",
+        "bytes": 5688,
+        "sha256": "e0e4d5dba36d5518c7dc21310a79d8cf9dbce90ca919d2660a511710d7a8ebc1"
+      },
+      {
+        "path": "dist/assets/help-B3fjfTFJ.js",
+        "bytes": 5094,
+        "sha256": "3583748da48a4a6e28bc9b2c4ff5508d04a0bf43b6840b180b9e1d42ed64b815"
+      },
+      {
+        "path": "dist/assets/highlight-CZmouZRT.js",
+        "bytes": 7136,
+        "sha256": "b119d029da8e073ee29eccc13aa9d78fca4f47b8540b789e46ef6d672dae4b0e"
+      },
+      {
+        "path": "dist/assets/i18n-BbCfIGi-.js",
+        "bytes": 9003,
+        "sha256": "4105046a74a69723d7cd4603405834539652e6744e494b688199dee4b72969c3"
+      },
+      {
+        "path": "dist/assets/image-B0XZVK94.js",
         "bytes": 601,
-        "sha256": "bb3253708399d40366ae596d9f4fc351fdce901361766503ccd6f243c8cff953"
+        "sha256": "9cc485e859ab49834c0eae15ff83753b30112cc693725aba631a7a6261be080e"
       },
       {
-        "path": "dist/assets/imagehost-B49lh8l_.js",
-        "bytes": 7083,
-        "sha256": "c91831bb68ec68e748b01d7642529de1d9dc56c9f3378ec5d44f9933e4bf5000"
+        "path": "dist/assets/image-ingest-BtcrUgZ0.js",
+        "bytes": 10094,
+        "sha256": "042bb413498389cabe3b48b46309e71f69a3c3080a18f5cc1e883da10976e062"
       },
       {
-        "path": "dist/assets/index-A6tf0DVA.css",
-        "bytes": 120162,
-        "sha256": "8ce6a761ed5be6d2351c9d05d36a5018adf5fa6dd2ce843e0f9172f698482c54"
+        "path": "dist/assets/imagehost-s9jI3c77.js",
+        "bytes": 7065,
+        "sha256": "b8e3a95459f3c597e16b0f802da10dbf65111c51c5d428c22665ca2cadd1e05a"
       },
       {
-        "path": "dist/assets/index-B6cFdEIJ.js",
-        "bytes": 384256,
-        "sha256": "be624958e3b4ec3152743c470a80376d99d6953207ea2502e6cf1369c65a8277"
+        "path": "dist/assets/index-CH5gc2pw.css",
+        "bytes": 114903,
+        "sha256": "7e40c775ccaa9dd535499b9c4701e499e45e0ca9902e4401e7eddfbaeb521826"
       },
       {
-        "path": "dist/assets/ipc-Ck6fQdi5.js",
-        "bytes": 9652,
-        "sha256": "0fa1461f9e6ce06cb537a69a17db37a2faad4b2f65e6144320a7b2db6f2abb78"
+        "path": "dist/assets/index-nQx4OBAd.js",
+        "bytes": 311937,
+        "sha256": "b940bc06fc3efeafa28b8496fe237e9dc282cc6b9954d6891133a2c31b8e46b6"
       },
       {
-        "path": "dist/assets/markdown-parser-DjBidM95.js",
-        "bytes": 166317,
-        "sha256": "dcbf9e0f21a9c8da56589840fdc14bb4376d1e59fb6aa4e24436fdad7b339835"
+        "path": "dist/assets/ipc-BHZhmb9L.js",
+        "bytes": 10459,
+        "sha256": "1fd00aa47483212f119717729b50e76c542ea972a8f6a9cf89bf71acf1507489"
       },
       {
-        "path": "dist/assets/math-worker-sZ2YkiOC.js",
-        "bytes": 4928,
-        "sha256": "fd414d37696dd0b2c7bbe5ace318b5c64214a042943cd34e719101df5dea0e69"
+        "path": "dist/assets/keyname-BOAvb0qz.js",
+        "bytes": 1487,
+        "sha256": "ec10a23254c748386d66567cc24bb5f37e1fc1b5f0f0d5952336aeec0065a2c3"
       },
       {
-        "path": "dist/assets/md-commands-LuLUCZ31.js",
+        "path": "dist/assets/lifecycle-guard-Bk5dND6B.js",
+        "bytes": 10575,
+        "sha256": "5ed73afabbc8cd0e75d7a0e07b4d23ff9a8ade2d0465d261fb52490a06b0d60d"
+      },
+      {
+        "path": "dist/assets/markdown-parser-Dyjf9oIU.js",
+        "bytes": 115765,
+        "sha256": "237e17d8a07468ab7acd10a6dc7e0153b4b939488559ca60d9dedd3f76db1802"
+      },
+      {
+        "path": "dist/assets/markdown-rules-CPxbZqeL.js",
+        "bytes": 13356,
+        "sha256": "0963b95095b3ee8dd6e41c321e3d61c918f5de8e6023c355a0033b9cc082a18e"
+      },
+      {
+        "path": "dist/assets/math-worker-CmAOo1lm.js",
+        "bytes": 4945,
+        "sha256": "507ae75345705ce5380335e62fd174fb0d638c69501e790ca6e35d7714f1c1fc"
+      },
+      {
+        "path": "dist/assets/md-commands-H4dFAUvY.js",
         "bytes": 992,
-        "sha256": "75d72349299ebbd5fcd6b9af1456e68e988de4e2cd5cc0e03589d6dd24ca5291"
+        "sha256": "988390e2c74d201a98edbd6a8bdc6a456dd481d359bbb6bfe849251e172ce209"
       },
       {
-        "path": "dist/assets/mdformat-B3pDktl4.js",
-        "bytes": 9224,
-        "sha256": "1ab7e557db16ae2bc01e4347cd4a7cefda269377d7feb5627217a632dbb3ff62"
+        "path": "dist/assets/mdformat-LrTBpuZZ.js",
+        "bytes": 9232,
+        "sha256": "f89d34dec79b9ac60252ec7e45b54234c768e0831bdb87194f4da49513e1debb"
       },
       {
-        "path": "dist/assets/navigation-C8wbqRG3.js",
-        "bytes": 3876,
-        "sha256": "77399d46c91c392476da79fdfa4f26b13f0f5d8b9f0a12be6d9f8811b82e5a45"
+        "path": "dist/assets/navigation-BrER8a7F.js",
+        "bytes": 4035,
+        "sha256": "e0155a842e982d9d8588f98c140d9390fe1742c2d9ffb26c52ced5f7e5ac37bb"
       },
       {
-        "path": "dist/assets/panels-DPM-G370.js",
-        "bytes": 12214,
-        "sha256": "2f17d38242b30f75a858497e46480816cd98e863fe021cb4c325fde859939d5a"
+        "path": "dist/assets/palette-theme-DhmP14GS.js",
+        "bytes": 7175,
+        "sha256": "6fb5898b0da3dbed72e0ce1d4492f97ba84dbcdcf9591ae1e33659e926936b95"
       },
       {
-        "path": "dist/assets/pdf-Dz9WnQKw.js",
-        "bytes": 487560,
-        "sha256": "3ccf05ce7b328f8b5439a9d05e7bdbfe4475825891ed3299e99d213f8ba1ee1b"
+        "path": "dist/assets/panels-Dm-bBnTc.js",
+        "bytes": 24308,
+        "sha256": "5acaa163399842f141350489be4bff3ef283f3559ae15c3662116bc00561f656"
+      },
+      {
+        "path": "dist/assets/pdf-D6J7PVQ0.js",
+        "bytes": 487470,
+        "sha256": "25440dfbee5af777fb5003c1df68590005e8ce62176ead0ef8036dd0eb2516d7"
       },
       {
         "path": "dist/assets/pdf.worker-BMjmTLn3.mjs",
@@ -270,14 +389,14 @@
         "sha256": "bb422f60804477de4a0b09091d8347a916a387755ed1cbad24ccaec1d09c78bf"
       },
       {
-        "path": "dist/assets/preload-helper-BLdHbfdN.js",
-        "bytes": 1519,
-        "sha256": "8aec9ff75ffa86a03d51268b63126abadb3754aa5a6b6c5bb16e4e2446a63dee"
+        "path": "dist/assets/preload-helper-CyKK_pHY.js",
+        "bytes": 1699,
+        "sha256": "c9f604401072e127b0d5065d9c6d1c7866775ebbc41b13952349facefb58b4d8"
       },
       {
-        "path": "dist/assets/prosemirror-B9ZqByws.js",
-        "bytes": 241732,
-        "sha256": "87855fd7a44840a9286a077897cbab92bdd9579803c99fbad2e6ed65d30b1707"
+        "path": "dist/assets/prosemirror-Cab70wQe.js",
+        "bytes": 241790,
+        "sha256": "ffe6b6b68ca4e20fd03558901cd65eb62e4f899c5124f99a383aca717d6c2902"
       },
       {
         "path": "dist/assets/render-queue-CMbGJzZX.js",
@@ -285,19 +404,29 @@
         "sha256": "99fe53df42c9cd92253df30f5daf5d8b2d9e5b23510423bbb0e82b08f7dd666c"
       },
       {
-        "path": "dist/assets/render-service-ByLm5Q4X.js",
-        "bytes": 26165,
-        "sha256": "a7c014d4accab6dec5c09501c33f6b651b725bf78676bfeb35838160f761ef0c"
+        "path": "dist/assets/render-service-zI5KtEcb.js",
+        "bytes": 23274,
+        "sha256": "16ccea5c7469cfec495f5de1eec3df9529d720dbc1d8712ec1e7d14c99c55c47"
       },
       {
-        "path": "dist/assets/rolldown-runtime-Dd_uD5pT.js",
-        "bytes": 1106,
-        "sha256": "c5f0356f5d0918a3137e4e811fd18950efe8ac8f6bf84d1d4da7811c477a24d8"
+        "path": "dist/assets/rolldown-runtime-COiEfhsA.js",
+        "bytes": 1116,
+        "sha256": "174e7e98105b02138bee9b4c62dfc8a01980db395f9e6c916db999c091115562"
       },
       {
-        "path": "dist/assets/table-B8zOC7wd.js",
-        "bytes": 26525,
-        "sha256": "7f60e0e58507b5c86b412a779d02ec19c42408f2bd69d6966324d84cac9915d9"
+        "path": "dist/assets/snapshot-history-C_SkfUtL.js",
+        "bytes": 8217,
+        "sha256": "c83ae311e927f46a08db7e15f18901e3f01c1a386ed80aeea6e4d31c6a7b12b7"
+      },
+      {
+        "path": "dist/assets/source-D7iOHF7s.js",
+        "bytes": 2519,
+        "sha256": "e6dc601d604bfbad264b03a000ecd87db95f95074e35ba6ab2ab4c6b6411070d"
+      },
+      {
+        "path": "dist/assets/table-sRo-Ty04.js",
+        "bytes": 45087,
+        "sha256": "fbb0c238b0cb7508fa7bbcae445f9dd97b4b13da39da4ce0242876b7410c3651"
       },
       {
         "path": "dist/assets/text-C24Eu17E.js",
@@ -305,9 +434,34 @@
         "sha256": "8d3d5ba373061bc6c077b2bd79e10204e3d91c42cfecab80502760f65ad073f6"
       },
       {
-        "path": "dist/assets/view-B0bz3rVn.js",
-        "bytes": 8072,
-        "sha256": "2a1827d0ed0f5a6b9acc47fa67c29001144578c98c2f3eec0bd5208e12f5506d"
+        "path": "dist/assets/transform-CBnzDbya.js",
+        "bytes": 6478,
+        "sha256": "219b2e84eee2b583717914e2f1160fe61933c9664e4e04513be99d4259e850ea"
+      },
+      {
+        "path": "dist/assets/tree-Dw_6_B9i.js",
+        "bytes": 15953,
+        "sha256": "1f315939f0ea45dc3b9e31287db2932e5c2ed1b130dfdd0b8dad7ed51c9cead4"
+      },
+      {
+        "path": "dist/assets/unicode-emojis-TVDVQqXl.js",
+        "bytes": 86000,
+        "sha256": "1c4f6317a16540ba337c3c388efe14b04173cd8d72eb2e5b2d69c7307fab6687"
+      },
+      {
+        "path": "dist/assets/user-scroll-y3XoRSF4.js",
+        "bytes": 703,
+        "sha256": "aa68a2f240eeadbff2b189f20e82263cc02b65caee0f2bf8acc7d8b143e65904"
+      },
+      {
+        "path": "dist/assets/view-BPzp1c6P.css",
+        "bytes": 23813,
+        "sha256": "37ee3fff3f33e5700edad7caecd5e3287c88cf696d95de545897744c318fa005"
+      },
+      {
+        "path": "dist/assets/view-BpyWP5k9.js",
+        "bytes": 11556,
+        "sha256": "7136f60f535bdcc3a64ed6e7133919912aa41341a9bda6a4dca7f66a7c69a3cb"
       },
       {
         "path": "dist/assets/view-C2cWhnas.css",
@@ -315,54 +469,54 @@
         "sha256": "510e65f8d77106bbfe3f01334272fd13290dd047d901705fe7391f1da6fca7e2"
       },
       {
-        "path": "dist/assets/view-CCCoSzja.js",
-        "bytes": 48529,
-        "sha256": "1ebd58d29185122803413e836f5025a2875acf0cf1738e17e425f88e365874bc"
+        "path": "dist/assets/view-CRid_4hL.js",
+        "bytes": 30059,
+        "sha256": "50e8ceb2a995bc806261db7a5281f3126c64671f432357018b036b207522fb2a"
       },
       {
-        "path": "dist/assets/view-CdXSTBct.js",
-        "bytes": 33035,
-        "sha256": "d2e7cc7472caf963b42c5dcf82f4033e5a201d50977d6e51bdaa72044f68e074"
+        "path": "dist/assets/view-CULfIu3e.js",
+        "bytes": 33101,
+        "sha256": "021c1c7154f1282150a95864f5b7756767fa79635c4c787a0a4f780132cbc511"
       },
       {
-        "path": "dist/assets/view-Cdt2NteT.js",
-        "bytes": 231116,
-        "sha256": "03df000d0fcd44c4b511c032db473cc3bb195f634349ccbb81726dbdc9e89f2f"
+        "path": "dist/assets/view-Cs8La6wm.js",
+        "bytes": 53999,
+        "sha256": "f7fc0ad87fd1a8435de4684ba3ad1b995421a7244230bf96198be6677e13f7b3"
       },
       {
-        "path": "dist/assets/view-DU5Z-Yr7.js",
-        "bytes": 12259,
-        "sha256": "b4df1ca9db561e35c343c965d5d8a85dbc093e718a3aaf66c4ef48f3d38c783f"
+        "path": "dist/assets/view-DCdwVFbz.js",
+        "bytes": 12663,
+        "sha256": "aa8d2e57c4da350ec9902b54dbf946ff92e5573f45a883cfa25235a660de7ad7"
       },
       {
-        "path": "dist/assets/view-Hkg2acR8.js",
-        "bytes": 37728,
-        "sha256": "9051ff7b9fd55192f2a7d078826a02a5e3d2c360cbc5b9f371a643d68800de2a"
+        "path": "dist/assets/view-DSDqft61.js",
+        "bytes": 39735,
+        "sha256": "da781e953e9ac0061c00aaa9fbb544dab20a2c8a4fff23f15a81fcdd2b9cc947"
       },
       {
-        "path": "dist/assets/view-LSt-BXlP.js",
-        "bytes": 29614,
-        "sha256": "aff80fac110d298684b5ea00f90b6bef1f7d5e8ca949ecd1b256b954b3e2570b"
+        "path": "dist/assets/view-DnJ_pQDI.js",
+        "bytes": 8170,
+        "sha256": "bf2c4cb9200659e402281f0a78c3418752a1963c84b6f0c8c28fbb520ddb6ad8"
       },
       {
-        "path": "dist/assets/view-UuSUsr1x.js",
-        "bytes": 11537,
-        "sha256": "912bbb86787f85afba9cdc3652f51f2f29c6022f76e5bbb4f25c41e73955207c"
+        "path": "dist/assets/view-g16UNLxU.js",
+        "bytes": 211841,
+        "sha256": "f753b4267e76731a7d6eee90e46aac0e5b90432bc260dabd9ae72f712a2c2584"
       },
       {
-        "path": "dist/assets/view-y_H09fZ4.css",
-        "bytes": 23310,
-        "sha256": "a2f74156f9601f52019d74d0c4547a2453b9e2386fe9d7a3ce6da8a96ca44806"
-      },
-      {
-        "path": "dist/assets/window-BSw-yHc4.js",
+        "path": "dist/assets/window-W9fWsP2A.js",
         "bytes": 12701,
-        "sha256": "8dc6b801775234a1cb52d8ce331f679e4bf7f0f7c94a39757d9b45ef197d14a4"
+        "sha256": "62a206d157a0b1187a1505b19c209b0cb912355cdbfcf5689ce38e964ab31fa0"
       },
       {
-        "path": "dist/assets/zh-CN-xem6OU1u.js",
-        "bytes": 69410,
-        "sha256": "725224da6266290eeb1eb071c4e4333337ecda9284109e508f79d04bbe845e3b"
+        "path": "dist/assets/workflow-dialogs-nfC6s0DZ.js",
+        "bytes": 6934,
+        "sha256": "2551d037fb643a0adcec0ebe2cd9fd907fd5e9b8dae8d1112171f1323ba7aa9c"
+      },
+      {
+        "path": "dist/assets/zh-CN-D_NuROvk.js",
+        "bytes": 82082,
+        "sha256": "d1bca82de4720a57a00439dacf142a62d15832a469e00eed902ba3b28feae544"
       },
       {
         "path": "dist/font-licenses/Apache-MathJax.txt",
@@ -406,8 +560,8 @@
       },
       {
         "path": "dist/font-licenses/manifest.json",
-        "bytes": 13784,
-        "sha256": "b6ea909c7cc665d76f5c216e3b3d44423d58084efa85ccc72b5d326b6d39917e"
+        "bytes": 13732,
+        "sha256": "5daf1b78eda6477bd8b1170b08e60c728ab0f566affe8e17ce51677157c56a5e"
       },
       {
         "path": "dist/font-licenses/mathjax-stix2-definition.ts.txt",
@@ -436,13 +590,13 @@
       },
       {
         "path": "dist/index.html",
-        "bytes": 4400,
-        "sha256": "12aa59820d2f079fa2c6ae7370ad4b37aa37b755bde7833849bd1fdb9425f41a"
+        "bytes": 4718,
+        "sha256": "eb44d336905ee70e5c26f56105f1acf8b9c745e75ebe4800c93e97b486c93ad8"
       },
       {
         "path": "dist/license-build-inputs.json",
-        "bytes": 59660,
-        "sha256": "b4d29342d7b687ad4f117da404d274095da0d1971978346e78bbd3133af285de"
+        "bytes": 73287,
+        "sha256": "b1e72054c760402f61d9a94e26fe36a42090c343caf4335ee855f628c3a9490f"
       },
       {
         "path": "dist/pdfjs-assets/LICENSE",
@@ -2701,18 +2855,23 @@
       },
       {
         "path": "dist/third-party-licenses/.generated-files.json",
-        "bytes": 86799,
-        "sha256": "7ad014aee833a2a67066ffed0eafa3ad2bd820dd4c85eec141fa71b319c90b1f"
+        "bytes": 86535,
+        "sha256": "24644a6a76194bcde0b7bf185a548979a6980ae86a6dda529e4fbc463f933ab5"
+      },
+      {
+        "path": "dist/third-party-licenses/Microsoft-WebView2-Runtime.txt",
+        "bytes": 16718,
+        "sha256": "41e6bc2352d60241a66af9a621ee1f3680db04aadbc1e9f43f8de12a4187d5c5"
       },
       {
         "path": "dist/third-party-licenses/PACKAGES.md",
-        "bytes": 96126,
-        "sha256": "8bca5611536acbf819c8f31086a150c5633b6bc267a809bf7706a49aec40f089"
+        "bytes": 95867,
+        "sha256": "b2641fb6e368ed659560ac6aa538286ceb13d11a75cd6d9eb3f0957cd6f3d117"
       },
       {
         "path": "dist/third-party-licenses/README.md",
         "bytes": 4252,
-        "sha256": "94027a32a0fed6a30733b310943cf4e9f918d73abff110165e4cb22f5434ea6c"
+        "sha256": "ac2bf2f5039ddcbb251a562eb7cd3d3eaed41e27b4610774ec77674d59e55c5f"
       },
       {
         "path": "dist/third-party-licenses/SOURCE-OFFERS.txt",
@@ -2721,18 +2880,18 @@
       },
       {
         "path": "dist/third-party-licenses/manifest.json",
-        "bytes": 1295430,
-        "sha256": "3e8b5e0002f71d09f306cbe6dc167e2829a2a22fd0689b05b41adced033a9d65"
+        "bytes": 1306105,
+        "sha256": "66cfd913887f8cc0e0a8e65eb2c0d79a740ca2a51fe43fee7fa67a581ca537ac"
       },
       {
         "path": "dist/third-party-licenses/prosemirror/README.md",
-        "bytes": 4028,
-        "sha256": "e3aff6cf19dba87f3c469c04dce8552480f4b27c5cc05b118667a9238b5280e4"
+        "bytes": 4019,
+        "sha256": "c5ee0b609cb0d0d7e28605a02f92c672ad0e9e3d90d6a48aa345916a5a552202"
       },
       {
         "path": "dist/third-party-licenses/prosemirror/manifest.json",
-        "bytes": 15656,
-        "sha256": "ddcaa8128532ba1bd292c420534a7e72b229bcf09f37345ab3a3be47f96ee7ce"
+        "bytes": 13736,
+        "sha256": "51570fba7c674b87c8fafb77ed8fe124bde9c55c39dc2363db62d8ab8431bc63"
       },
       {
         "path": "dist/third-party-licenses/prosemirror/packages/orderedmap-2.1.1/LICENSE",
@@ -2741,16 +2900,6 @@
       },
       {
         "path": "dist/third-party-licenses/prosemirror/packages/prosemirror-commands-1.7.2/LICENSE",
-        "bytes": 1105,
-        "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
-      },
-      {
-        "path": "dist/third-party-licenses/prosemirror/packages/prosemirror-dropcursor-1.8.4/LICENSE",
-        "bytes": 1105,
-        "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
-      },
-      {
-        "path": "dist/third-party-licenses/prosemirror/packages/prosemirror-gapcursor-1.4.1/LICENSE",
         "bytes": 1105,
         "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
       },
@@ -2928,26 +3077,6 @@
         "path": "dist/third-party-licenses/texts/cargo/allocator-api2-0.2.21-7fa97af461/LICENSE-MIT",
         "bytes": 1046,
         "sha256": "36516aefdc84c5d5a1e7485425913a22dbda69eb1930c5e84d6ae4972b5194b9"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/android_log-sys-0.3.2-5539c8ff0b/LICENSE-APACHE",
-        "bytes": 10258,
-        "sha256": "4d4c32b31308f5a992434c2cf948205852bb2c7bb85cea4c1ab051f41a3eefb3"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/android_log-sys-0.3.2-5539c8ff0b/LICENSE-MIT",
-        "bytes": 1074,
-        "sha256": "bb3c0c388d2e5efc777ee1a7bc4671188447d5fbbad130aecac9fd52e0010b76"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/android_logger-0.15.1-2bc67b62c5/LICENSE-APACHE",
-        "bytes": 10257,
-        "sha256": "99938c5864dd33decb62ab20fd883a9b00181d768ae887a4f19b2d0015c41dc9"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/android_logger-0.15.1-2bc67b62c5/LICENSE-MIT",
-        "bytes": 1073,
-        "sha256": "35043211d1b7be8f7e3f9cad27d981f2189ba9a39d9527b275b3c9740298dfe2"
       },
       {
         "path": "dist/third-party-licenses/texts/cargo/android_system_properties-0.1.6-ef3e7b2c27/LICENSE-APACHE",
@@ -3930,16 +4059,6 @@
         "sha256": "d13669f0eaff9b7015bff0d8637297213b53d9f239826636c07a15633acf7052"
       },
       {
-        "path": "dist/third-party-licenses/texts/cargo/env_filter-0.1.4-f3e7de5d7e/LICENSE-APACHE",
-        "bytes": 11358,
-        "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/env_filter-0.1.4-f3e7de5d7e/LICENSE-MIT",
-        "bytes": 1062,
-        "sha256": "6efb0476a1cc085077ed49357026d8c173bf33017278ef440f222fb9cbcb66e6"
-      },
-      {
         "path": "dist/third-party-licenses/texts/cargo/equivalent-1.0.2-32551cd25f/LICENSE-APACHE",
         "bytes": 10847,
         "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
@@ -4028,11 +4147,6 @@
         "path": "dist/third-party-licenses/texts/cargo/fdeflate-0.3.7-cb6370aba6/LICENSE-MIT",
         "bytes": 1036,
         "sha256": "c77a4cf9da729987d0fe7ccd811e3bd27393914ddf3d23467c18cc22954513b3"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/fern-0.7.1-62c024892e/LICENSE",
-        "bytes": 1059,
-        "sha256": "618bcda011fe31b4710082efc2785b51da642e236ed99fc1b5e34229836c915e"
       },
       {
         "path": "dist/third-party-licenses/texts/cargo/field-offset-0.3.6-c68eb305d6/LICENSE-APACHE",
@@ -4528,11 +4642,6 @@
         "path": "dist/third-party-licenses/texts/cargo/http-body-util-0.1.5-818e1ee3c4/LICENSE",
         "bytes": 1083,
         "sha256": "248378d0a3383c173fb925f17141b88e71580b3ba17ddc6ac3d2a344683232ab"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/http-range-0.1.5-7ef6603abc/LICENSE",
-        "bytes": 1072,
-        "sha256": "f5e1170ad72f951ba05d763e0234cc6f16108492713f59fc577ebb8cc0ca668e"
       },
       {
         "path": "dist/third-party-licenses/texts/cargo/httparse-1.10.1-cfa5aaf5d7/LICENSE-APACHE",
@@ -5258,16 +5367,6 @@
         "path": "dist/third-party-licenses/texts/cargo/num_enum_derive-0.7.6-f6c8ac35fa/LICENSE-MIT",
         "bytes": 1023,
         "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/num_threads-0.1.7-c4b84cff08/LICENSE-Apache",
-        "bytes": 11342,
-        "sha256": "c69b72788ec261765e460532016b4bb78372f238e449b5e70e3268ec1e18fd15"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/num_threads-0.1.7-c4b84cff08/LICENSE-MIT",
-        "bytes": 1055,
-        "sha256": "b4bf94a9fceb8846320fda938ee53fc16b506572609da5cf1d2d289a5597a8f8"
       },
       {
         "path": "dist/third-party-licenses/texts/cargo/objc2-0.6.5-bcc97eaf4b/audited-upstream/upstream/LICENSE.md",
@@ -6666,21 +6765,6 @@
       },
       {
         "path": "dist/third-party-licenses/texts/cargo/tauri-plugin-fs-2.7.0-1110b3ddce/LICENSE_MIT",
-        "bytes": 1089,
-        "sha256": "89ff9689dcf9dd53968785d05a26f7898bb169dbfcada8d032b3e68cf0d55607"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/tauri-plugin-log-2.10.1-48b19a82c7/LICENSE.spdx",
-        "bytes": 888,
-        "sha256": "eb8a6c84630461b352badcab1dbe5d0168c56d377358b2b8c86b51003272d5ef"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/tauri-plugin-log-2.10.1-48b19a82c7/LICENSE_APACHE-2.0",
-        "bytes": 10173,
-        "sha256": "0cec06e0e55fbc3dc5cee4fca9b607f66cb8f4e4dbcf3b3c013594dd156732e9"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/cargo/tauri-plugin-log-2.10.1-48b19a82c7/LICENSE_MIT",
         "bytes": 1089,
         "sha256": "89ff9689dcf9dd53968785d05a26f7898bb169dbfcada8d032b3e68cf0d55607"
       },
@@ -8435,6 +8519,21 @@
         "sha256": "d00d032f517721b45c56c70c46bf904ebb71ad313df4d4db7722266b38069665"
       },
       {
+        "path": "dist/third-party-licenses/texts/npm/_emnapi_core-2.0.0-beta.2-7aa18ed93c/audited-upstream/archive/LICENSE",
+        "bytes": 1076,
+        "sha256": "2088f55c6731498410b20c95ebd345ed4a4a800bf74c0fba4d282fd2a021daaa"
+      },
+      {
+        "path": "dist/third-party-licenses/texts/npm/_emnapi_runtime-2.0.0-beta.2-3bbaefa8dc/audited-upstream/archive/LICENSE",
+        "bytes": 1076,
+        "sha256": "2088f55c6731498410b20c95ebd345ed4a4a800bf74c0fba4d282fd2a021daaa"
+      },
+      {
+        "path": "dist/third-party-licenses/texts/npm/_emnapi_wasi-threads-2.2.0-36a9fb7b6e/audited-upstream/archive/LICENSE",
+        "bytes": 1076,
+        "sha256": "2088f55c6731498410b20c95ebd345ed4a4a800bf74c0fba4d282fd2a021daaa"
+      },
+      {
         "path": "dist/third-party-licenses/texts/npm/_exodus_bytes-1.16.0-c20eef6a6c/LICENSE",
         "bytes": 1077,
         "sha256": "dbffd380d59504ba19fcf87ff5a1a33c37edf66d5b09966b0ad5368ab87bc2af"
@@ -8580,27 +8679,37 @@
         "sha256": "0b8e3b4f0042f33677406344854c1dcce3a2878eb3a3f6baee58c6f5752655ce"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/_oxc-project_types-0.153.0-c978204330/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/_napi-rs_wasm-runtime-1.2.6-24af2c3b1a/audited-upstream/upstream/LICENSE",
+        "bytes": 2138,
+        "sha256": "3f1ce66533302df3a32edbfdfc0b78f0dd34659e4c1f5817162e5ea3c2297215"
+      },
+      {
+        "path": "dist/third-party-licenses/texts/npm/_oxc-project_types-0.156.0-c978204330/LICENSE",
         "bytes": 1119,
         "sha256": "95ced5ecf1133fbf41d409b5555c86c344f83f3b019926057ddbc07cfdcc27b3"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/_rolldown_binding-darwin-arm64-1.2.13-1cc5d76970/audited-upstream/upstream/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/_rolldown_binding-darwin-arm64-1.2.19-1cc5d76970/audited-upstream/upstream/LICENSE",
         "bytes": 1302,
         "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/_rolldown_binding-linux-x64-gnu-1.2.13-d9f56a2db2/audited-upstream/upstream/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/_rolldown_binding-linux-x64-gnu-1.2.19-d9f56a2db2/audited-upstream/upstream/LICENSE",
         "bytes": 1302,
         "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/_rolldown_binding-win32-x64-msvc-1.2.13-19a3719514/audited-upstream/upstream/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/_rolldown_binding-wasm32-wasi-1.2.19-1929bd3a75/audited-upstream/upstream/LICENSE",
         "bytes": 1302,
         "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/_rolldown_pluginutils-1.0.1-28892b95cd/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/_rolldown_binding-win32-x64-msvc-1.2.19-19a3719514/audited-upstream/upstream/LICENSE",
+        "bytes": 1302,
+        "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
+      },
+      {
+        "path": "dist/third-party-licenses/texts/npm/_rolldown_pluginutils-1.1.2-28892b95cd/LICENSE",
         "bytes": 1106,
         "sha256": "e1919b3b98b8bf6c1b99fcc60a0ed46027c97ac947432e1278446c9606f50161"
       },
@@ -8693,6 +8802,11 @@
         "path": "dist/third-party-licenses/texts/npm/_tauri-apps_plugin-opener-2.7.1-245fff3358/LICENSE.spdx",
         "bytes": 888,
         "sha256": "eb8a6c84630461b352badcab1dbe5d0168c56d377358b2b8c86b51003272d5ef"
+      },
+      {
+        "path": "dist/third-party-licenses/texts/npm/_tybys_wasm-util-0.10.5-ff43517331/audited-upstream/archive/LICENSE",
+        "bytes": 1076,
+        "sha256": "09e436100bf926e78df875ec80cf3d0c643dfec779b52cfe2aa96afa0de714cb"
       },
       {
         "path": "dist/third-party-licenses/texts/npm/_types_chai-5.2.3-99fa682480/LICENSE",
@@ -9240,17 +9354,22 @@
         "sha256": "cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164"
       },
       {
+        "path": "dist/third-party-licenses/texts/npm/entities-9.0.0-d9b5052fbe/LICENSE",
+        "bytes": 1260,
+        "sha256": "cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164"
+      },
+      {
         "path": "dist/third-party-licenses/texts/npm/es-module-lexer-2.3.2-813d93a45c/LICENSE",
         "bytes": 1085,
         "sha256": "8a4b6c44eebfb026d23719a348145a661a555568dbfdc11618ff2d0dd9306b00"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/es-toolkit-1.52.0-096564addc/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/es-toolkit-1.54.0-096564addc/LICENSE",
         "bytes": 1077,
         "sha256": "51f3674294d988d89dbebd31273baaeb3c697a15482d9699b14d1fded2e132a7"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/es-toolkit-1.52.0-096564addc/NOTICE",
+        "path": "dist/third-party-licenses/texts/npm/es-toolkit-1.54.0-096564addc/NOTICE",
         "bytes": 1698,
         "sha256": "11ee5e3bce9b0a4dde7f73811caf98978e710228d891c3111ad8ef8d7d2a916f"
       },
@@ -9455,7 +9574,7 @@
         "sha256": "a04665b3b2de56c66730c1f720f528175739e4104f79073614aa611da1e85539"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/parse5-8.0.1-24d3390d92/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/parse5-8.1.1-24d3390d92/LICENSE",
         "bytes": 1109,
         "sha256": "8c535800331e1e4439835555b3f9edc7fe9dee2fab0d8bbbd5a982e8b8343d4d"
       },
@@ -9540,7 +9659,7 @@
         "sha256": "b6fc1f7f1d96a48bc97176f3dcef959e364c5c17ba44167511de421500a86c6c"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/postcss-8.5.30-0830b7c0be/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/postcss-8.5.35-0830b7c0be/LICENSE",
         "bytes": 1095,
         "sha256": "5be1f3465bba68a626777f984878814aaf35e7ef8e9fd314d469bcf887050fb8"
       },
@@ -9551,16 +9670,6 @@
       },
       {
         "path": "dist/third-party-licenses/texts/npm/prosemirror-commands-1.7.2-fa9b085020/LICENSE",
-        "bytes": 1105,
-        "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/npm/prosemirror-dropcursor-1.8.4-7ed11e4673/LICENSE",
-        "bytes": 1105,
-        "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
-      },
-      {
-        "path": "dist/third-party-licenses/texts/npm/prosemirror-gapcursor-1.4.1-4e884d0bb5/LICENSE",
         "bytes": 1105,
         "sha256": "ef0b452ced6304db2ce78ca66de1fc7b97bab05bc1750c95df359ed3fe1d65c8"
       },
@@ -9635,7 +9744,7 @@
         "sha256": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/rolldown-1.2.13-e21b483fd2/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/rolldown-1.2.19-e21b483fd2/LICENSE",
         "bytes": 1302,
         "sha256": "23ecfff35a5a2e80d92142f75228912c3b1abc4b5a8337a821ff4397e2f9f734"
       },
@@ -9680,7 +9789,7 @@
         "sha256": "3bdddf0b9b08aaa2fe4365b803fc958ed32c0597ca0bd727be8d9fcb8b248d18"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/source-map-js-1.2.2-c447b62b9e/LICENSE",
+        "path": "dist/third-party-licenses/texts/npm/source-map-js-1.3.0-c447b62b9e/LICENSE",
         "bytes": 1526,
         "sha256": "6cb0631f71c7749763fd3dd1d5bee52dd1070ec17f2edc1710079ad070bd2fbd"
       },
@@ -9755,6 +9864,11 @@
         "sha256": "eff13095d9d762c3bd9dda74370c81e2130c28f2691bc455603abf973bac25b9"
       },
       {
+        "path": "dist/third-party-licenses/texts/npm/tslib-2.9.1-7e89d502d0/audited-upstream/archive/LICENSE.txt",
+        "bytes": 655,
+        "sha256": "210b19e543130388c68654b7497e967119ce17145f66ab7d85688fbd70f08751"
+      },
+      {
         "path": "dist/third-party-licenses/texts/npm/typescript-6.0.3-ab4a5bf0e7/LICENSE.txt",
         "bytes": 9197,
         "sha256": "a7d00bfd54525bc694b6e32f64c7ebcf5e6b7ae3657be5cc12767bce74654a47"
@@ -9795,9 +9909,9 @@
         "sha256": "beaa6b04fb82e41dd2ad679e19e27953afb5999b1abbb455b6564e78ebfeb332"
       },
       {
-        "path": "dist/third-party-licenses/texts/npm/vite-8.3.4-bae5313630/LICENSE.md",
-        "bytes": 108786,
-        "sha256": "a47172e44a86a7e2cd1c16282341f7726ec60caafe3a6166fe3e0602005b6fa6"
+        "path": "dist/third-party-licenses/texts/npm/vite-8.3.8-bae5313630/LICENSE.md",
+        "bytes": 98196,
+        "sha256": "a22152baa1aef74402443008e767e7c689a524c0909d19b0431d97f5ab066a13"
       },
       {
         "path": "dist/third-party-licenses/texts/npm/vitest-4.1.12-ea239ee496/LICENSE.md",
@@ -9873,10 +9987,38 @@
       "tone": "light",
       "assets": [
         {
-          "url": "http://tauri.localhost/assets/callout-BomyzVVb.js",
-          "path": "/assets/callout-BomyzVVb.js",
+          "url": "http://tauri.localhost/assets/cache-CnMIBqD3.js",
+          "path": "/assets/cache-CnMIBqD3.js",
+          "bytes": 77,
+          "sha256": "93836698dd7a6e1895f9453b38dea1a38b70266b77e02c710b40bacf6427677c",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/callout-D66rj29P.js",
+          "path": "/assets/callout-D66rj29P.js",
           "bytes": 4686,
-          "sha256": "a7a4071bd533eabe52213013354317eae0db8e15024324eaf6981db9d8f00694",
+          "sha256": "ed153207c3c061cdc7306401da5cd9d07da8acb8d4b42a41c3a5b343dbc211e6",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/change-preview-BdpFqJOA.js",
+          "path": "/assets/change-preview-BdpFqJOA.js",
+          "bytes": 2060,
+          "sha256": "520f848cc48ac1ddd23a7e76b3eee80834c68554f9f3682e0859234f01a07f54",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/chapters-C6uW5m47.js",
+          "path": "/assets/chapters-C6uW5m47.js",
+          "bytes": 3657,
+          "sha256": "f31efbe078d21559381df36e09026f628b44a5a58c6cf382beda9473fbf2dcc7",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/chrome-v9HM0_l4.js",
+          "path": "/assets/chrome-v9HM0_l4.js",
+          "bytes": 13495,
+          "sha256": "6e17ff7dd70aae9c9b431b1d9f8c1f72239ac57828a9fc4848db0d0d0f252331",
           "matchesCurrentDist": true
         },
         {
@@ -9884,6 +10026,13 @@
           "path": "/assets/clamp-BRgCjOCy.js",
           "bytes": 124,
           "sha256": "212928ef6de3388f09cf93bb6bf608280c52877f4be246857708fb3a4c5810e3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/clipboard-D6MvlDzW.js",
+          "path": "/assets/clipboard-D6MvlDzW.js",
+          "bytes": 1792,
+          "sha256": "f176c644ab84941dd2f2b22626da9455a93df57663fc4e938ee06a27ddaf6504",
           "matchesCurrentDist": true
         },
         {
@@ -9901,17 +10050,17 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/codemirror-D2xREq2x.js",
-          "path": "/assets/codemirror-D2xREq2x.js",
-          "bytes": 349143,
-          "sha256": "d5a7fe1d62b6cf1de89dbbe806a7e2583f3aeb40369c2f2ce60879b153b6444c",
+          "url": "http://tauri.localhost/assets/codemirror-BcszSPjg.js",
+          "path": "/assets/codemirror-BcszSPjg.js",
+          "bytes": 341911,
+          "sha256": "7a3f00e6740b6c54a31da0376614f3ae7e83637a3cfcaa63d8713a2e217affe4",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/composition-DrU0OYku.js",
-          "path": "/assets/composition-DrU0OYku.js",
+          "url": "http://tauri.localhost/assets/composition-GCU6S7ut.js",
+          "path": "/assets/composition-GCU6S7ut.js",
           "bytes": 1469,
-          "sha256": "b346a2cb0591f65cf0f9132fbf75f63273dea928a634f8d1ef3c8a0839363a7b",
+          "sha256": "8ed700966ff8648e497d878ca19794a1da8fca4b3c4d280e207ae7692353f237",
           "matchesCurrentDist": true
         },
         {
@@ -9922,220 +10071,178 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/core-DSxqFbar.js",
-          "path": "/assets/core-DSxqFbar.js",
-          "bytes": 1219,
-          "sha256": "7ff7c3fcb2ba82dddeba489fc89a3cb60f5e3161d26abdce02d73fb374408c85",
+          "url": "http://tauri.localhost/assets/core-C6U9l9cc.js",
+          "path": "/assets/core-C6U9l9cc.js",
+          "bytes": 1076,
+          "sha256": "3008e1d522a0cc761e5a72fc8a061212f0fac635930d36333a9d04721396e147",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BkzoYCAF.js",
-          "path": "/assets/dist-BkzoYCAF.js",
-          "bytes": 26828,
-          "sha256": "b57b224a442740becf7e314cdf339b061822a8b8af3927a114badb46ec9f8bdb",
+          "url": "http://tauri.localhost/assets/dialogs-DH7My1uh.js",
+          "path": "/assets/dialogs-DH7My1uh.js",
+          "bytes": 17981,
+          "sha256": "46f646d218958baaa1db80dc7ae7dbbc78c992a04ce8b07569320348bd94e285",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BrOsm-zT.js",
-          "path": "/assets/dist-BrOsm-zT.js",
-          "bytes": 83657,
-          "sha256": "e718c558accb1421fb6e2782c533466e0d2e98a198f0773f8282400c72edfedc",
+          "url": "http://tauri.localhost/assets/dist-AcR42O29.js",
+          "path": "/assets/dist-AcR42O29.js",
+          "bytes": 84440,
+          "sha256": "54c98e6012092e4ea36b5257e7868aabd7e77195a2af5051d43b7a4b1373e0a9",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BuGZzylY.js",
-          "path": "/assets/dist-BuGZzylY.js",
-          "bytes": 44521,
-          "sha256": "a50f1e429fe7c68e00a9eda0a655833b8ee041d3555671ca06ad7b9f340ead6f",
+          "url": "http://tauri.localhost/assets/edit-Cb9YzsNw.js",
+          "path": "/assets/edit-Cb9YzsNw.js",
+          "bytes": 56683,
+          "sha256": "c13dab5f04e02041f5e3c22336351b57282de41f966cef660ad492b7382a708d",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-C48dxUtR.js",
-          "path": "/assets/dist-C48dxUtR.js",
-          "bytes": 11532,
-          "sha256": "b397eceaf6d8a7dea31c8ffc3a7fa8bc3b521fdab5617d91d66505f3f49808ce",
+          "url": "http://tauri.localhost/assets/escape-CrYYmhoM.js",
+          "path": "/assets/escape-CrYYmhoM.js",
+          "bytes": 127,
+          "sha256": "f35a35c95842fdf5ae614a19f9fd57685672d4b060739ad75d743d695c29999d",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-COoKOggI.js",
-          "path": "/assets/dist-COoKOggI.js",
-          "bytes": 47704,
-          "sha256": "97e0e0b8b2a66f025551592d9162c053b25218b40fabc11bab4dddf0709437cb",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CcjHQeVp.js",
-          "path": "/assets/dist-CcjHQeVp.js",
-          "bytes": 14281,
-          "sha256": "825553d79ac27c7db85546a132076cc9091f8f7c64387cb891d1a971721b5f01",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CezbIREV.js",
-          "path": "/assets/dist-CezbIREV.js",
-          "bytes": 1965,
-          "sha256": "efb7b09d8daf5fcf663b422ea27c3a8e5c1a7679fc00bf0fd14dd33348cb8e1e",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CnQXrlPe.js",
-          "path": "/assets/dist-CnQXrlPe.js",
-          "bytes": 103871,
-          "sha256": "5f2049b8de4f18fc50e34ddb5e5f8a29fb1fa298d26c9338768d0e1d808b2ea7",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-DLlFObN4.js",
-          "path": "/assets/dist-DLlFObN4.js",
-          "bytes": 15783,
-          "sha256": "5dc75f0247d51b92051782e7b9a1d33ca01ba3c8de20b3d0afaf9731c43e8955",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-Dk_oX0fl.js",
-          "path": "/assets/dist-Dk_oX0fl.js",
-          "bytes": 28508,
-          "sha256": "3141eba460d3b980a3aa34ce27c96c64f561f3fd7880d1f2d1667c5d6a95fc3a",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-DnUUNCRm.js",
-          "path": "/assets/dist-DnUUNCRm.js",
-          "bytes": 84614,
-          "sha256": "2b55787895a026600e809d9f185c8da1e42ac9b59764d9bdab9abd16399686b9",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/edit-Db6X3Lp5.js",
-          "path": "/assets/edit-Db6X3Lp5.js",
-          "bytes": 57060,
-          "sha256": "5e76eccd8ed5f426caaedce3aefab88589c62da40d0cd41af7b83daa311b1e36",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/editor-language-BP43yEKK.js",
-          "path": "/assets/editor-language-BP43yEKK.js",
-          "bytes": 47113,
-          "sha256": "5b2d2d3b9acfc03cdf958670151014e0c8e25568658e9a37530683d5c6c6ba76",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/en-US-DnJzUaio.js",
-          "path": "/assets/en-US-DnJzUaio.js",
-          "bytes": 73139,
-          "sha256": "b7f0d5d7ee9f7401683b07d892645ab8aa39d175eefdc784660d6e59d4d53c49",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/escape-DcP95GLS.js",
-          "path": "/assets/escape-DcP95GLS.js",
-          "bytes": 190,
-          "sha256": "3d11a933a6f23ad4ca3bc76a6803383f5fcf46589a1a90e2e32536832458f8cf",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/event-DhBNdhT4.js",
-          "path": "/assets/event-DhBNdhT4.js",
+          "url": "http://tauri.localhost/assets/event-BJ1qa4rj.js",
+          "path": "/assets/event-BJ1qa4rj.js",
           "bytes": 1315,
-          "sha256": "f7b9475efe9d63b683e52d077a0a20c2943377d685c0197f3fd2c3ba97663ddf",
+          "sha256": "26196e91c1b92523aa4bbbe2aa48eb14b13ee5739575d609c743a01f2c1dc6c3",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/findbar-C5nuEBpe.js",
-          "path": "/assets/findbar-C5nuEBpe.js",
-          "bytes": 7470,
-          "sha256": "69d26c6ccd35478840232a1da724483ad16bc1ce87e235d28fcf31bcea3bf7d1",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/highlight-DfJGLQ-B.js",
-          "path": "/assets/highlight-DfJGLQ-B.js",
-          "bytes": 7391,
-          "sha256": "a422107b3e81a0516ad4a66507bf0335ec6ef5906b0010cd942f219d54e11045",
+          "url": "http://tauri.localhost/assets/findall-BWyF_fgv.js",
+          "path": "/assets/findall-BWyF_fgv.js",
+          "bytes": 2301,
+          "sha256": "aad7725e609490d68ec08a898b5f15022adbdc7f5a9e1f5fac86143e44036bfc",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/i18n-DU0PvKv-.js",
-          "path": "/assets/i18n-DU0PvKv-.js",
-          "bytes": 6775,
-          "sha256": "3633a027e460cc8bd0440160b42fa5c4a524af2add175bfb0a69802e7e63cdd5",
+          "url": "http://tauri.localhost/assets/findbar-dlcEPq6c.js",
+          "path": "/assets/findbar-dlcEPq6c.js",
+          "bytes": 7465,
+          "sha256": "5c786397311aabdf69a28b6c73bb44c14d2510302a4f49d1538abca0017cd658",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/image-CDj9cXtf.js",
-          "path": "/assets/image-CDj9cXtf.js",
+          "url": "http://tauri.localhost/assets/height-memory-CMcjapYz.js",
+          "path": "/assets/height-memory-CMcjapYz.js",
+          "bytes": 5688,
+          "sha256": "e0e4d5dba36d5518c7dc21310a79d8cf9dbce90ca919d2660a511710d7a8ebc1",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/highlight-CZmouZRT.js",
+          "path": "/assets/highlight-CZmouZRT.js",
+          "bytes": 7136,
+          "sha256": "b119d029da8e073ee29eccc13aa9d78fca4f47b8540b789e46ef6d672dae4b0e",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/i18n-BbCfIGi-.js",
+          "path": "/assets/i18n-BbCfIGi-.js",
+          "bytes": 9003,
+          "sha256": "4105046a74a69723d7cd4603405834539652e6744e494b688199dee4b72969c3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/image-B0XZVK94.js",
+          "path": "/assets/image-B0XZVK94.js",
           "bytes": 601,
-          "sha256": "bb3253708399d40366ae596d9f4fc351fdce901361766503ccd6f243c8cff953",
+          "sha256": "9cc485e859ab49834c0eae15ff83753b30112cc693725aba631a7a6261be080e",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/imagehost-zDu-lPUq.js",
-          "path": "/assets/imagehost-zDu-lPUq.js",
-          "bytes": 7083,
-          "sha256": "ea203ef9ece30cf68b448398f4cb46325faf83b8c64aa9329175cde146b5d8c8",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/index-A6tf0DVA.css",
-          "path": "/assets/index-A6tf0DVA.css",
-          "bytes": 120162,
-          "sha256": "8ce6a761ed5be6d2351c9d05d36a5018adf5fa6dd2ce843e0f9172f698482c54",
+          "url": "http://tauri.localhost/assets/imagehost-s9jI3c77.js",
+          "path": "/assets/imagehost-s9jI3c77.js",
+          "bytes": 7065,
+          "sha256": "b8e3a95459f3c597e16b0f802da10dbf65111c51c5d428c22665ca2cadd1e05a",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/index-BT2ibfMy.js",
-          "path": "/assets/index-BT2ibfMy.js",
-          "bytes": 384262,
-          "sha256": "fa8b20e629cb78daa42cb0556fc4973389a1bd8c060e967dbcc37173736a0192",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/ipc-Ck6fQdi5.js",
-          "path": "/assets/ipc-Ck6fQdi5.js",
-          "bytes": 9652,
-          "sha256": "0fa1461f9e6ce06cb537a69a17db37a2faad4b2f65e6144320a7b2db6f2abb78",
+          "url": "http://tauri.localhost/assets/index-CH5gc2pw.css",
+          "path": "/assets/index-CH5gc2pw.css",
+          "bytes": 114903,
+          "sha256": "7e40c775ccaa9dd535499b9c4701e499e45e0ca9902e4401e7eddfbaeb521826",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/markdown-parser-DjBidM95.js",
-          "path": "/assets/markdown-parser-DjBidM95.js",
-          "bytes": 166317,
-          "sha256": "dcbf9e0f21a9c8da56589840fdc14bb4376d1e59fb6aa4e24436fdad7b339835",
+          "url": "http://tauri.localhost/assets/index-nQx4OBAd.js",
+          "path": "/assets/index-nQx4OBAd.js",
+          "bytes": 311937,
+          "sha256": "b940bc06fc3efeafa28b8496fe237e9dc282cc6b9954d6891133a2c31b8e46b6",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/md-commands-LuLUCZ31.js",
-          "path": "/assets/md-commands-LuLUCZ31.js",
+          "url": "http://tauri.localhost/assets/ipc-BHZhmb9L.js",
+          "path": "/assets/ipc-BHZhmb9L.js",
+          "bytes": 10459,
+          "sha256": "1fd00aa47483212f119717729b50e76c542ea972a8f6a9cf89bf71acf1507489",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/keyname-BOAvb0qz.js",
+          "path": "/assets/keyname-BOAvb0qz.js",
+          "bytes": 1487,
+          "sha256": "ec10a23254c748386d66567cc24bb5f37e1fc1b5f0f0d5952336aeec0065a2c3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/lifecycle-guard-Bk5dND6B.js",
+          "path": "/assets/lifecycle-guard-Bk5dND6B.js",
+          "bytes": 10575,
+          "sha256": "5ed73afabbc8cd0e75d7a0e07b4d23ff9a8ade2d0465d261fb52490a06b0d60d",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/markdown-parser-Dyjf9oIU.js",
+          "path": "/assets/markdown-parser-Dyjf9oIU.js",
+          "bytes": 115765,
+          "sha256": "237e17d8a07468ab7acd10a6dc7e0153b4b939488559ca60d9dedd3f76db1802",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/markdown-rules-CPxbZqeL.js",
+          "path": "/assets/markdown-rules-CPxbZqeL.js",
+          "bytes": 13356,
+          "sha256": "0963b95095b3ee8dd6e41c321e3d61c918f5de8e6023c355a0033b9cc082a18e",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/md-commands-H4dFAUvY.js",
+          "path": "/assets/md-commands-H4dFAUvY.js",
           "bytes": 992,
-          "sha256": "75d72349299ebbd5fcd6b9af1456e68e988de4e2cd5cc0e03589d6dd24ca5291",
+          "sha256": "988390e2c74d201a98edbd6a8bdc6a456dd481d359bbb6bfe849251e172ce209",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/mdformat-CKyfeaLf.js",
-          "path": "/assets/mdformat-CKyfeaLf.js",
-          "bytes": 9224,
-          "sha256": "ee2380ec8942d88423a88930f9f38a5a1b9a4bd931d7d41e4c5f9c29f1e6b5cd",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/navigation-DNoarFTO.js",
-          "path": "/assets/navigation-DNoarFTO.js",
-          "bytes": 3876,
-          "sha256": "ec236049bad36b33fb1657dd265df83cb21970593754311c5bfd0b6682848a06",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/preload-helper-BLdHbfdN.js",
-          "path": "/assets/preload-helper-BLdHbfdN.js",
-          "bytes": 1519,
-          "sha256": "8aec9ff75ffa86a03d51268b63126abadb3754aa5a6b6c5bb16e4e2446a63dee",
+          "url": "http://tauri.localhost/assets/mdformat-LrTBpuZZ.js",
+          "path": "/assets/mdformat-LrTBpuZZ.js",
+          "bytes": 9232,
+          "sha256": "f89d34dec79b9ac60252ec7e45b54234c768e0831bdb87194f4da49513e1debb",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/prosemirror-B9ZqByws.js",
-          "path": "/assets/prosemirror-B9ZqByws.js",
-          "bytes": 241732,
-          "sha256": "87855fd7a44840a9286a077897cbab92bdd9579803c99fbad2e6ed65d30b1707",
+          "url": "http://tauri.localhost/assets/navigation-BrER8a7F.js",
+          "path": "/assets/navigation-BrER8a7F.js",
+          "bytes": 4035,
+          "sha256": "e0155a842e982d9d8588f98c140d9390fe1742c2d9ffb26c52ced5f7e5ac37bb",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/preload-helper-CyKK_pHY.js",
+          "path": "/assets/preload-helper-CyKK_pHY.js",
+          "bytes": 1699,
+          "sha256": "c9f604401072e127b0d5065d9c6d1c7866775ebbc41b13952349facefb58b4d8",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/prosemirror-Cab70wQe.js",
+          "path": "/assets/prosemirror-Cab70wQe.js",
+          "bytes": 241790,
+          "sha256": "ffe6b6b68ca4e20fd03558901cd65eb62e4f899c5124f99a383aca717d6c2902",
           "matchesCurrentDist": true
         },
         {
@@ -10146,17 +10253,10 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/render-service-ByLm5Q4X.js",
-          "path": "/assets/render-service-ByLm5Q4X.js",
-          "bytes": 26165,
-          "sha256": "a7c014d4accab6dec5c09501c33f6b651b725bf78676bfeb35838160f761ef0c",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/rolldown-runtime-Dd_uD5pT.js",
-          "path": "/assets/rolldown-runtime-Dd_uD5pT.js",
-          "bytes": 1106,
-          "sha256": "c5f0356f5d0918a3137e4e811fd18950efe8ac8f6bf84d1d4da7811c477a24d8",
+          "url": "http://tauri.localhost/assets/rolldown-runtime-COiEfhsA.js",
+          "path": "/assets/rolldown-runtime-COiEfhsA.js",
+          "bytes": 1116,
+          "sha256": "174e7e98105b02138bee9b4c62dfc8a01980db395f9e6c916db999c091115562",
           "matchesCurrentDist": true
         },
         {
@@ -10167,38 +10267,59 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/view-Cww6JjRJ.js",
-          "path": "/assets/view-Cww6JjRJ.js",
-          "bytes": 37728,
-          "sha256": "c0e68cfd96a7d619050e1dc2fae855c82efcb80853640b8308eeae2d3985e36a",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/view-hM09uPeJ.js",
-          "path": "/assets/view-hM09uPeJ.js",
-          "bytes": 231116,
-          "sha256": "dd3778d08174632f79b487a8678031d433910cd0c20d0f5ccbe104055e8a9dd8",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/view-y_H09fZ4.css",
-          "path": "/assets/view-y_H09fZ4.css",
-          "bytes": 23310,
-          "sha256": "a2f74156f9601f52019d74d0c4547a2453b9e2386fe9d7a3ce6da8a96ca44806",
+          "url": "http://tauri.localhost/assets/transform-CBnzDbya.js",
+          "path": "/assets/transform-CBnzDbya.js",
+          "bytes": 6478,
+          "sha256": "219b2e84eee2b583717914e2f1160fe61933c9664e4e04513be99d4259e850ea",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/window-BSw-yHc4.js",
-          "path": "/assets/window-BSw-yHc4.js",
+          "url": "http://tauri.localhost/assets/tree-Dw_6_B9i.js",
+          "path": "/assets/tree-Dw_6_B9i.js",
+          "bytes": 15953,
+          "sha256": "1f315939f0ea45dc3b9e31287db2932e5c2ed1b130dfdd0b8dad7ed51c9cead4",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/user-scroll-y3XoRSF4.js",
+          "path": "/assets/user-scroll-y3XoRSF4.js",
+          "bytes": 703,
+          "sha256": "aa68a2f240eeadbff2b189f20e82263cc02b65caee0f2bf8acc7d8b143e65904",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-BPzp1c6P.css",
+          "path": "/assets/view-BPzp1c6P.css",
+          "bytes": 23813,
+          "sha256": "37ee3fff3f33e5700edad7caecd5e3287c88cf696d95de545897744c318fa005",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-DSDqft61.js",
+          "path": "/assets/view-DSDqft61.js",
+          "bytes": 39735,
+          "sha256": "da781e953e9ac0061c00aaa9fbb544dab20a2c8a4fff23f15a81fcdd2b9cc947",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-g16UNLxU.js",
+          "path": "/assets/view-g16UNLxU.js",
+          "bytes": 211841,
+          "sha256": "f753b4267e76731a7d6eee90e46aac0e5b90432bc260dabd9ae72f712a2c2584",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/window-W9fWsP2A.js",
+          "path": "/assets/window-W9fWsP2A.js",
           "bytes": 12701,
-          "sha256": "8dc6b801775234a1cb52d8ce331f679e4bf7f0f7c94a39757d9b45ef197d14a4",
+          "sha256": "62a206d157a0b1187a1505b19c209b0cb912355cdbfcf5689ce38e964ab31fa0",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/zh-CN-xem6OU1u.js",
-          "path": "/assets/zh-CN-xem6OU1u.js",
-          "bytes": 69410,
-          "sha256": "725224da6266290eeb1eb071c4e4333337ecda9284109e508f79d04bbe845e3b",
+          "url": "http://tauri.localhost/assets/zh-CN-D_NuROvk.js",
+          "path": "/assets/zh-CN-D_NuROvk.js",
+          "bytes": 82082,
+          "sha256": "d1bca82de4720a57a00439dacf142a62d15832a469e00eed902ba3b28feae544",
           "matchesCurrentDist": true
         },
         {
@@ -10215,10 +10336,38 @@
       "tone": "dark",
       "assets": [
         {
-          "url": "http://tauri.localhost/assets/callout-BomyzVVb.js",
-          "path": "/assets/callout-BomyzVVb.js",
+          "url": "http://tauri.localhost/assets/cache-CnMIBqD3.js",
+          "path": "/assets/cache-CnMIBqD3.js",
+          "bytes": 77,
+          "sha256": "93836698dd7a6e1895f9453b38dea1a38b70266b77e02c710b40bacf6427677c",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/callout-D66rj29P.js",
+          "path": "/assets/callout-D66rj29P.js",
           "bytes": 4686,
-          "sha256": "a7a4071bd533eabe52213013354317eae0db8e15024324eaf6981db9d8f00694",
+          "sha256": "ed153207c3c061cdc7306401da5cd9d07da8acb8d4b42a41c3a5b343dbc211e6",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/change-preview-BdpFqJOA.js",
+          "path": "/assets/change-preview-BdpFqJOA.js",
+          "bytes": 2060,
+          "sha256": "520f848cc48ac1ddd23a7e76b3eee80834c68554f9f3682e0859234f01a07f54",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/chapters-C6uW5m47.js",
+          "path": "/assets/chapters-C6uW5m47.js",
+          "bytes": 3657,
+          "sha256": "f31efbe078d21559381df36e09026f628b44a5a58c6cf382beda9473fbf2dcc7",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/chrome-v9HM0_l4.js",
+          "path": "/assets/chrome-v9HM0_l4.js",
+          "bytes": 13495,
+          "sha256": "6e17ff7dd70aae9c9b431b1d9f8c1f72239ac57828a9fc4848db0d0d0f252331",
           "matchesCurrentDist": true
         },
         {
@@ -10226,6 +10375,13 @@
           "path": "/assets/clamp-BRgCjOCy.js",
           "bytes": 124,
           "sha256": "212928ef6de3388f09cf93bb6bf608280c52877f4be246857708fb3a4c5810e3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/clipboard-D6MvlDzW.js",
+          "path": "/assets/clipboard-D6MvlDzW.js",
+          "bytes": 1792,
+          "sha256": "f176c644ab84941dd2f2b22626da9455a93df57663fc4e938ee06a27ddaf6504",
           "matchesCurrentDist": true
         },
         {
@@ -10243,17 +10399,17 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/codemirror-D2xREq2x.js",
-          "path": "/assets/codemirror-D2xREq2x.js",
-          "bytes": 349143,
-          "sha256": "d5a7fe1d62b6cf1de89dbbe806a7e2583f3aeb40369c2f2ce60879b153b6444c",
+          "url": "http://tauri.localhost/assets/codemirror-BcszSPjg.js",
+          "path": "/assets/codemirror-BcszSPjg.js",
+          "bytes": 341911,
+          "sha256": "7a3f00e6740b6c54a31da0376614f3ae7e83637a3cfcaa63d8713a2e217affe4",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/composition-DrU0OYku.js",
-          "path": "/assets/composition-DrU0OYku.js",
+          "url": "http://tauri.localhost/assets/composition-GCU6S7ut.js",
+          "path": "/assets/composition-GCU6S7ut.js",
           "bytes": 1469,
-          "sha256": "b346a2cb0591f65cf0f9132fbf75f63273dea928a634f8d1ef3c8a0839363a7b",
+          "sha256": "8ed700966ff8648e497d878ca19794a1da8fca4b3c4d280e207ae7692353f237",
           "matchesCurrentDist": true
         },
         {
@@ -10264,213 +10420,178 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/core-DSxqFbar.js",
-          "path": "/assets/core-DSxqFbar.js",
-          "bytes": 1219,
-          "sha256": "7ff7c3fcb2ba82dddeba489fc89a3cb60f5e3161d26abdce02d73fb374408c85",
+          "url": "http://tauri.localhost/assets/core-C6U9l9cc.js",
+          "path": "/assets/core-C6U9l9cc.js",
+          "bytes": 1076,
+          "sha256": "3008e1d522a0cc761e5a72fc8a061212f0fac635930d36333a9d04721396e147",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BkzoYCAF.js",
-          "path": "/assets/dist-BkzoYCAF.js",
-          "bytes": 26828,
-          "sha256": "b57b224a442740becf7e314cdf339b061822a8b8af3927a114badb46ec9f8bdb",
+          "url": "http://tauri.localhost/assets/dialogs-DH7My1uh.js",
+          "path": "/assets/dialogs-DH7My1uh.js",
+          "bytes": 17981,
+          "sha256": "46f646d218958baaa1db80dc7ae7dbbc78c992a04ce8b07569320348bd94e285",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BrOsm-zT.js",
-          "path": "/assets/dist-BrOsm-zT.js",
-          "bytes": 83657,
-          "sha256": "e718c558accb1421fb6e2782c533466e0d2e98a198f0773f8282400c72edfedc",
+          "url": "http://tauri.localhost/assets/dist-AcR42O29.js",
+          "path": "/assets/dist-AcR42O29.js",
+          "bytes": 84440,
+          "sha256": "54c98e6012092e4ea36b5257e7868aabd7e77195a2af5051d43b7a4b1373e0a9",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BuGZzylY.js",
-          "path": "/assets/dist-BuGZzylY.js",
-          "bytes": 44521,
-          "sha256": "a50f1e429fe7c68e00a9eda0a655833b8ee041d3555671ca06ad7b9f340ead6f",
+          "url": "http://tauri.localhost/assets/edit-Cb9YzsNw.js",
+          "path": "/assets/edit-Cb9YzsNw.js",
+          "bytes": 56683,
+          "sha256": "c13dab5f04e02041f5e3c22336351b57282de41f966cef660ad492b7382a708d",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-C48dxUtR.js",
-          "path": "/assets/dist-C48dxUtR.js",
-          "bytes": 11532,
-          "sha256": "b397eceaf6d8a7dea31c8ffc3a7fa8bc3b521fdab5617d91d66505f3f49808ce",
+          "url": "http://tauri.localhost/assets/escape-CrYYmhoM.js",
+          "path": "/assets/escape-CrYYmhoM.js",
+          "bytes": 127,
+          "sha256": "f35a35c95842fdf5ae614a19f9fd57685672d4b060739ad75d743d695c29999d",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-COoKOggI.js",
-          "path": "/assets/dist-COoKOggI.js",
-          "bytes": 47704,
-          "sha256": "97e0e0b8b2a66f025551592d9162c053b25218b40fabc11bab4dddf0709437cb",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CcjHQeVp.js",
-          "path": "/assets/dist-CcjHQeVp.js",
-          "bytes": 14281,
-          "sha256": "825553d79ac27c7db85546a132076cc9091f8f7c64387cb891d1a971721b5f01",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CezbIREV.js",
-          "path": "/assets/dist-CezbIREV.js",
-          "bytes": 1965,
-          "sha256": "efb7b09d8daf5fcf663b422ea27c3a8e5c1a7679fc00bf0fd14dd33348cb8e1e",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CnQXrlPe.js",
-          "path": "/assets/dist-CnQXrlPe.js",
-          "bytes": 103871,
-          "sha256": "5f2049b8de4f18fc50e34ddb5e5f8a29fb1fa298d26c9338768d0e1d808b2ea7",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-DLlFObN4.js",
-          "path": "/assets/dist-DLlFObN4.js",
-          "bytes": 15783,
-          "sha256": "5dc75f0247d51b92051782e7b9a1d33ca01ba3c8de20b3d0afaf9731c43e8955",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-Dk_oX0fl.js",
-          "path": "/assets/dist-Dk_oX0fl.js",
-          "bytes": 28508,
-          "sha256": "3141eba460d3b980a3aa34ce27c96c64f561f3fd7880d1f2d1667c5d6a95fc3a",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-DnUUNCRm.js",
-          "path": "/assets/dist-DnUUNCRm.js",
-          "bytes": 84614,
-          "sha256": "2b55787895a026600e809d9f185c8da1e42ac9b59764d9bdab9abd16399686b9",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/edit-Db6X3Lp5.js",
-          "path": "/assets/edit-Db6X3Lp5.js",
-          "bytes": 57060,
-          "sha256": "5e76eccd8ed5f426caaedce3aefab88589c62da40d0cd41af7b83daa311b1e36",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/editor-language-BP43yEKK.js",
-          "path": "/assets/editor-language-BP43yEKK.js",
-          "bytes": 47113,
-          "sha256": "5b2d2d3b9acfc03cdf958670151014e0c8e25568658e9a37530683d5c6c6ba76",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/escape-DcP95GLS.js",
-          "path": "/assets/escape-DcP95GLS.js",
-          "bytes": 190,
-          "sha256": "3d11a933a6f23ad4ca3bc76a6803383f5fcf46589a1a90e2e32536832458f8cf",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/event-DhBNdhT4.js",
-          "path": "/assets/event-DhBNdhT4.js",
+          "url": "http://tauri.localhost/assets/event-BJ1qa4rj.js",
+          "path": "/assets/event-BJ1qa4rj.js",
           "bytes": 1315,
-          "sha256": "f7b9475efe9d63b683e52d077a0a20c2943377d685c0197f3fd2c3ba97663ddf",
+          "sha256": "26196e91c1b92523aa4bbbe2aa48eb14b13ee5739575d609c743a01f2c1dc6c3",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/findbar-C5nuEBpe.js",
-          "path": "/assets/findbar-C5nuEBpe.js",
-          "bytes": 7470,
-          "sha256": "69d26c6ccd35478840232a1da724483ad16bc1ce87e235d28fcf31bcea3bf7d1",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/highlight-DfJGLQ-B.js",
-          "path": "/assets/highlight-DfJGLQ-B.js",
-          "bytes": 7391,
-          "sha256": "a422107b3e81a0516ad4a66507bf0335ec6ef5906b0010cd942f219d54e11045",
+          "url": "http://tauri.localhost/assets/findall-BWyF_fgv.js",
+          "path": "/assets/findall-BWyF_fgv.js",
+          "bytes": 2301,
+          "sha256": "aad7725e609490d68ec08a898b5f15022adbdc7f5a9e1f5fac86143e44036bfc",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/i18n-DU0PvKv-.js",
-          "path": "/assets/i18n-DU0PvKv-.js",
-          "bytes": 6775,
-          "sha256": "3633a027e460cc8bd0440160b42fa5c4a524af2add175bfb0a69802e7e63cdd5",
+          "url": "http://tauri.localhost/assets/findbar-dlcEPq6c.js",
+          "path": "/assets/findbar-dlcEPq6c.js",
+          "bytes": 7465,
+          "sha256": "5c786397311aabdf69a28b6c73bb44c14d2510302a4f49d1538abca0017cd658",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/image-CDj9cXtf.js",
-          "path": "/assets/image-CDj9cXtf.js",
+          "url": "http://tauri.localhost/assets/height-memory-CMcjapYz.js",
+          "path": "/assets/height-memory-CMcjapYz.js",
+          "bytes": 5688,
+          "sha256": "e0e4d5dba36d5518c7dc21310a79d8cf9dbce90ca919d2660a511710d7a8ebc1",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/highlight-CZmouZRT.js",
+          "path": "/assets/highlight-CZmouZRT.js",
+          "bytes": 7136,
+          "sha256": "b119d029da8e073ee29eccc13aa9d78fca4f47b8540b789e46ef6d672dae4b0e",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/i18n-BbCfIGi-.js",
+          "path": "/assets/i18n-BbCfIGi-.js",
+          "bytes": 9003,
+          "sha256": "4105046a74a69723d7cd4603405834539652e6744e494b688199dee4b72969c3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/image-B0XZVK94.js",
+          "path": "/assets/image-B0XZVK94.js",
           "bytes": 601,
-          "sha256": "bb3253708399d40366ae596d9f4fc351fdce901361766503ccd6f243c8cff953",
+          "sha256": "9cc485e859ab49834c0eae15ff83753b30112cc693725aba631a7a6261be080e",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/imagehost-zDu-lPUq.js",
-          "path": "/assets/imagehost-zDu-lPUq.js",
-          "bytes": 7083,
-          "sha256": "ea203ef9ece30cf68b448398f4cb46325faf83b8c64aa9329175cde146b5d8c8",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/index-A6tf0DVA.css",
-          "path": "/assets/index-A6tf0DVA.css",
-          "bytes": 120162,
-          "sha256": "8ce6a761ed5be6d2351c9d05d36a5018adf5fa6dd2ce843e0f9172f698482c54",
+          "url": "http://tauri.localhost/assets/imagehost-s9jI3c77.js",
+          "path": "/assets/imagehost-s9jI3c77.js",
+          "bytes": 7065,
+          "sha256": "b8e3a95459f3c597e16b0f802da10dbf65111c51c5d428c22665ca2cadd1e05a",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/index-BT2ibfMy.js",
-          "path": "/assets/index-BT2ibfMy.js",
-          "bytes": 384262,
-          "sha256": "fa8b20e629cb78daa42cb0556fc4973389a1bd8c060e967dbcc37173736a0192",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/ipc-Ck6fQdi5.js",
-          "path": "/assets/ipc-Ck6fQdi5.js",
-          "bytes": 9652,
-          "sha256": "0fa1461f9e6ce06cb537a69a17db37a2faad4b2f65e6144320a7b2db6f2abb78",
+          "url": "http://tauri.localhost/assets/index-CH5gc2pw.css",
+          "path": "/assets/index-CH5gc2pw.css",
+          "bytes": 114903,
+          "sha256": "7e40c775ccaa9dd535499b9c4701e499e45e0ca9902e4401e7eddfbaeb521826",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/markdown-parser-DjBidM95.js",
-          "path": "/assets/markdown-parser-DjBidM95.js",
-          "bytes": 166317,
-          "sha256": "dcbf9e0f21a9c8da56589840fdc14bb4376d1e59fb6aa4e24436fdad7b339835",
+          "url": "http://tauri.localhost/assets/index-nQx4OBAd.js",
+          "path": "/assets/index-nQx4OBAd.js",
+          "bytes": 311937,
+          "sha256": "b940bc06fc3efeafa28b8496fe237e9dc282cc6b9954d6891133a2c31b8e46b6",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/md-commands-LuLUCZ31.js",
-          "path": "/assets/md-commands-LuLUCZ31.js",
+          "url": "http://tauri.localhost/assets/ipc-BHZhmb9L.js",
+          "path": "/assets/ipc-BHZhmb9L.js",
+          "bytes": 10459,
+          "sha256": "1fd00aa47483212f119717729b50e76c542ea972a8f6a9cf89bf71acf1507489",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/keyname-BOAvb0qz.js",
+          "path": "/assets/keyname-BOAvb0qz.js",
+          "bytes": 1487,
+          "sha256": "ec10a23254c748386d66567cc24bb5f37e1fc1b5f0f0d5952336aeec0065a2c3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/lifecycle-guard-Bk5dND6B.js",
+          "path": "/assets/lifecycle-guard-Bk5dND6B.js",
+          "bytes": 10575,
+          "sha256": "5ed73afabbc8cd0e75d7a0e07b4d23ff9a8ade2d0465d261fb52490a06b0d60d",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/markdown-parser-Dyjf9oIU.js",
+          "path": "/assets/markdown-parser-Dyjf9oIU.js",
+          "bytes": 115765,
+          "sha256": "237e17d8a07468ab7acd10a6dc7e0153b4b939488559ca60d9dedd3f76db1802",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/markdown-rules-CPxbZqeL.js",
+          "path": "/assets/markdown-rules-CPxbZqeL.js",
+          "bytes": 13356,
+          "sha256": "0963b95095b3ee8dd6e41c321e3d61c918f5de8e6023c355a0033b9cc082a18e",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/md-commands-H4dFAUvY.js",
+          "path": "/assets/md-commands-H4dFAUvY.js",
           "bytes": 992,
-          "sha256": "75d72349299ebbd5fcd6b9af1456e68e988de4e2cd5cc0e03589d6dd24ca5291",
+          "sha256": "988390e2c74d201a98edbd6a8bdc6a456dd481d359bbb6bfe849251e172ce209",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/mdformat-CKyfeaLf.js",
-          "path": "/assets/mdformat-CKyfeaLf.js",
-          "bytes": 9224,
-          "sha256": "ee2380ec8942d88423a88930f9f38a5a1b9a4bd931d7d41e4c5f9c29f1e6b5cd",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/navigation-DNoarFTO.js",
-          "path": "/assets/navigation-DNoarFTO.js",
-          "bytes": 3876,
-          "sha256": "ec236049bad36b33fb1657dd265df83cb21970593754311c5bfd0b6682848a06",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/preload-helper-BLdHbfdN.js",
-          "path": "/assets/preload-helper-BLdHbfdN.js",
-          "bytes": 1519,
-          "sha256": "8aec9ff75ffa86a03d51268b63126abadb3754aa5a6b6c5bb16e4e2446a63dee",
+          "url": "http://tauri.localhost/assets/mdformat-LrTBpuZZ.js",
+          "path": "/assets/mdformat-LrTBpuZZ.js",
+          "bytes": 9232,
+          "sha256": "f89d34dec79b9ac60252ec7e45b54234c768e0831bdb87194f4da49513e1debb",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/prosemirror-B9ZqByws.js",
-          "path": "/assets/prosemirror-B9ZqByws.js",
-          "bytes": 241732,
-          "sha256": "87855fd7a44840a9286a077897cbab92bdd9579803c99fbad2e6ed65d30b1707",
+          "url": "http://tauri.localhost/assets/navigation-BrER8a7F.js",
+          "path": "/assets/navigation-BrER8a7F.js",
+          "bytes": 4035,
+          "sha256": "e0155a842e982d9d8588f98c140d9390fe1742c2d9ffb26c52ced5f7e5ac37bb",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/preload-helper-CyKK_pHY.js",
+          "path": "/assets/preload-helper-CyKK_pHY.js",
+          "bytes": 1699,
+          "sha256": "c9f604401072e127b0d5065d9c6d1c7866775ebbc41b13952349facefb58b4d8",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/prosemirror-Cab70wQe.js",
+          "path": "/assets/prosemirror-Cab70wQe.js",
+          "bytes": 241790,
+          "sha256": "ffe6b6b68ca4e20fd03558901cd65eb62e4f899c5124f99a383aca717d6c2902",
           "matchesCurrentDist": true
         },
         {
@@ -10481,17 +10602,10 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/render-service-ByLm5Q4X.js",
-          "path": "/assets/render-service-ByLm5Q4X.js",
-          "bytes": 26165,
-          "sha256": "a7c014d4accab6dec5c09501c33f6b651b725bf78676bfeb35838160f761ef0c",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/rolldown-runtime-Dd_uD5pT.js",
-          "path": "/assets/rolldown-runtime-Dd_uD5pT.js",
-          "bytes": 1106,
-          "sha256": "c5f0356f5d0918a3137e4e811fd18950efe8ac8f6bf84d1d4da7811c477a24d8",
+          "url": "http://tauri.localhost/assets/rolldown-runtime-COiEfhsA.js",
+          "path": "/assets/rolldown-runtime-COiEfhsA.js",
+          "bytes": 1116,
+          "sha256": "174e7e98105b02138bee9b4c62dfc8a01980db395f9e6c916db999c091115562",
           "matchesCurrentDist": true
         },
         {
@@ -10502,38 +10616,59 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/view-Cww6JjRJ.js",
-          "path": "/assets/view-Cww6JjRJ.js",
-          "bytes": 37728,
-          "sha256": "c0e68cfd96a7d619050e1dc2fae855c82efcb80853640b8308eeae2d3985e36a",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/view-hM09uPeJ.js",
-          "path": "/assets/view-hM09uPeJ.js",
-          "bytes": 231116,
-          "sha256": "dd3778d08174632f79b487a8678031d433910cd0c20d0f5ccbe104055e8a9dd8",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/view-y_H09fZ4.css",
-          "path": "/assets/view-y_H09fZ4.css",
-          "bytes": 23310,
-          "sha256": "a2f74156f9601f52019d74d0c4547a2453b9e2386fe9d7a3ce6da8a96ca44806",
+          "url": "http://tauri.localhost/assets/transform-CBnzDbya.js",
+          "path": "/assets/transform-CBnzDbya.js",
+          "bytes": 6478,
+          "sha256": "219b2e84eee2b583717914e2f1160fe61933c9664e4e04513be99d4259e850ea",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/window-BSw-yHc4.js",
-          "path": "/assets/window-BSw-yHc4.js",
+          "url": "http://tauri.localhost/assets/tree-Dw_6_B9i.js",
+          "path": "/assets/tree-Dw_6_B9i.js",
+          "bytes": 15953,
+          "sha256": "1f315939f0ea45dc3b9e31287db2932e5c2ed1b130dfdd0b8dad7ed51c9cead4",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/user-scroll-y3XoRSF4.js",
+          "path": "/assets/user-scroll-y3XoRSF4.js",
+          "bytes": 703,
+          "sha256": "aa68a2f240eeadbff2b189f20e82263cc02b65caee0f2bf8acc7d8b143e65904",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-BPzp1c6P.css",
+          "path": "/assets/view-BPzp1c6P.css",
+          "bytes": 23813,
+          "sha256": "37ee3fff3f33e5700edad7caecd5e3287c88cf696d95de545897744c318fa005",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-DSDqft61.js",
+          "path": "/assets/view-DSDqft61.js",
+          "bytes": 39735,
+          "sha256": "da781e953e9ac0061c00aaa9fbb544dab20a2c8a4fff23f15a81fcdd2b9cc947",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-g16UNLxU.js",
+          "path": "/assets/view-g16UNLxU.js",
+          "bytes": 211841,
+          "sha256": "f753b4267e76731a7d6eee90e46aac0e5b90432bc260dabd9ae72f712a2c2584",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/window-W9fWsP2A.js",
+          "path": "/assets/window-W9fWsP2A.js",
           "bytes": 12701,
-          "sha256": "8dc6b801775234a1cb52d8ce331f679e4bf7f0f7c94a39757d9b45ef197d14a4",
+          "sha256": "62a206d157a0b1187a1505b19c209b0cb912355cdbfcf5689ce38e964ab31fa0",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/zh-CN-xem6OU1u.js",
-          "path": "/assets/zh-CN-xem6OU1u.js",
-          "bytes": 69410,
-          "sha256": "725224da6266290eeb1eb071c4e4333337ecda9284109e508f79d04bbe845e3b",
+          "url": "http://tauri.localhost/assets/zh-CN-D_NuROvk.js",
+          "path": "/assets/zh-CN-D_NuROvk.js",
+          "bytes": 82082,
+          "sha256": "d1bca82de4720a57a00439dacf142a62d15832a469e00eed902ba3b28feae544",
           "matchesCurrentDist": true
         },
         {
@@ -10550,10 +10685,38 @@
       "tone": "light",
       "assets": [
         {
-          "url": "http://tauri.localhost/assets/callout-BomyzVVb.js",
-          "path": "/assets/callout-BomyzVVb.js",
+          "url": "http://tauri.localhost/assets/cache-CnMIBqD3.js",
+          "path": "/assets/cache-CnMIBqD3.js",
+          "bytes": 77,
+          "sha256": "93836698dd7a6e1895f9453b38dea1a38b70266b77e02c710b40bacf6427677c",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/callout-D66rj29P.js",
+          "path": "/assets/callout-D66rj29P.js",
           "bytes": 4686,
-          "sha256": "a7a4071bd533eabe52213013354317eae0db8e15024324eaf6981db9d8f00694",
+          "sha256": "ed153207c3c061cdc7306401da5cd9d07da8acb8d4b42a41c3a5b343dbc211e6",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/change-preview-BdpFqJOA.js",
+          "path": "/assets/change-preview-BdpFqJOA.js",
+          "bytes": 2060,
+          "sha256": "520f848cc48ac1ddd23a7e76b3eee80834c68554f9f3682e0859234f01a07f54",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/chapters-C6uW5m47.js",
+          "path": "/assets/chapters-C6uW5m47.js",
+          "bytes": 3657,
+          "sha256": "f31efbe078d21559381df36e09026f628b44a5a58c6cf382beda9473fbf2dcc7",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/chrome-v9HM0_l4.js",
+          "path": "/assets/chrome-v9HM0_l4.js",
+          "bytes": 13495,
+          "sha256": "6e17ff7dd70aae9c9b431b1d9f8c1f72239ac57828a9fc4848db0d0d0f252331",
           "matchesCurrentDist": true
         },
         {
@@ -10564,6 +10727,13 @@
           "matchesCurrentDist": true
         },
         {
+          "url": "http://tauri.localhost/assets/clipboard-D6MvlDzW.js",
+          "path": "/assets/clipboard-D6MvlDzW.js",
+          "bytes": 1792,
+          "sha256": "f176c644ab84941dd2f2b22626da9455a93df57663fc4e938ee06a27ddaf6504",
+          "matchesCurrentDist": true
+        },
+        {
           "url": "http://tauri.localhost/assets/code-tokens-CVe52gob.js",
           "path": "/assets/code-tokens-CVe52gob.js",
           "bytes": 1277,
@@ -10571,24 +10741,17 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/code-worker-BXaQcowL.js",
-          "path": "/assets/code-worker-BXaQcowL.js",
-          "bytes": 1132,
-          "sha256": "b23ff2b29e1ddb40655539763542ec0b96cc8c950f62d1634780af675df58e69",
+          "url": "http://tauri.localhost/assets/codemirror-BcszSPjg.js",
+          "path": "/assets/codemirror-BcszSPjg.js",
+          "bytes": 341911,
+          "sha256": "7a3f00e6740b6c54a31da0376614f3ae7e83637a3cfcaa63d8713a2e217affe4",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/codemirror-D2xREq2x.js",
-          "path": "/assets/codemirror-D2xREq2x.js",
-          "bytes": 349143,
-          "sha256": "d5a7fe1d62b6cf1de89dbbe806a7e2583f3aeb40369c2f2ce60879b153b6444c",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/composition-DrU0OYku.js",
-          "path": "/assets/composition-DrU0OYku.js",
+          "url": "http://tauri.localhost/assets/composition-GCU6S7ut.js",
+          "path": "/assets/composition-GCU6S7ut.js",
           "bytes": 1469,
-          "sha256": "b346a2cb0591f65cf0f9132fbf75f63273dea928a634f8d1ef3c8a0839363a7b",
+          "sha256": "8ed700966ff8648e497d878ca19794a1da8fca4b3c4d280e207ae7692353f237",
           "matchesCurrentDist": true
         },
         {
@@ -10599,220 +10762,185 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/core-DSxqFbar.js",
-          "path": "/assets/core-DSxqFbar.js",
-          "bytes": 1219,
-          "sha256": "7ff7c3fcb2ba82dddeba489fc89a3cb60f5e3161d26abdce02d73fb374408c85",
+          "url": "http://tauri.localhost/assets/core-C6U9l9cc.js",
+          "path": "/assets/core-C6U9l9cc.js",
+          "bytes": 1076,
+          "sha256": "3008e1d522a0cc761e5a72fc8a061212f0fac635930d36333a9d04721396e147",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BkzoYCAF.js",
-          "path": "/assets/dist-BkzoYCAF.js",
-          "bytes": 26828,
-          "sha256": "b57b224a442740becf7e314cdf339b061822a8b8af3927a114badb46ec9f8bdb",
+          "url": "http://tauri.localhost/assets/dialogs-DH7My1uh.js",
+          "path": "/assets/dialogs-DH7My1uh.js",
+          "bytes": 17981,
+          "sha256": "46f646d218958baaa1db80dc7ae7dbbc78c992a04ce8b07569320348bd94e285",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BrOsm-zT.js",
-          "path": "/assets/dist-BrOsm-zT.js",
-          "bytes": 83657,
-          "sha256": "e718c558accb1421fb6e2782c533466e0d2e98a198f0773f8282400c72edfedc",
+          "url": "http://tauri.localhost/assets/dist-AcR42O29.js",
+          "path": "/assets/dist-AcR42O29.js",
+          "bytes": 84440,
+          "sha256": "54c98e6012092e4ea36b5257e7868aabd7e77195a2af5051d43b7a4b1373e0a9",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BuGZzylY.js",
-          "path": "/assets/dist-BuGZzylY.js",
-          "bytes": 44521,
-          "sha256": "a50f1e429fe7c68e00a9eda0a655833b8ee041d3555671ca06ad7b9f340ead6f",
+          "url": "http://tauri.localhost/assets/edit-Cb9YzsNw.js",
+          "path": "/assets/edit-Cb9YzsNw.js",
+          "bytes": 56683,
+          "sha256": "c13dab5f04e02041f5e3c22336351b57282de41f966cef660ad492b7382a708d",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-C48dxUtR.js",
-          "path": "/assets/dist-C48dxUtR.js",
-          "bytes": 11532,
-          "sha256": "b397eceaf6d8a7dea31c8ffc3a7fa8bc3b521fdab5617d91d66505f3f49808ce",
+          "url": "http://tauri.localhost/assets/en-US-60ORaxRL.js",
+          "path": "/assets/en-US-60ORaxRL.js",
+          "bytes": 86056,
+          "sha256": "8738607e00a2b6754654e6d944b086e6ee7529780197f9fffa5427b6511b7514",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-COoKOggI.js",
-          "path": "/assets/dist-COoKOggI.js",
-          "bytes": 47704,
-          "sha256": "97e0e0b8b2a66f025551592d9162c053b25218b40fabc11bab4dddf0709437cb",
+          "url": "http://tauri.localhost/assets/escape-CrYYmhoM.js",
+          "path": "/assets/escape-CrYYmhoM.js",
+          "bytes": 127,
+          "sha256": "f35a35c95842fdf5ae614a19f9fd57685672d4b060739ad75d743d695c29999d",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-CcjHQeVp.js",
-          "path": "/assets/dist-CcjHQeVp.js",
-          "bytes": 14281,
-          "sha256": "825553d79ac27c7db85546a132076cc9091f8f7c64387cb891d1a971721b5f01",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CezbIREV.js",
-          "path": "/assets/dist-CezbIREV.js",
-          "bytes": 1965,
-          "sha256": "efb7b09d8daf5fcf663b422ea27c3a8e5c1a7679fc00bf0fd14dd33348cb8e1e",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CnQXrlPe.js",
-          "path": "/assets/dist-CnQXrlPe.js",
-          "bytes": 103871,
-          "sha256": "5f2049b8de4f18fc50e34ddb5e5f8a29fb1fa298d26c9338768d0e1d808b2ea7",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-DLlFObN4.js",
-          "path": "/assets/dist-DLlFObN4.js",
-          "bytes": 15783,
-          "sha256": "5dc75f0247d51b92051782e7b9a1d33ca01ba3c8de20b3d0afaf9731c43e8955",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-Dk_oX0fl.js",
-          "path": "/assets/dist-Dk_oX0fl.js",
-          "bytes": 28508,
-          "sha256": "3141eba460d3b980a3aa34ce27c96c64f561f3fd7880d1f2d1667c5d6a95fc3a",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-DnUUNCRm.js",
-          "path": "/assets/dist-DnUUNCRm.js",
-          "bytes": 84614,
-          "sha256": "2b55787895a026600e809d9f185c8da1e42ac9b59764d9bdab9abd16399686b9",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/edit-Db6X3Lp5.js",
-          "path": "/assets/edit-Db6X3Lp5.js",
-          "bytes": 57060,
-          "sha256": "5e76eccd8ed5f426caaedce3aefab88589c62da40d0cd41af7b83daa311b1e36",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/editor-language-BP43yEKK.js",
-          "path": "/assets/editor-language-BP43yEKK.js",
-          "bytes": 47113,
-          "sha256": "5b2d2d3b9acfc03cdf958670151014e0c8e25568658e9a37530683d5c6c6ba76",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/en-US-DnJzUaio.js",
-          "path": "/assets/en-US-DnJzUaio.js",
-          "bytes": 73139,
-          "sha256": "b7f0d5d7ee9f7401683b07d892645ab8aa39d175eefdc784660d6e59d4d53c49",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/escape-DcP95GLS.js",
-          "path": "/assets/escape-DcP95GLS.js",
-          "bytes": 190,
-          "sha256": "3d11a933a6f23ad4ca3bc76a6803383f5fcf46589a1a90e2e32536832458f8cf",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/event-DhBNdhT4.js",
-          "path": "/assets/event-DhBNdhT4.js",
+          "url": "http://tauri.localhost/assets/event-BJ1qa4rj.js",
+          "path": "/assets/event-BJ1qa4rj.js",
           "bytes": 1315,
-          "sha256": "f7b9475efe9d63b683e52d077a0a20c2943377d685c0197f3fd2c3ba97663ddf",
+          "sha256": "26196e91c1b92523aa4bbbe2aa48eb14b13ee5739575d609c743a01f2c1dc6c3",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/findbar-C5nuEBpe.js",
-          "path": "/assets/findbar-C5nuEBpe.js",
-          "bytes": 7470,
-          "sha256": "69d26c6ccd35478840232a1da724483ad16bc1ce87e235d28fcf31bcea3bf7d1",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/highlight-DfJGLQ-B.js",
-          "path": "/assets/highlight-DfJGLQ-B.js",
-          "bytes": 7391,
-          "sha256": "a422107b3e81a0516ad4a66507bf0335ec6ef5906b0010cd942f219d54e11045",
+          "url": "http://tauri.localhost/assets/findall-BWyF_fgv.js",
+          "path": "/assets/findall-BWyF_fgv.js",
+          "bytes": 2301,
+          "sha256": "aad7725e609490d68ec08a898b5f15022adbdc7f5a9e1f5fac86143e44036bfc",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/i18n-DU0PvKv-.js",
-          "path": "/assets/i18n-DU0PvKv-.js",
-          "bytes": 6775,
-          "sha256": "3633a027e460cc8bd0440160b42fa5c4a524af2add175bfb0a69802e7e63cdd5",
+          "url": "http://tauri.localhost/assets/findbar-dlcEPq6c.js",
+          "path": "/assets/findbar-dlcEPq6c.js",
+          "bytes": 7465,
+          "sha256": "5c786397311aabdf69a28b6c73bb44c14d2510302a4f49d1538abca0017cd658",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/image-CDj9cXtf.js",
-          "path": "/assets/image-CDj9cXtf.js",
+          "url": "http://tauri.localhost/assets/height-memory-CMcjapYz.js",
+          "path": "/assets/height-memory-CMcjapYz.js",
+          "bytes": 5688,
+          "sha256": "e0e4d5dba36d5518c7dc21310a79d8cf9dbce90ca919d2660a511710d7a8ebc1",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/highlight-CZmouZRT.js",
+          "path": "/assets/highlight-CZmouZRT.js",
+          "bytes": 7136,
+          "sha256": "b119d029da8e073ee29eccc13aa9d78fca4f47b8540b789e46ef6d672dae4b0e",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/i18n-BbCfIGi-.js",
+          "path": "/assets/i18n-BbCfIGi-.js",
+          "bytes": 9003,
+          "sha256": "4105046a74a69723d7cd4603405834539652e6744e494b688199dee4b72969c3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/image-B0XZVK94.js",
+          "path": "/assets/image-B0XZVK94.js",
           "bytes": 601,
-          "sha256": "bb3253708399d40366ae596d9f4fc351fdce901361766503ccd6f243c8cff953",
+          "sha256": "9cc485e859ab49834c0eae15ff83753b30112cc693725aba631a7a6261be080e",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/imagehost-zDu-lPUq.js",
-          "path": "/assets/imagehost-zDu-lPUq.js",
-          "bytes": 7083,
-          "sha256": "ea203ef9ece30cf68b448398f4cb46325faf83b8c64aa9329175cde146b5d8c8",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/index-A6tf0DVA.css",
-          "path": "/assets/index-A6tf0DVA.css",
-          "bytes": 120162,
-          "sha256": "8ce6a761ed5be6d2351c9d05d36a5018adf5fa6dd2ce843e0f9172f698482c54",
+          "url": "http://tauri.localhost/assets/imagehost-s9jI3c77.js",
+          "path": "/assets/imagehost-s9jI3c77.js",
+          "bytes": 7065,
+          "sha256": "b8e3a95459f3c597e16b0f802da10dbf65111c51c5d428c22665ca2cadd1e05a",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/index-BT2ibfMy.js",
-          "path": "/assets/index-BT2ibfMy.js",
-          "bytes": 384262,
-          "sha256": "fa8b20e629cb78daa42cb0556fc4973389a1bd8c060e967dbcc37173736a0192",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/ipc-Ck6fQdi5.js",
-          "path": "/assets/ipc-Ck6fQdi5.js",
-          "bytes": 9652,
-          "sha256": "0fa1461f9e6ce06cb537a69a17db37a2faad4b2f65e6144320a7b2db6f2abb78",
+          "url": "http://tauri.localhost/assets/index-CH5gc2pw.css",
+          "path": "/assets/index-CH5gc2pw.css",
+          "bytes": 114903,
+          "sha256": "7e40c775ccaa9dd535499b9c4701e499e45e0ca9902e4401e7eddfbaeb521826",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/markdown-parser-DjBidM95.js",
-          "path": "/assets/markdown-parser-DjBidM95.js",
-          "bytes": 166317,
-          "sha256": "dcbf9e0f21a9c8da56589840fdc14bb4376d1e59fb6aa4e24436fdad7b339835",
+          "url": "http://tauri.localhost/assets/index-nQx4OBAd.js",
+          "path": "/assets/index-nQx4OBAd.js",
+          "bytes": 311937,
+          "sha256": "b940bc06fc3efeafa28b8496fe237e9dc282cc6b9954d6891133a2c31b8e46b6",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/md-commands-LuLUCZ31.js",
-          "path": "/assets/md-commands-LuLUCZ31.js",
+          "url": "http://tauri.localhost/assets/ipc-BHZhmb9L.js",
+          "path": "/assets/ipc-BHZhmb9L.js",
+          "bytes": 10459,
+          "sha256": "1fd00aa47483212f119717729b50e76c542ea972a8f6a9cf89bf71acf1507489",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/keyname-BOAvb0qz.js",
+          "path": "/assets/keyname-BOAvb0qz.js",
+          "bytes": 1487,
+          "sha256": "ec10a23254c748386d66567cc24bb5f37e1fc1b5f0f0d5952336aeec0065a2c3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/lifecycle-guard-Bk5dND6B.js",
+          "path": "/assets/lifecycle-guard-Bk5dND6B.js",
+          "bytes": 10575,
+          "sha256": "5ed73afabbc8cd0e75d7a0e07b4d23ff9a8ade2d0465d261fb52490a06b0d60d",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/markdown-parser-Dyjf9oIU.js",
+          "path": "/assets/markdown-parser-Dyjf9oIU.js",
+          "bytes": 115765,
+          "sha256": "237e17d8a07468ab7acd10a6dc7e0153b4b939488559ca60d9dedd3f76db1802",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/markdown-rules-CPxbZqeL.js",
+          "path": "/assets/markdown-rules-CPxbZqeL.js",
+          "bytes": 13356,
+          "sha256": "0963b95095b3ee8dd6e41c321e3d61c918f5de8e6023c355a0033b9cc082a18e",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/md-commands-H4dFAUvY.js",
+          "path": "/assets/md-commands-H4dFAUvY.js",
           "bytes": 992,
-          "sha256": "75d72349299ebbd5fcd6b9af1456e68e988de4e2cd5cc0e03589d6dd24ca5291",
+          "sha256": "988390e2c74d201a98edbd6a8bdc6a456dd481d359bbb6bfe849251e172ce209",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/mdformat-CKyfeaLf.js",
-          "path": "/assets/mdformat-CKyfeaLf.js",
-          "bytes": 9224,
-          "sha256": "ee2380ec8942d88423a88930f9f38a5a1b9a4bd931d7d41e4c5f9c29f1e6b5cd",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/navigation-DNoarFTO.js",
-          "path": "/assets/navigation-DNoarFTO.js",
-          "bytes": 3876,
-          "sha256": "ec236049bad36b33fb1657dd265df83cb21970593754311c5bfd0b6682848a06",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/preload-helper-BLdHbfdN.js",
-          "path": "/assets/preload-helper-BLdHbfdN.js",
-          "bytes": 1519,
-          "sha256": "8aec9ff75ffa86a03d51268b63126abadb3754aa5a6b6c5bb16e4e2446a63dee",
+          "url": "http://tauri.localhost/assets/mdformat-LrTBpuZZ.js",
+          "path": "/assets/mdformat-LrTBpuZZ.js",
+          "bytes": 9232,
+          "sha256": "f89d34dec79b9ac60252ec7e45b54234c768e0831bdb87194f4da49513e1debb",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/prosemirror-B9ZqByws.js",
-          "path": "/assets/prosemirror-B9ZqByws.js",
-          "bytes": 241732,
-          "sha256": "87855fd7a44840a9286a077897cbab92bdd9579803c99fbad2e6ed65d30b1707",
+          "url": "http://tauri.localhost/assets/navigation-BrER8a7F.js",
+          "path": "/assets/navigation-BrER8a7F.js",
+          "bytes": 4035,
+          "sha256": "e0155a842e982d9d8588f98c140d9390fe1742c2d9ffb26c52ced5f7e5ac37bb",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/preload-helper-CyKK_pHY.js",
+          "path": "/assets/preload-helper-CyKK_pHY.js",
+          "bytes": 1699,
+          "sha256": "c9f604401072e127b0d5065d9c6d1c7866775ebbc41b13952349facefb58b4d8",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/prosemirror-Cab70wQe.js",
+          "path": "/assets/prosemirror-Cab70wQe.js",
+          "bytes": 241790,
+          "sha256": "ffe6b6b68ca4e20fd03558901cd65eb62e4f899c5124f99a383aca717d6c2902",
           "matchesCurrentDist": true
         },
         {
@@ -10823,17 +10951,10 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/render-service-ByLm5Q4X.js",
-          "path": "/assets/render-service-ByLm5Q4X.js",
-          "bytes": 26165,
-          "sha256": "a7c014d4accab6dec5c09501c33f6b651b725bf78676bfeb35838160f761ef0c",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/rolldown-runtime-Dd_uD5pT.js",
-          "path": "/assets/rolldown-runtime-Dd_uD5pT.js",
-          "bytes": 1106,
-          "sha256": "c5f0356f5d0918a3137e4e811fd18950efe8ac8f6bf84d1d4da7811c477a24d8",
+          "url": "http://tauri.localhost/assets/rolldown-runtime-COiEfhsA.js",
+          "path": "/assets/rolldown-runtime-COiEfhsA.js",
+          "bytes": 1116,
+          "sha256": "174e7e98105b02138bee9b4c62dfc8a01980db395f9e6c916db999c091115562",
           "matchesCurrentDist": true
         },
         {
@@ -10844,38 +10965,59 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/view-Cww6JjRJ.js",
-          "path": "/assets/view-Cww6JjRJ.js",
-          "bytes": 37728,
-          "sha256": "c0e68cfd96a7d619050e1dc2fae855c82efcb80853640b8308eeae2d3985e36a",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/view-hM09uPeJ.js",
-          "path": "/assets/view-hM09uPeJ.js",
-          "bytes": 231116,
-          "sha256": "dd3778d08174632f79b487a8678031d433910cd0c20d0f5ccbe104055e8a9dd8",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/view-y_H09fZ4.css",
-          "path": "/assets/view-y_H09fZ4.css",
-          "bytes": 23310,
-          "sha256": "a2f74156f9601f52019d74d0c4547a2453b9e2386fe9d7a3ce6da8a96ca44806",
+          "url": "http://tauri.localhost/assets/transform-CBnzDbya.js",
+          "path": "/assets/transform-CBnzDbya.js",
+          "bytes": 6478,
+          "sha256": "219b2e84eee2b583717914e2f1160fe61933c9664e4e04513be99d4259e850ea",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/window-BSw-yHc4.js",
-          "path": "/assets/window-BSw-yHc4.js",
+          "url": "http://tauri.localhost/assets/tree-Dw_6_B9i.js",
+          "path": "/assets/tree-Dw_6_B9i.js",
+          "bytes": 15953,
+          "sha256": "1f315939f0ea45dc3b9e31287db2932e5c2ed1b130dfdd0b8dad7ed51c9cead4",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/user-scroll-y3XoRSF4.js",
+          "path": "/assets/user-scroll-y3XoRSF4.js",
+          "bytes": 703,
+          "sha256": "aa68a2f240eeadbff2b189f20e82263cc02b65caee0f2bf8acc7d8b143e65904",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-BPzp1c6P.css",
+          "path": "/assets/view-BPzp1c6P.css",
+          "bytes": 23813,
+          "sha256": "37ee3fff3f33e5700edad7caecd5e3287c88cf696d95de545897744c318fa005",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-DSDqft61.js",
+          "path": "/assets/view-DSDqft61.js",
+          "bytes": 39735,
+          "sha256": "da781e953e9ac0061c00aaa9fbb544dab20a2c8a4fff23f15a81fcdd2b9cc947",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-g16UNLxU.js",
+          "path": "/assets/view-g16UNLxU.js",
+          "bytes": 211841,
+          "sha256": "f753b4267e76731a7d6eee90e46aac0e5b90432bc260dabd9ae72f712a2c2584",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/window-W9fWsP2A.js",
+          "path": "/assets/window-W9fWsP2A.js",
           "bytes": 12701,
-          "sha256": "8dc6b801775234a1cb52d8ce331f679e4bf7f0f7c94a39757d9b45ef197d14a4",
+          "sha256": "62a206d157a0b1187a1505b19c209b0cb912355cdbfcf5689ce38e964ab31fa0",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/zh-CN-xem6OU1u.js",
-          "path": "/assets/zh-CN-xem6OU1u.js",
-          "bytes": 69410,
-          "sha256": "725224da6266290eeb1eb071c4e4333337ecda9284109e508f79d04bbe845e3b",
+          "url": "http://tauri.localhost/assets/zh-CN-D_NuROvk.js",
+          "path": "/assets/zh-CN-D_NuROvk.js",
+          "bytes": 82082,
+          "sha256": "d1bca82de4720a57a00439dacf142a62d15832a469e00eed902ba3b28feae544",
           "matchesCurrentDist": true
         },
         {
@@ -10892,10 +11034,38 @@
       "tone": "dark",
       "assets": [
         {
-          "url": "http://tauri.localhost/assets/callout-BomyzVVb.js",
-          "path": "/assets/callout-BomyzVVb.js",
+          "url": "http://tauri.localhost/assets/cache-CnMIBqD3.js",
+          "path": "/assets/cache-CnMIBqD3.js",
+          "bytes": 77,
+          "sha256": "93836698dd7a6e1895f9453b38dea1a38b70266b77e02c710b40bacf6427677c",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/callout-D66rj29P.js",
+          "path": "/assets/callout-D66rj29P.js",
           "bytes": 4686,
-          "sha256": "a7a4071bd533eabe52213013354317eae0db8e15024324eaf6981db9d8f00694",
+          "sha256": "ed153207c3c061cdc7306401da5cd9d07da8acb8d4b42a41c3a5b343dbc211e6",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/change-preview-BdpFqJOA.js",
+          "path": "/assets/change-preview-BdpFqJOA.js",
+          "bytes": 2060,
+          "sha256": "520f848cc48ac1ddd23a7e76b3eee80834c68554f9f3682e0859234f01a07f54",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/chapters-C6uW5m47.js",
+          "path": "/assets/chapters-C6uW5m47.js",
+          "bytes": 3657,
+          "sha256": "f31efbe078d21559381df36e09026f628b44a5a58c6cf382beda9473fbf2dcc7",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/chrome-v9HM0_l4.js",
+          "path": "/assets/chrome-v9HM0_l4.js",
+          "bytes": 13495,
+          "sha256": "6e17ff7dd70aae9c9b431b1d9f8c1f72239ac57828a9fc4848db0d0d0f252331",
           "matchesCurrentDist": true
         },
         {
@@ -10906,6 +11076,13 @@
           "matchesCurrentDist": true
         },
         {
+          "url": "http://tauri.localhost/assets/clipboard-D6MvlDzW.js",
+          "path": "/assets/clipboard-D6MvlDzW.js",
+          "bytes": 1792,
+          "sha256": "f176c644ab84941dd2f2b22626da9455a93df57663fc4e938ee06a27ddaf6504",
+          "matchesCurrentDist": true
+        },
+        {
           "url": "http://tauri.localhost/assets/code-tokens-CVe52gob.js",
           "path": "/assets/code-tokens-CVe52gob.js",
           "bytes": 1277,
@@ -10913,24 +11090,17 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/code-worker-BXaQcowL.js",
-          "path": "/assets/code-worker-BXaQcowL.js",
-          "bytes": 1132,
-          "sha256": "b23ff2b29e1ddb40655539763542ec0b96cc8c950f62d1634780af675df58e69",
+          "url": "http://tauri.localhost/assets/codemirror-BcszSPjg.js",
+          "path": "/assets/codemirror-BcszSPjg.js",
+          "bytes": 341911,
+          "sha256": "7a3f00e6740b6c54a31da0376614f3ae7e83637a3cfcaa63d8713a2e217affe4",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/codemirror-D2xREq2x.js",
-          "path": "/assets/codemirror-D2xREq2x.js",
-          "bytes": 349143,
-          "sha256": "d5a7fe1d62b6cf1de89dbbe806a7e2583f3aeb40369c2f2ce60879b153b6444c",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/composition-DrU0OYku.js",
-          "path": "/assets/composition-DrU0OYku.js",
+          "url": "http://tauri.localhost/assets/composition-GCU6S7ut.js",
+          "path": "/assets/composition-GCU6S7ut.js",
           "bytes": 1469,
-          "sha256": "b346a2cb0591f65cf0f9132fbf75f63273dea928a634f8d1ef3c8a0839363a7b",
+          "sha256": "8ed700966ff8648e497d878ca19794a1da8fca4b3c4d280e207ae7692353f237",
           "matchesCurrentDist": true
         },
         {
@@ -10941,220 +11111,185 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/core-DSxqFbar.js",
-          "path": "/assets/core-DSxqFbar.js",
-          "bytes": 1219,
-          "sha256": "7ff7c3fcb2ba82dddeba489fc89a3cb60f5e3161d26abdce02d73fb374408c85",
+          "url": "http://tauri.localhost/assets/core-C6U9l9cc.js",
+          "path": "/assets/core-C6U9l9cc.js",
+          "bytes": 1076,
+          "sha256": "3008e1d522a0cc761e5a72fc8a061212f0fac635930d36333a9d04721396e147",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BkzoYCAF.js",
-          "path": "/assets/dist-BkzoYCAF.js",
-          "bytes": 26828,
-          "sha256": "b57b224a442740becf7e314cdf339b061822a8b8af3927a114badb46ec9f8bdb",
+          "url": "http://tauri.localhost/assets/dialogs-DH7My1uh.js",
+          "path": "/assets/dialogs-DH7My1uh.js",
+          "bytes": 17981,
+          "sha256": "46f646d218958baaa1db80dc7ae7dbbc78c992a04ce8b07569320348bd94e285",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BrOsm-zT.js",
-          "path": "/assets/dist-BrOsm-zT.js",
-          "bytes": 83657,
-          "sha256": "e718c558accb1421fb6e2782c533466e0d2e98a198f0773f8282400c72edfedc",
+          "url": "http://tauri.localhost/assets/dist-AcR42O29.js",
+          "path": "/assets/dist-AcR42O29.js",
+          "bytes": 84440,
+          "sha256": "54c98e6012092e4ea36b5257e7868aabd7e77195a2af5051d43b7a4b1373e0a9",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-BuGZzylY.js",
-          "path": "/assets/dist-BuGZzylY.js",
-          "bytes": 44521,
-          "sha256": "a50f1e429fe7c68e00a9eda0a655833b8ee041d3555671ca06ad7b9f340ead6f",
+          "url": "http://tauri.localhost/assets/edit-Cb9YzsNw.js",
+          "path": "/assets/edit-Cb9YzsNw.js",
+          "bytes": 56683,
+          "sha256": "c13dab5f04e02041f5e3c22336351b57282de41f966cef660ad492b7382a708d",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-C48dxUtR.js",
-          "path": "/assets/dist-C48dxUtR.js",
-          "bytes": 11532,
-          "sha256": "b397eceaf6d8a7dea31c8ffc3a7fa8bc3b521fdab5617d91d66505f3f49808ce",
+          "url": "http://tauri.localhost/assets/en-US-60ORaxRL.js",
+          "path": "/assets/en-US-60ORaxRL.js",
+          "bytes": 86056,
+          "sha256": "8738607e00a2b6754654e6d944b086e6ee7529780197f9fffa5427b6511b7514",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-COoKOggI.js",
-          "path": "/assets/dist-COoKOggI.js",
-          "bytes": 47704,
-          "sha256": "97e0e0b8b2a66f025551592d9162c053b25218b40fabc11bab4dddf0709437cb",
+          "url": "http://tauri.localhost/assets/escape-CrYYmhoM.js",
+          "path": "/assets/escape-CrYYmhoM.js",
+          "bytes": 127,
+          "sha256": "f35a35c95842fdf5ae614a19f9fd57685672d4b060739ad75d743d695c29999d",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/dist-CcjHQeVp.js",
-          "path": "/assets/dist-CcjHQeVp.js",
-          "bytes": 14281,
-          "sha256": "825553d79ac27c7db85546a132076cc9091f8f7c64387cb891d1a971721b5f01",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CezbIREV.js",
-          "path": "/assets/dist-CezbIREV.js",
-          "bytes": 1965,
-          "sha256": "efb7b09d8daf5fcf663b422ea27c3a8e5c1a7679fc00bf0fd14dd33348cb8e1e",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-CnQXrlPe.js",
-          "path": "/assets/dist-CnQXrlPe.js",
-          "bytes": 103871,
-          "sha256": "5f2049b8de4f18fc50e34ddb5e5f8a29fb1fa298d26c9338768d0e1d808b2ea7",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-DLlFObN4.js",
-          "path": "/assets/dist-DLlFObN4.js",
-          "bytes": 15783,
-          "sha256": "5dc75f0247d51b92051782e7b9a1d33ca01ba3c8de20b3d0afaf9731c43e8955",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-Dk_oX0fl.js",
-          "path": "/assets/dist-Dk_oX0fl.js",
-          "bytes": 28508,
-          "sha256": "3141eba460d3b980a3aa34ce27c96c64f561f3fd7880d1f2d1667c5d6a95fc3a",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/dist-DnUUNCRm.js",
-          "path": "/assets/dist-DnUUNCRm.js",
-          "bytes": 84614,
-          "sha256": "2b55787895a026600e809d9f185c8da1e42ac9b59764d9bdab9abd16399686b9",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/edit-Db6X3Lp5.js",
-          "path": "/assets/edit-Db6X3Lp5.js",
-          "bytes": 57060,
-          "sha256": "5e76eccd8ed5f426caaedce3aefab88589c62da40d0cd41af7b83daa311b1e36",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/editor-language-BP43yEKK.js",
-          "path": "/assets/editor-language-BP43yEKK.js",
-          "bytes": 47113,
-          "sha256": "5b2d2d3b9acfc03cdf958670151014e0c8e25568658e9a37530683d5c6c6ba76",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/en-US-DnJzUaio.js",
-          "path": "/assets/en-US-DnJzUaio.js",
-          "bytes": 73139,
-          "sha256": "b7f0d5d7ee9f7401683b07d892645ab8aa39d175eefdc784660d6e59d4d53c49",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/escape-DcP95GLS.js",
-          "path": "/assets/escape-DcP95GLS.js",
-          "bytes": 190,
-          "sha256": "3d11a933a6f23ad4ca3bc76a6803383f5fcf46589a1a90e2e32536832458f8cf",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/event-DhBNdhT4.js",
-          "path": "/assets/event-DhBNdhT4.js",
+          "url": "http://tauri.localhost/assets/event-BJ1qa4rj.js",
+          "path": "/assets/event-BJ1qa4rj.js",
           "bytes": 1315,
-          "sha256": "f7b9475efe9d63b683e52d077a0a20c2943377d685c0197f3fd2c3ba97663ddf",
+          "sha256": "26196e91c1b92523aa4bbbe2aa48eb14b13ee5739575d609c743a01f2c1dc6c3",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/findbar-C5nuEBpe.js",
-          "path": "/assets/findbar-C5nuEBpe.js",
-          "bytes": 7470,
-          "sha256": "69d26c6ccd35478840232a1da724483ad16bc1ce87e235d28fcf31bcea3bf7d1",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/highlight-DfJGLQ-B.js",
-          "path": "/assets/highlight-DfJGLQ-B.js",
-          "bytes": 7391,
-          "sha256": "a422107b3e81a0516ad4a66507bf0335ec6ef5906b0010cd942f219d54e11045",
+          "url": "http://tauri.localhost/assets/findall-BWyF_fgv.js",
+          "path": "/assets/findall-BWyF_fgv.js",
+          "bytes": 2301,
+          "sha256": "aad7725e609490d68ec08a898b5f15022adbdc7f5a9e1f5fac86143e44036bfc",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/i18n-DU0PvKv-.js",
-          "path": "/assets/i18n-DU0PvKv-.js",
-          "bytes": 6775,
-          "sha256": "3633a027e460cc8bd0440160b42fa5c4a524af2add175bfb0a69802e7e63cdd5",
+          "url": "http://tauri.localhost/assets/findbar-dlcEPq6c.js",
+          "path": "/assets/findbar-dlcEPq6c.js",
+          "bytes": 7465,
+          "sha256": "5c786397311aabdf69a28b6c73bb44c14d2510302a4f49d1538abca0017cd658",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/image-CDj9cXtf.js",
-          "path": "/assets/image-CDj9cXtf.js",
+          "url": "http://tauri.localhost/assets/height-memory-CMcjapYz.js",
+          "path": "/assets/height-memory-CMcjapYz.js",
+          "bytes": 5688,
+          "sha256": "e0e4d5dba36d5518c7dc21310a79d8cf9dbce90ca919d2660a511710d7a8ebc1",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/highlight-CZmouZRT.js",
+          "path": "/assets/highlight-CZmouZRT.js",
+          "bytes": 7136,
+          "sha256": "b119d029da8e073ee29eccc13aa9d78fca4f47b8540b789e46ef6d672dae4b0e",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/i18n-BbCfIGi-.js",
+          "path": "/assets/i18n-BbCfIGi-.js",
+          "bytes": 9003,
+          "sha256": "4105046a74a69723d7cd4603405834539652e6744e494b688199dee4b72969c3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/image-B0XZVK94.js",
+          "path": "/assets/image-B0XZVK94.js",
           "bytes": 601,
-          "sha256": "bb3253708399d40366ae596d9f4fc351fdce901361766503ccd6f243c8cff953",
+          "sha256": "9cc485e859ab49834c0eae15ff83753b30112cc693725aba631a7a6261be080e",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/imagehost-zDu-lPUq.js",
-          "path": "/assets/imagehost-zDu-lPUq.js",
-          "bytes": 7083,
-          "sha256": "ea203ef9ece30cf68b448398f4cb46325faf83b8c64aa9329175cde146b5d8c8",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/index-A6tf0DVA.css",
-          "path": "/assets/index-A6tf0DVA.css",
-          "bytes": 120162,
-          "sha256": "8ce6a761ed5be6d2351c9d05d36a5018adf5fa6dd2ce843e0f9172f698482c54",
+          "url": "http://tauri.localhost/assets/imagehost-s9jI3c77.js",
+          "path": "/assets/imagehost-s9jI3c77.js",
+          "bytes": 7065,
+          "sha256": "b8e3a95459f3c597e16b0f802da10dbf65111c51c5d428c22665ca2cadd1e05a",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/index-BT2ibfMy.js",
-          "path": "/assets/index-BT2ibfMy.js",
-          "bytes": 384262,
-          "sha256": "fa8b20e629cb78daa42cb0556fc4973389a1bd8c060e967dbcc37173736a0192",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/ipc-Ck6fQdi5.js",
-          "path": "/assets/ipc-Ck6fQdi5.js",
-          "bytes": 9652,
-          "sha256": "0fa1461f9e6ce06cb537a69a17db37a2faad4b2f65e6144320a7b2db6f2abb78",
+          "url": "http://tauri.localhost/assets/index-CH5gc2pw.css",
+          "path": "/assets/index-CH5gc2pw.css",
+          "bytes": 114903,
+          "sha256": "7e40c775ccaa9dd535499b9c4701e499e45e0ca9902e4401e7eddfbaeb521826",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/markdown-parser-DjBidM95.js",
-          "path": "/assets/markdown-parser-DjBidM95.js",
-          "bytes": 166317,
-          "sha256": "dcbf9e0f21a9c8da56589840fdc14bb4376d1e59fb6aa4e24436fdad7b339835",
+          "url": "http://tauri.localhost/assets/index-nQx4OBAd.js",
+          "path": "/assets/index-nQx4OBAd.js",
+          "bytes": 311937,
+          "sha256": "b940bc06fc3efeafa28b8496fe237e9dc282cc6b9954d6891133a2c31b8e46b6",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/md-commands-LuLUCZ31.js",
-          "path": "/assets/md-commands-LuLUCZ31.js",
+          "url": "http://tauri.localhost/assets/ipc-BHZhmb9L.js",
+          "path": "/assets/ipc-BHZhmb9L.js",
+          "bytes": 10459,
+          "sha256": "1fd00aa47483212f119717729b50e76c542ea972a8f6a9cf89bf71acf1507489",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/keyname-BOAvb0qz.js",
+          "path": "/assets/keyname-BOAvb0qz.js",
+          "bytes": 1487,
+          "sha256": "ec10a23254c748386d66567cc24bb5f37e1fc1b5f0f0d5952336aeec0065a2c3",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/lifecycle-guard-Bk5dND6B.js",
+          "path": "/assets/lifecycle-guard-Bk5dND6B.js",
+          "bytes": 10575,
+          "sha256": "5ed73afabbc8cd0e75d7a0e07b4d23ff9a8ade2d0465d261fb52490a06b0d60d",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/markdown-parser-Dyjf9oIU.js",
+          "path": "/assets/markdown-parser-Dyjf9oIU.js",
+          "bytes": 115765,
+          "sha256": "237e17d8a07468ab7acd10a6dc7e0153b4b939488559ca60d9dedd3f76db1802",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/markdown-rules-CPxbZqeL.js",
+          "path": "/assets/markdown-rules-CPxbZqeL.js",
+          "bytes": 13356,
+          "sha256": "0963b95095b3ee8dd6e41c321e3d61c918f5de8e6023c355a0033b9cc082a18e",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/md-commands-H4dFAUvY.js",
+          "path": "/assets/md-commands-H4dFAUvY.js",
           "bytes": 992,
-          "sha256": "75d72349299ebbd5fcd6b9af1456e68e988de4e2cd5cc0e03589d6dd24ca5291",
+          "sha256": "988390e2c74d201a98edbd6a8bdc6a456dd481d359bbb6bfe849251e172ce209",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/mdformat-CKyfeaLf.js",
-          "path": "/assets/mdformat-CKyfeaLf.js",
-          "bytes": 9224,
-          "sha256": "ee2380ec8942d88423a88930f9f38a5a1b9a4bd931d7d41e4c5f9c29f1e6b5cd",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/navigation-DNoarFTO.js",
-          "path": "/assets/navigation-DNoarFTO.js",
-          "bytes": 3876,
-          "sha256": "ec236049bad36b33fb1657dd265df83cb21970593754311c5bfd0b6682848a06",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/preload-helper-BLdHbfdN.js",
-          "path": "/assets/preload-helper-BLdHbfdN.js",
-          "bytes": 1519,
-          "sha256": "8aec9ff75ffa86a03d51268b63126abadb3754aa5a6b6c5bb16e4e2446a63dee",
+          "url": "http://tauri.localhost/assets/mdformat-LrTBpuZZ.js",
+          "path": "/assets/mdformat-LrTBpuZZ.js",
+          "bytes": 9232,
+          "sha256": "f89d34dec79b9ac60252ec7e45b54234c768e0831bdb87194f4da49513e1debb",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/prosemirror-B9ZqByws.js",
-          "path": "/assets/prosemirror-B9ZqByws.js",
-          "bytes": 241732,
-          "sha256": "87855fd7a44840a9286a077897cbab92bdd9579803c99fbad2e6ed65d30b1707",
+          "url": "http://tauri.localhost/assets/navigation-BrER8a7F.js",
+          "path": "/assets/navigation-BrER8a7F.js",
+          "bytes": 4035,
+          "sha256": "e0155a842e982d9d8588f98c140d9390fe1742c2d9ffb26c52ced5f7e5ac37bb",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/preload-helper-CyKK_pHY.js",
+          "path": "/assets/preload-helper-CyKK_pHY.js",
+          "bytes": 1699,
+          "sha256": "c9f604401072e127b0d5065d9c6d1c7866775ebbc41b13952349facefb58b4d8",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/prosemirror-Cab70wQe.js",
+          "path": "/assets/prosemirror-Cab70wQe.js",
+          "bytes": 241790,
+          "sha256": "ffe6b6b68ca4e20fd03558901cd65eb62e4f899c5124f99a383aca717d6c2902",
           "matchesCurrentDist": true
         },
         {
@@ -11165,17 +11300,10 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/render-service-ByLm5Q4X.js",
-          "path": "/assets/render-service-ByLm5Q4X.js",
-          "bytes": 26165,
-          "sha256": "a7c014d4accab6dec5c09501c33f6b651b725bf78676bfeb35838160f761ef0c",
-          "matchesCurrentDist": true
-        },
-        {
-          "url": "http://tauri.localhost/assets/rolldown-runtime-Dd_uD5pT.js",
-          "path": "/assets/rolldown-runtime-Dd_uD5pT.js",
-          "bytes": 1106,
-          "sha256": "c5f0356f5d0918a3137e4e811fd18950efe8ac8f6bf84d1d4da7811c477a24d8",
+          "url": "http://tauri.localhost/assets/rolldown-runtime-COiEfhsA.js",
+          "path": "/assets/rolldown-runtime-COiEfhsA.js",
+          "bytes": 1116,
+          "sha256": "174e7e98105b02138bee9b4c62dfc8a01980db395f9e6c916db999c091115562",
           "matchesCurrentDist": true
         },
         {
@@ -11186,31 +11314,52 @@
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/view-Cww6JjRJ.js",
-          "path": "/assets/view-Cww6JjRJ.js",
-          "bytes": 37728,
-          "sha256": "c0e68cfd96a7d619050e1dc2fae855c82efcb80853640b8308eeae2d3985e36a",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/view-hM09uPeJ.js",
-          "path": "/assets/view-hM09uPeJ.js",
-          "bytes": 231116,
-          "sha256": "dd3778d08174632f79b487a8678031d433910cd0c20d0f5ccbe104055e8a9dd8",
-          "matchesCurrentDist": false
-        },
-        {
-          "url": "http://tauri.localhost/assets/view-y_H09fZ4.css",
-          "path": "/assets/view-y_H09fZ4.css",
-          "bytes": 23310,
-          "sha256": "a2f74156f9601f52019d74d0c4547a2453b9e2386fe9d7a3ce6da8a96ca44806",
+          "url": "http://tauri.localhost/assets/transform-CBnzDbya.js",
+          "path": "/assets/transform-CBnzDbya.js",
+          "bytes": 6478,
+          "sha256": "219b2e84eee2b583717914e2f1160fe61933c9664e4e04513be99d4259e850ea",
           "matchesCurrentDist": true
         },
         {
-          "url": "http://tauri.localhost/assets/window-BSw-yHc4.js",
-          "path": "/assets/window-BSw-yHc4.js",
+          "url": "http://tauri.localhost/assets/tree-Dw_6_B9i.js",
+          "path": "/assets/tree-Dw_6_B9i.js",
+          "bytes": 15953,
+          "sha256": "1f315939f0ea45dc3b9e31287db2932e5c2ed1b130dfdd0b8dad7ed51c9cead4",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/user-scroll-y3XoRSF4.js",
+          "path": "/assets/user-scroll-y3XoRSF4.js",
+          "bytes": 703,
+          "sha256": "aa68a2f240eeadbff2b189f20e82263cc02b65caee0f2bf8acc7d8b143e65904",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-BPzp1c6P.css",
+          "path": "/assets/view-BPzp1c6P.css",
+          "bytes": 23813,
+          "sha256": "37ee3fff3f33e5700edad7caecd5e3287c88cf696d95de545897744c318fa005",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-DSDqft61.js",
+          "path": "/assets/view-DSDqft61.js",
+          "bytes": 39735,
+          "sha256": "da781e953e9ac0061c00aaa9fbb544dab20a2c8a4fff23f15a81fcdd2b9cc947",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/view-g16UNLxU.js",
+          "path": "/assets/view-g16UNLxU.js",
+          "bytes": 211841,
+          "sha256": "f753b4267e76731a7d6eee90e46aac0e5b90432bc260dabd9ae72f712a2c2584",
+          "matchesCurrentDist": true
+        },
+        {
+          "url": "http://tauri.localhost/assets/window-W9fWsP2A.js",
+          "path": "/assets/window-W9fWsP2A.js",
           "bytes": 12701,
-          "sha256": "8dc6b801775234a1cb52d8ce331f679e4bf7f0f7c94a39757d9b45ef197d14a4",
+          "sha256": "62a206d157a0b1187a1505b19c209b0cb912355cdbfcf5689ce38e964ab31fa0",
           "matchesCurrentDist": true
         },
         {
@@ -11243,7 +11392,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/zh\\工作笔记.txt\n修改 2026-11-05 16:55\n1.3 KB",
         "mode": "编辑",
@@ -11255,15 +11404,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/light/zh/text.png",
-        "bytes": 51828,
-        "sha256": "cd8d3f45c0d13209a8ac61d830537ada71b3d247c4715292dc1a0d6005f471e3",
+        "bytes": 49497,
+        "sha256": "83aba37f9938966a49ebb2342e4540965306415884e3a4d65479e2574cd7a565",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/zh/text.png",
-        "bytes": 51828,
-        "sha256": "cd8d3f45c0d13209a8ac61d830537ada71b3d247c4715292dc1a0d6005f471e3"
+        "bytes": 49497,
+        "sha256": "83aba37f9938966a49ebb2342e4540965306415884e3a4d65479e2574cd7a565"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11286,7 +11435,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/zh\\任务清单.ts\n修改 2026-11-05 16:55\n1.2 KB",
         "mode": "编辑",
@@ -11298,15 +11447,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/light/zh/code.png",
-        "bytes": 54896,
-        "sha256": "04f006cdd2299aecf4aa03e58836d8ca3217b6772fca2e7f219ef9753e71f580",
+        "bytes": 51381,
+        "sha256": "5aaa53928e2804196f4b4329423067d12a244aa6b3eda28ada31e944ad9f11e9",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/zh/code.png",
-        "bytes": 54896,
-        "sha256": "04f006cdd2299aecf4aa03e58836d8ca3217b6772fca2e7f219ef9753e71f580"
+        "bytes": 51381,
+        "sha256": "5aaa53928e2804196f4b4329423067d12a244aa6b3eda28ada31e944ad9f11e9"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11329,7 +11478,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/zh\\写作手册.md\n修改 2026-11-05 16:56\n1.3 KB",
         "mode": "渲染预览",
@@ -11341,15 +11490,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/light/zh/markdown.png",
-        "bytes": 101381,
-        "sha256": "b39edf4d666964398e7a04760dcd3666228eb68c1fa7831aeba559fc8feae17b",
+        "bytes": 96856,
+        "sha256": "0b8bc17e6b74332c4c2ec1219caa5d070407181c81d1dfed673a720f4dba7bdc",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/zh/markdown.png",
-        "bytes": 101381,
-        "sha256": "b39edf4d666964398e7a04760dcd3666228eb68c1fa7831aeba559fc8feae17b"
+        "bytes": 96856,
+        "sha256": "0b8bc17e6b74332c4c2ec1219caa5d070407181c81d1dfed673a720f4dba7bdc"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11372,7 +11521,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/zh\\工作笔记.txt\n修改 2026-11-05 16:55\n1.3 KB",
         "mode": "编辑",
@@ -11384,15 +11533,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/dark/zh/text.png",
-        "bytes": 51824,
-        "sha256": "63b5bc99b9aae4b55815544bed018b1eb7b84c1d26cc6421263e53b94a7126e5",
+        "bytes": 49304,
+        "sha256": "bb2f9f0751df174ec3dc49de454046cbd8b240edba2d9eaad7dee99e4f053444",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/zh/text-dark.png",
-        "bytes": 51824,
-        "sha256": "63b5bc99b9aae4b55815544bed018b1eb7b84c1d26cc6421263e53b94a7126e5"
+        "bytes": 49304,
+        "sha256": "bb2f9f0751df174ec3dc49de454046cbd8b240edba2d9eaad7dee99e4f053444"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11415,7 +11564,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/zh\\任务清单.ts\n修改 2026-11-05 16:55\n1.2 KB",
         "mode": "编辑",
@@ -11427,15 +11576,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/dark/zh/code.png",
-        "bytes": 54648,
-        "sha256": "6b802212e97901629edb2208f18082f22a5535f367cc319050a677e938278486",
+        "bytes": 50849,
+        "sha256": "d7d090b28ee0edb4f6fb49ec0fa2bdbcc9a4ed0ee95007cd3f6d60bd49e56974",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/zh/code-dark.png",
-        "bytes": 54648,
-        "sha256": "6b802212e97901629edb2208f18082f22a5535f367cc319050a677e938278486"
+        "bytes": 50849,
+        "sha256": "d7d090b28ee0edb4f6fb49ec0fa2bdbcc9a4ed0ee95007cd3f6d60bd49e56974"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11458,7 +11607,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/zh\\写作手册.md\n修改 2026-11-05 16:56\n1.3 KB",
         "mode": "渲染预览",
@@ -11470,15 +11619,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/dark/zh/markdown.png",
-        "bytes": 99967,
-        "sha256": "f9217b748264d2681596595b2ae82b07e24b57ca68156fc7feca225090d4efc9",
+        "bytes": 95558,
+        "sha256": "eedc66521ae9dd4e08bfbdbd96f7c11fa28935defc5b9a14028d97828e2d1613",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/zh/markdown-dark.png",
-        "bytes": 99967,
-        "sha256": "f9217b748264d2681596595b2ae82b07e24b57ca68156fc7feca225090d4efc9"
+        "bytes": 95558,
+        "sha256": "eedc66521ae9dd4e08bfbdbd96f7c11fa28935defc5b9a14028d97828e2d1613"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11501,7 +11650,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/en\\workspace-notes.txt\nModified 2026-11-05 16:56\n1.2 KB",
         "mode": "Edit",
@@ -11513,15 +11662,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/light/en/text.png",
-        "bytes": 48170,
-        "sha256": "a98cdb062f729006e4e2e2816e207bbab9a3d3b350371157d761540da0c5d024",
+        "bytes": 45167,
+        "sha256": "f06f69918b759d856f3e064e3a67bb893e04fac8e3dd63face2784bd1c42a936",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/en/text.png",
-        "bytes": 48170,
-        "sha256": "a98cdb062f729006e4e2e2816e207bbab9a3d3b350371157d761540da0c5d024"
+        "bytes": 45167,
+        "sha256": "f06f69918b759d856f3e064e3a67bb893e04fac8e3dd63face2784bd1c42a936"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11544,7 +11693,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/en\\task-list.ts\nModified 2026-11-05 16:57\n1.2 KB",
         "mode": "Edit",
@@ -11556,15 +11705,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/light/en/code.png",
-        "bytes": 53250,
-        "sha256": "1ff373096fa4330b84e60548e73ed1717fae5cbf7a2485e53f3d3d5956a3fef3",
+        "bytes": 50115,
+        "sha256": "146014f5098c993b936eedd8026204d97397c003f305981b780d65ab3b69326b",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/en/code.png",
-        "bytes": 53250,
-        "sha256": "1ff373096fa4330b84e60548e73ed1717fae5cbf7a2485e53f3d3d5956a3fef3"
+        "bytes": 50115,
+        "sha256": "146014f5098c993b936eedd8026204d97397c003f305981b780d65ab3b69326b"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11587,7 +11736,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/en\\writing-guide.md\nModified 2026-11-05 16:57\n1.4 KB",
         "mode": "Rendered preview",
@@ -11599,15 +11748,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/light/en/markdown.png",
-        "bytes": 100163,
-        "sha256": "ba6734a5b716131be0fa0972a1921174e8b6344598b0b8b8d4972f5d2ac92d83",
+        "bytes": 97001,
+        "sha256": "fa8ea0b694b6c6c115495052556ac08a434cf0836d04d6a26e3c269c3274ae13",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/en/markdown.png",
-        "bytes": 100163,
-        "sha256": "ba6734a5b716131be0fa0972a1921174e8b6344598b0b8b8d4972f5d2ac92d83"
+        "bytes": 97001,
+        "sha256": "fa8ea0b694b6c6c115495052556ac08a434cf0836d04d6a26e3c269c3274ae13"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11630,7 +11779,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/en\\workspace-notes.txt\nModified 2026-11-05 16:56\n1.2 KB",
         "mode": "Edit",
@@ -11642,15 +11791,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/dark/en/text.png",
-        "bytes": 48424,
-        "sha256": "5a5eccfd601105972a11f1b00b55ab029bd5c5842ab77fc249ae53c84d758afa",
+        "bytes": 45266,
+        "sha256": "8d39a1510c89c8bee8b7fa8d7dcb5437f4a363d0cb56a5c54268bb4b9594ba0b",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/en/text-dark.png",
-        "bytes": 48424,
-        "sha256": "5a5eccfd601105972a11f1b00b55ab029bd5c5842ab77fc249ae53c84d758afa"
+        "bytes": 45266,
+        "sha256": "8d39a1510c89c8bee8b7fa8d7dcb5437f4a363d0cb56a5c54268bb4b9594ba0b"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11673,7 +11822,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/en\\task-list.ts\nModified 2026-11-05 16:57\n1.2 KB",
         "mode": "Edit",
@@ -11685,15 +11834,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/dark/en/code.png",
-        "bytes": 53427,
-        "sha256": "ae112eff4e2d6d731a9f1733d069efe22ef3067e4a7a487c0dc58d6098f7ca10",
+        "bytes": 49751,
+        "sha256": "fd08d669ebc9f7316b658b15c46a5180e4da61fd2e73969360775bfffe46abf7",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/en/code-dark.png",
-        "bytes": 53427,
-        "sha256": "ae112eff4e2d6d731a9f1733d069efe22ef3067e4a7a487c0dc58d6098f7ca10"
+        "bytes": 49751,
+        "sha256": "fd08d669ebc9f7316b658b15c46a5180e4da61fd2e73969360775bfffe46abf7"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     },
@@ -11716,7 +11865,7 @@
         "viewport": {
           "width": 1280,
           "height": 832,
-          "dpr": 1.0000000149011612
+          "dpr": 1
         },
         "active": "compliance/asset-provenance/website/examples/en\\writing-guide.md\nModified 2026-11-05 16:57\n1.4 KB",
         "mode": "Rendered preview",
@@ -11728,15 +11877,15 @@
       },
       "raw": {
         "path": "compliance/asset-provenance/website/raw/dark/en/markdown.png",
-        "bytes": 102950,
-        "sha256": "98cac471f5ccf651537d7c7380ae4de6759f900dd48292e78ec6ec0e4e72fe6d",
+        "bytes": 99858,
+        "sha256": "12ebfd6d6c155e8cfd0da74431b9caad7fad5928dd1173e5fb07307db9511884",
         "width": 1280,
         "height": 832
       },
       "published": {
         "path": "website/shots/en/markdown-dark.png",
-        "bytes": 102950,
-        "sha256": "98cac471f5ccf651537d7c7380ae4de6759f900dd48292e78ec6ec0e4e72fe6d"
+        "bytes": 99858,
+        "sha256": "12ebfd6d6c155e8cfd0da74431b9caad7fad5928dd1173e5fb07307db9511884"
       },
       "method": "Unmodified real Tauri WebView2 Page.captureScreenshot; byte-for-byte copy, no cropping, bitmap resizing, DOM composition or stylesheet injection."
     }

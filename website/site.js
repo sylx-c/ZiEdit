@@ -38,15 +38,29 @@ if (navigationToggle) navigationToggle.checked = false;
 }
 });
 // 版本号自动对齐：从 GitHub 最新正式 Release 读取标签并刷新页内 .version 文本。
-// HTML 中的静态版本号（v1.0.2）仅为接口不可用时的兜底；下载链接始终指向 releases/latest。
+// 仅当远端已发布版本号 >= 页面静态版本时才更新，防止新官网刚上线或草稿期被旧 Release 倒退覆盖。
+function parseSemver(raw) {
+const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(raw || "").trim());
+return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+function isSemverGreaterOrEqual(a, b) {
+for (let i = 0; i < 3; i++) {
+if (a[i] !== b[i]) return a[i] > b[i];
+}
+return true;
+}
 fetch("https://api.github.com/repos/sylx-c/ZiEdit/releases/latest")
 .then((response) => (response.ok ? response.json() : null))
 .then((release) => {
 if (!release || typeof release.tag_name !== "string") return;
 const version = release.tag_name.trim();
-if (!/^v?\d/.test(version)) return;
+const remoteSemver = parseSemver(version);
+if (!remoteSemver) return;
+const formatted = version.startsWith("v") ? version : `v${version}`;
 document.querySelectorAll(".version").forEach((element) => {
-element.textContent = version.startsWith("v") ? version : `v${version}`;
+const currentSemver = parseSemver(element.textContent);
+if (currentSemver && !isSemverGreaterOrEqual(remoteSemver, currentSemver)) return;
+element.textContent = formatted;
 });
 })
 .catch(() => {});

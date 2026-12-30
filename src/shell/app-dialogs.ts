@@ -54,11 +54,16 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     }
     return __APP_VERSION__;
   }
-  /** 关于对话框 `AboutDialog`：图标/名称/版本/简介/标识符/版权/日志入口。
+  /** 关于对话框 `AboutDialog`：图标/名称/版本/简介/标识符/版权/检查更新/日志入口。
    *  版本口径：「版本 · 渠道 · 构建 SHA」——构建日期不展示；
    *  版本号点击→下载安装包页（GitHub Releases），渠道标记点击→GitHub 仓库首页，
-   *  构建 SHA 保持纯文本（溯源标识，非链接）。 */
+   *  构建 SHA 保持纯文本（溯源标识，非链接）；查看最新版本按钮经系统浏览器打开官方 Releases 页面，不新增应用内联网。 */
   async function openAboutDialog(): Promise<void> {
+    const releasesUrl = 'https://github.com/sylx-c/ZiEdit/releases';
+    const tr = (key: string, zhFallback: string, enFallback: string): string => {
+      const val = $t(key);
+      return val === key ? (getLang() === 'en-US' ? enFallback : zhFallback) : val;
+    };
     const body = document.createElement('div');
     body.className = 'about-box';
     const logo = document.createElement('span');
@@ -83,10 +88,10 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
       el.addEventListener('click', () => ctx.docs.openExternalUrl(url));
       return el;
     };
-    // 整个「版本 1.0.2」都可点（不只点数字）。
+    // 整个「版本 X.Y.Z」都可点（不只点数字）。
     // 构建 SHA 只作纯文本溯源标识；版本/渠道行也不再附悬停提示。
     ver.append(
-      inline($t('about.versionLabel') + ' ' + version, 'https://github.com/sylx-c/ZiEdit/releases', $t('about.versionDlTip')),
+      inline(`${$t('about.versionLabel')} ${version}`, releasesUrl, $t('about.versionDlTip')),
       document.createTextNode(' · '),
       inline(channel, 'https://github.com/sylx-c/ZiEdit', $t('about.channelHomeTip')),
       document.createTextNode(' · '),
@@ -122,7 +127,16 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
     github.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>';
     github.addEventListener('click', () => ctx.docs.openExternalUrl(github.title));
     cr.append(github, site);
-    body.append(logo, name, ver, tag, sep, idf, cr);
+    const updateActions = document.createElement('div');
+    updateActions.className = 'ov-row about-actions';
+    const checkUpdates = document.createElement('button');
+    checkUpdates.type = 'button';
+    checkUpdates.className = 'dlg-btn about-check-updates';
+    checkUpdates.textContent = tr('about.checkUpdates', '查看最新版本', 'Check for Updates');
+    checkUpdates.title = tr('about.checkUpdatesTip', '在浏览器中打开官方 Releases 页面查看最新版本', 'Open the official GitHub Releases page in your browser');
+    checkUpdates.addEventListener('click', () => ctx.docs.openExternalUrl(releasesUrl));
+    updateActions.append(checkUpdates);
+    body.append(logo, name, ver, tag, sep, idf, cr, updateActions);
     if ('__TAURI_INTERNALS__' in window) {
       // 本地运行日志：当前占用 + 打开目录（清空入口留在设置页）
       const logs = document.createElement('div');
@@ -598,7 +612,8 @@ export function createAppDialogs(ctx: AppDialogsCtx) {
         // applyFontSize compares against the previous value before updating every active view.
         // 语言切换与下拉路径共用同一个成功提交点：分片未就位时新语言不落盘，失败时原设置原样保留
         //（不再「先写新语言再回滚」）；其余字段照常立即生效并写盘。
-        const picked = next.language && next.language !== getLang() ? next.language : undefined;
+        const effectiveLang = pendingLangTarget ?? getLang();
+        const picked = next.language && next.language !== effectiveLang ? next.language : undefined;
         ctx.state.settings = { ...next, fontSize: ctx.state.settings.fontSize, ...(picked ? { language: getLang() } : {}) };
         if (isSourceView(ctx.state.currentView)) ctx.state.currentView.setReadOnly(locked);
         // 即时渲染面的可编辑性由内核的只读标志决定：设置面板保存时要和「只读」动作一样同步过去

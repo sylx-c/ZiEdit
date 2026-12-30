@@ -257,7 +257,8 @@ fn export_projected_to_file(
     if !proj.complete {
         return Err(ZiEditError::Msg("CSV_PROJECTION_INCOMPLETE".into()));
     }
-    crate::paths::reject_device_path(&output_path.to_string_lossy())?;
+    let validated_output = crate::paths::validate_user_output_target(output_path, false)?;
+    let output_path = validated_output.as_path();
     if let Some(src) = source_path {
         let ver = FileVersion::capture(output_path, &proj.encoding)?;
         ver.reject_alias(src)?;
@@ -335,22 +336,13 @@ fn export_projected_to_file(
             .map_err(|e| ZiEditError::Io(e.into_error()))?;
         file.sync_all()?;
         drop(file);
-        if overwrite {
-            #[cfg(windows)]
-            if output_path.exists() {
-                fs::remove_file(output_path)?;
+        crate::store::atomic_replace_file(&temp_path, output_path, overwrite).map_err(|e| {
+            if !overwrite && e.kind() == io::ErrorKind::AlreadyExists {
+                ZiEditError::Msg("TARGET_EXISTS".into())
+            } else {
+                ZiEditError::Io(e)
             }
-            fs::rename(&temp_path, output_path)?;
-        } else {
-            fs::hard_link(&temp_path, output_path).map_err(|e| {
-                if e.kind() == io::ErrorKind::AlreadyExists {
-                    ZiEditError::Msg("TARGET_EXISTS".into())
-                } else {
-                    ZiEditError::Io(e)
-                }
-            })?;
-            let _ = fs::remove_file(&temp_path);
-        }
+        })?;
         Ok(rows.len() as u64)
     })();
     if result.is_err() {
@@ -613,6 +605,63 @@ mod tests {
         assert!(text.contains("001,10,\"a\nb\""));
         assert!(text.starts_with("id,score,memo\r\n003,2,dup\r\n004,2,dup2\r\n"));
         assert_eq!(fs::read(&src).unwrap(), b"orig");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn export_rejects_symlink_target_and_preserves_existing_on_failure() {
+        let dir = crate::paths::storage_test_dir("csv-proj-safety");
+        let reg = CsvProjectionRegistry::default();
+        let summary = reg
+            .create(ProjectionBuildInput {
+                base_key: "sample.csv".into(),
+                delimiter: ',',
+                encoding: "UTF-8".into(),
+                bom: vec![],
+                default_eol: "\n".into(),
+                patch_revision: 1,
+                has_header: true,
+                sort: None,
+                filters: vec![],
+                records: vec![rec(1, &["a", "b"]), rec(2, &["1", "2"])],
+                complete: true,
+            })
+            .unwrap();
+
+        let existing = dir.join("existing.csv");
+        fs::write(&existing, b"keep-me").unwrap();
+        let err = reg
+            .export(&summary.view_id, 1, &existing, None, true, false)
+            .unwrap_err();
+        assert_eq!(err.to_string(), "TARGET_EXISTS");
+        assert_eq!(fs::read(&existing).unwrap(), b"keep-me");
+
+        // 符号链接目标拒绝穿透覆盖。
+        let real_target = dir.join("real.csv");
+        fs::write(&real_target, b"secret-real").unwrap();
+        let link = dir.join("link.csv");
+        let linked = {
+            #[cfg(windows)]
+            {
+                std::os::windows::fs::symlink_file(&real_target, &link).is_ok()
+            }
+            #[cfg(unix)]
+            {
+                std::os::unix::fs::symlink(&real_target, &link).is_ok()
+            }
+            #[cfg(not(any(windows, unix)))]
+            {
+                false
+            }
+        };
+        if linked {
+            let err = reg
+                .export(&summary.view_id, 1, &link, None, true, true)
+                .unwrap_err();
+            assert_eq!(err.code(), Some("SYMLINK_TARGET_REJECTED"));
+            assert_eq!(fs::read(&real_target).unwrap(), b"secret-real");
+        }
+
         fs::remove_dir_all(&dir).unwrap();
     }
 }

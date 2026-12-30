@@ -5,6 +5,16 @@
  * 通配模式按说明符字面匹配，对 tests/、tests/gates/ 与 vite.config.ts 的相对导入都成立。
  */
 
+interface Window {
+  __zieditTest?: {
+    getMarkdownSurface?: () => {
+      kernel?: { view?: unknown; generation?: number; mode?: string };
+      headings?: () => Array<{ text: string }>;
+    };
+  };
+  __nav?: { root?: Element };
+}
+
 /** scripts/verify-public-hygiene.mjs：一条公开卫生审计发现（类别、文件、细节说明）。 */
 declare module '*/verify-public-hygiene.mjs' {
   export interface HygieneFinding {
@@ -131,6 +141,33 @@ declare module '*/gate-criteria.mjs' {
   export function pmProbeBindingProblem(binding: { present: unknown; sameGeneration: unknown; sameView: unknown; generation: number | null; viewGeneration: number | null } | null | undefined): string | null;
   /** segments 为 null（整段长按零事务）也是有效输入：判「探针没量到」而不是崩。 */
   export function probeHoldFailures(hold: { keyName: string; segments?: { n: number } | null; viewUnchanged?: boolean }): string[];
+  export const HARD_60HZ_CRITERIA: Readonly<{
+    minRefreshHz: number;
+    maxSteadyFrameMs: number;
+    wheelResponseP95MaxMs: number;
+    frameP95MaxMs: number;
+    over34FrameTolerance: number;
+    p95RelativeToleranceMs: number;
+  }>;
+  export function evaluate60HzDisplayPreflight(info: unknown): {
+    ok: boolean;
+    mode?: string;
+    maxRefreshHz?: number;
+    dwmFrameInterval?: number | null;
+    reason: string;
+    guidance: string;
+  };
+  export function wheelAndFrameBudgetProblems(input?: {
+    responseP95?: number | null;
+    frameP95?: number | null;
+    idleFrameP95?: number | null;
+    frameMultiplier?: number;
+  }): string[];
+  export function irScrollFrameProblems(input?: {
+    full?: { over34: number; p95: number } | null;
+    baseline?: { over34: number; p95: number } | null;
+    frameMultiplier?: number;
+  }): string[];
 }
 
 /** tests/gates/gate-lib.mjs：原生门禁共享量具（隔离构建路径、CDP 交互、fast-dev 托管判定）。 */
@@ -147,6 +184,21 @@ declare module '*/gate-lib.mjs' {
   export const FAST_DEV_PORT: number;
   export const GATES_DIR: string;
   export const GATE_ENV: string;
+  export const GATE_ENV_CONTRACT: Readonly<Record<string, string>>;
+  export function gateLaunchEnv(opts?: {
+    profileDir?: string;
+    configDir?: string;
+    port?: number;
+    extraEnv?: Record<string, string>;
+    baseEnv?: NodeJS.ProcessEnv;
+  }): NodeJS.ProcessEnv;
+  export function ensure60HzDisplay(opts?: {
+    platform?: NodeJS.Platform;
+    argv?: readonly string[];
+    env?: NodeJS.ProcessEnv;
+    probeFn?: (() => unknown) | null;
+    switchFn?: (() => unknown) | null;
+  }): Promise<{ ok: boolean; skipped?: boolean; platform?: string; mode?: string; info?: unknown }>;
   /** 本进程是否托管 fast-dev 静态服务（vitest / 指定的不托管脚本除外）。 */
   export function hostsFastDevDistServer(mainScript?: string, env?: NodeJS.ProcessEnv): boolean;
   /** 回环端口占用者必须是本仓库当前构建：应答、/index.html 与本地构建逐字节一致；否则抛错。 */
@@ -244,6 +296,7 @@ declare module '*/run-impacted.mjs' {
   export interface ImpactGateRun { id: string; label: string; script: string; args: string[]; env: Record<string, string> }
   export interface ImpactPlan {
     files: string[];
+    domains: string[];
     runTypecheck: boolean; runVitest: boolean;
     vitestMode: 'none' | 'files' | 'related' | 'full';
     vitestTargets: string[];
@@ -255,6 +308,8 @@ declare module '*/run-impacted.mjs' {
   export const NAV_FAST_ENV: Readonly<Record<string, string>>;
   export const FULL_VITEST_FILES: ReadonlySet<string>;
   export const SCRIPT_TEST_FILES: readonly string[];
+  export const DOMAIN_TARGETED_GATES: Readonly<Record<string, readonly string[]>>;
+  export function formatNonWin32SkippedNativeGates(nativeGates: ReadonlyArray<ImpactGateRun>, platform?: NodeJS.Platform): string | null;
   /** 进隔离壳二进制或随包资源的原生输入（Rust 源码、随包资源清单）。 */
   export function isNativeBuildInput(file: string): boolean;
   /** 根据改动文件列表计算最小验证计划（纯函数，便于单测审计）。 */

@@ -102,15 +102,19 @@ export function findCountIsPositive(text) {
 /** 页面侧（自包含，gate-md-navigation）：查找回车后的落点。hitInView：命中首尾两个文档位置的可视矩形都落在 .md-pm-scroll 的可视区内。
  *  选区对应不到排版位置时返回 null——不猜。sameRoot 对照的是本门采集时存下的 window.__nav.root。 */
 export function pmFindLanded() {
-  const surface = window.__zieditTest?.getMarkdownSurface?.(), view = surface?.kernel?.view, scroller = document.querySelector('.md-pm-scroll');
+  const surface = window.__zieditTest?.getMarkdownSurface?.();
+  /** @type {any} */
+  const view = surface?.kernel?.view;
+  const scroller = document.querySelector('.md-pm-scroll');
   if (!view || !scroller) return null;
-  const selection = view.state.selection, firstHeading = surface.headings()[0]?.text ?? null;
+  const selection = view.state.selection, firstHeading = surface?.headings?.()[0]?.text ?? null;
   let rects;
   try { rects = [selection.from, selection.to].map(pos => view.coordsAtPos(pos)); }
   catch { return null; }
   const frame = scroller.getBoundingClientRect();
   const inside = r => r.left >= frame.left - 1 && r.right <= frame.right + 1 && r.top >= frame.top - 1 && r.bottom <= frame.bottom + 1;
-  return { value: document.querySelector('.md-pm-surface .tv-bar-input')?.value ?? '', scrollTop: scroller.scrollTop, hitInView: rects.every(inside),
+  const inputEl = /** @type {HTMLInputElement | null} */ (document.querySelector('.md-pm-surface .tv-bar-input'));
+  return { value: inputEl?.value ?? '', scrollTop: scroller.scrollTop, hitInView: rects.every(inside),
     rects: rects.map(r => ({ left: r.left, right: r.right, top: r.top, bottom: r.bottom })), frame: { left: frame.left, right: frame.right, top: frame.top, bottom: frame.bottom },
     selected: view.state.doc.textBetween(selection.from, selection.to), firstHeading,
     inFirstHeading: selection.$from.parent.type.name === 'heading' && selection.$from.parent.textContent === firstHeading,
@@ -411,5 +415,156 @@ export function probeHoldFailures(hold) {
   const reasons = [];
   if (!hold.segments || !(hold.segments.n > 0)) reasons.push(`${hold.keyName}: PM dispatch probe recorded no transaction during hold`);
   if (hold.viewUnchanged !== true) reasons.push(`${hold.keyName}: PM EditorView was replaced during hold (probe no longer wraps the active view)`);
+  return reasons;
+}
+
+// ── 60Hz 显示环境预检与硬性滚轮/帧预算判据（废除旧 32Hz 豁免）────────────────────────────────
+/** 60Hz 活跃显示环境的硬性验收阈值：稳态刷新率 ≥55Hz（帧间隔 ≤18.5ms），滚轮响应 P95 ≤50ms，交互帧 P95 ≤32ms。 */
+export const HARD_60HZ_CRITERIA = Object.freeze({
+  minRefreshHz: 55,
+  maxSteadyFrameMs: 18.5,
+  wheelResponseP95MaxMs: 50,
+  frameP95MaxMs: 32,
+  over34FrameTolerance: 2,
+  p95RelativeToleranceMs: 2,
+});
+
+/**
+ * 评估 scripts/ensure-60hz-display.ps1 -Json 输出的显示会话诊断。
+ * - 锁屏（输入桌面不可访问或非 Default）→ 立即拒绝；
+ * - 会话已断开（IsActive=false，没有活跃显示输出）→ 立即拒绝；
+ * - 远程桌面（IsRdp）且 DWMFRAMEINTERVAL !== 15 → 立即拒绝并给出 -ApplyRdp60Hz 与 --switch-console 指引，严禁静默踢断 RDP；
+ * - 实测或报告刷新率 < 55Hz → 立即拒绝；
+ * - 绝不静默降级至 32Hz 豁免模式。
+ */
+export function evaluate60HzDisplayPreflight(info) {
+  const guidance =
+    '请先以管理员身份运行 `pwsh -File scripts/ensure-60hz-display.ps1 -ApplyRdp60Hz` 并重连远程桌面以启用 60Hz 合成帧率；'
+    + '若确需切至物理显卡欺骗器所在的本地 60Hz console，请显式传入 `--switch-console` 确认（绝不静默踢断活跃远程桌面）。';
+  if (!info || typeof info !== 'object') {
+    return {
+      ok: false,
+      reason: '60Hz 显示环境预检失败：未获得有效诊断输出。',
+      guidance,
+    };
+  }
+  if (!info.session || typeof info.session !== 'object') {
+    return { ok: false, reason: '60Hz 显示环境预检失败：诊断输出缺少会话信息。', guidance };
+  }
+  const session = info.session;
+  // 断开的会话同样没有输入桌面，脚本会同时报 IsLocked：先按"已断开"给指引，别让用户去解锁一个没连上的会话
+  if (session.IsActive === false) {
+    return {
+      ok: false,
+      reason: '60Hz 显示环境预检失败：当前桌面会话已断开（没有活跃显示输出），无法执行活跃显示原生门禁。',
+      guidance: '请重新连接远程桌面并保持会话活跃，或在本地控制台登录后重试。',
+    };
+  }
+  if (session.IsLocked === true) {
+    return {
+      ok: false,
+      reason: '60Hz 显示环境预检失败：检测到桌面会话处于锁屏状态，无法执行活跃显示原生门禁。',
+      guidance: '请先解锁桌面会话后重试；锁屏状态下严禁静默执行门禁或降级豁免。',
+    };
+  }
+  if (Number.isFinite(info.measuredRefreshHz) && info.measuredRefreshHz < HARD_60HZ_CRITERIA.minRefreshHz) {
+    return {
+      ok: false,
+      reason: `60Hz 显示环境预检失败：实测稳态刷新率 ${info.measuredRefreshHz}Hz < ${HARD_60HZ_CRITERIA.minRefreshHz}Hz。`,
+      guidance,
+    };
+  }
+  if (Number.isFinite(info.steadyFrameMs) && info.steadyFrameMs > HARD_60HZ_CRITERIA.maxSteadyFrameMs) {
+    return {
+      ok: false,
+      reason: `60Hz 显示环境预检失败：实测稳态帧间隔 ${info.steadyFrameMs}ms > ${HARD_60HZ_CRITERIA.maxSteadyFrameMs}ms（低于 55Hz）。`,
+      guidance,
+    };
+  }
+  if (session.IsRdp === true) {
+    if (info.dwmFrameInterval !== 15) {
+      return {
+        ok: false,
+        reason: `60Hz 显示环境预检失败：当前为远程桌面会话（${session.SessionName ?? 'RDP'}）且 DWMFRAMEINTERVAL=${info.dwmFrameInterval ?? '<unset>'}（须为 15 以解锁 60Hz 合成帧率）。`,
+        guidance,
+      };
+    }
+  } else {
+    const refresh = Number(info.maxRefreshHz ?? 0);
+    if (!(refresh >= HARD_60HZ_CRITERIA.minRefreshHz)) {
+      return {
+        ok: false,
+        reason: `60Hz 显示环境预检失败：当前显示刷新率 ${refresh}Hz < ${HARD_60HZ_CRITERIA.minRefreshHz}Hz。`,
+        guidance,
+      };
+    }
+  }
+  if (info.readyFor60Hz === false) {
+    return {
+      ok: false,
+      reason: '60Hz 显示环境预检失败：ensure-60hz-display.ps1 报告 readyFor60Hz=false。',
+      guidance,
+    };
+  }
+  return {
+    ok: true,
+    mode: session.IsRdp === true ? 'rdp-60hz' : 'console-60hz',
+    maxRefreshHz: Number(info.maxRefreshHz ?? 0),
+    dwmFrameInterval: info.dwmFrameInterval ?? null,
+    reason: '',
+    guidance: '',
+  };
+}
+
+/**
+ * 60Hz 硬性滚轮响应与交互帧预算判定（gate-md-surfaces）：
+ * - 稳态空闲帧 P95 超 18.5ms × multiplier → 判败（低于 55Hz 刷新环境，不再豁免）；
+ * - 滚轮响应 P95 超 50ms × multiplier → 硬判败；
+ * - 交互期帧耗时 P95 超 32ms × multiplier → 硬判败。
+ * @param {{ responseP95?: number | null, frameP95?: number | null, idleFrameP95?: number | null, frameMultiplier?: number }} [input]
+ */
+export function wheelAndFrameBudgetProblems({ responseP95 = null, frameP95 = null, idleFrameP95 = null, frameMultiplier = 1 } = {}) {
+  const reasons = [];
+  const idleLimit = HARD_60HZ_CRITERIA.maxSteadyFrameMs * frameMultiplier;
+  const wheelLimit = HARD_60HZ_CRITERIA.wheelResponseP95MaxMs * frameMultiplier;
+  const frameLimit = HARD_60HZ_CRITERIA.frameP95MaxMs * frameMultiplier;
+  if (!Number.isFinite(idleFrameP95)) {
+    reasons.push('steady idle frame p95 was not measured');
+  } else if (idleFrameP95 > idleLimit) {
+    reasons.push(`steady idle frame p95 ${idleFrameP95.toFixed(1)}ms > ${idleLimit}ms (< ${HARD_60HZ_CRITERIA.minRefreshHz}Hz display)`);
+  }
+  if (!Number.isFinite(responseP95)) {
+    reasons.push('wheel response p95 was not measured');
+  } else if (responseP95 > wheelLimit) {
+    reasons.push(`wheel response p95 ${Math.round(responseP95)}ms > ${wheelLimit}ms`);
+  }
+  if (!Number.isFinite(frameP95)) {
+    reasons.push('interaction frame p95 was not measured');
+  } else if (frameP95 > frameLimit) {
+    reasons.push(`interaction frame p95 ${frameP95.toFixed(1)}ms > ${frameLimit}ms`);
+  }
+  return reasons;
+}
+
+/**
+ * 60Hz 硬性即时渲染滚动帧预算判定（gate-ir-scroll）：
+ * 废除 32Hz 只记录不否决豁免，>34ms 帧数超差、相对去表格基线 P95 超差、绝对帧 P95 超 32ms 均硬否决。
+ * @param {{ full?: { over34: number, p95: number } | null, baseline?: { over34: number, p95: number } | null, frameMultiplier?: number }} [input]
+ */
+export function irScrollFrameProblems({ full = null, baseline = null, frameMultiplier = 1 } = {}) {
+  const reasons = [];
+  if (!full || !baseline) return ['scroll frame samples missing'];
+  const frameTol = HARD_60HZ_CRITERIA.over34FrameTolerance;
+  const p95RelTol = HARD_60HZ_CRITERIA.p95RelativeToleranceMs * frameMultiplier;
+  const p95AbsBudget = HARD_60HZ_CRITERIA.frameP95MaxMs * frameMultiplier;
+  if (full.over34 > baseline.over34 + frameTol) {
+    reasons.push(`full over-budget frames ${full.over34} > baseline ${baseline.over34} + ${frameTol}`);
+  }
+  if (full.p95 > baseline.p95 + p95RelTol) {
+    reasons.push(`full frame p95 ${full.p95.toFixed(1)}ms > baseline ${baseline.p95.toFixed(1)}ms + ${p95RelTol}ms`);
+  }
+  if (full.p95 > p95AbsBudget) {
+    reasons.push(`full frame p95 ${full.p95.toFixed(1)}ms > hard 60Hz budget ${p95AbsBudget}ms`);
+  }
   return reasons;
 }

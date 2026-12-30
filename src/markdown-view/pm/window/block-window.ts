@@ -313,6 +313,7 @@ export class BlockWindow extends WindowAnchor {
     this.disposed = true;
     this.scroller.style.overflowAnchor = '';
     this.listeners.abort();
+    this.cancelScrollSwap();
     this.cancelReestimate();
     clearTimeout(this.swapResumeTimer);
     this.resizeObserver?.disconnect();

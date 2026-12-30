@@ -1,15 +1,88 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
-import { EditView } from '../src/text-view/edit';
-import { EditorView } from '@codemirror/view';
 import { EditorState, type StateEffect, type TransactionSpec } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EDIT_LIMIT } from '../src/common/mode';
 import { trackImageTarget } from '../src/markdown-view/imagehost';
+import { openTextJobDialog } from '../src/shell/dialogs-forms';
+import { EditView } from '../src/text-view/edit';
+import { TextView } from '../src/text-view/view';
+import { required } from './required';
+
+const ipcMocks = vi.hoisted(() => ({
+  textOpen: vi.fn(),
+  textReadAll: vi.fn(),
+  textSave: vi.fn(),
+  textLines: vi.fn(),
+  onTextIndex: vi.fn(),
+  textJobStart: vi.fn(),
+  textJobResult: vi.fn(),
+  textJobCancel: vi.fn(),
+  revealInDir: vi.fn(),
+  dialogOpen: vi.fn(),
+  dialogSave: vi.fn(),
+}));
 
 vi.mock('../src/common/ipc', () => ({
-  textOpen: async () => ({ newline: 'lf', mixed: false }),
-  textReadAll: async () => '',
-  textSave: async () => {},
+  textOpen: (...args: unknown[]) => ipcMocks.textOpen(...args),
+  textReadAll: (...args: unknown[]) => ipcMocks.textReadAll(...args),
+  textSave: (...args: unknown[]) => ipcMocks.textSave(...args),
+  textLines: (...args: unknown[]) => ipcMocks.textLines(...args),
+  onTextIndex: (...args: unknown[]) => ipcMocks.onTextIndex(...args),
+  textJobStart: (...args: unknown[]) => ipcMocks.textJobStart(...args),
+  textJobResult: (...args: unknown[]) => ipcMocks.textJobResult(...args),
+  textJobCancel: (...args: unknown[]) => ipcMocks.textJobCancel(...args),
+  revealInDir: (...args: unknown[]) => ipcMocks.revealInDir(...args),
 }));
+
+vi.mock('@tauri-apps/plugin-dialog', () => ({
+  open: (...args: unknown[]) => ipcMocks.dialogOpen(...args),
+  save: (...args: unknown[]) => ipcMocks.dialogSave(...args),
+}));
+
+ipcMocks.textOpen.mockImplementation(async () => ({
+  newline: 'lf',
+  mixed: false,
+  len: 1024,
+  encoding: { name: 'UTF-8', source: 'auto' },
+  indexReady: true,
+  totalLines: 10,
+}));
+ipcMocks.textReadAll.mockResolvedValue('');
+ipcMocks.textSave.mockResolvedValue(undefined);
+ipcMocks.textLines.mockImplementation(async (_path: string, from: number, to: number) =>
+  Array.from({ length: Math.max(0, to - from + 1) }, (_, idx) => ({ no: from + idx, text: `line ${from + idx}` })),
+);
+ipcMocks.onTextIndex.mockResolvedValue(() => {});
+ipcMocks.revealInDir.mockResolvedValue(null);
+
+afterEach(() => {
+  document.body.replaceChildren();
+  vi.useRealTimers();
+  ipcMocks.textOpen.mockReset();
+  ipcMocks.textOpen.mockImplementation(async () => ({
+    newline: 'lf',
+    mixed: false,
+    len: 1024,
+    encoding: { name: 'UTF-8', source: 'auto' },
+    indexReady: true,
+    totalLines: 10,
+  }));
+  ipcMocks.textLines.mockReset();
+  ipcMocks.textLines.mockImplementation(async (_path: string, from: number, to: number) =>
+    Array.from({ length: Math.max(0, to - from + 1) }, (_, idx) => ({ no: from + idx, text: `line ${from + idx}` })),
+  );
+  ipcMocks.onTextIndex.mockReset();
+  ipcMocks.onTextIndex.mockResolvedValue(() => {});
+  ipcMocks.textJobStart.mockReset();
+  ipcMocks.textJobResult.mockReset();
+  ipcMocks.textJobCancel.mockReset();
+  ipcMocks.revealInDir.mockReset();
+  ipcMocks.revealInDir.mockResolvedValue(null);
+  ipcMocks.dialogOpen.mockReset();
+  ipcMocks.dialogSave.mockReset();
+});
+
 Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 
 async function editor() {
@@ -52,8 +125,8 @@ describe('002 编辑面导航回归', () => {
     expect(menu).toHaveBeenCalledTimes(1);
     view.destroy();
     host.replaceChildren(document.createElement('div'));
-    host.firstElementChild!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
-    host.firstElementChild!.dispatchEvent(new WheelEvent('wheel', { bubbles: true, ctrlKey: true, deltaY: 100 }));
+    required(host.firstElementChild).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+    required(host.firstElementChild).dispatchEvent(new WheelEvent('wheel', { bubbles: true, ctrlKey: true, deltaY: 100 }));
     expect(menu).toHaveBeenCalledTimes(1);
     expect(font).not.toHaveBeenCalled();
   });
@@ -85,22 +158,22 @@ describe('002 编辑面导航回归', () => {
     v.goToLine(12);
     v.goToLine(20, 'top');
     expect(line()).toBe(20);
-    expect(specs[0]!.scrollIntoView).toBe(true);
-    const top = specs[1]!;
+    expect(required(specs[0]).scrollIntoView).toBe(true);
+    const top = required(specs[1]);
     expect(top.scrollIntoView).toBeUndefined();
     expect(top.selection).toMatchObject({ anchor: v.view.state.doc.line(20).from });
     const reference = EditorView.scrollIntoView(0, { y: 'start', yMargin: 0 });
     const effects = (Array.isArray(top.effects) ? top.effects : [top.effects]) as StateEffect<never>[];
     // StateEffect 实例的效果类型标识（type）在公开类型声明里不可见，但运行时存在：in 收窄后读取，只比较标识同一性
     const typeIdOf = (effect: object): unknown => ('type' in effect ? effect.type : undefined);
-    const effect = effects.find(item => typeIdOf(item) === typeIdOf(reference));
+    const effect = required(effects.find(item => typeIdOf(item) === typeIdOf(reference)));
     expect(effect).toBeTruthy();
     // 除目标位置（range）外，滚动模式与边距须与「对齐视口顶、不留边距」一致
     const strip = (value: unknown): string => {
       if (typeof value !== 'object' || value === null) return String(value); // 非对象读数原样比较（实际值恒为对象）
       return JSON.stringify(Object.fromEntries(Object.entries(value).filter(([key]) => key !== 'range')));
     };
-    expect(strip(effect!.value)).toBe(strip(reference.value));
+    expect(strip(effect.value)).toBe(strip(reference.value));
     v.destroy();
   });
 });
@@ -160,5 +233,152 @@ describe('Markdown 源码 Ctrl+/ 让给形态切换', () => {
     expect(toggle).not.toHaveBeenCalled();
     expect(v.view.state.doc.toString()).toBe('// alpha');
     v.destroy();
+  });
+});
+
+describe('US8 大文件只读顶部提取/拆分直达与图形化任务对话框', () => {
+  it('超过 10 MiB 的流式 TextView 渲染常驻辅助条，点击按钮带入当前路径触发回调与自定义事件', async () => {
+    ipcMocks.textOpen.mockResolvedValue({
+      newline: 'lf',
+      mixed: false,
+      len: EDIT_LIMIT + 2 * 1024 * 1024,
+      encoding: { name: 'UTF-8', source: 'auto' },
+      indexReady: true,
+      totalLines: 5000,
+    });
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const onOpenTextJob = vi.fn();
+    const tv = new TextView(host, 'D:\\logs\\huge.log', {
+      onStatus: () => {},
+      onScrollPersist: () => {},
+      restoreScroll: 0,
+      onOpenTextJob,
+    });
+    await tv.mount();
+
+    const bar = host.querySelector<HTMLDivElement>('.tv-large-bar');
+    const btn = host.querySelector<HTMLButtonElement>('.tv-large-job-btn');
+    expect(bar).not.toBeNull();
+    expect(bar?.hidden).toBe(false);
+    expect(btn).not.toBeNull();
+    btn?.click();
+    expect(onOpenTextJob).toHaveBeenCalledWith('D:\\logs\\huge.log');
+
+    tv.adoptPath('D:\\logs\\renamed-huge.log');
+    btn?.click();
+    expect(onOpenTextJob).toHaveBeenLastCalledWith('D:\\logs\\renamed-huge.log');
+    tv.destroy();
+
+    // 未提供回调时派发自定义事件兜底
+    const host2 = document.createElement('div');
+    document.body.appendChild(host2);
+    const events: string[] = [];
+    host2.addEventListener('ziedit:open-text-job', ev => {
+      const detail = (ev as CustomEvent<{ path: string }>).detail;
+      events.push(detail.path);
+    });
+    const tv2 = new TextView(host2, 'D:\\logs\\fallback.log', {
+      onStatus: () => {},
+      onScrollPersist: () => {},
+      restoreScroll: 0,
+    });
+    await tv2.mount();
+    host2.querySelector<HTMLButtonElement>('.tv-large-job-btn')?.click();
+    expect(events).toEqual(['D:\\logs\\fallback.log']);
+    tv2.destroy();
+  });
+
+  it('未超过 10 MiB 的流式 TextView 隐藏大文件辅助条', async () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const tv = new TextView(host, 'D:\\logs\\small.log', {
+      onStatus: () => {},
+      onScrollPersist: () => {},
+      restoreScroll: 0,
+    });
+    await tv.mount();
+    expect(host.querySelector<HTMLDivElement>('.tv-large-bar')?.hidden).toBe(true);
+    tv.destroy();
+  });
+
+  it('openTextJobDialog 支持预填源路径、图形化浏览按钮与点击产出分片直接打开或定位文件夹', async () => {
+    const onOpenOutputFile = vi.fn();
+    const mask = openTextJobDialog({
+      initialSourcePath: 'D:\\logs\\huge.log',
+      onOpenOutputFile,
+    });
+
+    const sourceInput = mask.querySelector<HTMLInputElement>('.textjob-browse-source')?.previousElementSibling as HTMLInputElement | null;
+    const outputInput = mask.querySelector<HTMLInputElement>('.textjob-browse-output')?.previousElementSibling as HTMLInputElement | null;
+    expect(sourceInput?.value).toBe('D:\\logs\\huge.log');
+
+    // 浏览源文件
+    ipcMocks.dialogOpen.mockResolvedValueOnce('D:\\logs\\picked.log');
+    mask.querySelector<HTMLButtonElement>('.textjob-browse-source')?.click();
+    await vi.waitFor(() => expect(sourceInput?.value).toBe('D:\\logs\\picked.log'));
+    expect(ipcMocks.dialogOpen).toHaveBeenCalledWith(expect.objectContaining({ multiple: false, directory: false }));
+
+    // extract 模式下浏览输出文件走 save
+    ipcMocks.dialogSave.mockResolvedValueOnce('D:\\out\\extract.log');
+    mask.querySelector<HTMLButtonElement>('.textjob-browse-output')?.click();
+    await vi.waitFor(() => expect(outputInput?.value).toBe('D:\\out\\extract.log'));
+    expect(ipcMocks.dialogSave).toHaveBeenCalledTimes(1);
+
+    // split 模式下浏览输出目录走 open(directory: true)
+    const kindSel = mask.querySelector<HTMLSelectElement>('select');
+    if (kindSel) {
+      kindSel.value = 'split';
+      kindSel.dispatchEvent(new Event('change'));
+    }
+    ipcMocks.dialogOpen.mockResolvedValueOnce('D:\\out\\parts');
+    mask.querySelector<HTMLButtonElement>('.textjob-browse-output')?.click();
+    await vi.waitFor(() => expect(outputInput?.value).toBe('D:\\out\\parts'));
+    expect(ipcMocks.dialogOpen).toHaveBeenLastCalledWith(expect.objectContaining({ directory: true, multiple: false }));
+
+    // merge 模式下添加分片走 open(multiple: true)
+    if (kindSel) {
+      kindSel.value = 'merge';
+      kindSel.dispatchEvent(new Event('change'));
+    }
+    ipcMocks.dialogOpen.mockResolvedValueOnce(['D:\\out\\part1.log', 'D:\\out\\part2.log']);
+    mask.querySelector<HTMLButtonElement>('.textjob-browse-parts')?.click();
+    const partsTextarea = mask.querySelector<HTMLTextAreaElement>('textarea');
+    await vi.waitFor(() => expect(partsTextarea?.value).toBe('D:\\out\\part1.log\nD:\\out\\part2.log'));
+    expect(ipcMocks.dialogOpen).toHaveBeenLastCalledWith(expect.objectContaining({ multiple: true, directory: false }));
+
+    // 切回 split 执行任务并验证点击产出项打开标签 & 文件夹定位
+    if (kindSel) {
+      kindSel.value = 'split';
+      kindSel.dispatchEvent(new Event('change'));
+    }
+    if (outputInput) outputInput.value = 'D:\\out\\parts';
+    ipcMocks.textJobStart.mockResolvedValueOnce({ jobId: 'job-1' });
+    ipcMocks.textJobResult.mockResolvedValue({
+      jobId: 'job-1',
+      kind: 'split',
+      state: 'completed',
+      phase: 'done',
+      bytesRead: '2048',
+      totalBytes: '2048',
+      linesProcessed: 100,
+      itemsDone: 2,
+      outputs: [
+        { index: 1, path: 'D:\\out\\parts\\part-001.log', fileName: 'part-001.log', startByte: '0', endByte: '1024', lines: 50, bytes: '1024', sha256: 'abcdef1234567890', status: 'ok' },
+        { index: 2, path: 'D:\\out\\parts\\part-002.log', fileName: 'part-002.log', startByte: '1024', endByte: '2048', lines: 50, bytes: '1024', sha256: '123456abcdef7890', status: 'ok' },
+      ],
+      skipped: [],
+    });
+
+    mask.querySelector<HTMLButtonElement>('.dlg-btn.primary')?.click();
+    await vi.waitFor(() => expect(mask.querySelectorAll('.textjob-output-open').length).toBe(2));
+
+    mask.querySelector<HTMLButtonElement>('.textjob-output-open')?.click();
+    expect(onOpenOutputFile).toHaveBeenCalledWith('D:\\out\\parts\\part-001.log');
+
+    mask.querySelector<HTMLButtonElement>('.textjob-output-reveal')?.click();
+    expect(ipcMocks.revealInDir).toHaveBeenCalledWith('D:\\out\\parts\\part-001.log');
+
+    mask.close();
   });
 });

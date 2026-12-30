@@ -2,17 +2,28 @@
 // 数据层改走 Rust 记录级解析（csv_records），引号内嵌换行不再拆碎记录
 // ipc 用静态 import：动态 import 与其他模块的静态 import
 // 并存时构建期恒报 INEFFECTIVE_DYNAMIC_IMPORT，动态化无收益
+import { readClipboardText, writeClipboardTextChecked } from '../common/clipboard';
+import { parseError } from '../common/errors';
+import { clampFontSize } from '../common/fontSize';
+import { errorText, t, tf } from '../common/i18n';
+import type { CsvRecordsResult } from '../common/ipc';
 import * as ipc from '../common/ipc';
 import { required } from '../common/required';
-import type { CsvRecordsResult } from '../common/ipc';
-import { parseError } from '../common/errors';
-import { errorText, t, tf } from '../common/i18n';
-import { clampFontSize } from '../common/fontSize';
-import { writeClipboardTextChecked } from '../common/clipboard';
 import { FindBar, type FindRunResult } from '../text-view/findbar';
 import { TableColumnWidths } from './columns';
-import { CsvSelection, rectangleTsv, rowTsv, type CsvCellAddress, type CsvCellReader, type CsvRectangle } from './selection';
-import { CsvEditSession, CSV_EDIT_LIMIT, type CsvDiskBaseline } from './edit-session';
+import { CSV_EDIT_LIMIT, type CsvDiskBaseline, CsvEditSession } from './edit-session';
+import {
+  type CsvProjectionFormValues,
+  type CsvProjectionPageRecord,
+  type CsvProjectionState,
+  openCsvProjectionDialog,
+} from './projection-dialog';
+import { type CsvCellAddress, type CsvCellReader, type CsvRectangle, CsvSelection, rectangleTsv, rowTsv } from './selection';
+
+const tr = (k: string, fb: string): string => {
+  const v = t(k);
+  return v === k ? fb : v;
+};
 
 export const CSV_ROW_HEIGHT = 24;
 
@@ -52,8 +63,8 @@ export interface TableRecordProvider {
   /** 给出时表格查找走它（工作簿）；缺省维持 CSV 的分隔符查找。 */
   find?(path: string, needle: string, opts: ipc.CsvFindOptions): Promise<TableFindResult>;
 }
-export interface CsvContextAction { id: 'cell' | 'selection' | 'row'; label: string; run: () => void }
-type CopyKind = CsvContextAction['id'];
+export interface CsvContextAction { id: 'cell' | 'selection' | 'row' | 'paste'; label: string; run: () => void }
+type CopyKind = 'cell' | 'selection' | 'row';
 /** 一次复制的范围：定格于调用瞬间的矩形与当前格，以及它涉及的记录行（1 基、闭区间）。 */
 interface CopyRange { rect: CsvRectangle; focus: CsvCellAddress; top: number; bottom: number }
 const csvRecordProvider: TableRecordProvider = {
@@ -178,26 +189,24 @@ export class CsvView {
   };
   /** 工具栏信息文字（分隔符 · 列数），复制失败等一次性提示也写在这里 */
   private info?: HTMLSpanElement;
+  private reapplyProjBtn?: HTMLButtonElement;
   private clearProjBtn?: HTMLButtonElement;
   private exportProjBtn?: HTMLButtonElement;
+  private headerLockInput?: HTMLInputElement;
   private rawTotal = 0;
-  private projection?: {
-    viewId: string;
-    patchRevision: number;
-    total: number;
-    matched: number;
-    hasHeader: boolean;
-    sort?: ipc.CsvSortSpec;
-    filters: ipc.CsvFilterCondition[];
-    pageCache: Map<number, { no: number; cells: string[] }>;
-  };
+  private projection?: CsvProjectionState;
   private projDialog?: HTMLElement & { close(): void };
   private noticeTimer?: ReturnType<typeof setTimeout>;
   /** 工作簿模式：记录提供器不支持分隔符。网格（行号/标签/坐标框）只在此时出现。 */
   private get workbook(): boolean { return !this.provider.supportsDelimiter; }
   /** 信息栏摘要：工作簿类格式（不存在分隔符）只报列数；纯文本分隔符表格报分隔符与列数。 */
   private infoText(): string {
-    if (this.projection) return tf('csv.projectionInfo', this.projection.matched, this.projection.total);
+    if (this.projection) {
+      const base = tf('csv.projectionInfo', this.projection.matched, this.projection.total);
+      return this.projection.staleOrder
+        ? `${base} · ${tr('csv.projectionStaleOrder', 'Order needs refresh')}`
+        : base;
+    }
     return this.workbook
       ? tf('csv.workbookInfo', this.maxCols)
       : tf('csv.info', this.delim === '\t' ? 'Tab' : this.delim, this.maxCols);
@@ -231,6 +240,14 @@ export class CsvView {
 
   get session(): CsvEditSession | undefined { return this.editSession; }
   get dirty(): boolean { return this.editSession?.dirty ?? false; }
+  get projectionState(): Readonly<CsvProjectionState> | undefined { return this.projection; }
+  get headerEditable(): boolean { return this.editSession?.headerEditable ?? false; }
+  setHeaderEditable(editable: boolean): void {
+    if (this.editSession) this.editSession.setHeaderEditable(editable);
+    if (this.headerLockInput) this.headerLockInput.checked = !editable;
+  }
+  canUndo(): boolean { return this.canEdit && (this.editSession?.canUndo() ?? false); }
+  canRedo(): boolean { return this.canEdit && (this.editSession?.canRedo() ?? false); }
   /** 暂存期间也可能改变的工作台锁，与记录基线是否可编辑分开。 */
   isLocked?: () => boolean;
   get canEdit(): boolean { return !this.isLocked?.() && this.editSession?.canEdit === true; }
@@ -276,18 +293,39 @@ export class CsvView {
     });
   }
 
+  private projectionRecord(row: number): CsvProjectionPageRecord | undefined {
+    if (!this.projection) return undefined;
+    for (const rec of this.projection.pageCache.values()) {
+      if (rec.no === row) return rec;
+    }
+    return undefined;
+  }
+
+  private resolveBaseCells(row: number): readonly string[] | undefined {
+    if (this.provider.firstRowHeader && row === 1) return this.header;
+    return this.cache?.get(row) ?? this.projectionRecord(row)?.baseCells;
+  }
+
+  private isRowEditable(row: number): boolean {
+    if (row < 1) return false;
+    if (this.provider.firstRowHeader && row === 1) return this.editSession?.headerEditable === true;
+    return true;
+  }
+
   /** extra：复制时补读、尚未进缓存的记录（只供本次复制）。 */
   private readCell(row: number, col: number, extra?: ReadonlyMap<number, string[]>): string {
-    if (this.provider.firstRowHeader && row === 1) return this.header[col] ?? '';
-    const base = this.cache?.get(row) ?? extra?.get(row) ?? [];
+    if (this.provider.firstRowHeader && row === 1) {
+      return (this.editSession?.cellsView(1, this.header) ?? this.header)[col] ?? '';
+    }
+    const base = this.cache?.get(row) ?? this.projectionRecord(row)?.baseCells ?? extra?.get(row) ?? [];
     // 只读取值、不拷贝整条记录：宽表每帧数万格，逐格复制记录数组是 O(行×列²)
     return (this.editSession?.cellsView(row, base) ?? base)[col] ?? '';
   }
 
-  /** 该行的完整值是否已在本地（表头 / 未保存修改 / 缓存）。 */
+  /** 该行的完整值是否已在本地（表头 / 未保存修改 / 缓存 / 投影页缓存）。 */
   private hasRecord(row: number): boolean {
     if (this.provider.firstRowHeader && row === 1) return true;
-    return !!this.editSession?.has(row) || !!this.cache?.has(row);
+    return !!this.editSession?.has(row) || !!this.cache?.has(row) || !!this.projectionRecord(row);
   }
 
   selectCell(row: number, col: number, extend = false): void {
@@ -390,10 +428,18 @@ export class CsvView {
   }
 
   private contextActions(): CsvContextAction[] {
-    return (['cell', 'selection', 'row'] as const).map(id => ({
+    const actions: CsvContextAction[] = (['cell', 'selection', 'row'] as const).map(id => ({
       id, label: t(`csv.copy${id === 'cell' ? 'Cell' : id === 'selection' ? 'Selection' : 'Row'}`),
       run: () => { void this.copySelection(id); },
     }));
+    if (this.canEdit && this.isRowEditable(this.selection.focus.row)) {
+      actions.push({
+        id: 'paste',
+        label: tr('csv.pasteCell', 'Paste into cell'),
+        run: () => { void this.pasteCell(); },
+      });
+    }
+    return actions;
   }
 
   private readonly gridPointerDown = (event: PointerEvent): void => {
@@ -436,10 +482,18 @@ export class CsvView {
   private readonly gridKeyDown = (event: KeyboardEvent): void => {
     // Enter 提交时编辑框已经移除，原事件仍会冒泡，不能在选中格上再次打开输入框。
     if (event.target instanceof HTMLTextAreaElement || event.isComposing) return;
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') {
+    const mod = event.ctrlKey || event.metaKey;
+    const key = event.key.toLowerCase();
+    if (mod && key === 'c') {
       event.preventDefault(); void this.copySelection(); return;
     }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    if (mod && key === 'v') {
+      event.preventDefault(); void this.pasteCell(); return;
+    }
+    if (mod && (key === 'y' || (key === 'z' && event.shiftKey))) {
+      event.preventDefault(); this.redo(); return;
+    }
+    if (mod && key === 'z') {
       event.preventDefault(); this.undo(); return;
     }
     if (event.key === 'F2' || event.key === 'Enter') {
@@ -460,6 +514,7 @@ export class CsvView {
     this.scroller.addEventListener('contextmenu', this.gridContextMenu);
     this.scroller.addEventListener('keydown', this.gridKeyDown);
     headerRow.addEventListener('click', this.gridClick);
+    headerRow.addEventListener('dblclick', this.gridDoubleClick);
     headerRow.addEventListener('contextmenu', this.gridContextMenu);
   }
 
@@ -534,12 +589,12 @@ export class CsvView {
 
   private beginEdit(row: number, col: number, resume = false): void {
     const session = this.editSession;
-    if (!session || this.editing || (this.provider.firstRowHeader && row === 1)) return;
+    if (!session || this.editing || !this.isRowEditable(row)) return;
     if (!resume && (session.pendingInput || this.isLocked?.() || (!session.canEdit && !session.isSaving))) return;
     const cell = this.host.querySelector<HTMLDivElement>(`.csv-cell[data-row="${row}"][data-col="${col}"]`);
-    const base = this.cache?.get(row);
+    const base = this.resolveBaseCells(row);
     // 基准记录在进入编辑时定格：缓存是 8MiB LRU，编辑期间滚动会把这一行淘汰，提交时再取就是
-    // 空基准——补丁只剩被编辑的这一列，保存后该记录其余字段全丢。格子既然还在 DOM 里，记录必在缓存。
+    // 空基准——补丁只剩被编辑的这一列，保存后该记录其余字段全丢。投影激活时可从投影页缓存直接取远端行基准。
     if (!cell || !base) return;
     const input = document.createElement('textarea');
     const pending = session.pendingCell ?? { row, col, value: this.readCell(row, col), composing: false };
@@ -580,6 +635,39 @@ export class CsvView {
     return false;
   }
 
+  /** 刷新表头行单元文字（首行解锁编辑或撤销/重做后原地更新，保留列宽拖拽手柄）。 */
+  private refreshHeaderCells(): void {
+    if (!this.headerRow || !this.provider.firstRowHeader) return;
+    const container = this.headerInner ?? this.headerRow;
+    container.querySelectorAll<HTMLDivElement>('.csv-cell[data-row="1"]').forEach(cell => {
+      const col = Number(cell.dataset.col);
+      if (!Number.isInteger(col)) return;
+      const value = this.readCell(1, col);
+      cell.title = value;
+      const grip = cell.querySelector('.csv-col-grip');
+      cell.replaceChildren(document.createTextNode(value), ...(grip ? [grip] : []));
+    });
+  }
+
+  /** 补丁变动后原地同步投影页缓存与界面：保持 scrollTop 与当前投影列表不清空，并标记 staleOrder。 */
+  private syncAfterMutation(recordNo: number): void {
+    if (this.projection) {
+      for (const rec of this.projection.pageCache.values()) {
+        if (rec.no !== recordNo) continue;
+        rec.cells = this.editSession ? [...this.editSession.cellsView(recordNo, rec.baseCells)] : [...rec.baseCells];
+      }
+      if (this.projection.sort !== undefined || this.projection.filters.length > 0) {
+        this.projection.staleOrder = true;
+      }
+      if (this.reapplyProjBtn) this.reapplyProjBtn.hidden = !this.projection.staleOrder;
+      if (this.info) this.info.textContent = this.infoText();
+    }
+    if (recordNo === 1) this.refreshHeaderCells();
+    this.renderedKey = '';
+    this.onDirtyChange?.();
+    void this.renderFn?.().then(() => this.paintSelection());
+  }
+
   /** 提交正在编辑的单元格；返回编辑框是否已收起。
    *  输入法组合中、或保存进行中时返回 false 并原样保留编辑框与输入（不丢、不截断）：
    *  组合结束后照常由 Enter / 失焦提交；保存期间挡下的提交记下，保存一结束就补上。 */
@@ -595,9 +683,14 @@ export class CsvView {
     if (!unchanged && !this.editSession.edit(row, editing.base, col, editing.input.value)) return false;
     this.editSession.pendingCell = undefined;
     this.editing = undefined;
-    this.renderedKey = '';
-    this.onDirtyChange?.();
-    void this.renderFn?.().then(() => this.paintSelection());
+    if (unchanged) {
+      if (row === 1) this.refreshHeaderCells();
+      this.renderedKey = '';
+      this.onDirtyChange?.();
+      void this.renderFn?.().then(() => this.paintSelection());
+    } else {
+      this.syncAfterMutation(row);
+    }
     return true;
   }
   private cancelEdit(): void {
@@ -605,16 +698,53 @@ export class CsvView {
     if (!editing) return;
     if (this.editSession?.pendingCell === editing.pending) this.editSession.pendingCell = undefined;
     this.editing = undefined;
+    if (editing.pending.row === 1) this.refreshHeaderCells();
     this.renderedKey = '';
     void this.renderFn?.();
   }
-  undo(): void {
-    if (!this.editSession || !this.canEdit || this.editing?.pending.composing) return;
+  undo(): boolean {
+    if (!this.editSession || !this.canEdit || this.editing?.pending.composing) return false;
     this.cancelEdit();
-    this.editSession.undo(row => this.cache?.get(row) ?? []);
-    this.renderedKey = '';
-    this.onDirtyChange?.();
-    void this.renderFn?.().then(() => this.paintSelection());
+    const patched = this.editSession.undo(row => this.resolveBaseCells(row) ?? []);
+    if (!patched) return false;
+    this.syncAfterMutation(patched.recordNo);
+    return true;
+  }
+  redo(): boolean {
+    if (!this.editSession || !this.canEdit || this.editing?.pending.composing) return false;
+    this.cancelEdit();
+    const patched = this.editSession.redo(row => this.resolveBaseCells(row) ?? []);
+    if (!patched) return false;
+    this.syncAfterMutation(patched.recordNo);
+    return true;
+  }
+  async pasteCell(text?: string): Promise<boolean> {
+    const session = this.editSession;
+    if (!session || !this.canEdit || this.editing?.pending.composing) return false;
+    const { row, col } = this.selection.focus;
+    if (!this.isRowEditable(row)) return false;
+    // 单元格只接收单个值：从 Excel 等复制单格时剪贴板文本带一个尾随换行，去掉；
+    // 仍含制表符或换行的是多格表格内容，整块塞进一格会写出一个带引号的多行字段，明确拒绝
+    const raw = text !== undefined ? text : await readClipboardText();
+    if (text === undefined && raw.length === 0) return false;
+    const value = raw.replace(/\n$/, '');
+    if (/[\t\n]/.test(value)) {
+      this.notice(t('csv.pasteMultiCellUnsupported'));
+      return false;
+    }
+    if (this.editing) this.cancelEdit();
+    let base = this.resolveBaseCells(row);
+    if (!base) {
+      const loaded = await this.loadRows(row, row);
+      base = loaded?.get(row);
+    }
+    if (!base) return false;
+    if (!session.edit(row, base, col, value)) return false;
+    this.syncAfterMutation(row);
+    return true;
+  }
+  paste(text?: string): Promise<boolean> {
+    return this.pasteCell(text);
   }
 
   async save(backupKeep?: number) {
@@ -659,6 +789,12 @@ export class CsvView {
       sortFilterBtn.className = 'csv-proj-btn';
       sortFilterBtn.textContent = t('csv.sortFilter');
       sortFilterBtn.addEventListener('click', () => this.openProjectionDialog());
+      const reapplyBtn = document.createElement('button');
+      reapplyBtn.type = 'button';
+      reapplyBtn.className = 'csv-proj-reapply';
+      reapplyBtn.textContent = tr('csv.reapplyView', 'Reapply');
+      reapplyBtn.hidden = !this.projection?.staleOrder;
+      reapplyBtn.addEventListener('click', () => { void this.reapplyProjection(); });
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'csv-proj-clear';
@@ -671,9 +807,21 @@ export class CsvView {
       exportBtn.textContent = t('csv.exportView');
       exportBtn.hidden = !this.projection;
       exportBtn.addEventListener('click', () => { void this.exportCurrentProjection(); });
+      const headerLockLab = document.createElement('label');
+      headerLockLab.className = 'tv-bar-cb csv-header-lock';
+      const headerLockInput = document.createElement('input');
+      headerLockInput.type = 'checkbox';
+      headerLockInput.className = 'csv-header-toggle';
+      headerLockInput.checked = this.provider.firstRowHeader;
+      headerLockInput.addEventListener('change', () => {
+        this.setHeaderEditable(!headerLockInput.checked);
+      });
+      headerLockLab.append(headerLockInput, document.createTextNode(tr('csv.hasHeader', 'First row as header')));
+      this.reapplyProjBtn = reapplyBtn;
       this.clearProjBtn = clearBtn;
       this.exportProjBtn = exportBtn;
-      bar.append(sortFilterBtn, clearBtn, exportBtn);
+      this.headerLockInput = headerLockInput;
+      bar.append(sortFilterBtn, reapplyBtn, clearBtn, exportBtn, headerLockLab);
     }
     this.host.appendChild(bar);
 
@@ -698,8 +846,8 @@ export class CsvView {
     // Rust 按完整首记录识别，表头引号内换行不能被首物理行截断。
     const delimiter = session && session !== this.editSession ? session.delimiter : this.delimOverride ?? '';
     const firstBatch = await this.records(1, 40, delimiter, session, source).catch(err => {
-      const msg = String(err);
-      info.textContent = msg === 'TOO_LARGE' ? t('csv.tooLarge') : tf('err.readFail', msg);
+      const parsed = parseError(err);
+      info.textContent = parsed.code === 'TOO_LARGE' ? t('csv.tooLarge') : tf('err.readFail', errorText(err));
       return null;
     });
     if (generation !== this.generation || !firstBatch) return;
@@ -722,8 +870,9 @@ export class CsvView {
       const text = source?.text ?? firstBatch.baseText;
       const editable = this.provider.supportsDelimiter && (baseline ? baseline.len <= CSV_EDIT_LIMIT : !!source);
       this.editSession = new CsvEditSession(this.path, this.encoding, this.delim, baseline, editable, undefined,
-        text === undefined ? undefined : { text, dirty: !!source });
+        text === undefined ? undefined : { text, dirty: !!source }, !this.provider.firstRowHeader);
     }
+    if (this.headerLockInput) this.headerLockInput.checked = !this.editSession.headerEditable;
     if (!firstBatch.records.length) {
       info.textContent = t(this.workbook ? 'csv.emptySheet' : 'csv.empty');
       return;
@@ -743,6 +892,8 @@ export class CsvView {
     info.textContent = this.infoText();
     const headerRow = document.createElement('div');
     headerRow.className = 'csv-header';
+    headerRow.setAttribute('role', 'row');
+    headerRow.setAttribute('aria-rowindex', '1');
     headerRow.style.fontSize = `${csvFontPx(this.fontSize)}px`;
     this.headerRow = headerRow;
     if (this.workbook) {
@@ -788,7 +939,18 @@ export class CsvView {
       }
     };
     this.unsubscribeSaved = this.editSession.onSaved(patches => {
-      for (const { recordNo, cells } of patches) if (cache.has(recordNo)) cacheRecord(recordNo, cells);
+      for (const { recordNo, cells } of patches) {
+        if (recordNo === 1 && this.provider.firstRowHeader) this.header = [...cells];
+        if (cache.has(recordNo)) cacheRecord(recordNo, cells);
+        if (this.projection) {
+          for (const rec of this.projection.pageCache.values()) {
+            if (rec.no === recordNo) {
+              rec.baseCells = [...cells];
+              rec.cells = [...cells];
+            }
+          }
+        }
+      }
     });
     const firstRecord = this.provider.firstRowHeader ? 2 : 1;
     // 行 DOM 复用池：key = 记录号；每次 mount 私有（与 cache 同生命周期）
@@ -813,10 +975,6 @@ export class CsvView {
       const version = ++renderVersion;
       if (this.projection) {
         const proj = this.projection;
-        if (this.editSession && this.editSession.patchRevision !== proj.patchRevision) {
-          this.clearProjection(true);
-          return;
-        }
         const offset = Math.max(0, from - firstRecord);
         const count = Math.max(0, to - from + 1);
         const needFetch = (() => {
@@ -828,7 +986,10 @@ export class CsvView {
             const page = await ipc.csvProjectPage(proj.viewId, proj.patchRevision, offset, Math.max(1, count));
             if (generation !== this.generation || version !== renderVersion || this.projection !== proj) return;
             for (let i = 0; i < page.records.length; i++) {
-              proj.pageCache.set(offset + i, required(page.records[i]));
+              const raw = required(page.records[i]);
+              const baseCells = [...raw.cells];
+              const effective = this.editSession ? [...this.editSession.cellsView(raw.no, baseCells)] : [...baseCells];
+              proj.pageCache.set(offset + i, { no: raw.no, cells: effective, baseCells });
             }
           } catch (error) {
             if (generation !== this.generation || version !== renderVersion) return;
@@ -844,15 +1005,18 @@ export class CsvView {
         }
         const cols = this.maxCols;
         const frag = document.createDocumentFragment();
-        const pending: Array<{ row: HTMLDivElement; cells: string[]; no: number }> = [];
+        const ariaBase = proj.hasHeader ? 2 : 1;
         for (let i = 0; i < count; i++) {
           const rec = proj.pageCache.get(offset + i);
           if (!rec) break;
           const row = document.createElement('div');
           row.className = 'csv-row';
+          row.setAttribute('role', 'row');
+          row.setAttribute('aria-rowindex', String(offset + i + ariaBase));
           row.style.height = `${this.rowH}px`;
           row.style.lineHeight = `${this.rowH}px`;
           row.style.top = `${i * this.rowH}px`;
+          const liveCells = this.editSession?.cellsView(rec.no, rec.baseCells) ?? rec.cells;
           for (let c = 0; c < cols; c++) {
             const cell = document.createElement('div');
             cell.className = 'csv-cell';
@@ -860,16 +1024,18 @@ export class CsvView {
             cell.dataset.col = String(c);
             cell.style.width = `${this.columnWidths.get(c)}px`;
             cell.setAttribute('role', 'gridcell');
-            const val = this.editSession?.cellsView(rec.no, rec.cells)[c] ?? rec.cells[c] ?? '';
+            const val = liveCells[c] ?? '';
             cell.textContent = val;
             cell.title = val;
+            cell.classList.toggle('csv-selected', this.selection.contains(rec.no, c));
             row.appendChild(cell);
           }
-          pending.push({ row, cells: rec.cells, no: rec.no });
           frag.appendChild(row);
         }
         this.body.style.transform = `translateY(${(from - firstRecord) * this.rowH}px)`;
         this.body.replaceChildren(frag);
+        this.refreshHeaderCells();
+        this.paintSelection();
         if (info) info.textContent = this.infoText();
         return;
       }
@@ -923,6 +1089,8 @@ export class CsvView {
         }
         // xlsx 口径（firstRowHeader=false）：逻辑首记录即用户可见表头——按表头观感呈现（designer S2）
         row.className = n === firstRecord && !this.provider.firstRowHeader ? 'csv-row csv-first' : 'csv-row';
+        row.setAttribute('role', 'row');
+        row.setAttribute('aria-rowindex', String(this.provider.firstRowHeader ? n : n + 1));
         // 行内覆盖 styles.css 24px 基准（行高随字号派生）
         row.style.height = `${this.rowH}px`;
         row.style.lineHeight = `${this.rowH}px`;
@@ -965,8 +1133,8 @@ export class CsvView {
             cell.dataset.row = String(header ? 1 : no);
             cell.dataset.col = String(c);
             cell.style.width = `${this.columnWidths.get(c)}px`;
-            cell.setAttribute('role', 'gridcell');
-            const value = header ? item.cells[c] ?? '' : this.readCell(no, c);
+            cell.setAttribute('role', header ? 'columnheader' : 'gridcell');
+            const value = header ? (this.provider.firstRowHeader ? this.readCell(1, c) : item.cells[c] ?? '') : this.readCell(no, c);
             if (this.workbook && !header && this.formulaCols.get(no)?.has(c)) {
               cell.classList.add('csv-formula');
               const sign = document.createElement('span');
@@ -1059,8 +1227,10 @@ export class CsvView {
     this.projDialog?.close();
     this.projDialog = undefined;
     this.projection = undefined;
+    this.reapplyProjBtn = undefined;
     this.clearProjBtn = undefined;
     this.exportProjBtn = undefined;
+    this.headerLockInput = undefined;
     this.renderFn = null;
     this.unsubscribeSaved?.();
     this.unsubscribeSaved = undefined;
@@ -1073,6 +1243,7 @@ export class CsvView {
   private clearProjection(stale = false): void {
     this.projection = undefined;
     this.total = this.rawTotal;
+    if (this.reapplyProjBtn) this.reapplyProjBtn.hidden = true;
     if (this.clearProjBtn) this.clearProjBtn.hidden = true;
     if (this.exportProjBtn) this.exportProjBtn.hidden = true;
     if (this.sizer) this.sizer.style.height = `${(this.total + 1) * this.rowH}px`;
@@ -1084,173 +1255,129 @@ export class CsvView {
   }
 
   private async exportCurrentProjection(): Promise<void> {
-    const proj = this.projection;
+    let proj = this.projection;
     if (!proj) return;
+    if (proj.staleOrder) {
+      const refreshed = await this.reapplyProjection();
+      if (!refreshed || !this.projection) return;
+      proj = this.projection;
+    }
     try {
       const { save: saveDialog } = await import('@tauri-apps/plugin-dialog');
       const dot = this.path.lastIndexOf('.');
       const defaultPath = dot > 0 ? `${this.path.slice(0, dot)}-view${this.path.slice(dot)}` : `${this.path}-view.csv`;
       const target = await saveDialog({ defaultPath });
       if (!target) return;
-      const count = await ipc.csvExportView(proj.viewId, proj.patchRevision, target, this.path, true, false);
+      const count = await ipc.csvExportView(proj.viewId, proj.patchRevision, target, this.path, proj.hasHeader, false);
       this.notice(tf('csv.exportViewDone', count, target));
     } catch (error) {
       this.notice(tf('err.saveAsFail', errorText(error)));
     }
   }
 
-  private openProjectionDialog(): void {
-    if (!this.editSession || !this.openOverlayDialog) return;
-    this.projDialog?.close();
-    const body = document.createElement('div');
-    body.className = 'ov-body dlg-form csv-proj-dlg';
-    const mkField = (label: string, control: HTMLElement) => {
-      const f = document.createElement('label');
-      f.className = 'form-field';
-      const s = document.createElement('span');
-      s.textContent = label;
-      f.append(s, control);
-      return f;
-    };
-    const colSel = document.createElement('select');
-    colSel.className = 'dlg-input';
-    const colCount = Math.max(1, this.maxCols);
-    for (let c = 0; c < colCount; c++) {
-      const o = document.createElement('option');
-      o.value = String(c);
-      o.textContent = this.header[c] ? `${columnLabel(c)}: ${this.header[c]}` : columnLabel(c);
-      colSel.appendChild(o);
+  private async applyProjection(values: CsvProjectionFormValues): Promise<boolean> {
+    const session = this.editSession;
+    if (!session) return true;
+    this.setHeaderEditable(!values.hasHeader);
+    if (!values.sort && values.filters.length === 0) {
+      this.clearProjection();
+      return true;
     }
-    const dirSel = document.createElement('select');
-    dirSel.className = 'dlg-input';
-    for (const [val, label] of [['none', t('csv.sortNone')], ['asc', t('csv.sortAsc')], ['desc', t('csv.sortDesc')]] as const) {
-      const o = document.createElement('option');
-      o.value = val;
-      o.textContent = label;
-      dirSel.appendChild(o);
-    }
-    const kindSel = document.createElement('select');
-    kindSel.className = 'dlg-input';
-    for (const [val, label] of [['text', t('csv.sortText')], ['numeric', t('csv.sortNumeric')]] as const) {
-      const o = document.createElement('option');
-      o.value = val;
-      o.textContent = label;
-      kindSel.appendChild(o);
-    }
-    const opSel = document.createElement('select');
-    opSel.className = 'dlg-input';
-    for (const [val, label] of [
-      ['none', t('csv.filterNone')],
-      ['contains', t('csv.filterContains')],
-      ['eq', t('csv.filterEq')],
-      ['empty', t('csv.filterEmpty')],
-      ['numericRange', t('csv.filterRange')],
-    ] as const) {
-      const o = document.createElement('option');
-      o.value = val;
-      o.textContent = label;
-      opSel.appendChild(o);
-    }
-    const valInput = document.createElement('input');
-    valInput.className = 'dlg-input';
-    valInput.type = 'text';
-    const minInput = document.createElement('input');
-    minInput.className = 'dlg-input';
-    minInput.type = 'number';
-    const maxInput = document.createElement('input');
-    maxInput.className = 'dlg-input';
-    maxInput.type = 'number';
-    const row = document.createElement('div');
-    row.className = 'ov-row';
-    const cancelBtn = document.createElement('button');
-    cancelBtn.type = 'button';
-    cancelBtn.className = 'dlg-btn';
-    cancelBtn.textContent = t('common.cancel');
-    const applyBtn = document.createElement('button');
-    applyBtn.type = 'button';
-    applyBtn.className = 'dlg-btn primary';
-    applyBtn.textContent = t('csv.applyView');
-    row.append(cancelBtn, applyBtn);
-    body.append(
-      mkField(t('csv.column'), colSel),
-      mkField(t('csv.sortDir'), dirSel),
-      mkField(t('csv.sortKind'), kindSel),
-      mkField(t('csv.filterOp'), opSel),
-      mkField(t('csv.filterValue'), valInput),
-      mkField(t('csv.filterMin'), minInput),
-      mkField(t('csv.filterMax'), maxInput),
-      row,
-    );
-    const mask = this.openOverlayDialog(t('csv.sortFilter'), body, () => {
-      if (this.projDialog === mask) this.projDialog = undefined;
-    });
-    const close = () => mask.close();
-    cancelBtn.addEventListener('click', close);
-    applyBtn.addEventListener('click', () => {
-      const session = this.editSession;
-      if (!session) { close(); return; }
-      const col = Number(colSel.value) || 0;
-      const sort: ipc.CsvSortSpec | undefined = dirSel.value === 'none'
-        ? undefined
-        : { col, kind: kindSel.value as 'text' | 'numeric', dir: dirSel.value as 'asc' | 'desc' };
-      const filters: ipc.CsvFilterCondition[] = [];
-      if (opSel.value === 'eq' || opSel.value === 'contains') {
-        filters.push({ col, op: opSel.value, value: valInput.value });
-      } else if (opSel.value === 'empty') {
-        filters.push({ col, op: 'empty' });
-      } else if (opSel.value === 'numericRange') {
-        filters.push({
-          col,
-          op: 'numericRange',
-          ...(minInput.value.trim() ? { min: Number(minInput.value) } : {}),
-          ...(maxInput.value.trim() ? { max: Number(maxInput.value) } : {}),
-        });
-      }
-      if (!sort && filters.length === 0) {
-        this.clearProjection();
-        close();
-        return;
-      }
-      applyBtn.disabled = true;
-      void ipc.csvProject({
+    try {
+      const summary = await ipc.csvProject({
         path: this.path,
         encodingName: this.encoding,
         delim: this.delim,
-        hasHeader: this.provider.firstRowHeader,
-        sort,
-        filters,
+        hasHeader: values.hasHeader,
+        sort: values.sort,
+        filters: values.filters,
         patchRevision: session.patchRevision,
         baseText: session.baseText,
         expectedVersion: session.loadedDiskBaseline?.version,
         overlay: session.patches,
-      }).then(summary => {
-        this.projection = {
-          viewId: summary.viewId,
-          patchRevision: summary.patchRevision,
-          total: summary.total,
-          matched: summary.matched,
-          hasHeader: summary.hasHeader,
-          sort,
-          filters,
-          pageCache: new Map(),
-        };
-        const headerOffset = summary.hasHeader ? 1 : 0;
-        this.total = summary.matched + headerOffset;
-        this.sizer.style.height = `${(this.total + 1) * this.rowH}px`;
-        this.scroller.scrollTop = 0;
-        if (this.clearProjBtn) this.clearProjBtn.hidden = false;
-        if (this.exportProjBtn) this.exportProjBtn.hidden = false;
-        this.renderedKey = '';
-        if (this.info) this.info.textContent = this.infoText();
-        close();
-        void this.renderFn?.();
-      }).catch(error => {
-        applyBtn.disabled = false;
-        this.notice(tf('err.readFail', errorText(error)));
       });
+      this.projection = {
+        viewId: summary.viewId,
+        patchRevision: summary.patchRevision,
+        total: summary.total,
+        matched: summary.matched,
+        filterColumn: values.filterColumn,
+        filterOp: values.filterOp,
+        filterValue: values.filterValue,
+        filterMin: values.filterMin,
+        filterMax: values.filterMax,
+        sortColumn: values.sortColumn,
+        sortDir: values.sortDir,
+        sortKind: values.sortKind,
+        hasHeader: summary.hasHeader,
+        staleOrder: false,
+        sort: values.sort,
+        filters: values.filters,
+        pageCache: new Map(),
+      };
+      const headerOffset = summary.hasHeader ? 1 : 0;
+      this.total = summary.matched + headerOffset;
+      this.sizer.style.height = `${(this.total + 1) * this.rowH}px`;
+      this.scroller.scrollTop = 0;
+      if (this.reapplyProjBtn) this.reapplyProjBtn.hidden = true;
+      if (this.clearProjBtn) this.clearProjBtn.hidden = false;
+      if (this.exportProjBtn) this.exportProjBtn.hidden = false;
+      this.renderedKey = '';
+      if (this.info) this.info.textContent = this.infoText();
+      void this.renderFn?.();
+      return true;
+    } catch (error) {
+      this.notice(tf('err.readFail', errorText(error)));
+      return false;
+    }
+  }
+
+  private reapplyProjection(): Promise<boolean> {
+    const proj = this.projection;
+    if (!proj) return Promise.resolve(false);
+    return this.applyProjection({
+      filterColumn: proj.filterColumn,
+      filterOp: proj.filterOp,
+      filterValue: proj.filterValue,
+      filterMin: proj.filterMin,
+      filterMax: proj.filterMax,
+      sortColumn: proj.sortColumn,
+      sortDir: proj.sortDir,
+      sortKind: proj.sortKind,
+      hasHeader: proj.hasHeader,
+      sort: proj.sort,
+      filters: proj.filters,
+    });
+  }
+
+  private openProjectionDialog(): void {
+    if (!this.editSession || !this.openOverlayDialog) return;
+    this.projDialog?.close();
+    const active = this.projection;
+    const mask = openCsvProjectionDialog({
+      headers: this.header,
+      colCount: Math.max(1, this.maxCols),
+      columnLabel,
+      initial: active
+        ? {
+          filterColumn: active.filterColumn,
+          filterOp: active.filterOp,
+          filterValue: active.filterValue,
+          filterMin: active.filterMin,
+          filterMax: active.filterMax,
+          sortColumn: active.sortColumn,
+          sortDir: active.sortDir,
+          sortKind: active.sortKind,
+          hasHeader: active.hasHeader,
+        }
+        : { hasHeader: !this.headerEditable },
+      openOverlayDialog: this.openOverlayDialog,
+      onApply: values => this.applyProjection(values),
+      onClose: () => {
+        if (this.projDialog === mask) this.projDialog = undefined;
+      },
     });
     this.projDialog = mask;
-    document.body.appendChild(mask);
   }
 
   /** 当前分隔符（工具栏「分隔符 ▾」显示用） */

@@ -499,4 +499,17 @@ describe('子实例变更上行', () => {
     });
     expect(required(view.state.doc.nodeAt(codePos())).textContent).toBe('  a\n  b\n  c');
   });
+
+  it('子实例尚未加载时 setSelection 立刻把浏览器 DOM 选区折叠进静态代码块，避免留在外层大子索引处', () => {
+    const { view, nodeDom } = mount([p('before'), code('', 'js')], {
+      mountEditor: () => new Promise(() => {}),
+    });
+    const instance = nodeViewOf(view);
+    const staticCode = required(nodeDom().querySelector<HTMLElement>('.md-code-static'));
+    const domSel = required(document.getSelection());
+    domSel.collapse(view.dom, 0);
+    instance.setSelection(0, 0, document);
+    expect(domSel.anchorNode).toBe(staticCode);
+    expect(domSel.anchorOffset).toBe(0);
+  });
 });

@@ -8,6 +8,17 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
+/// 进程级恢复清单互斥锁：串行化所有快照写入、读取、列表、丢弃、总量淘汰与退出清理，
+/// 防止并发写快照与清理/淘汰交错导致数据丢失或部分删除。
+static RECOVERY_MANIFEST_LOCK: std::sync::LazyLock<std::sync::Mutex<()>> =
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(()));
+
+fn lock_recovery_manifest() -> std::sync::MutexGuard<'static, ()> {
+    RECOVERY_MANIFEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 /// 存储目录（日志 / 快照 / 历史备份）统计与安全清理结果。
 /// 字段与前端 `src/common/ipc.ts` 的 `StorageDirStats` / `ClearDirResult` 一一对应；
 /// 放在这里以免新建顶层模块，`misc.rs` 经 `crate::commands::recovery::storage_stats` 复用。
@@ -173,7 +184,7 @@ pub struct RecoveryRecord {
 }
 
 /// recovery_list 返回的轻量条目（不含内容）
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecoveryItem {
     pub key: String,
@@ -182,6 +193,10 @@ pub struct RecoveryItem {
     pub draft: bool,
     #[serde(flatten)]
     pub meta: Option<RecoveryMeta>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub decryption_failed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_head: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
@@ -384,6 +399,7 @@ fn sweep_tmp_in(dir: &std::path::Path) {
 
 /// 正常退出：清空快照 + 删标记（lib.rs ExitRequested 调用；前端 recovery_clear 同步清快照）
 pub fn shutdown_cleanup(app: &tauri::AppHandle) {
+    let _guard = lock_recovery_manifest();
     let dir = recovery_dir(app);
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for e in rd.flatten() {
@@ -426,8 +442,9 @@ pub async fn recovery_snapshot(
         }); // 超限不入快照（不会出现在恢复列表）
     }
     // JSON 序列化、原子写和旧快照扫描都可能涉及多 MB 文本与磁盘 I/O，移出 Tokio
-    // 命令线程，避免快照高峰拖住其它命令。前端仍按调用顺序串行提交快照。
+    // 命令线程，避免快照高峰拖住其它命令。内部由 RECOVERY_MANIFEST_LOCK 串行化保护。
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_recovery_manifest();
         let ts = now_ms();
         let rec = RecoveryRecord {
             key: key.clone(),
@@ -445,11 +462,22 @@ pub async fn recovery_snapshot(
         write_snapshot_in(&dir, marker.parent() == Some(dir.as_path()), &rec)?;
         Ok(SnapshotOutcome {
             skipped: false,
-            evicted: cap_total(&app),
+            evicted: cap_total_in(&dir),
         })
     })
     .await
     .map_err(|e| ZiEditError::Msg(e.to_string()))?
+}
+
+#[cfg(test)]
+fn write_snapshot_locked(
+    dir: &std::path::Path,
+    managed: bool,
+    rec: &RecoveryRecord,
+) -> std::io::Result<u64> {
+    let _guard = lock_recovery_manifest();
+    write_snapshot_in(dir, managed, rec)?;
+    Ok(cap_total_in(dir))
 }
 
 /// 回收同 key 旧快照（覆盖写入路径）：按文件名 tag 匹配删除，零内容读取。
@@ -482,9 +510,8 @@ fn recycle_old(
 /// 快照总量兜底：超过 64 个文件时按时间淘汰最旧；返回本次淘汰数（0=未触发）。
 /// 仅严格 tag 命名参与淘汰——自定义快照目录下用户的无关 .json 绝不删；
 /// 遗留命名（无 tag/无数字时间戳）不再参与淘汰（未发布期无存量，安全优先）。
-fn cap_total(app: &tauri::AppHandle) -> u64 {
-    let dir = recovery_dir(app);
-    let Ok(rd) = std::fs::read_dir(&dir) else {
+fn cap_total_in(dir: &std::path::Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else {
         return 0;
     };
     let files: Vec<(u64, PathBuf)> = rd
@@ -620,14 +647,33 @@ fn prune_oldest(mut files: Vec<(u64, PathBuf)>, keep: usize) -> Vec<PathBuf> {
     files.into_iter().take(drop).map(|(_, p)| p).collect()
 }
 
+fn preview_head_of(content: &str) -> Option<String> {
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let head: String = trimmed
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or(trimmed)
+        .trim()
+        .chars()
+        .take(80)
+        .collect();
+    (!head.is_empty()).then_some(head)
+}
+
 #[tauri::command]
 pub async fn recovery_list(app: tauri::AppHandle) -> Result<RecoveryList, ZiEditError> {
     let dir = recovery_dir(&app);
     let marker = marker_path(&app)?;
     // 崩溃恢复路径全量读+解析快照（最多 64×10MB）为阻塞 IO，移阻塞线程（照 misc.rs 范例）。
-    tauri::async_runtime::spawn_blocking(move || list_in_dir(&dir, &marker))
-        .await
-        .map_err(|e| ZiEditError::Msg(e.to_string()))
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_recovery_manifest();
+        list_in_dir(&dir, &marker)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))
 }
 
 fn list_in_dir(dir: &std::path::Path, marker: &std::path::Path) -> RecoveryList {
@@ -653,7 +699,7 @@ fn list_in_dir(dir: &std::path::Path, marker: &std::path::Path) -> RecoveryList 
                 Err(err) => {
                     if err.to_string().contains(DECRYPT_ERROR) {
                         items.push(RecoveryItem {
-                            key: format!("无法解密：{name}"),
+                            key: name.clone(),
                             ts: name
                                 .trim_end_matches(".json")
                                 .rsplit('.')
@@ -663,7 +709,9 @@ fn list_in_dir(dir: &std::path::Path, marker: &std::path::Path) -> RecoveryList 
                             bytes: e.metadata().map(|m| m.len()).unwrap_or(0),
                             draft: false,
                             meta: None,
-                            error: Some(err.to_string()),
+                            decryption_failed: true,
+                            preview_head: None,
+                            error: Some(DECRYPT_ERROR.to_string()),
                         });
                     }
                     continue;
@@ -672,12 +720,15 @@ fn list_in_dir(dir: &std::path::Path, marker: &std::path::Path) -> RecoveryList 
             let Ok(rec) = serde_json::from_str::<RecoveryRecord>(&txt) else {
                 continue;
             };
+            let preview_head = preview_head_of(&rec.content);
             items.push(RecoveryItem {
                 key: rec.key,
                 ts: rec.ts,
                 bytes: rec.content.len() as u64,
                 draft: rec.draft,
                 meta: rec.meta,
+                decryption_failed: false,
+                preview_head,
                 error: None,
             });
         }
@@ -698,10 +749,13 @@ pub async fn recovery_read(
     key: String,
 ) -> Result<Option<RecoveryRecord>, ZiEditError> {
     // 候选快照可达 10MB，读取+解析移出 Tokio 命令线程
-    tauri::async_runtime::spawn_blocking(move || read_latest_in(&recovery_dir(&app), &key))
-        .await
-        .map_err(|e| ZiEditError::Msg(e.to_string()))?
-        .map_err(Into::into)
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_recovery_manifest();
+        read_latest_in(&recovery_dir(&app), &key)
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
+    .map_err(Into::into)
 }
 
 /// 只解析文件名 tag 匹配的候选（不再读目录内全部文件）；解析后仍校验
@@ -709,7 +763,15 @@ pub async fn recovery_read(
 /// 遗留命名兼容：tag 候选缺失时回退全量解析——list 可见的
 /// 快照必须能被恢复，否则用户看到可恢复项却静默拿不到内容。
 fn read_latest_in(dir: &std::path::Path, key: &str) -> std::io::Result<Option<RecoveryRecord>> {
-    if key.strip_prefix("无法解密：").is_some_and(is_tag_named) {
+    if is_tag_named(key) || key.strip_prefix("无法解密：").is_some_and(is_tag_named) {
+        let file_name = key.strip_prefix("无法解密：").unwrap_or(key);
+        let candidate = dir.join(file_name);
+        if candidate.is_file() {
+            let txt = read_snapshot_bounded(&candidate)?;
+            if let Ok(rec) = serde_json::from_str::<RecoveryRecord>(&txt) {
+                return Ok(Some(rec));
+            }
+        }
         return Err(std::io::Error::other(DECRYPT_ERROR));
     }
     let tag = key_tag(key);
@@ -765,8 +827,13 @@ fn read_latest_in(dir: &std::path::Path, key: &str) -> std::io::Result<Option<Re
 
 #[tauri::command]
 pub async fn recovery_discard(app: tauri::AppHandle, keys: Vec<String>) -> Result<(), ZiEditError> {
-    // 按各 key 的文件名 tag 删文件，零内容读取与解析
-    discard_keys_in(&recovery_dir(&app), &keys);
+    // 磁盘目录遍历与删除移出 Tokio 异步工作线程，并与快照写入共用进程级互斥锁。
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_recovery_manifest();
+        discard_keys_in(&recovery_dir(&app), &keys);
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
     Ok(())
 }
 
@@ -775,11 +842,20 @@ pub async fn recovery_discard(app: tauri::AppHandle, keys: Vec<String>) -> Resul
 /// list 可见的快照必须可被丢弃，否则残留在恢复列表成「幽灵条目」。
 fn discard_keys_in(dir: &std::path::Path, keys: &[String]) {
     let tags: Vec<String> = keys.iter().map(|k| key_tag(k)).collect();
+    let exact_names: std::collections::HashSet<&str> = keys
+        .iter()
+        .filter_map(|k| {
+            let trimmed = k.strip_prefix("无法解密：").unwrap_or(k);
+            is_tag_named(trimmed).then_some(trimmed)
+        })
+        .collect();
     let mut legacy: Vec<PathBuf> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if tags.iter().any(|t| snap_ts_of(&name, t).is_some()) {
+            if exact_names.contains(name.as_str())
+                || tags.iter().any(|t| snap_ts_of(&name, t).is_some())
+            {
                 let _ = std::fs::remove_file(e.path());
             } else if name.ends_with(".json") && !is_tag_named(&name) {
                 legacy.push(e.path());
@@ -805,14 +881,19 @@ fn discard_keys_in(dir: &std::path::Path, keys: &[String]) {
 /// 清空全部快照（保留存活标记的删减由退出钩子负责）
 #[tauri::command]
 pub async fn recovery_clear(app: tauri::AppHandle) -> Result<(), ZiEditError> {
-    let dir = recovery_dir(&app);
-    if let Ok(rd) = std::fs::read_dir(&dir) {
-        for e in rd.flatten() {
-            if owned_snapshot_name(&e.file_name().to_string_lossy()) {
-                let _ = std::fs::remove_file(e.path());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_recovery_manifest();
+        let dir = recovery_dir(&app);
+        if let Ok(rd) = std::fs::read_dir(&dir) {
+            for e in rd.flatten() {
+                if owned_snapshot_name(&e.file_name().to_string_lossy()) {
+                    let _ = std::fs::remove_file(e.path());
+                }
             }
         }
-    }
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?;
     Ok(())
 }
 
@@ -827,6 +908,7 @@ pub async fn recovery_stats(
     app: tauri::AppHandle,
 ) -> Result<storage_stats::StorageDirStats, ZiEditError> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_recovery_manifest();
         let (dir, is_custom) = recovery_dir_meta(&app);
         Ok(storage_stats::dir_stats(
             &dir,
@@ -845,6 +927,7 @@ pub async fn recovery_clear_all(
     app: tauri::AppHandle,
 ) -> Result<storage_stats::ClearDirResult, ZiEditError> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_recovery_manifest();
         let (dir, _) = recovery_dir_meta(&app);
         Ok(recovery_clear_in(&dir))
     })
@@ -1168,9 +1251,19 @@ mod tests {
             let list = list_in_dir(&dir, &marker);
             assert!(list.crashed);
             assert_eq!(list.items.len(), 1);
+            assert!(list.items[0].decryption_failed);
+            assert!(!list.items[0].key.starts_with("无法解密："));
+            assert_eq!(
+                list.items[0].key,
+                path.file_name().unwrap().to_string_lossy()
+            );
             assert!(list.items[0].error.as_ref().unwrap().contains("无法解密"));
             assert!(read_latest_in(&dir, "draft://bad").is_err());
             assert!(read_latest_in(&dir, &list.items[0].key).is_err());
+            assert!(
+                read_latest_in(&dir, &format!("无法解密：{}", list.items[0].key)).is_err(),
+                "旧中文前缀也应继续兼容报错"
+            );
             assert!(path.exists());
         }
         std::fs::remove_dir_all(dir).unwrap();
@@ -1663,5 +1756,55 @@ mod tests {
         assert!(!is_tag_named("0123456789abcdeg.123.json"));
         assert!(!is_tag_named("live.marker"));
         assert!(!is_tag_named("0123456789abcdef..json"));
+    }
+
+    #[test]
+    fn concurrent_snapshot_writes_lose_no_records() {
+        let dir = crate::paths::storage_test_dir("recovery-concurrent");
+        let marker = dir.join("live.marker");
+        write_marker_at(&marker).unwrap();
+
+        let workers = 8usize;
+        let rounds = 6usize;
+        std::thread::scope(|scope| {
+            for worker in 0..workers {
+                let dir_ref = &dir;
+                scope.spawn(move || {
+                    let key = format!("draft://concurrent-{worker}");
+                    for round in 0..rounds {
+                        let rec = RecoveryRecord {
+                            key: key.clone(),
+                            content: format!("worker-{worker}-round-{round}"),
+                            mtime: 0,
+                            len: 0,
+                            draft: true,
+                            ts: now_ms(),
+                            meta: None,
+                        };
+                        write_snapshot_locked(dir_ref, true, &rec).unwrap();
+                    }
+                });
+            }
+        });
+
+        let list = {
+            let _guard = lock_recovery_manifest();
+            list_in_dir(&dir, &marker)
+        };
+        assert!(list.crashed);
+        assert_eq!(list.items.len(), workers);
+        for worker in 0..workers {
+            let key = format!("draft://concurrent-{worker}");
+            let rec = read_latest_in(&dir, &key).unwrap().unwrap();
+            assert_eq!(rec.content, format!("worker-{worker}-round-{}", rounds - 1));
+            let item = list.items.iter().find(|it| it.key == key).unwrap();
+            assert!(!item.decryption_failed);
+            assert_eq!(
+                item.preview_head.as_deref(),
+                Some(format!("worker-{worker}-round-{}", rounds - 1).as_str())
+            );
+        }
+
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -10,26 +10,20 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 用法：node scripts/verify-project.mjs [verification.json]——没给路径时写工作目录里的 phase1/verification.json（见 work-dir.mjs）
 const output = process.argv[2] ? path.resolve(root, process.argv[2]) : workDir('phase1', 'verification.json');
 const node = (...args) => [process.execPath, args];
-const scriptTests = [
-  'scripts/build-provenance.test.mjs',
-  'scripts/release-acceptance.test.mjs',
-  'scripts/gate-state.test.mjs',
-  'scripts/publish-release.test.mjs',
-  'scripts/capture-website-assets.test.mjs',
-  'scripts/bundle-budget.test.mjs',
-  'scripts/verify-installer-licenses.test.mjs',
-  'scripts/verify-deb-licenses.test.mjs',
-  'scripts/cleanup-ci-failures.test.mjs',
-  'scripts/license-evidence-dedupe.test.mjs',
-  'scripts/collect-webview2-runtime-notice.test.mjs',
-];
+// 自动发现全量 scripts/*.test.mjs，避免新增脚本单测遗漏在本地工程验收之外（与 CI 对齐）
+const scriptTests = fs.readdirSync(path.join(root, 'scripts'))
+  .filter(name => name.endsWith('.test.mjs'))
+  .sort()
+  .map(name => `scripts/${name}`);
 
-// 三条互不争锁的泳道并行推进，泳道内部保持确定顺序（frontend-build 放到并行阶段之后，避免与 licenses 并发碰同步资产；
-// 并行执行时给前端与 Rust 各设温和并发度，避免三条泳道打满 CPU 反而互相拖慢）
+// 三条互不争锁的泳道并行推进，泳道内部保持确定顺序（frontend-build 与 bundle-budget 放到并行阶段之后，
+// 避免与 licenses 并发碰同步资产；并行执行时给前端与 Rust 各设温和并发度，避免三条泳道打满 CPU 反而互相拖慢）
 const lanes = [
   [
     ['typescript', ...node('node_modules/typescript/bin/tsc', '--noEmit')],
-    // Biome 告警对基线：CI 的前端作业跑这一项，本地工程检查此前没有，功能提交新增的告警要到 CI 才暴露
+    ['typecheck-node', ...node('node_modules/typescript/bin/tsc', '-p', 'tsconfig.node.json', '--noEmit')],
+    ['typecheck-test', ...node('node_modules/typescript/bin/tsc', '-p', 'tsconfig.test.json', '--noEmit')],
+    // Biome 告警对基线：CI 的前端作业跑这一项，本地工程检查同步把关
     ['lint-baseline', ...node('scripts/check-lint-baseline.mjs')],
     ['frontend-tests', ...node('node_modules/vitest/vitest.mjs', 'run', '--maxWorkers=4')],
   ],
@@ -78,7 +72,10 @@ const laneResults = await Promise.all(lanes.map(async lane => {
   return results;
 }));
 const buildResult = await runCheck('frontend-build', ...node('node_modules/vite/bin/vite.js', 'build'));
-report.checks = [...laneResults.flat(), buildResult];
+const budgetResult = buildResult.exitCode === 0
+  ? await runCheck('bundle-budget', ...node('scripts/bundle-budget.mjs'))
+  : { name: 'bundle-budget', command: node('scripts/bundle-budget.mjs').flat(), exitCode: 1, durationMs: 0, log: buildResult.log, sha256: buildResult.sha256 };
+report.checks = [...laneResults.flat(), buildResult, budgetResult];
 report.wallDurationMs = Date.now() - startedAll;
 report.sourceAfter = sourceSnapshot(root);
 report.status = report.checks.every(check => check.exitCode === 0) && sameProductSource(report.sourceBefore, report.sourceAfter) ? 'passed' : 'failed';

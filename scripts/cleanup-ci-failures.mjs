@@ -1,11 +1,10 @@
-// 发布收口清理：清掉 GitHub 上已被取代的 CI 失败记录，成功的运行一律不动。
-// 删的是失败收场的运行（failure / timed_out / startup_failure），并把通知箱里对应的 CI 失败通知标记为完成。
-// 重跑才过的运行算成功运行，不删，只清它的失败通知。
+// 发布收口辅助：只读汇总已被取代的 CI 失败记录，并按需把个人通知箱里对应的过期 CI 失败通知标记为完成。
+// 永久保留仓库公开 CI 历史轨迹：严禁删除任何 GitHub Actions Workflow Run。
 // 「已被取代」= 同一工作流、同一分支或标签上最新一次运行不是失败（成功 / 取消 / 跳过），或该分支 / 标签已从远端删除。
-// 最新一次运行仍失败、或还没结束的，整组不动并点名、退出码 1：那是当前真实的红灯，先重跑到绿再清。
+// 最新一次运行仍失败、或还没结束的，整组保留并点名、退出码 1：那是当前真实的红灯，先重跑到绿再处理通知。
 // 用法：
-//   node scripts/cleanup-ci-failures.mjs          # 只列计划，不动任何东西
-//   node scripts/cleanup-ci-failures.mjs --apply  # 执行
+//   node scripts/cleanup-ci-failures.mjs          # 只读汇总计划，不动任何东西
+//   node scripts/cleanup-ci-failures.mjs --apply  # 仅将个人通知箱中已被取代的失败通知标记完成（不删任何 CI Run）
 import { spawnSync } from 'node:child_process';
 import { invokedDirectly } from './invoked-directly.mjs';
 
@@ -20,9 +19,10 @@ export function failedNotification(title) {
   return hit ? { workflow: hit[1], branch: hit[2] } : null;
 }
 
-/** 清理计划（纯函数）。notifications 是通知箱里的线程（已读 + 未读，不含已标记完成的）。
+/** 收口计划（纯函数，绝不产出任何删除 Workflow Run 的动作）。
+ *  notifications 是个人通知箱里的线程（已读 + 未读，不含已标记完成的）。
  *  refExists(branch)：分支或标签是否还在远端——推送事件的分支 / 标签已被删除时，
- *  它剩下的运行同样算被取代；pull_request 事件的分支不在本仓库，不做这个判断。 */
+ *  它剩下的失败运行视为已被取代（仅记录在只读 supersededRuns 汇总并允许清理个人通知，不删运行）。 */
 export function cleanupPlan(runs, notifications, slug, refExists = () => true) {
   const groups = new Map();
   for (const run of runs) {
@@ -31,14 +31,14 @@ export function cleanupPlan(runs, notifications, slug, refExists = () => true) {
     if (run.run_number > group.latest.run_number) group.latest = run;
     groups.set(groupKey(run.name, run.head_branch), group);
   }
-  const plan = { slug, mode: 'dry-run', deleteRuns: [], dismiss: [], kept: [] };
+  const plan = { slug, mode: 'dry-run', historyPreserved: true, supersededRuns: [], dismiss: [], kept: [] };
   for (const group of groups.values()) {
     const failures = group.runs.filter(run => ERROR_CONCLUSIONS.has(run.conclusion));
     if (!failures.length) continue;
     const green = group.latest.status === 'completed' && !ERROR_CONCLUSIONS.has(group.latest.conclusion);
-    // 分支 / 标签已从远端删除时没有要留证的 ref，最新一次运行一并算被取代
+    // 分支 / 标签已从远端删除时，其历史失败记入只读 supersededRuns（永久保留在公开 CI 历史中，不删）
     const refGone = !green && group.latest.event === 'push' && !refExists(group.branch);
-    if (green || refGone) plan.deleteRuns.push(...failures.filter(run => run !== group.latest || refGone));
+    if (green || refGone) plan.supersededRuns.push(...failures.filter(run => run !== group.latest || refGone));
     else {
       plan.kept.push({
         workflow: group.workflow, branch: group.branch, latest: slim(group.latest),
@@ -55,7 +55,7 @@ export function cleanupPlan(runs, notifications, slug, refExists = () => true) {
     const owner = plan.kept.find(item => groupKey(item.workflow, item.branch) === groupKey(hit.workflow, hit.branch));
     (owner ? owner.notifications : plan.dismiss).push({ id: note.id, title: note.subject.title });
   }
-  plan.deleteRuns = plan.deleteRuns.map(slim).sort((a, b) => a.id - b.id);
+  plan.supersededRuns = plan.supersededRuns.map(slim).sort((a, b) => a.id - b.id);
   plan.dismiss.sort((a, b) => Number(a.id) - Number(b.id));
   return plan;
 }
@@ -81,11 +81,12 @@ export function makeRefExists(api, slug) {
     api('GET', matchingRefsEndpoint(slug, kind, ref)).flat().some(item => item.ref === `refs/${kind}/${ref}`));
 }
 
-/** 仓库取 gh 在当前目录解析到的那个。返回 { code, plan } 或 { code, message }：0 = 无残留；1 = 有仍红 / 未结束的运行，未清理；2 = 用法错误。 */
+/** 仓库取 gh 在当前目录解析到的那个。返回 { code, plan } 或 { code, message }：
+ *  0 = 无红灯阻断；1 = 有仍红 / 未结束的运行，未标记对应通知；2 = 用法错误。
+ *  仅在 --apply 时标记个人通知箱线程完成，永远不删除任何 GitHub Actions Workflow Run。 */
 export function main(flags, { gh = ghCli } = {}) {
   if (flags.some(flag => flag !== '--apply')) return { code: 2, message: '用法: node scripts/cleanup-ci-failures.mjs [--apply]' };
   const slug = gh('repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner').trim();
-  // api：GET 分页聚合（返回各页组成的数组）；DELETE 没有响应体，返回空数组
   const api = (method, endpoint) => {
     const out = gh('api', ...(method === 'GET' ? ['--paginate', '--slurp'] : ['-X', method]), endpoint);
     return out.trim() ? JSON.parse(out) : [];
@@ -98,7 +99,6 @@ export function main(flags, { gh = ghCli } = {}) {
   plan.mode = flags.includes('--apply') ? 'apply' : 'dry-run';
   if (plan.mode === 'apply') {
     for (const note of plan.dismiss) api('DELETE', `notifications/threads/${note.id}`);
-    for (const run of plan.deleteRuns) api('DELETE', `repos/${slug}/actions/runs/${run.id}`);
   }
   return { code: plan.kept.length ? 1 : 0, plan };
 }
@@ -107,6 +107,6 @@ if (invokedDirectly(process.argv[1], import.meta.url)) {
   const outcome = main(process.argv.slice(2));
   if (outcome.message) { console.error(outcome.message); process.exit(2); }
   console.log(JSON.stringify(outcome.plan, null, 2));
-  if (outcome.code) console.error('仍有失败 / 未结束的运行，未清理：先把 kept 列出的项重跑到绿。');
+  if (outcome.code) console.error('仍有失败 / 未结束的运行，对应通知未清理：先把 kept 列出的项重跑到绿。');
   process.exit(outcome.code);
 }

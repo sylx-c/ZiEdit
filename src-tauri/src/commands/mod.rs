@@ -58,10 +58,13 @@ pub struct TabState {
     pub route: ViewRoute,
     pub language: Option<String>,
     pub scroll: f64,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub bookmarks: Vec<u64>,
-    /// 草稿标签正文（重启不丢草稿；非草稿标签为 None）
-    #[serde(default)]
+    /// 指向 private_store 加密草稿槽位的标识（替代明文落盘）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_seal_id: Option<String>,
+    /// 旧会话草稿标签正文（兼容反序列化读取旧版本会话；非草稿标签或新会话写出为 None）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_content: Option<String>,
     /// 用户经视图菜单显式锁定的路由：随会话持久化，重开/自动写入
     /// 不得覆盖。TS 侧早已加字段，Rust 侧缺字段会导致保存时被 serde 丢弃、
@@ -176,34 +179,58 @@ fn config_dir(app: &AppHandle) -> Result<PathBuf, ZiEditError> {
 
 /// 草稿贴图默认目录（config_dir/pasted-images）：前端 saveLocalImage 草稿分支使用
 #[tauri::command]
-pub fn default_image_dir(app: AppHandle) -> Result<String, ZiEditError> {
-    let dir = config_dir(&app)?.join("pasted-images");
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| ZiEditError::ctx("Cannot create image directory", e))?;
-    Ok(dir.to_string_lossy().into_owned())
+pub async fn default_image_dir(app: AppHandle) -> Result<String, ZiEditError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = config_dir(&app)?.join("pasted-images");
+        std::fs::create_dir_all(&dir)
+            .map_err(|e| ZiEditError::ctx("Cannot create image directory", e))?;
+        Ok(dir.to_string_lossy().into_owned())
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 读剪贴板位图→RGBA base64——绕过 Tauri Image JS 类（WebView2 下 width/height 不可达）。
 /// 解码与像素搬运放在阻塞线程池，大图不占主线程；剪贴板里没有图片内容时返回 None。
 #[tauri::command]
-pub async fn clipboard_read_image() -> Result<Option<ClipboardImageData>, ZiEditError> {
-    #[cfg(any(windows, target_os = "linux"))]
+pub async fn clipboard_read_image(
+    app: tauri::AppHandle,
+) -> Result<Option<ClipboardImageData>, ZiEditError> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = &app;
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     {
-        tauri::async_runtime::spawn_blocking(read_clipboard_image)
-            .await
-            .map_err(|_| ZiEditError::Msg("CLIPBOARD_READ_FAILED".into()))?
+        #[cfg(target_os = "linux")]
+        let app_for_fallback = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            #[cfg(target_os = "linux")]
+            {
+                match read_clipboard_image() {
+                    Ok(v) => Ok(v),
+                    Err(arboard_err) => {
+                        read_clipboard_image_gtk(&app_for_fallback).or(Err(arboard_err))
+                    }
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                read_clipboard_image()
+            }
+        })
+        .await
+        .map_err(|_| ZiEditError::Msg("CLIPBOARD_READ_FAILED".into()))?
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         Ok(None)
     }
 }
 
-/// 取得剪贴板并在同一段阻塞任务里用完。Windows 的句柄不能跨线程，每次新建、不传出线程；
+/// 取得剪贴板并在同一段阻塞任务里用完。Windows / macOS 的句柄每次新建、不传出线程；
 /// Linux 复用进程级常驻句柄（原因见 `with_linux_clipboard`）。没有可用的图形剪贴板后端时如实报不可用。
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn with_clipboard<T>(use_it: impl FnOnce(&mut arboard::Clipboard) -> T) -> Result<T, ZiEditError> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     {
         let mut clipboard = arboard::Clipboard::new()
             .map_err(|e| ZiEditError::Msg(format!("CLIPBOARD_UNAVAILABLE: {e}")))?;
@@ -253,10 +280,139 @@ fn forget_linux_clipboard() {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn forget_linux_clipboard() {}
 
-#[cfg(any(windows, target_os = "linux"))]
+/// 将 RGBA 字节切片编码为 base64（供跨平台位图剪贴板读取共用）。
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn encode_rgba_b64(w: u32, h: u32, rgba: &[u8]) -> Option<ClipboardImageData> {
+    let expected = (w as usize)
+        .checked_mul(h as usize)
+        .and_then(|pixels| pixels.checked_mul(4))?;
+    if w == 0 || h == 0 || rgba.len() != expected || expected > 32 * 1024 * 1024 {
+        return None;
+    }
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(rgba.len().div_ceil(3) * 4);
+    for chunk in rgba.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
+    }
+    Some(ClipboardImageData {
+        width: w,
+        height: h,
+        rgba_b64: out,
+    })
+}
+
+/// Linux Wayland 回退：部分合成器（如 GNOME Mutter）不暴露 `wlr-data-control`，
+/// 当 `arboard` 失败时在 GTK 主线程通过 `gtk::Clipboard` 读取位图。
+#[cfg(target_os = "linux")]
+fn read_clipboard_image_gtk(
+    app: &tauri::AppHandle,
+) -> Result<Option<ClipboardImageData>, ZiEditError> {
+    let (tx, rx) = std::sync::mpsc::channel::<Result<Option<ClipboardImageData>, ZiEditError>>();
+    app.run_on_main_thread(move || {
+        let result = (|| -> Result<Option<ClipboardImageData>, ZiEditError> {
+            let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+            let Some(pixbuf) = clipboard.wait_for_image() else {
+                return Ok(None);
+            };
+            let width = u32::try_from(pixbuf.width()).unwrap_or(0);
+            let height = u32::try_from(pixbuf.height()).unwrap_or(0);
+            let channels = pixbuf.n_channels() as usize;
+            let rowstride = pixbuf.rowstride() as usize;
+            if width == 0 || height == 0 || (channels != 3 && channels != 4) {
+                return Ok(None);
+            }
+            let Some(expected) = (width as usize)
+                .checked_mul(height as usize)
+                .and_then(|p| p.checked_mul(4))
+            else {
+                return Ok(None);
+            };
+            if expected > 32 * 1024 * 1024 {
+                return Ok(None);
+            }
+            let src = pixbuf.read_pixel_bytes();
+            let src = src.as_ref();
+            let mut rgba = Vec::with_capacity(expected);
+            for y in 0..(height as usize) {
+                let row_start = y * rowstride;
+                for x in 0..(width as usize) {
+                    let px = row_start + x * channels;
+                    if px + channels > src.len() {
+                        return Ok(None);
+                    }
+                    rgba.push(src[px]);
+                    rgba.push(src[px + 1]);
+                    rgba.push(src[px + 2]);
+                    rgba.push(if channels == 4 { src[px + 3] } else { 255 });
+                }
+            }
+            Ok(encode_rgba_b64(width, height, &rgba))
+        })();
+        let _ = tx.send(result);
+    })
+    .map_err(|e| ZiEditError::Msg(format!("CLIPBOARD_UNAVAILABLE: {e}")))?;
+    rx.recv_timeout(std::time::Duration::from_secs(3))
+        .map_err(|_| ZiEditError::Msg("CLIPBOARD_READ_FAILED: gtk-timeout".into()))?
+}
+
+/// Linux Wayland 回退：在 GTK 主线程通过 `gtk::Clipboard::set_image` 写入位图。
+#[cfg(target_os = "linux")]
+fn write_clipboard_image_gtk(
+    app: &tauri::AppHandle,
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+) -> Result<(), ZiEditError> {
+    let (tx, rx) = std::sync::mpsc::channel::<Result<(), ZiEditError>>();
+    app.run_on_main_thread(move || {
+        let w = i32::try_from(width).unwrap_or(0);
+        let h = i32::try_from(height).unwrap_or(0);
+        let stride = w.saturating_mul(4);
+        if w <= 0 || h <= 0 || stride <= 0 {
+            let _ = tx.send(Err(ZiEditError::Msg("CLIPBOARD_WRITE_FAILED".into())));
+            return;
+        }
+        let bytes = gtk::glib::Bytes::from_owned(rgba);
+        let pixbuf = gtk::gdk_pixbuf::Pixbuf::from_bytes(
+            &bytes,
+            gtk::gdk_pixbuf::Colorspace::Rgb,
+            true,
+            8,
+            w,
+            h,
+            stride,
+        );
+        let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+        clipboard.set_image(&pixbuf);
+        clipboard.store();
+        let _ = tx.send(Ok(()));
+    })
+    .map_err(|e| ZiEditError::Msg(format!("CLIPBOARD_UNAVAILABLE: {e}")))?;
+    rx.recv_timeout(std::time::Duration::from_secs(3))
+        .map_err(|_| ZiEditError::Msg("CLIPBOARD_WRITE_FAILED: gtk-timeout".into()))?
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 fn read_clipboard_image() -> Result<Option<ClipboardImageData>, ZiEditError> {
     use arboard::ImageData;
     // 读取同样会被别的进程短暂占着（远程桌面同步剪贴板、剪贴板工具每次内容变化都会打开它）：
@@ -283,48 +439,11 @@ fn read_clipboard_image() -> Result<Option<ClipboardImageData>, ZiEditError> {
         }
         Err(error) => return Err(error),
     };
-    let (w, h) = (img.width as u32, img.height as u32);
-    // 宽×高×4 逐级 checked_mul：超大尺寸不会在乘法回绕后碰巧等于缓冲长度
-    let Some(expected) = (w as usize)
-        .checked_mul(h as usize)
-        .and_then(|pixels| pixels.checked_mul(4))
-    else {
-        return Ok(None);
-    };
-    if w == 0 || h == 0 || img.bytes.len() != expected || expected > 32 * 1024 * 1024 {
-        return Ok(None);
-    }
-    // base64 编码 RGBA（不用额外 crate——手写简易 base64）
-    fn b64(data: &[u8]) -> String {
-        const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
-        for chunk in data.chunks(3) {
-            let b = [
-                chunk[0],
-                *chunk.get(1).unwrap_or(&0),
-                *chunk.get(2).unwrap_or(&0),
-            ];
-            let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-            out.push(T[(n >> 18) as usize & 63] as char);
-            out.push(T[(n >> 12) as usize & 63] as char);
-            out.push(if chunk.len() > 1 {
-                T[(n >> 6) as usize & 63] as char
-            } else {
-                '='
-            });
-            out.push(if chunk.len() > 2 {
-                T[n as usize & 63] as char
-            } else {
-                '='
-            });
-        }
-        out
-    }
-    Ok(Some(ClipboardImageData {
-        width: w,
-        height: h,
-        rgba_b64: b64(&img.bytes),
-    }))
+    Ok(encode_rgba_b64(
+        img.width as u32,
+        img.height as u32,
+        &img.bytes,
+    ))
 }
 
 #[derive(Debug, Serialize)]
@@ -364,10 +483,17 @@ fn retry_clipboard<T, E>(
 /// 剪贴板句柄在同一段阻塞任务里取得并使用：Windows 的句柄不能跨线程，Linux 的常驻句柄经锁串行，
 /// 都不把句柄传出这段任务。
 #[tauri::command]
-pub async fn clipboard_write_image(path: String) -> Result<ClipboardImageWriteResult, ZiEditError> {
+pub async fn clipboard_write_image(
+    app: tauri::AppHandle,
+    path: String,
+) -> Result<ClipboardImageWriteResult, ZiEditError> {
+    #[cfg(not(target_os = "linux"))]
+    let _ = &app;
     crate::paths::reject_device_path(&path)?;
-    #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
     {
+        #[cfg(target_os = "linux")]
+        let app_for_fallback = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             use arboard::ImageData;
             use std::borrow::Cow;
@@ -375,7 +501,7 @@ pub async fn clipboard_write_image(path: String) -> Result<ClipboardImageWriteRe
                 crate::file_engine::image_clipboard::decode_image(std::path::Path::new(&path))
                     .map_err(ZiEditError::Msg)?;
             // 剪贴板被别的进程短暂占着时写入会竞争失败：重试 3 次、间隔 50 ms，仍失败才报错
-            with_clipboard(|clipboard| {
+            let arboard_res = with_clipboard(|clipboard| {
                 retry_clipboard(3, std::time::Duration::from_millis(50), || {
                     clipboard.set_image(ImageData {
                         width: decoded.width as usize,
@@ -383,8 +509,40 @@ pub async fn clipboard_write_image(path: String) -> Result<ClipboardImageWriteRe
                         bytes: Cow::Borrowed(&decoded.rgba),
                     })
                 })
-            })?
-            .map_err(|_| ZiEditError::Msg("CLIPBOARD_WRITE_FAILED".into()))?;
+            });
+            match arboard_res {
+                Ok(Ok(())) => {}
+                other => {
+                    #[cfg(target_os = "linux")]
+                    {
+                        forget_linux_clipboard();
+                        if write_clipboard_image_gtk(
+                            &app_for_fallback,
+                            decoded.width,
+                            decoded.height,
+                            decoded.rgba,
+                        )
+                        .is_err()
+                        {
+                            return Err(match other {
+                                Err(e) => e,
+                                Ok(Err(_)) | Ok(Ok(())) => {
+                                    ZiEditError::Msg("CLIPBOARD_WRITE_FAILED".into())
+                                }
+                            });
+                        }
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        return Err(match other {
+                            Err(e) => e,
+                            Ok(Err(_)) | Ok(Ok(())) => {
+                                ZiEditError::Msg("CLIPBOARD_WRITE_FAILED".into())
+                            }
+                        });
+                    }
+                }
+            }
             Ok(ClipboardImageWriteResult {
                 width: decoded.width,
                 height: decoded.height,
@@ -395,7 +553,7 @@ pub async fn clipboard_write_image(path: String) -> Result<ClipboardImageWriteRe
         .await
         .map_err(|_| ZiEditError::Msg("CLIPBOARD_WRITE_FAILED".into()))?
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = path;
         Err(ZiEditError::Msg(
@@ -404,7 +562,7 @@ pub async fn clipboard_write_image(path: String) -> Result<ClipboardImageWriteRe
     }
 }
 
-#[cfg(all(test, any(windows, target_os = "linux")))]
+#[cfg(all(test, any(windows, target_os = "linux", target_os = "macos")))]
 mod clipboard_retry_tests {
     use super::retry_clipboard;
     use std::time::Duration;
@@ -623,12 +781,14 @@ fn content_binary_flags(paths: &[String]) -> Vec<bool> {
 
 /// 声明式同步监听目录集合（当前根 + 已展开子目录）；传空立即释放全部句柄。
 #[tauri::command]
-pub fn watch_dirs(
-    app: AppHandle,
-    state: tauri::State<'_, crate::dir_watch::DirWatchState>,
-    dirs: Vec<String>,
-) -> Result<Vec<String>, String> {
-    crate::dir_watch::watch(&state, &app, dirs)
+pub async fn watch_dirs(app: AppHandle, dirs: Vec<String>) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri::Manager;
+        let state = app.state::<crate::dir_watch::DirWatchState>();
+        crate::dir_watch::watch(&state, &app, dirs)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 轻量文件状态（外部修改检测轮询用；无识别嗅探，纯 metadata）
@@ -641,29 +801,37 @@ pub struct FileStatResult {
 }
 
 #[tauri::command]
-pub fn file_stat(path: String) -> Result<FileStatResult, ZiEditError> {
+pub async fn file_stat(path: String) -> Result<FileStatResult, ZiEditError> {
     crate::paths::reject_device_path(&path)?;
-    let meta = std::fs::metadata(&path)?;
-    let modified_ms = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    Ok(FileStatResult {
-        len: meta.len(),
-        modified_ms,
-        is_dir: meta.is_dir(),
+    tauri::async_runtime::spawn_blocking(move || {
+        let meta = std::fs::metadata(&path)?;
+        let modified_ms = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        Ok(FileStatResult {
+            len: meta.len(),
+            modified_ms,
+            is_dir: meta.is_dir(),
+        })
     })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 新建空文件（树右键轻量管理；已存在报 EXISTS）
 #[tauri::command]
-pub fn file_create(path: String) -> Result<(), ZiEditError> {
+pub async fn file_create(path: String) -> Result<(), ZiEditError> {
     crate::paths::reject_device_path(&path)?;
-    let p = PathBuf::from(&path);
-    create_new_file(&p)?;
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        create_new_file(&p)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 fn create_new_file(path: &std::path::Path) -> Result<std::fs::File, ZiEditError> {
@@ -682,42 +850,120 @@ fn create_new_file(path: &std::path::Path) -> Result<std::fs::File, ZiEditError>
 
 /// 新建目录（已存在报 EXISTS）
 #[tauri::command]
-pub fn dir_create(path: String) -> Result<(), ZiEditError> {
+pub async fn dir_create(path: String) -> Result<(), ZiEditError> {
     crate::paths::reject_device_path(&path)?;
-    let p = PathBuf::from(&path);
-    if p.exists() {
-        return Err(ZiEditError::Exists);
-    }
-    std::fs::create_dir(&p)?;
-    Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        if p.exists() {
+            return Err(ZiEditError::Exists);
+        }
+        std::fs::create_dir(&p)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
 /// 重命名/移动（目标已存在报 EXISTS，不覆盖）
 #[tauri::command]
-pub fn file_rename(from: String, to: String) -> Result<(), ZiEditError> {
+pub async fn file_rename(from: String, to: String) -> Result<(), ZiEditError> {
     crate::paths::reject_device_path(&from)?;
     crate::paths::reject_device_path(&to)?;
-    let src = PathBuf::from(&from);
-    let dst = PathBuf::from(&to);
-    if !src.exists() {
-        return Err(ZiEditError::NotFound);
-    }
-    if dst.exists() {
-        // 仅大小写不同的改名（readme.md → README.md）：大小写不敏感的文件系统上目标「已存在」就是源自己
-        let same_file = match (std::fs::canonicalize(&src), std::fs::canonicalize(&dst)) {
-            (Ok(a), Ok(b)) => a == b,
-            _ => false,
-        };
-        if !same_file {
-            return Err(ZiEditError::Exists);
+    tauri::async_runtime::spawn_blocking(move || {
+        let src = PathBuf::from(&from);
+        let dst = PathBuf::from(&to);
+        if !src.exists() {
+            return Err(ZiEditError::NotFound);
         }
-    }
-    std::fs::rename(&src, &dst)?;
-    Ok(())
+        if dst.exists() {
+            // 仅大小写不同的改名（readme.md → README.md）：大小写不敏感的文件系统上目标「已存在」就是源自己
+            let same_file = match (std::fs::canonicalize(&src), std::fs::canonicalize(&dst)) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => false,
+            };
+            if !same_file {
+                return Err(ZiEditError::Exists);
+            }
+        }
+        std::fs::rename(&src, &dst)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| ZiEditError::Msg(e.to_string()))?
 }
 
-/// 会话读写：draft_content 可达 10MB，序列化/解析移出主线程。
-/// Windows 正文经 DPAPI 封装；解密失败返回 SESSION_UNREADABLE，且不改动原文件。
+/// 将会话中所有 `draft://` 未命名草稿正文迁入 `private_store/drafts/` 用户级密封存储，
+/// 返回可直接持久化至 `session.json`（零明文草稿正文）的副本，并清理不再被引用的孤儿密封草稿。
+fn seal_session_drafts(
+    dir: &std::path::Path,
+    session: &SessionState,
+) -> Result<SessionState, ZiEditError> {
+    use std::collections::HashSet;
+    let mut persisted = session.clone();
+    let mut kept_ids = HashSet::new();
+    let mut total_draft_bytes = 0usize;
+    const TOTAL_DRAFT_BUDGET: usize = crate::file_engine::private_store::SEALED_DRAFT_MAX_BYTES;
+
+    for tab in &mut persisted.tabs {
+        if let Some(content) = tab.draft_content.take() {
+            total_draft_bytes = total_draft_bytes.saturating_add(content.len());
+            if total_draft_bytes > TOTAL_DRAFT_BUDGET {
+                return Err(ZiEditError::TooLarge);
+            }
+            let seal_id = match tab.draft_seal_id.as_deref() {
+                Some(existing) if !existing.is_empty() => existing.to_owned(),
+                _ => crate::file_engine::protection::new_id()?,
+            };
+            crate::file_engine::private_store::write_sealed_draft(dir, &seal_id, &content)?;
+            kept_ids.insert(seal_id.clone());
+            tab.draft_seal_id = Some(seal_id);
+        } else if let Some(ref existing) = tab.draft_seal_id {
+            kept_ids.insert(existing.clone());
+        }
+    }
+
+    // 清理已被关闭草稿遗留的旧密封文件，仅处理 .seal 后缀
+    let drafts_dir = dir.join("private_store").join("drafts");
+    if let Ok(entries) = std::fs::read_dir(&drafts_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if let Some(stem) = name.strip_suffix(".seal")
+                && !kept_ids.contains(stem)
+            {
+                let _ = crate::file_engine::private_store::remove_sealed_draft(dir, stem);
+            }
+        }
+    }
+    Ok(persisted)
+}
+
+/// 读取会话后解封 `draft_seal_id` 对应的草稿正文还原至 `tab.draft_content`；
+/// 兼容旧版明文 `draft_content`（不丢数据，待下次 `session_save` 自动迁入密封存储并擦除明文）。
+fn unseal_session_drafts(dir: &std::path::Path, mut session: SessionState) -> SessionState {
+    for tab in &mut session.tabs {
+        if tab.draft_content.is_none()
+            && let Some(ref seal_id) = tab.draft_seal_id
+        {
+            match crate::file_engine::private_store::read_sealed_draft(dir, seal_id) {
+                Ok(Some(content)) => tab.draft_content = Some(content),
+                Ok(None) => {}
+                Err(err) => {
+                    // 原件改名隔离：标签以空草稿继续，之后的自动保存会写新的密封文件并把这份读不出来的
+                    // 原件当孤儿删掉；隔离后它不再以 .seal 结尾，清理不会碰它
+                    let kept =
+                        crate::file_engine::private_store::quarantine_sealed_draft(dir, seal_id);
+                    log::warn!(
+                        "[ZiEdit] 读取密封草稿 {seal_id} 失败，原件已隔离保留: {err} -> {kept:?}"
+                    );
+                }
+            }
+        }
+    }
+    session
+}
+
+/// 会话读写：草稿正文经 `private_store/drafts/` 密封存储（Windows DPAPI + 释放前清零，Unix 0600），
+/// `session.json` 不再落明文草稿；读取时兼容旧明文草稿并在下次保存时自动迁移擦除。
 #[tauri::command]
 pub async fn session_load(app: AppHandle) -> Result<SessionState, ZiEditError> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -730,7 +976,7 @@ pub async fn session_load(app: AppHandle) -> Result<SessionState, ZiEditError> {
             256 * 1024 * 1024,
         ) {
             recovery::SealedJson::Missing => Ok(SessionState::default()),
-            recovery::SealedJson::Value(session) => Ok(session),
+            recovery::SealedJson::Value(session) => Ok(unseal_session_drafts(&dir, session)),
             recovery::SealedJson::Unreadable => Err(ZiEditError::Msg("SESSION_UNREADABLE".into())),
         }
     })
@@ -746,9 +992,10 @@ pub async fn session_save(app: AppHandle, session: SessionState) -> Result<(), Z
     tauri::async_runtime::spawn_blocking(move || {
         let dir = config_dir(&app)?;
         let _tx = persistence_lock();
+        let persisted = seal_session_drafts(&dir, &session)?;
         recovery::write_sealed_json(
             &store::config_file(&dir, "session.json"),
-            &session,
+            &persisted,
             256 * 1024 * 1024,
         )
     })
@@ -1299,6 +1546,7 @@ mod tests {
                 language: None,
                 scroll: 88.0,
                 bookmarks: vec![],
+                draft_seal_id: None,
                 draft_content: None,
                 route_locked: true,
                 md_mode: Some("wysiwyg".into()),
@@ -1410,5 +1658,108 @@ mod tests {
         assert_eq!(session.tabs[0].route, ViewRoute::Text);
         assert_eq!(session.tabs[1].route, ViewRoute::Image);
         assert_eq!(session.tabs[2].route, ViewRoute::Text);
+    }
+
+    #[test]
+    fn session_drafts_are_sealed_out_of_session_json_and_legacy_plaintext_migrates() {
+        let dir = temp_dir("session-draft-seal");
+        let legacy = SessionState {
+            tabs: vec![TabState {
+                path: "draft://1".into(),
+                route: ViewRoute::Text,
+                language: Some("Markdown".into()),
+                scroll: 0.0,
+                bookmarks: vec![1, 2],
+                draft_seal_id: None,
+                draft_content: Some("TOP-SECRET-DRAFT-BODY".into()),
+                route_locked: false,
+                md_mode: Some("wysiwyg".into()),
+                wrap: None,
+            }],
+            active_index: 0,
+        };
+        let sealed = seal_session_drafts(&dir, &legacy).unwrap();
+        assert!(sealed.tabs[0].draft_content.is_none());
+        let seal_id = sealed.tabs[0]
+            .draft_seal_id
+            .clone()
+            .expect("must assign draftSealId");
+        let serialized = serde_json::to_string(&sealed).unwrap();
+        assert!(
+            !serialized.contains("TOP-SECRET-DRAFT-BODY"),
+            "session.json 不得残留未命名草稿明文"
+        );
+        assert!(
+            !serialized.contains("\"bookmarks\""),
+            "已退役 bookmarks 字段不得再写出"
+        );
+        let restored = unseal_session_drafts(&dir, sealed);
+        assert_eq!(
+            restored.tabs[0].draft_content.as_deref(),
+            Some("TOP-SECRET-DRAFT-BODY")
+        );
+
+        // 删除草稿后再保存：旧密封文件应自动回收
+        let empty = SessionState::default();
+        seal_session_drafts(&dir, &empty).unwrap();
+        assert!(
+            crate::file_engine::private_store::read_sealed_draft(&dir, &seal_id)
+                .unwrap()
+                .is_none()
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn unreadable_sealed_draft_is_quarantined_instead_of_deleted_by_the_next_save() {
+        let dir = temp_dir("session-draft-quarantine");
+        let seal_id = "broken-seal";
+        crate::file_engine::private_store::write_sealed_draft(&dir, seal_id, "UNSAVED-BODY")
+            .unwrap();
+        let seal_path = dir
+            .join("private_store")
+            .join("drafts")
+            .join(format!("{seal_id}.seal"));
+        // 密文被改坏（或换了 Windows 用户）：解封必然失败
+        std::fs::write(&seal_path, b"ZEDP1\0corrupted").unwrap();
+        let restored = unseal_session_drafts(
+            &dir,
+            SessionState {
+                tabs: vec![TabState {
+                    path: "draft://1".into(),
+                    route: ViewRoute::Text,
+                    language: Some("Markdown".into()),
+                    scroll: 0.0,
+                    bookmarks: vec![],
+                    draft_seal_id: Some(seal_id.into()),
+                    draft_content: None,
+                    route_locked: false,
+                    md_mode: Some("wysiwyg".into()),
+                    wrap: None,
+                }],
+                active_index: 0,
+            },
+        );
+        assert!(restored.tabs[0].draft_content.is_none());
+        let quarantined = dir
+            .join("private_store")
+            .join("drafts")
+            .join(format!("{seal_id}.seal.unreadable"));
+        assert!(quarantined.is_file(), "解封失败的原件必须改名隔离保留");
+        // 前端还原出的空草稿触发自动保存：旧密封已不在 kept_ids 里，但隔离件不得被孤儿清理删除
+        let mut next = restored;
+        next.tabs[0].draft_content = Some(String::new());
+        let saved = seal_session_drafts(&dir, &next).unwrap();
+        assert!(
+            crate::file_engine::private_store::read_sealed_draft(
+                &dir,
+                saved.tabs[0].draft_seal_id.as_deref().unwrap()
+            )
+            .unwrap()
+            .is_some(),
+            "自动保存写出了新的密封文件"
+        );
+        assert!(quarantined.is_file(), "下一次自动保存后隔离件仍在");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

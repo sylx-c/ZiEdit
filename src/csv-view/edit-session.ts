@@ -14,6 +14,8 @@ function copyBaseline(value: CsvDiskBaseline | null): CsvDiskBaseline | null {
 export class CsvEditSession {
   private readonly overlay = new Map<number, string[]>();
   private readonly undoStack: UndoEntry[] = [];
+  private readonly redoStack: UndoEntry[] = [];
+  private _headerEditable: boolean;
   private baseline: CsvDiskBaseline | null;
   private saving = false;
   private revision = 0;
@@ -31,9 +33,11 @@ export class CsvEditSession {
     readonly editable: boolean,
     private readonly savePatch?: typeof csvSavePatch,
     private source?: { text: string; dirty: boolean },
+    headerEditable = false,
   ) {
     this.baseline = copyBaseline(baseline);
     if (source) this.source = { ...source };
+    this._headerEditable = headerEditable;
   }
 
   get path(): string { return this.currentPath; }
@@ -59,7 +63,13 @@ export class CsvEditSession {
   get canEdit(): boolean { return this.editable && !!(this.baseline || this.source) && !this.saving; }
   get isSaving(): boolean { return this.saving; }
   get loadedDiskBaseline(): CsvDiskBaseline | null { return copyBaseline(this.baseline); }
+  get headerEditable(): boolean { return this._headerEditable; }
+  set headerEditable(value: boolean) { this._headerEditable = value; }
+  setHeaderEditable(value: boolean): void { this._headerEditable = value; }
   get undoDepth(): number { return this.undoStack.length; }
+  get redoDepth(): number { return this.redoStack.length; }
+  canUndo(): boolean { return !this.saving && this.undoStack.length > 0; }
+  canRedo(): boolean { return !this.saving && this.redoStack.length > 0; }
   get patches(): CsvRecordPatch[] {
     return [...this.overlay].map(([recordNo, cells]) => ({ recordNo, cells: [...cells] }));
   }
@@ -82,11 +92,15 @@ export class CsvEditSession {
       this.overlay.set(recordNo, [...cells]);
       restored += 1;
     }
-    if (restored) this.changed();
+    if (restored) {
+      this.redoStack.length = 0;
+      this.changed();
+    }
     return restored;
   }
   edit(recordNo: number, base: readonly string[], col: number, value: string): boolean {
     if (!this.canEdit || !Number.isInteger(recordNo) || recordNo < 1 || col < 0 || !Number.isInteger(col)) return false;
+    if (recordNo === 1 && !this._headerEditable) return false;
     // 没有基准记录（未保存修改里也没有这一行）时拒绝：真实记录至少一个单元（空行解析为 [""]），
     // length 0 只可能是调用方没拿到原始行——放行会生成只含被编辑列的补丁，保存后其余字段全丢。
     if (base.length === 0 && !this.overlay.has(recordNo)) return false;
@@ -96,6 +110,7 @@ export class CsvEditSession {
     if (cells[col] === value) return false;
     cells[col] = value;
     this.undoStack.push({ before: before ? { recordNo, cells: [...before] } : null, after: { recordNo, cells: [...cells] } });
+    this.redoStack.length = 0;
     this.overlay.set(recordNo, cells);
     this.changed();
     return true;
@@ -106,9 +121,20 @@ export class CsvEditSession {
     if (!entry) return null;
     if (entry.before) this.overlay.set(entry.before.recordNo, [...entry.before.cells]);
     else this.overlay.delete(entry.after.recordNo);
+    this.redoStack.push(entry);
     this.changed();
     const { recordNo } = entry.after;
     return { recordNo, cells: [...(this.overlay.get(recordNo) ?? baseFor(recordNo))] };
+  }
+  redo(baseFor?: (recordNo: number) => readonly string[]): CsvRecordPatch | null {
+    if (this.saving) return null;
+    const entry = this.redoStack.pop();
+    if (!entry) return null;
+    this.overlay.set(entry.after.recordNo, [...entry.after.cells]);
+    this.undoStack.push(entry);
+    this.changed();
+    const { recordNo } = entry.after;
+    return { recordNo, cells: [...(this.overlay.get(recordNo) ?? baseFor?.(recordNo) ?? [])] };
   }
   private options(write = false): CsvSavePatchOptions {
     const baseline = this.loadedDiskBaseline;
@@ -148,6 +174,7 @@ export class CsvEditSession {
       this.source = stat.baseText !== undefined ? { text: stat.baseText, dirty: false } : undefined;
       this.overlay.clear();
       this.undoStack.length = 0;
+      this.redoStack.length = 0;
       this.revision++;
       for (const update of this.saved) update(patches);
       return stat;

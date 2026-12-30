@@ -58,6 +58,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run typecheck:test
+      - run: npx tsc -p tsconfig.node.json --noEmit
       - run: npm run lint
       # 存量 warning 基线门禁：任何净增 warning 直接阻断（scripts/lint-baseline.json 为上限台账）
       - run: npm run lint:baseline
@@ -65,7 +66,7 @@ jobs:
       # 生产构建 + 真实体积预算：PR 上就验证首屏/语言分片不超预算，不等到发版构建
       - run: npm run build
       - run: node scripts/bundle-budget.mjs
-      - run: node --test scripts/build-provenance.test.mjs scripts/release-acceptance.test.mjs scripts/gate-state.test.mjs scripts/publish-release.test.mjs scripts/capture-website-assets.test.mjs scripts/bundle-budget.test.mjs scripts/check-lint-baseline.test.mjs scripts/verify-installer-licenses.test.mjs scripts/verify-deb-licenses.test.mjs scripts/cleanup-ci-failures.test.mjs scripts/license-evidence-dedupe.test.mjs scripts/collect-webview2-runtime-notice.test.mjs
+      - run: node --test scripts/*.test.mjs
 
   rust:
     name: Rust（test + clippy -D warnings + fmt）
@@ -167,6 +168,10 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     # public-hygiene 在列：卫生体检不过（PR 同样执行）就没有候选包
     needs: [frontend, rust, licenses, public-hygiene]
     steps:
@@ -247,12 +252,95 @@ jobs:
           smoke 会话总线不应答 XDG_RUNTIME_DIR="$wedged"
           kill "$wedged_pid" 2>/dev/null || true
           trap - EXIT
+      - name: Linux Fedora 容器 RPM 安装与无头启动冒烟
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          rpm_pkg=$(find src-tauri/target/release/bundle/rpm -maxdepth 2 -type f -name '*.rpm' | head -n 1)
+          if [ -z "$rpm_pkg" ]; then echo "缺少 .rpm 安装包" >&2; exit 1; fi
+          docker run --rm -v "$(pwd)/$rpm_pkg:/tmp/ziedit.rpm:ro" fedora:41 bash -euo pipefail -c '
+            dnf -y install /tmp/ziedit.rpm xorg-x11-server-Xvfb dbus-daemon
+            home=$(mktemp -d)
+            set +e
+            started=$(date +%s)
+            env HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
+              WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+              dbus-run-session -- xvfb-run -a --server-args="-screen 0 1280x800x24" \
+              timeout --signal=SIGTERM --kill-after=5s 15s /usr/bin/ziedit
+            code=$?
+            elapsed=$(( $(date +%s) - started ))
+            set -e
+            if [ "$code" -ne 124 ] && [ "$code" -ne 143 ]; then
+              echo "【Fedora RPM】未能稳定运行满 15 秒（exit=$code）" >&2; exit 1
+            fi
+            if [ "$elapsed" -lt 14 ]; then echo "【Fedora RPM】提前退出（${elapsed}s）" >&2; exit 1; fi
+            log=$(find "$home" -type f -name "ZiEdit.log" | head -n 1)
+            if [ -z "$log" ]; then echo "【Fedora RPM】未生成 ZiEdit.log" >&2; exit 1; fi
+            if grep -n -i -E "panic|fatal" "$log"; then echo "【Fedora RPM】日志含 panic/fatal" >&2; exit 1; fi
+            echo "【Fedora RPM】安装与无头启动冒烟通过"
+          '
+      - name: macOS ZiEdit.app 进程启动写日志冒烟
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app_bin=$(find src-tauri/target/release/bundle/macos -maxdepth 4 -type f -path '*.app/Contents/MacOS/*' | head -n 1)
+          if [ -z "$app_bin" ]; then echo "缺少 ZiEdit.app 可执行文件" >&2; exit 1; fi
+          home=$(mktemp -d)
+          set +e
+          started=$(date +%s)
+          env HOME="$home" "$app_bin" &
+          pid=$!
+          sleep 12
+          if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid"; code=$?
+            echo "【macOS .app】启动后提前退出（exit=$code）" >&2; exit 1
+          fi
+          kill -TERM "$pid" 2>/dev/null || true
+          sleep 2
+          kill -KILL "$pid" 2>/dev/null || true
+          wait "$pid" 2>/dev/null || true
+          set -e
+          log=$(find "$home" -type f -name 'ZiEdit.log' | head -n 1)
+          if [ -z "$log" ]; then
+            echo "【macOS .app】隔离 HOME 下未生成 ZiEdit.log" >&2
+            find "$home" -maxdepth 6 || true
+            exit 1
+          fi
+          if grep -n -i -E 'panic|fatal' "$log"; then echo "【macOS .app】日志含 panic/fatal" >&2; exit 1; fi
+          echo "【macOS .app】启动写日志冒烟通过"
+      - name: 可选 SignPath 免费开源签名门控（未开启 SIGNPATH_ENABLED 时静默跳过）
+        if: runner.os == 'Windows' && vars.SIGNPATH_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          Write-Host "SIGNPATH_ENABLED=true：按 SignPath 开源签名工作流执行（请在仓库 Secrets 配置 SignPath 令牌后接入正式提交动作）"
+      - name: 生成免费 Sigstore 构建溯源证明（actions/attest-build-provenance）
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/dmg/*.dmg
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/rpm/*.rpm
+      - name: 按平台归档 build-manifest-<platform>.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ runner.os }}" in
+            Windows) plat="windows" ;;
+            macOS)   plat="macos" ;;
+            Linux)   plat="linux" ;;
+            *)       echo "unknown runner.os=${{ runner.os }}" >&2; exit 1 ;;
+          esac
+          cp .ziedit-work/phase1/build-manifest.json ".ziedit-work/phase1/build-manifest-${plat}.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ziedit-${{ matrix.os }}
           path: |
             src-tauri/target/release/bundle/**
             .ziedit-work/phase1/build-manifest.json
+            .ziedit-work/phase1/build-manifest-*.json
           # 构建清单在本地工作目录（点开头的目录）里：默认不收隐藏文件，这里必须收
           include-hidden-files: true
           if-no-files-found: error
@@ -272,7 +360,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
-      - name: 创建/复用草稿 Release 并上传候选包
+      - name: 创建/复用草稿 Release 并上传候选包与三平台构建清单
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -289,6 +377,15 @@ jobs:
           fi
           find artifacts -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' \) -print0 \
             | xargs -0 gh release upload "$tag" --clobber
+          for plat in windows macos linux; do
+            mf=$(find artifacts -type f -name "build-manifest-${plat}.json" | head -1)
+            if [ -z "$mf" ]; then
+              echo "缺少 build-manifest-${plat}.json，拒绝上传不完整草稿 Release" >&2
+              exit 1
+            fi
+            cp "$mf" "build-manifest-${plat}.json"
+            gh release upload "$tag" "build-manifest-${plat}.json" --clobber
+          done
           manifest=$(find artifacts -path '*ziedit-windows-latest*' -name 'build-manifest.json' | head -1)
           if [ -n "$manifest" ]; then
             cp "$manifest" build-manifest.json

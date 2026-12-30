@@ -124,8 +124,8 @@ describe('006-r4 审查修复的壳层源码契约', () => {
     const src = shellSource('actions/file-edit-actions');
     expect(src).not.toMatch(/withEdit\(\(\w+: any\)/);
     expect(src).not.toMatch(/tabs\.(?:some|find|findIndex|filter|forEach)\(\(\w+: any\)/);
-    // 对照：同一处写法确实还在（不是把调用删了换来的通过）
-    expect(src).toMatch(/withEdit\(\(v\) => v\.cmUndo\(\)\)/);
+    // 对照：同一处写法确实还在（已抽离至 edit-surface-dispatch）
+    expect(shellSource('actions/edit-surface-dispatch')).toMatch(/withEdit\(\(?v\)? => v\.cm(?:Undo|Paste)\(\)\)/);
     expect(shellSource('external-change-controller')).toMatch(/tabs\.some\(\(t\) => t\.path === path\)/);
   });
 

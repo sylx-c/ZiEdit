@@ -1,6 +1,7 @@
-// prepare-gate-build.mjs — 门禁隔离构建准备：从仓库根源码复制出独立 src-tauri 签出，
-// 烤入 CDP 调试端口（additional_browser_args --remote-debugging-port=18430，env 注入已证失效），
-// 改产品名/标识避免与正式安装冲突。
+// prepare-gate-build.mjs — 去特供化门禁隔离构建准备：从仓库根源码原样复制独立 src-tauri 签出，
+// 零 Rust 源码正则篡改、零反节流浏览器开关注入；运行时由受控隔离门禁环境变量
+// （ZIEDIT_GATE_CDP_PORT / ZIEDIT_GATE_CONFIG_DIR / ZIEDIT_GATE_FAST_DEV_PORT / ZIEDIT_GATE_WINDOW_TITLE / ZIEDIT_GATE_BELOW_NORMAL）
+// 仅启用本地回环调试端口与独立测试数据目录，确保被测二进制与正式交付包行为 100% 一致。
 // 用法:
 //   1) 正式封板构建（嵌入 custom-asset，产出 status="passed" 正式证据）：
 //      node tests/gates/prepare-gate-build.mjs --build [--refresh]
@@ -12,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { REPO_ROOT, RUN_DIR, FAST_DEV_PORT, acquireGateLock } from './gate-lib.mjs';
+import { REPO_ROOT, RUN_DIR, FAST_DEV_PORT, GATE_ENV_CONTRACT, acquireGateLock } from './gate-lib.mjs';
 import { workDir } from '../../scripts/work-dir.mjs';
 import { sourceSnapshot, sameProductSource, writeJson, sha256, assertInside } from '../../scripts/build-provenance.mjs';
 
@@ -145,65 +146,15 @@ config.build = fastDev
 writeFileIfChanged(path.join(native, 'tauri.conf.json'), JSON.stringify(config, null, 2) + '\n');
 
 const lib = path.join(native, 'src/lib.rs');
-let source = fs.readFileSync(path.join(root, 'src-tauri/src/lib.rs'), 'utf8');
-const GATE_BROWSER_ARGS = '--remote-debugging-port=18430 --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling --disable-features=CalculateNativeWinOcclusion';
-if (!source.includes('.title("ZiEdit")')) throw new Error('Window title anchor missing');
-source = source.replace('.title("ZiEdit")', '.title("ZiEdit Gates")');
-const browserArgs = /(const WEBVIEW2_BASE_BROWSER_ARGS:\s*&str\s*=\s*)"([^"]*)";/g;
-if (Array.from(source.matchAll(browserArgs)).length !== 1) throw new Error('Shared browser arguments anchor missing');
-source = source.replace(browserArgs, (_, prefix, base) => prefix + JSON.stringify(base + ' ' + GATE_BROWSER_ARGS) + ';');
-if (fastDev) {
-  const navAnchor = 'if url.as_str() == "about:blank" {';
-  if (!source.includes(navAnchor)) throw new Error('Navigation anchor missing');
-  source = source.replace(
-    navAnchor,
-    `if url.as_str() == "about:blank" || matches!((url.scheme(), url.host_str(), url.port()), ("http", Some("127.0.0.1"), Some(${FAST_DEV_PORT}))) {`,
-  );
-}
-const runAnchor = 'pub fn run() {';
-if (source.split(runAnchor).length !== 2) throw new Error('run() anchor missing');
-source = source.replace(runAnchor, `#[cfg(windows)]
-mod gate_host_guard {
-    unsafe extern "system" {
-        fn GetCurrentProcess() -> *mut core::ffi::c_void;
-        fn SetPriorityClass(process: *mut core::ffi::c_void, priority_class: u32) -> i32;
-    }
-    pub fn lower_own_priority() {
-        // BELOW_NORMAL_PRIORITY_CLASS
-        unsafe { SetPriorityClass(GetCurrentProcess(), 0x4000) };
-    }
-}
+// 零源码篡改：src-tauri/src/{lib.rs,paths.rs,zasset.rs} 已通过 syncTreeIfChanged 原样复制，
+// 严禁正则修改 Rust 源码或注入反节流/禁遮挡检测等浏览器特供开关。隔离运行所需能力由正式应用内置受控环境变量控制：
+//   - ZIEDIT_GATE_CDP_PORT=18430（仅追加 --remote-debugging-port=<port>）
+//   - ZIEDIT_GATE_CONFIG_DIR（隔离配置目录，兼容别名 ZIEDIT_GATE_CONFIG_ROOT）
+//   - ZIEDIT_GATE_FAST_DEV_PORT=18431（仅 fast-dev 开发快检时放行 127.0.0.1:<port> 导航与 zasset 来源）
+//   - ZIEDIT_GATE_WINDOW_TITLE（可选隔离窗口标题）
+//   - ZIEDIT_GATE_BELOW_NORMAL=1（可选降低门禁进程优先级）
 
-pub fn run() {
-    #[cfg(windows)]
-    gate_host_guard::lower_own_priority();`);
-writeFileIfChanged(lib, source);
-
-const pathsRs = path.join(native, 'src/paths.rs');
-const pathsSource = fs.readFileSync(path.join(root, 'src-tauri/src/paths.rs'), 'utf8');
-const configAnchor = 'pub fn config_dir(app: &tauri::AppHandle) -> Result<PathBuf, crate::error::ZiEditError> {';
-if (!pathsSource.includes(configAnchor)) throw new Error('Config directory anchor missing');
-writeFileIfChanged(pathsRs, pathsSource.replace(configAnchor, `${configAnchor}
-    if let Some(root) = std::env::var_os("ZIEDIT_GATE_CONFIG_ROOT") {
-        let root = PathBuf::from(root);
-        if !root.is_absolute() {
-            return Err(crate::error::ZiEditError::Msg("Gate config root must be absolute".into()));
-        }
-        return Ok(root);
-    }`));
-
-
-if (fastDev) {
-  // zasset 来源白名单是精确匹配：隔离壳的页面由 127.0.0.1 静态服务器托管，跨源取 PDF / 字体时带的 Origin 不在
-  // 正式白名单里，须与上面的导航放行一样只给隔离副本补上它自己的来源（正式白名单不变）。
-  const zassetRs = path.join(native, 'src/zasset.rs');
-  const zassetSource = fs.readFileSync(path.join(root, 'src-tauri/src/zasset.rs'), 'utf8');
-  const originAnchor = 'const RELEASE: &[&str] = &[';
-  if (!zassetSource.includes(originAnchor)) throw new Error('zasset origin anchor missing');
-  writeFileIfChanged(zassetRs, zassetSource.replace(originAnchor, `${originAnchor}\n        "http://127.0.0.1:${FAST_DEV_PORT}",`));
-}
-
-console.log(JSON.stringify({ dest, mode: fastDev ? 'fast-dev' : 'embedded', nextSteps: [
+console.log(JSON.stringify({ dest, mode: fastDev ? 'fast-dev' : 'embedded', sourceTampered: false, runtimeEnvContract: GATE_ENV_CONTRACT, nextSteps: [
   `cd "${dest}"`,
   fastDev ? `cargo build --release --manifest-path "${path.join(native, 'Cargo.toml')}"` : `node "${path.join(root, 'node_modules/@tauri-apps/cli/tauri.js')}" build --no-bundle`,
   `exe: ${path.join(target, 'release/ziedit.exe')}`,
@@ -226,15 +177,14 @@ if (process.argv.includes('--build')) {
   writeJson(manifestPath, {
     status: !ok ? 'failed' : fastDev ? 'dev-only' : 'passed',
     mode: fastDev ? 'fast-dev' : 'embedded',
+    sourceTampered: false,
+    runtimeEnvContract: GATE_ENV_CONTRACT,
     sourceBefore, sourceAfter, channel: process.env.ZIEDIT_CHANNEL === 'release' ? 'release' : 'dev',
     exe, exeSha256: fs.existsSync(exe) ? sha256(fs.readFileSync(exe)) : null,
     differences: [
-      'productName', 'identifier', 'window title', 'CDP port 18430', 'frontendDist relative path',
-      'no installer bundle', 'gate-only config root override', 'below-normal process priority (host guard)',
-      // 门禁窗口在桌面后台常被前台窗口遮挡：Chromium 的原生遮挡检测会挂起 requestAnimationFrame 与 IntersectionObserver
-      //（整篇呈现下视口内的惰性公式因此永不出图，窗口开启态却由控制器主动触发——开关两侧呈现不一致，纯属量具环境）。
-      'browser switches keeping a background gate window unthrottled (native occlusion detection, backgrounding and timer throttling off)',
-      ...(fastDev ? [`fast-dev localhost:${FAST_DEV_PORT} static dist server (dev-only, not for release evidence)`, 'fast-dev origin allowed by the zasset origin whitelist (dev-only)'] : []),
+      'productName', 'identifier', 'frontendDist relative path', 'no installer bundle',
+      'runtime gate isolation controlled exclusively via env vars (ZIEDIT_GATE_CDP_PORT / ZIEDIT_GATE_CONFIG_DIR / ZIEDIT_GATE_WINDOW_TITLE / ZIEDIT_GATE_BELOW_NORMAL)',
+      ...(fastDev ? [`fast-dev localhost:${FAST_DEV_PORT} static dist server via ZIEDIT_GATE_FAST_DEV_PORT (dev-only, not for release evidence)`] : []),
     ],
     configSha256: sha256(fs.readFileSync(path.join(native, 'tauri.conf.json'))),
     nativeSourceSha256: sha256(fs.readFileSync(lib)),

@@ -75,6 +75,17 @@ fn general_number(f: f64) -> String {
     }
 }
 
+/// 在向未闭合单元格 `pending` 追加任何字节前即时校验单格上限与累计文本上限，防止未闭合长单元格无界扩张内存。
+fn check_pending(bytes: usize, pending_len: usize, add: usize) -> Result<()> {
+    if pending_len.saturating_add(add) > CELL_LIMIT {
+        return Err("XLSX_CELL_LIMIT:32KiB".into());
+    }
+    if bytes.saturating_add(pending_len).saturating_add(add) > TEXT_LIMIT {
+        return Err("OOXML_TEXT_LIMIT:10MiB".into());
+    }
+    Ok(())
+}
+
 /// 有界解析 content.xml（状态机：table → row → cell → text:p 段落）
 fn parse(zip: &mut Package, bytes: &mut usize) -> Result<OdsWorkbook> {
     #[derive(PartialEq, Clone, Copy)]
@@ -171,7 +182,23 @@ fn parse(zip: &mut Package, bytes: &mut usize) -> Result<OdsWorkbook> {
                     "p" | "h" if mode == Mode::CellText => {
                         in_paragraph = true;
                         if paragraphs > 0 {
+                            check_pending(*bytes, pending.len(), 1)?;
                             pending.push('\n');
+                        }
+                    }
+                    "tab" if in_paragraph => {
+                        check_pending(*bytes, pending.len(), 1)?;
+                        pending.push('\t');
+                    }
+                    "s" if in_paragraph => {
+                        let n: usize = super::attr(&e, "text:c")?
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(1)
+                            .min(1000);
+                        check_pending(*bytes, pending.len(), n)?;
+                        pending.reserve(n);
+                        for _ in 0..n {
+                            pending.push(' ');
                         }
                     }
                     _ => {}
@@ -233,17 +260,39 @@ fn parse(zip: &mut Package, bytes: &mut usize) -> Result<OdsWorkbook> {
                     "p" | "h" if mode == Mode::CellText => {
                         paragraphs += 1; // 空段落（占位换行语义）
                     }
+                    "tab" if in_paragraph => {
+                        check_pending(*bytes, pending.len(), 1)?;
+                        pending.push('\t');
+                    }
+                    "s" if in_paragraph => {
+                        let n: usize = super::attr(&e, "text:c")?
+                            .and_then(|v| v.parse().ok())
+                            .unwrap_or(1)
+                            .min(1000);
+                        check_pending(*bytes, pending.len(), n)?;
+                        pending.reserve(n);
+                        for _ in 0..n {
+                            pending.push(' ');
+                        }
+                    }
                     _ => {}
                 }
             }
             Event::Text(t) if in_paragraph => {
-                pending
-                    .push_str(&quick_xml::escape::unescape(t.as_ref()).map_err(|e| e.to_string())?);
+                let text = quick_xml::escape::unescape(t.as_ref()).map_err(|e| e.to_string())?;
+                check_pending(*bytes, pending.len(), text.len())?;
+                pending.push_str(&text);
             }
             Event::GeneralRef(t) if in_paragraph => {
-                pending.push_str(&super::resolve_ref(t.as_ref())?);
+                let text = super::resolve_ref(t.as_ref())?;
+                check_pending(*bytes, pending.len(), text.len())?;
+                pending.push_str(&text);
             }
-            Event::CData(t) if in_paragraph => pending.push_str(t.as_ref()),
+            Event::CData(t) if in_paragraph => {
+                let text = t.as_ref();
+                check_pending(*bytes, pending.len(), text.len())?;
+                pending.push_str(text);
+            }
             Event::End(e) => match e.local_name().as_ref() {
                 "p" | "h" => {
                     if in_paragraph {
@@ -571,5 +620,28 @@ mod tests {
         let p = ods_fixture(&content, "dense-fill.ods");
         let wb = open(&p).expect("解析阶段记账达标（每行仅一个 1 字节值）");
         assert_eq!(to_workbook(wb).err().unwrap(), "OOXML_TEXT_LIMIT:10MiB");
+    }
+
+    /// 未闭合超长单元格（文本与 `<text:s>` 空格展开）在每次追加前即时触发限额报错
+    #[test]
+    fn ods_unclosed_cell_enforces_limit_immediately() {
+        // 未闭合字符串单元格里连续 <text:s text:c='1000'/> 展开超过 32 KiB
+        let mut spaces = String::from(
+            "<table:table table:name='S'><table:table-row><table:table-cell office:value-type='string'><text:p>",
+        );
+        for _ in 0..40 {
+            spaces.push_str("<text:s text:c='1000'/>");
+        }
+        let content = format!("{HEAD}{spaces}");
+        let p = ods_fixture(&content, "unclosed-cell-spaces.ods");
+        assert_eq!(open(&p).err().unwrap(), "XLSX_CELL_LIMIT:32KiB");
+
+        // 未闭合文本节点超过 32 KiB 同样在追加前即刻报错（而非报截断或吃爆内存）
+        let huge_text = format!(
+            "{HEAD}<table:table table:name='S'><table:table-row><table:table-cell office:value-type='string'><text:p>{}",
+            "x".repeat(CELL_LIMIT + 10)
+        );
+        let p2 = ods_fixture(&huge_text, "unclosed-cell-text.ods");
+        assert_eq!(open(&p2).err().unwrap(), "XLSX_CELL_LIMIT:32KiB");
     }
 }

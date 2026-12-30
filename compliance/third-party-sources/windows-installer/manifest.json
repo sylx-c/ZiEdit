@@ -8,7 +8,16 @@
     "derived": "src-tauri/windows/installer.nsi",
     "upstream": "tauri-cli-2.12.2-installer.nsi.txt",
     "tauriCli": "2.12.2",
-    "reviewedChange": "SetCompressor without /SOLID (non-solid archive); every other byte identical to upstream"
+    "reviewedChange": "SetCompressor without /SOLID (non-solid archive), plus seven delimited ZiEdit customization blocks (file-association wizard page, offline WebView2 guide) whose content is pinned by SHA-256 in customBlocks; every other byte identical to upstream",
+    "customBlocks": {
+      "file-assoc-vars": "2fc0fd21c6d262ffaccfa8e724a7be5cd9a4a05bd21918caddb55bf4bdbc1e58",
+      "file-assoc-page": "e3df1c25b3c1860bc4044c06dec25fc49ed51b8631c4bb2ac1ed40620c463f64",
+      "file-assoc-lang": "53977635dca7c696ad364a19b12ad78d1178098499a6429b7df31821b06a846f",
+      "file-assoc-init": "d057b63ed1ddfa3127592841a1e29ec840bb2a434df9f8535a3a97ee5ebc42c1",
+      "webview2-offline-guide": "0e167e0751d21b9864174aec9cf8b661efd75a82fa1acb835c06f6361bde2119",
+      "file-assoc-install": "02679524e713d83a75a50e5682d1f686aa4611b11f430630f8fa8e6b95292e31",
+      "file-assoc-uninstall": "b0aa6f49c48cb9abbe32c13f64030a5a7d66ee568746200557a1c04416f07aa9"
+    }
   },
   "pluginVersion": "0.5.3",
   "pluginSourceCommit": "13d9edd27b69310e108d6fbd49f90992f8a05390",

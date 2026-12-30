@@ -105,7 +105,7 @@ describe('自动保存与备份目录', () => {
     expect(f.row('set.autoSaveTarget').textContent).toContain(tf('set.mechDirect', 5));
   });
 
-  it('备份目录行展示真实路径与份数/占用，并支持选择、恢复默认、打开目录与一键清空', async () => {
+  it('备份目录行展示真实路径与份数/占用，并支持选择、恢复默认、打开目录，一键清空置于独立维护区', async () => {
     enableNative();
     ipcMocks.backupStats.mockResolvedValue({ dir: '/backups', exists: true, isCustom: true, fileCount: 2, totalBytes: 2048 });
     const f = openSettings({ backupDir: '/backups' });
@@ -113,8 +113,11 @@ describe('自动保存与备份目录', () => {
       .toBe(`/backups · ${tf('set.dirStats', 2, '2.0 KB')}`));
     expect(f.row('set.backupDir').dataset.setting).toBe('backupDir');
     expect([...f.row('set.backupDir').querySelectorAll('button')].map(button => button.textContent)).toEqual([
-      t('set.snapDirBrowse'), t('set.snapDirDefault'), t('set.openDir'), t('set.backupDirClear'),
+      t('set.snapDirBrowse'), t('set.snapDirDefault'), t('set.openDir'),
     ]);
+    const clearBtn = [...f.mask.querySelectorAll<HTMLButtonElement>('[data-section="maintenance"] button')]
+      .find(button => button.textContent === t('set.backupDirClear'));
+    expect(clearBtn).toBeTruthy();
   });
 
   it('选择系统目录被拒时显示本地化原因并保留原值', async () => {

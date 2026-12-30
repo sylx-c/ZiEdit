@@ -107,31 +107,43 @@ fn log_clear_in(dir: &Path, stem: &str) -> ClearDirResult {
 
 /// 日志目录统计（仅白名单文件；失败返回 Err 由前端提示，不影响其它流程）。
 #[tauri::command]
-pub fn log_stats(app: tauri::AppHandle) -> Result<StorageDirStats, String> {
-    let (dir, is_custom) = effective_log_dir(&app).map_err(|e| e.to_string())?;
-    Ok(log_stats_in(&dir, &log_file_stem(&app), is_custom))
+pub async fn log_stats(app: tauri::AppHandle) -> Result<StorageDirStats, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, is_custom) = effective_log_dir(&app).map_err(|e| e.to_string())?;
+        Ok(log_stats_in(&dir, &log_file_stem(&app), is_custom))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 一键清空日志：先释放活跃文件句柄再原地截断、删除历史轮转；IO 异常降级为部分成功，绝不阻断。
 #[tauri::command]
-pub fn log_clear(app: tauri::AppHandle) -> Result<ClearDirResult, String> {
-    let (dir, _) = match effective_log_dir(&app) {
-        Ok(pair) => pair,
-        Err(e) => {
-            log::warn!("[ZiEdit] 解析日志目录失败，跳过清理：{e}");
-            return Ok(ClearDirResult::default());
-        }
-    };
-    crate::app_log::release_handle_if_in(&dir);
-    Ok(log_clear_in(&dir, &log_file_stem(&app)))
+pub async fn log_clear(app: tauri::AppHandle) -> Result<ClearDirResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, _) = match effective_log_dir(&app) {
+            Ok(pair) => pair,
+            Err(e) => {
+                log::warn!("[ZiEdit] 解析日志目录失败，跳过清理：{e}");
+                return Ok(ClearDirResult::default());
+            }
+        };
+        crate::app_log::release_handle_if_in(&dir);
+        Ok(log_clear_in(&dir, &log_file_stem(&app)))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 返回日志目录真实路径并在缺失时安全创建（供设置 / 关于页「打开日志目录」）。
 #[tauri::command]
-pub fn log_open_dir(app: tauri::AppHandle) -> Result<String, String> {
-    let (dir, _) = effective_log_dir(&app).map_err(|e| e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(storage_stats::display_path(&dir))
+pub async fn log_open_dir(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, _) = effective_log_dir(&app).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        Ok(storage_stats::display_path(&dir))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 把 WebView 侧的启动失败诊断写进本地运行日志。

@@ -3,6 +3,7 @@ import { withWebviewBusy } from './webview-idle';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { MdDefaultMode } from './mode';
+export * from './ipc-media';
 
 export type ViewRoute = 'text' | 'image' | 'pdf' | 'rich' | 'slides' | 'prose'; // (增 rich=docx 富预览 增 slides=演示文稿卡片、prose=旧版文档阅读版式)
 
@@ -31,11 +32,17 @@ export type MarkdownTabMode = 'edit' | 'md' | 'wysiwyg';
 export interface TabState {
   path: string;
   route: ViewRoute;
+  /** 用户经视图菜单显式锁定的路由 */
+  routeLocked?: boolean;
   language: string | null;
   scroll: number;
   mdMode?: MarkdownTabMode;
   /** 源码编辑面的软换行（按标签记忆，随会话持久化；缺省关） */
   wrap?: boolean;
+  /** 指向 private_store 加密草稿槽位的标识（替代明文落盘） */
+  draftSealId?: string;
+  /** 旧会话明文草稿兼容字段（读取兼容，新会话写盘不再落明文） */
+  draftContent?: string;
 }
 
 export interface SessionState {
@@ -276,14 +283,6 @@ export const textSave = (
 export const backupDir = () => invoke<string>('backup_dir');
 /** 用系统默认程序打开任意用户路径（Rust 侧直调 opener，不走前端 open-path 权限面） */
 export const openWithDefault = (path: string) => invoke<null>('open_with_default', { path });
-export const imageProbe = (path: string): Promise<{ width: number; height: number; format: string } | null> =>
-  invoke<{ width: number; height: number; format: string } | null>('image_probe', { path }).catch(() => null);
-export const inspectAssets = (baseDir: string, paths: string[]) =>
-  invoke<{
-    items: Array<{ path: string; state: string; bytes: number; resolvedIdentity?: string | null; insideBase: boolean }>;
-    uniqueCount: number;
-    totalBytes: number;
-  }>('inspect_assets', { baseDir, paths });
 /** 在系统文件管理器中定位(Rust 侧直调） */
 export const revealInDir = (path: string) => invoke<null>('reveal_in_dir', { path });
 export const formatJson = (text: string) => invoke<string>('format_json', { text });
@@ -379,9 +378,6 @@ export const csvRecords = (
 });
 
 // ---- CSV 全记录查找与记录级补丁保存 ----
-export interface ClipboardImageWriteResult { width: number; height: number; format: string; flattened: boolean }
-export const clipboardWriteImage = (path: string) => invoke<ClipboardImageWriteResult>('clipboard_write_image', { path });
-
 export interface CsvRecordPatch { recordNo: number; cells: string[] }
 export interface CsvFindOptions {
   baseText?: string;
@@ -621,6 +617,8 @@ export interface RecoveryItem extends Partial<RecoveryMeta> {
   ts: number;
   bytes: number;
   draft: boolean;
+  decryptionFailed?: boolean;
+  previewHead?: string;
   error?: string;
 }
 export interface RecoveryList {
@@ -776,33 +774,6 @@ export const trayAvailable = async (): Promise<boolean> => {
   }
 };
 
-// ---- 图床凭据保险库（零前端明文回显）----
-export type VaultStorageMode = 'os-dpapi' | 'os-keychain' | 'os-secret-service' | 'memory-only' | 'none';
-export interface S3CredentialStatus {
-  /** 是否存在已保存的有效凭据 */
-  configured: boolean;
-  /** 底层保护方式（memory-only 时界面须展示显式安全降级提示） */
-  storageMode: VaultStorageMode;
-  /** 脱敏后的 Access Key 展示，绝不含 Secret */
-  maskedAccessKey: string | null;
-  /** 凭据绑定的目标指纹是否与当前已保存的端点 / 桶 / 区域 / 寻址风格匹配 */
-  targetMatched: boolean;
-  /** 密文损坏或无法解密（换用户 / 拷机）：提示重新配置或清除，不静默覆盖 */
-  corrupted: boolean;
-  /** 系统钥匙串处于锁定状态（仅 Linux Secret Service 会出现）：凭据读不到，界面须提示解锁钥匙串，
-   *  而不是误报「未配置」；锁定不降级为 memory-only */
-  locked: boolean;
-}
-export interface S3TestResult { ok: boolean; status: number; latencyMs: number; code: string | null }
-/** 调用时序硬约束：端点 / 桶 / 区域与凭据同时修改时，必须先 `await settingsSave(...)` 落盘，再调用本函数——
- *  后端按已落盘配置计算凭据绑定指纹，顺序颠倒会把凭据绑到旧端点。 */
-export const s3CredentialsSave = (accessKeyId: string, secretAccessKey: string) =>
-  invoke<S3CredentialStatus>('s3_credentials_save', { accessKeyId, secretAccessKey });
-export const s3CredentialsStatus = () => invoke<S3CredentialStatus>('s3_credentials_status');
-export const s3CredentialsClear = () => invoke<void>('s3_credentials_clear');
-/** 桶级连通性探针（SigV4 HEAD，连接与整包请求硬超时 3s）；表单有未落盘修改时先保存再测。 */
-export const s3TestConnection = () => invoke<S3TestResult>('s3_test_connection');
-
 // ---- Markdown 离线导出（Word / PDF）----
 /** 导出中间表示：前端由最新正文生成，Rust 据此离线生成 .docx / 打印 HTML。
   *  本地图片不经前端传输：后端按 docPath 所在目录做边界校验后自行读取；外链图零出网，一律文字占位。 */
@@ -901,39 +872,6 @@ export const traySetLanguage = (language: 'zh-CN' | 'en-US') =>
   invoke<void>('tray_set_language', { language });
 /** 工作台首屏可画后显示主窗（主窗以隐藏状态创建，见后端主窗构建处）。 */
 export const windowReady = () => invoke<void>('window_ready');
-/** 本地字体导入：读字体文件返回 base64（Rust 侧 32MB 上限） */
-export const fontRead = (path: string) => invoke<string>('font_read', { path });
-
-// ---- 图床网络例外（后端凭据保险库 + 三条出网命令 + 本地落盘辅助） ----
-// 端点 / 桶 / 寻址风格 / 明文豁免与访问凭据均由后端自读已持久化配置与加密保险库；
-// 前端上传与取图只传对象键、内容与 URL，不持有也不透传任何密钥。
-
-export interface S3PutRequest {
-  key: string;
-  contentBase64: string;
-  contentType: string;
-}
-export interface S3PutResult {
-  status: number;
-  etag: string | null;
-  /** 服务端实际落盘的对象键：预处理改变了输出格式时后缀已同步修正（如旋转 WebP 转码为 PNG）；
-   *  出现时前端优先用它构造公开 URL。旧后端不返回该字段。 */
-  key?: string;
-}
-/** S3 兼容 PUT Object（后端自读配置与保险库凭据签名；错误串 E6xxx 前缀） */
-export const s3PutObject = (req: S3PutRequest) =>
-  invoke<S3PutResult>('s3_put_object', { req });
-export interface S3GetImageResult {
-  mime: string;
-  dataBase64: string;
-  cached: boolean;
-}
-/** 图床公网基址图片取回（后端按已保存基址校验 host 全等；磁盘缓存 256MB LRU） */
-export const s3GetImage = (url: string) =>
-  invoke<S3GetImageResult>('s3_get_image', { url });
-/** 图片落盘（「保存为本地文件」分支；已存在报 EXISTS 不覆盖） */
-export const imageWrite = (path: string, dataBase64: string) =>
-  invoke<void>('image_write', { path, dataBase64 });
 
 export interface Settings {
   closeAutoSave?: boolean;
@@ -1023,6 +961,8 @@ export interface Settings {
   s3AddressStyle?: 'path' | 'virtual-host';
   /** 明文 http 端点豁免（默认关；局域网 MinIO 用） */
   s3AllowInsecure?: boolean;
+  /** 允许图床解析并连接本机回环或局域网私网自建服务（默认关；云元数据地址始终拦截） */
+  s3AllowLocalNetwork?: boolean;
   /** 上传前剥离照片位置 / 设备隐私元数据（EXIF / GPS / XMP 等），默认开启 */
   s3StripMetadata?: boolean;
   /** 配置弹窗上次选用的服务商预设模板（仅用于回显，不决定请求协议或签名） */
@@ -1065,27 +1005,7 @@ export const RETIRED_SETTING_KEYS = [
   'legacyDocLayout', 'diffColors', 'outlineCur',
   'headerLayout', 'tintedToolbarIcons', 'uiDensity', 'sidebarTabs', 'mdTableHeaderDark', 'mdTableHeaderDarkMigrated',
 ] as const;
-export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, columnMarkers: [], theme: 'paper', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, mdAllowRemoteImages: false, mdReadingWidth: 'standard', minimapAutoHideShort: false, showMinimap: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, protectionRetentionDays: 7, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false };
-
-/** 本地受控资源地址。协议形态由平台决定：Windows / Android 的 WebView 把自定义 scheme 映射为
- *  http://<scheme>.localhost，macOS 与 Linux 则是 <scheme>://localhost —— 交给 Tauri 运行时的
- *  convertFileSrc 按当前平台生成；运行时未注入（单测、纯浏览器）时回退 Windows 形态。
- *  原生渲染确认由控制器完成；不要改用内置 asset 作用域。 */
-export const zassetUrl = (path: string): string => {
-  const internals = typeof window === 'undefined' ? undefined
-    : (window as unknown as { __TAURI_INTERNALS__?: { convertFileSrc?: (filePath: string, protocol?: string) => string } }).__TAURI_INTERNALS__;
-  if (typeof internals?.convertFileSrc === 'function') return internals.convertFileSrc(path, 'zasset');
-  return 'http://zasset.localhost/' + encodeURIComponent(path);
-};
-// Serialize scope mutations so a slow prior allow cannot resurrect a reset scope.
-let zassetPending: Promise<unknown> = Promise.resolve();
-function zassetMutation(command: string, args: { path: string } | { paths: string[] }): Promise<null> {
-  const result = zassetPending.then(() => invoke<null>(command, args));
-  zassetPending = result.catch(() => {});
-  return result;
-}
-export const zassetAllow = (path: string) => zassetMutation('zasset_allow', { path });
-export const zassetReset = (paths: string[]) => zassetMutation('zasset_reset', { paths });
+export const DEFAULT_SETTINGS: Settings = { closeAutoSave: false, columnMarkers: [], theme: 'paper', mdDefaultMode: 'preview', mdFocusMode: false, mdTypewriterMode: false, mdAllowRemoteImages: false, mdReadingWidth: 'standard', minimapAutoHideShort: false, showMinimap: true, showLineNumbers: true, selectionHl: true, autoSaveSec: 15, autoSaveTarget: 'sidecar', backupKeep: 3, protectionRetentionDays: 7, fontSize: 12, pasteImageAction: 'auto', readOnlyMode: false, closeBehavior: 'ask', fileTreeShowAll: false, cmpLayout: 'side', cmpWrap: true, docxPaper: 'theme', newDocSaveMode: 'current', newDocSaveDir: null, newDocDirAsRoot: false, s3AllowLocalNetwork: false };
 
 export type TextJobSpec =
   | {

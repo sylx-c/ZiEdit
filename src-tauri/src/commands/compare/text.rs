@@ -134,13 +134,24 @@ pub(crate) fn compare_open_text(
         // 采样预检：大输入且采样命中率 <15%（整体改写型）直接走既有
         // hash_windows 有界降级，避免 Myers O(N·M) 级代价；判据见 should_degrade
         || compare::should_degrade(&ha, &hb);
+    let lines_a = if degraded { ta } else { ha.len() as u64 };
+    let lines_b = if degraded { tb } else { hb.len() as u64 };
     let (blocks, marks_a, marks_b) = if degraded {
-        // 降级：按 4KB 窗口哈希重跑（块级）
-        let (wa, la) =
-            compare::hash_windows(&pa, &enc_a).map_err(|e| ZiEditError::ctx("Read failed", e))?;
-        let (wb, lb) =
-            compare::hash_windows(&pb, &enc_b).map_err(|e| ZiEditError::ctx("Read failed", e))?;
-        // 块号→行号映射：降级块的 a/b 坐标是 4KB 窗口号，而前端契约
+        // 进入降级分支前立即释放可能已收集的数百万行哈希数组，避免与窗口哈希双份驻留内存
+        drop(ha);
+        drop(hb);
+        // 降级：按自适应对齐窗口哈希重跑（块级）。两侧共用按较大文件定出的窗口，边界才对得齐
+        let window_size = compare::adaptive_window_size(
+            std::fs::metadata(&pa)
+                .map(|m| m.len())
+                .unwrap_or(0)
+                .max(std::fs::metadata(&pb).map(|m| m.len()).unwrap_or(0)),
+        );
+        let (wa, la) = compare::hash_windows_with_size(&pa, &enc_a, window_size)
+            .map_err(|e| ZiEditError::ctx("Read failed", e))?;
+        let (wb, lb) = compare::hash_windows_with_size(&pb, &enc_b, window_size)
+            .map_err(|e| ZiEditError::ctx("Read failed", e))?;
+        // 块号→行号映射：降级块的 a/b 坐标是自适应窗口号，而前端契约
         //（textLines/compareDetail）按行号拉取——不能把块号当行号下发，否则降级详情答错行
         //（5M 降级路径与采样降级路径同样适用）
         (
@@ -186,8 +197,8 @@ pub(crate) fn compare_open_text(
         binary,
         input_state,
         blocks,
-        meta_a: meta_of(&a, &enc_a, if degraded { ta } else { ha.len() as u64 })?,
-        meta_b: meta_of(&b, &enc_b, if degraded { tb } else { hb.len() as u64 })?,
+        meta_a: meta_of(&a, &enc_a, lines_a)?,
+        meta_b: meta_of(&b, &enc_b, lines_b)?,
         enc_marks_a: marks_a,
         enc_marks_b: marks_b,
         degraded,

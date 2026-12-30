@@ -82,7 +82,7 @@ fn xml_clean(value: &str) -> String {
 pub(super) struct RelSet {
     pub(super) entries: Vec<(String, String, bool)>,
     hyperlinks: HashMap<String, String>,
-    images: HashMap<String, (String, String, Vec<u8>)>,
+    images: HashMap<String, (String, String, Arc<[u8]>)>,
     next_id: u32,
 }
 
@@ -119,17 +119,19 @@ impl RelSet {
         let id = self.fresh_id();
         let name = format!("media/image{}.{ext}", self.images.len() + 1);
         self.entries.push((id.clone(), name.clone(), false));
-        self.images
-            .insert(key.to_string(), (id.clone(), name, bytes.to_vec()));
+        self.images.insert(
+            key.to_string(),
+            (id.clone(), name, Arc::<[u8]>::from(bytes)),
+        );
         id
     }
 
-    /// 文档正文内实际使用的图片部件：part 路径 + 字节
-    pub(super) fn image_parts(&self) -> Vec<(String, Vec<u8>)> {
-        let mut parts: Vec<(String, Vec<u8>)> = self
+    /// 文档正文内实际使用的图片部件：part 路径 + `Arc<[u8]>` 共享字节（零重复拷贝）
+    pub(super) fn image_parts(&self) -> Vec<(String, Arc<[u8]>)> {
+        let mut parts: Vec<(String, Arc<[u8]>)> = self
             .images
             .values()
-            .map(|(_, target, bytes)| (format!("word/{target}"), bytes.clone()))
+            .map(|(_, target, bytes)| (format!("word/{target}"), Arc::clone(bytes)))
             .collect();
         parts.sort_by(|a, b| a.0.cmp(&b.0));
         parts

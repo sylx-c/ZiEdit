@@ -1,15 +1,15 @@
 // 按视口选择区间、更新窗口占位与子像素对齐。
 import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import type { EditorState } from 'prosemirror-state';
-import { rangeCovers, windowRangeFor, type WindowQuery } from './layout-table';
-import { bottomSpacerHeight, clearSpacer, PLACEHOLDER_CLASS, setLoadControl, setSpacer, setSpacerUnits, spacerUnitCount } from './placeholder';
-import { layoutUnitPx, snapToLayout } from './layout-unit';
 import { tf } from '../../../common/i18n';
-import { isChildContainer, PROVISIONAL_VIEWPORT_PX } from './window-policy';
-import { childStarts, topBlockIndexAt, topBlockSpan, windowStateKey, type BlockRange } from './window-plugin';
 import { startLazyRenders } from '../nodeviews/render';
-import { HOLD_SETTLE_MS, HOLD_MAX_BLOCKS, mainRange, mergeAdjacent } from './window-types';
-import { WindowMeasurement, hasPendingContent, hasUnsettledContent } from './window-measurement';
+import { rangeCovers, type WindowQuery, windowRangeFor } from './layout-table';
+import { layoutUnitPx, snapToLayout } from './layout-unit';
+import { bottomSpacerHeight, clearSpacer, PLACEHOLDER_CLASS, setLoadControl, setSpacer, setSpacerUnits, spacerUnitCount } from './placeholder';
+import { hasPendingContent, hasUnsettledContent, WindowMeasurement } from './window-measurement';
+import { type BlockRange, childStarts, topBlockIndexAt, topBlockSpan, windowStateKey } from './window-plugin';
+import { isChildContainer, PROVISIONAL_VIEWPORT_PX } from './window-policy';
+import { HOLD_MAX_BLOCKS, HOLD_SETTLE_MS, mainRange, mergeAdjacent } from './window-types';
 
 export abstract class WindowSpacers extends WindowMeasurement {
 
@@ -319,13 +319,16 @@ export abstract class WindowSpacers extends WindowMeasurement {
     this.alignSubSpacers();
     // 对齐之后再判容器的高度的真实变化（对齐前的读数不作数，见 settleContainers）
     this.settleContainers();
-    // 表格是刚从占位换进窗口的：换窗前量不到可用宽度，现在它真实呈现了，补量一次
+    // 表格是刚从占位换进窗口的、列宽已标脏（编辑突破最大权重 / 字号宽度变化）或表宽变动：补量一次
     for (const [parent, sub] of this.subs) {
       if (sub.container.type.name !== 'table' || !this.doc?.nodeAt(parent)) continue;
       const live = this.view.nodeDOM(parent);
       const width = live && live.nodeType === 1 ? (live as HTMLElement).getBoundingClientRect().width : 0;
-      // 滚动条出现、侧栏收起都会在阅读栏宽度不变时把表收窄：只在建窗口时量一次会把收窄前的列宽一直用下去
-      if (!(width > 0) || (sub.columns.length && Math.abs(width - sub.lockedWidth) < 0.5)) continue;
+      // 滚动条出现、侧栏收起都会在阅读栏宽度不变时把表收窄；编辑未突破最大权重时 dirtyColumnSubs 为假且宽度不变，跳过重测
+      const needsRelock = this.dirtyColumnSubs.has(sub)
+        || !sub.columns.length
+        || Math.abs(width - sub.lockedWidth) >= 0.5;
+      if (!(width > 0) || !needsRelock) continue;
       this.lockColumns(sub);
     }
     this.applyColumnWidths();
@@ -460,13 +463,26 @@ export abstract class WindowSpacers extends WindowMeasurement {
       for (const run of subRuns) {
         if (run.first <= subCovered) { subCovered = run.last; continue; }
         const element = this.childElement(parent, run.first - 1), coveredAt = subCovered;
-        if (element) { this.stopObserving(element); this.writeSpacer(element, () => this.gapHeight(parent, coveredAt, run.first, 0)); sub.topSpacer = element; next.push(element); }
+        if (element) {
+          this.stopObserving(element);
+          element.removeAttribute('data-spacer-edge');
+          this.writeSpacer(element, () => this.gapHeight(parent, coveredAt, run.first, 0));
+          sub.topSpacer = element;
+          next.push(element);
+        }
         subCovered = run.last;
       }
       const subLast = subRuns[subRuns.length - 1];
       if (subLast && subLast.last < container.childCount) {
         const element = this.childElement(parent, subLast.last);
-        if (element) { this.stopObserving(element); this.writeSpacer(element, () => sub.table.total() - sub.table.prefix(subLast.last)); sub.bottomSpacer = element; next.push(element); }
+        if (element) {
+          this.stopObserving(element);
+          this.writeSpacer(element, () => sub.table.total() - sub.table.prefix(subLast.last));
+          if (subLast.last === container.childCount - 1) element.setAttribute('data-spacer-edge', 'bottom');
+          else element.removeAttribute('data-spacer-edge');
+          sub.bottomSpacer = element;
+          next.push(element);
+        }
       }
     }
     for (const element of this.spacers) if (!next.includes(element)) clearSpacer(element);

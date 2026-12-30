@@ -5,6 +5,7 @@ use ooxml_numfmt::{DateSystem, FormatOptions};
 use serde::Serialize;
 use std::{
     collections::HashMap,
+    io::Read as _,
     path::Path,
     sync::{Mutex, OnceLock},
     time::SystemTime,
@@ -78,6 +79,8 @@ const SHEET_LIMIT: usize = 64;
 const ROW_LIMIT: u64 = 200_000;
 const COLUMN_LIMIT: u32 = 1024;
 const CELL_LIMIT: usize = 32 * 1024;
+/// `xl/sharedStrings.xml` 共享字符串表累计文本硬上限（32 MiB，防超大 SST 在 calamine 打开期 OOM）
+const SST_TEXT_LIMIT: usize = 32 * 1024 * 1024;
 /// 无格式码可查时的日期兜底显示（xlsb/ods 通道）：确定性 ISO 风格，Excel 实际
 /// 逐格格式不可知——如实选稳定可读形式，不猜单元格格式。
 const FALLBACK_DATETIME_CODE: &str = "yyyy-mm-dd hh:mm:ss";
@@ -361,6 +364,148 @@ fn odf_content(path: &str) -> bool {
     value
 }
 
+/// 对 ZIP 工作簿（`.xlsx`/`.xlsm` 等）做真实解压流预检，不采信 ZIP 中央目录自报长度：
+/// - 任意条目真实解压超过 `entry_limit`（默认 128 MiB）→ `OOXML_ZIP_BOMB_LIMIT:entry:128MiB`；
+/// - 全部条目累计真实解压超过 `ZIP_BOMB_LIMITS.total`（512 MiB）→ `OOXML_ZIP_BOMB_LIMIT:total:512MiB`；
+/// - `xl/sharedStrings.xml` 累计文本字节超过 `sst_limit`（默认 32 MiB）→ `OOXML_TEXT_LIMIT:32MiB`。
+///
+/// 非 ZIP / 截断 / 损坏归档直接放行，交由后续 calamine 返回类型化 `XLSX_OPEN:*`。
+fn precheck_zip_workbook_streams(path: &str) -> Result<()> {
+    precheck_zip_workbook_streams_with_limits(path, super::STREAM_ENTRY_LIMIT, SST_TEXT_LIMIT)
+}
+
+fn precheck_zip_workbook_streams_with_limits(
+    path: &str,
+    entry_limit: u64,
+    sst_limit: usize,
+) -> Result<()> {
+    let Ok(file) = std::fs::File::open(path) else {
+        return Ok(());
+    };
+    let Ok(mut archive) = zip::ZipArchive::new(std::io::BufReader::new(file)) else {
+        return Ok(());
+    };
+    let mut total_uncompressed = 0u64;
+    let mut scratch = vec![0u8; 64 * 1024];
+    for idx in 0..archive.len() {
+        let Ok(entry) = archive.by_index(idx) else {
+            continue;
+        };
+        let is_sst = entry
+            .name()
+            .ok()
+            .is_some_and(|n| n.eq_ignore_ascii_case("xl/sharedStrings.xml"));
+        if is_sst {
+            let bounded =
+                super::BoundedReader::new(entry.take(entry_limit.saturating_add(1)), entry_limit);
+            let mut reader = quick_xml::Reader::from_reader(std::io::BufReader::with_capacity(
+                crate::file_engine::CHUNK,
+                bounded,
+            ));
+            reader.config_mut().expand_empty_elements = true;
+            let mut buf = Vec::new();
+            let mut in_t = false;
+            let mut sst_bytes = 0usize;
+            loop {
+                let ev = match reader.read_event_into(&mut buf) {
+                    Ok(ev) => ev,
+                    Err(err) => {
+                        if reader.get_ref().get_ref().exceeded()
+                            || err
+                                .to_string()
+                                .contains("larger than its declared uncompressed size")
+                        {
+                            return Err("OOXML_ZIP_BOMB_LIMIT:entry:128MiB".into());
+                        }
+                        break;
+                    }
+                };
+                match ev {
+                    quick_xml::events::Event::Eof => break,
+                    quick_xml::events::Event::DocType(_) => {
+                        return Err("OOXML_DTD_UNSUPPORTED".into());
+                    }
+                    quick_xml::events::Event::Start(e) | quick_xml::events::Event::Empty(e) => {
+                        match e.local_name().as_ref() {
+                            "si" => {
+                                sst_bytes = sst_bytes.saturating_add(std::mem::size_of::<String>());
+                            }
+                            "t" => in_t = true,
+                            _ => {}
+                        }
+                    }
+                    quick_xml::events::Event::End(e) if e.local_name().as_ref() == "t" => {
+                        in_t = false;
+                    }
+                    quick_xml::events::Event::Text(t) if in_t => {
+                        let add = quick_xml::escape::unescape(t.as_ref())
+                            .map(|s| s.len())
+                            .unwrap_or(t.as_ref().len());
+                        sst_bytes = sst_bytes.saturating_add(add);
+                    }
+                    quick_xml::events::Event::GeneralRef(t) if in_t => {
+                        let add = super::resolve_ref(t.as_ref()).map(|s| s.len()).unwrap_or(1);
+                        sst_bytes = sst_bytes.saturating_add(add);
+                    }
+                    quick_xml::events::Event::CData(t) if in_t => {
+                        sst_bytes = sst_bytes.saturating_add(t.as_ref().len());
+                    }
+                    _ => {}
+                }
+                if sst_bytes > sst_limit {
+                    return Err("OOXML_TEXT_LIMIT:32MiB".into());
+                }
+                buf.clear();
+            }
+            if reader.get_ref().get_ref().exceeded() {
+                return Err("OOXML_ZIP_BOMB_LIMIT:entry:128MiB".into());
+            }
+            total_uncompressed =
+                total_uncompressed.saturating_add(reader.get_ref().get_ref().bytes_read());
+        } else {
+            // 只对 XML 部件做真实流预检：解析器只会解压这些条目，媒体等二进制条目从不读取，
+            // 全量预解压只会让上百 MB 的工作簿每次打开多付一遍完整解压；它们仍受声明体积与总量上限约束
+            let is_xml_part = entry.name().is_ok_and(|n| {
+                let lower = n.to_ascii_lowercase();
+                lower.ends_with(".xml") || lower.ends_with(".rels")
+            });
+            if !is_xml_part {
+                total_uncompressed = total_uncompressed.saturating_add(entry.size());
+                if total_uncompressed > super::ZIP_BOMB_LIMITS.total {
+                    return Err("OOXML_ZIP_BOMB_LIMIT:total:512MiB".into());
+                }
+                continue;
+            }
+            let mut bounded =
+                super::BoundedReader::new(entry.take(entry_limit.saturating_add(1)), entry_limit);
+            loop {
+                match bounded.read(&mut scratch) {
+                    Ok(0) => break,
+                    Ok(_) => {}
+                    Err(err) => {
+                        if bounded.exceeded()
+                            || err
+                                .to_string()
+                                .contains("larger than its declared uncompressed size")
+                        {
+                            return Err("OOXML_ZIP_BOMB_LIMIT:entry:128MiB".into());
+                        }
+                        break;
+                    }
+                }
+            }
+            if bounded.exceeded() {
+                return Err("OOXML_ZIP_BOMB_LIMIT:entry:128MiB".into());
+            }
+            total_uncompressed = total_uncompressed.saturating_add(bounded.bytes_read());
+        }
+        if total_uncompressed > super::ZIP_BOMB_LIMITS.total {
+            return Err("OOXML_ZIP_BOMB_LIMIT:total:512MiB".into());
+        }
+    }
+    Ok(())
+}
+
 pub fn open(path: &str) -> Result<Workbook> {
     super::reject_legacy_container(path)?;
     let p = Path::new(path);
@@ -381,9 +526,9 @@ pub fn open(path: &str) -> Result<Workbook> {
     if is_ods_ext || odf_content(path) {
         return super::ods::to_workbook(super::ods::open(path)?);
     }
-    // ZIP 炸弹预检：只读中央目录的声明体积，不解压任何条目——calamine 会把条目整读进内存，
-    // 必须在交给内核之前拦截（单条目 256MiB / 累计 512MiB / 条目数 10000 → 显式哨兵）
+    // ZIP 炸弹预检：先按中央目录拦截声明超限，再通过真实解压流拦截谎报体积与超大 SST
     super::zip_bomb_precheck(path)?;
+    precheck_zip_workbook_streams(path)?;
     let mut book: Sheets<std::io::BufReader<std::fs::File>> =
         calamine::open_workbook_auto(p).map_err(map_open_err)?;
     if book.sheet_names().len() > SHEET_LIMIT {
@@ -1066,5 +1211,71 @@ mod tests {
                 .starts_with("XLSX_OPEN:")
         );
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 真实解压流预检拦截谎报体积的压缩炸弹（单条目 > 128 MiB）与超大共享字符串表（> 32 MiB）
+    #[test]
+    fn xlsx_precheck_blocks_lying_zip_bomb_and_oversized_sst() {
+        use std::io::Write as _;
+
+        let dir = std::env::temp_dir().join(format!("ZiEdit-xlsx-precheck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // 1. 谎报压缩包体积：实际 deflate 解出 129 MiB，但头声明仅 100 字节
+        let bomb_path = dir.join("lying-bomb.xlsx");
+        {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&bomb_path).unwrap());
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("xl/workbook.xml", opts).unwrap();
+            zip.write_all(b"<workbook/>").unwrap();
+            zip.start_file("xl/worksheets/sheet1.xml", opts).unwrap();
+            let block = vec![b' '; 64 * 1024];
+            // 2064 * 64 KiB = 129 MiB > 128 MiB
+            for _ in 0..2064 {
+                zip.write_all(&block).unwrap();
+            }
+            zip.finish().unwrap();
+        }
+        patch_declared_sizes(
+            bomb_path.to_str().unwrap(),
+            &[("xl/worksheets/sheet1.xml", 100)],
+        );
+        let err = open(bomb_path.to_str().unwrap())
+            .err()
+            .expect("expected zip bomb error");
+        assert!(
+            err.starts_with("OOXML_ZIP_BOMB_LIMIT:entry"),
+            "谎报体积压缩炸弹必须被真实流计数拦截：{err}"
+        );
+
+        // 2. 超大 xl/sharedStrings.xml：总文本超过 32 MiB，在交给 calamine 前拦截
+        let sst_path = dir.join("huge-sst.xlsx");
+        {
+            let mut zip = zip::ZipWriter::new(std::fs::File::create(&sst_path).unwrap());
+            let opts = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file("xl/workbook.xml", opts).unwrap();
+            zip.write_all(b"<workbook/>").unwrap();
+            zip.start_file("xl/sharedStrings.xml", opts).unwrap();
+            zip.write_all(
+                b"<sst xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'>",
+            )
+            .unwrap();
+            let chunk = format!("<si><t>{}</t></si>", "A".repeat(32 * 1024));
+            // 1056 * 32 KiB = 33 MiB > 32 MiB
+            for _ in 0..1056 {
+                zip.write_all(chunk.as_bytes()).unwrap();
+            }
+            zip.write_all(b"</sst>").unwrap();
+            zip.finish().unwrap();
+        }
+        let err = open(sst_path.to_str().unwrap())
+            .err()
+            .expect("expected sst limit error");
+        assert_eq!(err, "OOXML_TEXT_LIMIT:32MiB");
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

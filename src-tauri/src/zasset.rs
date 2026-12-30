@@ -10,9 +10,122 @@ use std::{
 static SCOPE: LazyLock<Mutex<HashSet<(PathBuf, bool)>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 
-/// 授权根的路径边界：设备路径、磁盘根与操作系统核心系统目录一律拒绝（跨平台同一张表：Windows 取自
-/// 环境变量，类 Unix 为固定路径）。输入先 `canonicalize`（解析符号链接、重解析点并还原磁盘上的大小写），
-/// 系统目录表同样取规范路径，之后按路径组件逐段比对，不做字符串前缀比对。
+fn same_path(a: &Path, b: &Path) -> bool {
+    crate::paths::path_is_within(a, b) && crate::paths::path_is_within(b, a)
+}
+
+/// 应用自身的配置目录（会话、设置、草稿贴图等都落在这里）。它可能位于系统级敏感目录之内
+/// （Windows 的 `%APPDATA%`、Linux 的 `~/.config`），但这些是产品功能自己的数据：草稿贴图目录若被
+/// 连带封禁，草稿里的粘贴图片全部无法授权显示。由 `paths::config_dir` 首次解析出配置目录时登记。
+static OWN_CONFIG_DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+
+pub(crate) fn set_own_config_dir(dir: PathBuf) {
+    let _ = OWN_CONFIG_DIR.set(Some(std::fs::canonicalize(&dir).unwrap_or(dir)));
+}
+
+fn canonical_env_dir(name: &str) -> Option<PathBuf> {
+    let raw = std::env::var_os(name)?;
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    Some(std::fs::canonicalize(&path).unwrap_or(path))
+}
+
+/// 纯函数：校验路径是否命中用户主目录根（仅禁自身）或敏感凭据/配置目录（连带子目录一并禁止）；
+/// 应用自身配置目录的子树先行放行。
+fn is_forbidden_user_sensitive_dir(
+    resolved: &Path,
+    own_config: Option<&Path>,
+    home: Option<&Path>,
+    appdata: Option<&Path>,
+    local_appdata: Option<&Path>,
+    xdg_config_home: Option<&Path>,
+    is_macos: bool,
+) -> bool {
+    if let Some(own) = own_config
+        && crate::paths::path_is_within(resolved, own)
+    {
+        return false;
+    }
+    if let Some(home_dir) = home {
+        if same_path(resolved, home_dir) {
+            return true;
+        }
+        for rel in [".ssh", ".aws", ".gnupg", ".kube", ".docker", ".config"] {
+            if crate::paths::path_is_within(resolved, &home_dir.join(rel)) {
+                return true;
+            }
+        }
+        if crate::paths::path_is_within(
+            resolved,
+            &home_dir.join(".local").join("share").join("keyrings"),
+        ) {
+            return true;
+        }
+        if is_macos
+            && crate::paths::path_is_within(resolved, &home_dir.join("Library").join("Keychains"))
+        {
+            return true;
+        }
+    }
+    if let Some(dir) = appdata
+        && crate::paths::path_is_within(resolved, dir)
+    {
+        return true;
+    }
+    if let Some(dir) = local_appdata {
+        let ms = dir.join("Microsoft");
+        for rel in ["Credentials", "Vault", "Protect"] {
+            if crate::paths::path_is_within(resolved, &ms.join(rel)) {
+                return true;
+            }
+        }
+    }
+    if let Some(dir) = xdg_config_home
+        && crate::paths::path_is_within(resolved, dir)
+    {
+        return true;
+    }
+    false
+}
+
+fn is_sensitive_user_path(resolved: &Path) -> bool {
+    let home = if cfg!(windows) {
+        canonical_env_dir("USERPROFILE").or_else(|| canonical_env_dir("HOME"))
+    } else {
+        canonical_env_dir("HOME")
+    };
+    let appdata = if cfg!(windows) {
+        canonical_env_dir("APPDATA")
+    } else {
+        None
+    };
+    let local_appdata = if cfg!(windows) {
+        canonical_env_dir("LOCALAPPDATA")
+    } else {
+        None
+    };
+    let xdg_config_home = if cfg!(not(windows)) {
+        canonical_env_dir("XDG_CONFIG_HOME")
+    } else {
+        None
+    };
+    is_forbidden_user_sensitive_dir(
+        resolved,
+        OWN_CONFIG_DIR.get().and_then(|dir| dir.as_deref()),
+        home.as_deref(),
+        appdata.as_deref(),
+        local_appdata.as_deref(),
+        xdg_config_home.as_deref(),
+        cfg!(target_os = "macos"),
+    )
+}
+
+/// 授权根的路径边界：设备路径、磁盘根、操作系统核心系统目录、用户主目录根与敏感凭据/配置目录
+/// 一律拒绝（跨平台同一张表：Windows 取自环境变量，类 Unix 为固定路径）。输入先 `canonicalize`
+/// （解析符号链接、重解析点并还原磁盘上的大小写），系统/敏感目录表同样取规范路径，之后按路径组件
+/// 逐段比对，不做字符串前缀比对。
 fn validate(path: &str) -> Result<PathBuf, ZiEditError> {
     crate::paths::reject_device_path(path)?;
     let resolved = std::fs::canonicalize(path)?;
@@ -23,6 +136,12 @@ fn validate(path: &str) -> Result<PathBuf, ZiEditError> {
     }
     if crate::paths::is_forbidden_system_dir(&resolved) {
         return Err(ZiEditError::Msg("System asset paths are forbidden".into()));
+    }
+    if is_sensitive_user_path(&resolved) {
+        return Err(ZiEditError::coded(
+            "SYSTEM_PATH_FORBIDDEN",
+            "Sensitive user directories are forbidden",
+        ));
     }
     Ok(resolved)
 }
@@ -113,19 +232,25 @@ fn content_type(path: &Path) -> Option<&'static str> {
     )
 }
 
-/// 应用自身的来源白名单（精确匹配，不含通配）：Release 三形态；Debug 构建额外放行 Vite 开发服务器。
+/// 应用自身的来源白名单（精确匹配，不含通配）：Release 三形态；Debug 构建额外放行 Vite 开发服务器；
+/// 显式声明有效受控门禁端口 `ZIEDIT_GATE_FAST_DEV_PORT` 时放行对应 `http://127.0.0.1:<port>`。
 fn origin_allowed(origin: &str) -> bool {
+    let fast_dev_port = std::env::var("ZIEDIT_GATE_FAST_DEV_PORT").ok();
+    origin_allowed_with(origin, fast_dev_port.as_deref())
+}
+
+fn origin_allowed_with(origin: &str, fast_dev_port: Option<&str>) -> bool {
     const RELEASE: &[&str] = &[
         "http://tauri.localhost",
         "https://tauri.localhost",
         "tauri://localhost",
     ];
     const DEBUG: &[&str] = &["http://localhost:1420", "http://127.0.0.1:1420"];
-    let mut all: Vec<&str> = RELEASE.to_vec();
-    if cfg!(debug_assertions) {
-        all.extend_from_slice(DEBUG);
+    if RELEASE.contains(&origin) || (cfg!(debug_assertions) && DEBUG.contains(&origin)) {
+        return true;
     }
-    all.contains(&origin)
+    crate::parse_gate_loopback_port(fast_dev_port)
+        .is_some_and(|port| origin == format!("http://127.0.0.1:{port}"))
 }
 
 /// 来源裁决：无 Origin 头（同源 / 非 CORS 的图片字体加载）→ None，不发跨域头；命中应用精确白名单 →
@@ -585,5 +710,139 @@ mod tests {
                 "调度池并发回归：entered={entered:?} other={other_status:?} big={big_status:?}"
             ),
         }
+    }
+
+    #[test]
+    fn user_home_root_and_sensitive_credential_dirs_are_rejected() {
+        // 跨平台纯函数验证：家目录根与敏感凭据/配置目录一律拒绝，普通子目录放行
+        let home = PathBuf::from(if cfg!(windows) {
+            r"C:\Users\Example"
+        } else {
+            "/Users/Example"
+        });
+        let appdata = PathBuf::from(r"C:\Users\Example\AppData\Roaming");
+        let local_appdata = PathBuf::from(r"C:\Users\Example\AppData\Local");
+        let xdg_config = PathBuf::from("/Users/Example/.custom-config");
+
+        let blocked = [
+            home.clone(),
+            home.join(".ssh"),
+            home.join(".ssh").join("id_ed25519"),
+            home.join(".aws").join("credentials"),
+            home.join(".gnupg"),
+            home.join(".config").join("gh"),
+            home.join("Library").join("Keychains"),
+            home.join("Library")
+                .join("Keychains")
+                .join("login.keychain-db"),
+            appdata.clone(),
+            appdata.join("SomeApp").join("tokens.json"),
+            local_appdata.join("Microsoft").join("Credentials"),
+            local_appdata
+                .join("Microsoft")
+                .join("Credentials")
+                .join("item"),
+            xdg_config.join("secret"),
+        ];
+        for path in &blocked {
+            assert!(
+                is_forbidden_user_sensitive_dir(
+                    path,
+                    None,
+                    Some(&home),
+                    Some(&appdata),
+                    Some(&local_appdata),
+                    Some(&xdg_config),
+                    true,
+                ),
+                "must reject sensitive path: {}",
+                path.display()
+            );
+        }
+
+        // 家目录的普通文档目录与 LocalAppData\Temp 必须照常放行
+        for allowed in [
+            home.join("Documents"),
+            home.join("Documents").join("report.png"),
+            local_appdata.join("Temp").join("preview.png"),
+        ] {
+            assert!(
+                !is_forbidden_user_sensitive_dir(
+                    &allowed,
+                    None,
+                    Some(&home),
+                    Some(&appdata),
+                    Some(&local_appdata),
+                    Some(&xdg_config),
+                    true,
+                ),
+                "ordinary user dir must be allowed: {}",
+                allowed.display()
+            );
+        }
+
+        // 实机环境变量校验：当前用户主目录根不得直接授权
+        let env_home = if cfg!(windows) {
+            std::env::var_os("USERPROFILE")
+        } else {
+            std::env::var_os("HOME")
+        };
+        if let Some(real_home) = env_home
+            && Path::new(&real_home).is_dir()
+        {
+            let err = validate(&real_home.to_string_lossy()).unwrap_err();
+            assert_eq!(err.code(), Some("SYSTEM_PATH_FORBIDDEN"));
+        }
+        #[cfg(windows)]
+        if let Some(real_appdata) = std::env::var_os("APPDATA")
+            && Path::new(&real_appdata).is_dir()
+        {
+            let err = validate(&real_appdata.to_string_lossy()).unwrap_err();
+            assert_eq!(err.code(), Some("SYSTEM_PATH_FORBIDDEN"));
+        }
+    }
+
+    #[test]
+    fn own_config_dir_under_appdata_is_allowed_while_neighbours_stay_forbidden() {
+        let base = std::env::temp_dir().join(format!("ziedit-own-config-{}", std::process::id()));
+        let appdata = base.join("Roaming");
+        let home = base.join("home");
+        let own = appdata.join("dev.ziedit.app");
+        std::fs::create_dir_all(own.join("pasted-images")).unwrap();
+        let forbidden = |p: &Path| {
+            is_forbidden_user_sensitive_dir(
+                p,
+                Some(&own),
+                Some(&home),
+                Some(&appdata),
+                None,
+                None,
+                false,
+            )
+        };
+        assert!(
+            !forbidden(&own.join("pasted-images").join("a.png")),
+            "应用自身的草稿贴图目录必须可授权（否则草稿里的粘贴图片全部裂图）"
+        );
+        assert!(
+            forbidden(&appdata.join("OtherApp").join("secret.json")),
+            "同在 %APPDATA% 下的其它应用目录照旧禁止"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn origin_allowed_supports_controlled_fast_dev_port_only() {
+        assert!(origin_allowed_with("http://tauri.localhost", None));
+        assert!(!origin_allowed_with("http://127.0.0.1:18431", None));
+        assert!(origin_allowed_with("http://127.0.0.1:18431", Some("18431")));
+        assert!(!origin_allowed_with(
+            "http://127.0.0.1:18432",
+            Some("18431")
+        ));
+        assert!(!origin_allowed_with(
+            "http://localhost:18431",
+            Some("18431")
+        ));
     }
 }

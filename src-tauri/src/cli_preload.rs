@@ -141,11 +141,7 @@ impl CliPreloadCache {
 /// 复用正常打开、索引、解码和有损写保护。任何失败或交付期间版本不一致都交回普通链路处理，
 /// 不把短暂的预读错误当作打开失败，也不在锁内等待磁盘。
 pub(crate) async fn preview(app: &tauri::AppHandle, files: &[String]) -> Option<MarkdownPreview> {
-    use crate::commands::{
-        misc::text_read_all,
-        open_file,
-        text::{TextRegistry, text_open},
-    };
+    use crate::commands::{misc::text_read_all, open_file, text::text_open};
     use tauri::Manager;
 
     let version = app.state::<CliPreloadCache>().preview_version(files)?;
@@ -158,9 +154,7 @@ pub(crate) async fn preview(app: &tauri::AppHandle, files: &[String]) -> Option<
     {
         return None;
     }
-    let meta = text_open(app.clone(), app.state::<TextRegistry>(), name.clone(), None)
-        .await
-        .ok()?;
+    let meta = text_open(app.clone(), name.clone(), None).await.ok()?;
     if meta.len != version.len {
         return None;
     }
@@ -169,7 +163,6 @@ pub(crate) async fn preview(app: &tauri::AppHandle, files: &[String]) -> Option<
         version: baseline,
     } = text_read_all(
         app.clone(),
-        app.state::<TextRegistry>(),
         name.clone(),
         Some(meta.encoding.name.clone()),
         Some(true),

@@ -11,7 +11,7 @@ import type { Node as ProseMirrorNode } from 'prosemirror-model';
 import { createMarkdownKernel, MarkdownSurface, type MarkdownContextHit } from '../src/markdown-view/pm/view';
 import type { CodeToken } from '../src/markdown-view/code-tokens';
 import { MORE_CLASS, SPACER_CLASS } from '../src/markdown-view/pm/window/placeholder';
-import { __forgetColumnWidthsForTest } from '../src/markdown-view/pm/window/table-columns';
+import { __columnMeasureStatsForTest, __forgetColumnWidthsForTest, SAMPLE_MAX_ROWS, WINDOW_COLGROUP_ATTR } from '../src/markdown-view/pm/window/table-columns';
 import { isWindowEditingEnabled, isWindowingEnabled, setWindowEditingEnabled, setWindowingEnabled } from '../src/markdown-view/pm/window/window-policy';
 import { BLOCK_PX, GAP_PX, SLOT_PX, VIEWPORT_PX, SCROLLER_TOP, ROW_PX, heightOverrides, paragraphs, mounted, flush, open, childrenOf, isSpacer, spacerHeight, isPlaceholder, isOffWindow } from './helpers/pm-window-harness';
 
@@ -255,16 +255,55 @@ describe('视口窗口接入阅读面', () => {
     const spacer = sub.topSpacer as HTMLElement;
     const written = (parseFloat(spacer.style.height) || 0) + (parseFloat(spacer.style.paddingTop) || 0);
     expect(Math.abs(written - sub.table.prefix(range.first))).toBeLessThan(0.001);
-    // 列宽：整表一次排进隐形表后取第一个没有跨列的行（夹具里单元格宽 = 文字长度 × 5 + 20；这里是表头「a | b」），并写进窗口里的真实行
-    expect(sub.columns).toEqual([1 * 5 + 20, 1 * 5 + 20]);
-    for (const row of liveRows) expect([...row.cells].map(cell => (cell as HTMLElement).style.width)).toEqual(['25px', '25px']);
-    // 窗口关闭、回到整篇呈现：列宽撤掉，交给自动布局
+    // 列宽：有界样本表（≤ 128 行）按各列极值样本测量（夹具里单元格宽 = 文字长度 × 5 + 20：列 0 最长「r599」=40，列 1 最长「vvvvvvvvv593」=80），
+    // 通过 <colgroup><col> + table-layout: fixed 锁定列宽，不再逐行逐单元格写内联 width
+    expect(sub.columns).toEqual([4 * 5 + 20, 12 * 5 + 20]);
+    expect(tableNow.style.tableLayout).toBe('fixed');
+    const colgroup = tableNow.querySelector(`colgroup[${WINDOW_COLGROUP_ATTR}="1"]`);
+    expect(colgroup).not.toBeNull();
+    expect([...(colgroup?.querySelectorAll('col') ?? [])].map(col => (col as HTMLElement).style.width)).toEqual(['40px', '80px']);
+    for (const row of liveRows) expect([...row.cells].every(cell => !(cell as HTMLElement).style.width)).toBe(true);
+    // 窗口关闭、回到整篇呈现：撤掉 <colgroup> 与固定列宽，交回自动布局
     (surface as unknown as { setWindowEnabled(enabled: boolean): void }).setWindowEnabled(false);
     await flush();
     expect(required(surface.windowStats()).active).toBe(false);
     const full = childrenOf(view)[1] as HTMLTableElement;
+    expect(full.querySelector(`colgroup[${WINDOW_COLGROUP_ATTR}="1"]`)).toBeNull();
+    expect(full.style.tableLayout).toBe('');
     expect([...full.rows].every(row => [...row.cells].every(cell => !(cell as HTMLElement).style.width))).toBe(true);
   }, 60_000); // 600 行大表格：Windows CI 慢机器实测 6.3 s，超过 5 s 缺省上限；断言是高度精确相等，不是计时判据
+
+  it('大表格有界抽样列宽锁定：隐藏测量 DOM 行数恒 ≤ 128，捕获远端极值并通过 <colgroup> 锁定列宽且滚动期间不跳动', async () => {
+    __forgetColumnWidthsForTest();
+    // 800 条数据行 + 1 行表头 = 801 行（远超 128 样本上限，避免 jsdom 假版面 O(N²) previousElementSibling 拖慢单测；
+    // 6,501 行全量 ProseMirror 树抽样与 DOM 测量行数上限在 block-window.test.ts 同步实测）。
+    // 第 720 行放置超长极值单元格，验证抽样捕获远端极值且测量表行数恒 ≤ 128。
+    const rows = Array.from({ length: 800 }, (_, index) =>
+      index === 720
+        ? `| ultra-long-key-${index} | ${'宽'.repeat(18)} |`
+        : `| k${index} | v${index % 97} |`,
+    );
+    const { surface, scroller, view } = await open('# BigTable\n\n| key | val |\n| --- | --- |\n' + rows.join('\n') + '\n');
+    await flush();
+    const tableNow = required(childrenOf(view)[1]) as HTMLTableElement;
+    const stats = __columnMeasureStatsForTest();
+    expect(stats.measurements).toBe(1);
+    expect(stats.lastSampleRows).toBeGreaterThan(0);
+    expect(stats.lastSampleRows).toBeLessThanOrEqual(SAMPLE_MAX_ROWS);
+    expect(tableNow.style.tableLayout).toBe('fixed');
+    const colWidths = () => [...tableNow.querySelectorAll(`colgroup[${WINDOW_COLGROUP_ATTR}="1"] col`)].map(col => (col as HTMLElement).style.width);
+    const initialWidths = colWidths();
+    // 第 720 行的极值单元格已被抽样捕获（列 0：'ultra-long-key-720' 18 字符 → 110px；列 1：18 汉字 → 110px）
+    expect(initialWidths).toEqual([`${'ultra-long-key-720'.length * 5 + 20}px`, `${18 * 5 + 20}px`]);
+    // 在大表格内跨数百行滚动：列宽稳定不跳动，也不重复触发列宽测量
+    for (const row of [120, 360, 620]) {
+      scroller.scrollTop = row * ROW_PX;
+      await flush();
+      expect(colWidths()).toEqual(initialWidths);
+    }
+    expect(__columnMeasureStatsForTest().measurements).toBe(1);
+    expect(required(surface.windowStats()).active).toBe(true);
+  }, HEAVY_TEST_TIMEOUT_MS);
 
   it('Ctrl+End 贴底：从文档中部跳到文末落在最底；此后块高变化时仍贴着文末，用户滚动之后恢复「眼前内容不动」', async () => {
     // jsdom 没有尺寸观察器：装一个假的，拿到回调，用来模拟「图片加载、公式出图之后块变高」
@@ -1019,11 +1058,12 @@ describe('视口窗口接入阅读面', () => {
     // 换窗前那次（表格还是占位）确实被调到：此刻量不到可用宽度，不量（修前会按占位的 0 宽量出来并写进记忆）
     expect(calls.some(call => call.placeholder)).toBe(true);
     expect(calls.filter(call => call.placeholder).every(call => call.columnsAfter === 0)).toBe(true);
-    // 真实呈现后补量：整表一次排版、取第一个没有跨列的行（夹具里单元格宽 = 文字长度 × 5 + 20），并锁进窗口里的真实行
+    // 真实呈现后补量：有界样本表测量各列最大单元格宽（列 0「r599」=40，列 1「vvvvvvvvv593」=80），经 <colgroup> 锁定列宽
     const sub = required([...window_.subs.values()].find(value => value.container.type.name === 'table'));
-    expect(sub.columns).toEqual([25, 25]);
-    const firstLiveRow = scroller.querySelector('tr:not(.md-window-ph) td') as HTMLElement | null;
-    expect(firstLiveRow?.style.width).toBe('25px');
+    expect(sub.columns).toEqual([40, 80]);
+    const tableElement = required(childrenOf(view)[tableIndex]) as HTMLTableElement;
+    expect(tableElement.style.tableLayout).toBe('fixed');
+    expect([...tableElement.querySelectorAll(`colgroup[${WINDOW_COLGROUP_ATTR}="1"] col`)].map(col => (col as HTMLElement).style.width)).toEqual(['40px', '80px']);
   });
 
   it('换窗振荡熔断：目标区间来回振荡时，一个时间窗内换窗超过上限就停下并报告，不再无限换窗；scroll 事件清不掉计数', async () => {

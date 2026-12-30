@@ -373,18 +373,23 @@ describe('宿主侧：WebView2 设置硬设与剪贴板权限（与前端兜底�
     expect(window).toContain('.browser_extensions_enabled(false)');
   });
 
-  it('主窗和离线打印窗共享浏览器参数，隔离构建仅扩展一次', () => {
+  it('主窗和离线打印窗共享受控浏览器参数解析，隔离构建零源码篡改且不注入反节流开关', () => {
     const host = read('../src-tauri/src/lib.rs');
+    const hostProd = host.split('#[cfg(test)]')[0];
     const pdf = read('../src-tauri/src/export/pdf.rs');
     const gate = read('./gates/prepare-gate-build.mjs');
-    expect(host.match(/\.title\("ZiEdit"\)/g)).toHaveLength(1);
-    expect(host.match(/const WEBVIEW2_BASE_BROWSER_ARGS:/g)).toHaveLength(1);
-    expect(host).toMatch(/WEBVIEW2_BASE_BROWSER_ARGS: &str =\s*"--disable-background-networking --disable-component-update --disable-domain-reliability --no-pings"/);
-    expect(host.match(/\.additional_browser_args\([^)]+\)/g)).toEqual(['.additional_browser_args(WEBVIEW2_BASE_BROWSER_ARGS)']);
-    expect(pdf.match(/\.additional_browser_args\([^)]+\)/g)).toEqual(['.additional_browser_args(crate::WEBVIEW2_BASE_BROWSER_ARGS)']);
-    expect(gate).toContain('WEBVIEW2_BASE_BROWSER_ARGS');
-    expect(gate).toContain('GATE_BROWSER_ARGS');
+    expect(hostProd.match(/const WEBVIEW2_BASE_BROWSER_ARGS:/g)).toHaveLength(1);
+    expect(hostProd).toMatch(/WEBVIEW2_BASE_BROWSER_ARGS: &str =\s*"--disable-background-networking --disable-component-update --disable-domain-reliability --no-pings"/);
+    expect(hostProd).toContain('fn effective_webview2_browser_args() -> String');
+    expect(hostProd).toContain('ZIEDIT_GATE_CDP_PORT');
+    expect(hostProd).not.toContain('disable-background-timer-throttling');
+    expect(hostProd).not.toContain('CalculateNativeWinOcclusion');
+    expect(hostProd.match(/\.additional_browser_args\([^)]+\)/g)).toEqual(['.additional_browser_args(&browser_args)']);
+    expect(pdf).toContain('crate::effective_webview2_browser_args()');
+    expect(pdf.match(/\.additional_browser_args\([^)]+\)/g)).toEqual(['.additional_browser_args(&browser_args)']);
+    expect(gate).not.toContain('GATE_BROWSER_ARGS');
     expect(gate).not.toContain('.additional_browser_args(');
+    expect(gate).not.toContain('disable-background-timer-throttling');
   });
 
   it('依赖只加在 Windows 目标下，版本与锁文件一致（零新增跨平台 crate）', () => {

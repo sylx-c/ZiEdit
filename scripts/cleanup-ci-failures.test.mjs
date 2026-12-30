@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { cleanupPlan, failedNotification, makeRefExists, main, matchingRefsEndpoint } from './cleanup-ci-failures.mjs';
 
 const run = (id, number, conclusion, extra = {}) => ({
@@ -9,6 +10,13 @@ const note = (id, branch, extra = {}) => ({
   id: String(id), reason: 'ci_activity', repository: { full_name: 'o/r' }, subject: { title: `ci workflow run failed for ${branch} branch` }, ...extra,
 });
 const planFor = (runs, notifications = [], refExists = () => true) => cleanupPlan(runs, notifications, 'o/r', refExists);
+
+test('源码红线：cleanup-ci-failures.mjs 不得包含任何删除 GitHub Actions Workflow Run 的代码', () => {
+  const source = fs.readFileSync(new URL('./cleanup-ci-failures.mjs', import.meta.url), 'utf8');
+  assert.doesNotMatch(source, /DELETE[^\n]*actions\/runs/i, '禁止出现 DELETE .../actions/runs/...');
+  assert.doesNotMatch(source, /actions\/runs\/\$\{/i, '禁止拼接单条 actions/runs/{id} 端点做删除');
+  assert.doesNotMatch(source, /\bdeleteRuns\b/, '禁止保留 deleteRuns 逻辑');
+});
 
 test('matching-refs 端点：分支名里的 / 保留为路径分隔符，#、%、空格与中文逐段编码，标签同样处理', () => {
   assert.equal(matchingRefsEndpoint('o/r', 'heads', 'main'), 'repos/o/r/git/matching-refs/heads/main');
@@ -30,7 +38,6 @@ test('matching-refs 端点：分支名里的 / 保留为路径分隔符，#、%�
 test('refExists：按全名比对，main 不会把 main2 算成存在；分支查不到再查标签；分页结果逐页展开', () => {
   const calls = [];
   const refs = {
-    // matching-refs/heads/main 是前缀匹配：只会多回 main2，不会少回 main
     'repos/o/r/git/matching-refs/heads/main': [{ ref: 'refs/heads/main2' }],
     'repos/o/r/git/matching-refs/tags/main': [],
     'repos/o/r/git/matching-refs/heads/feature/a%23b': [[{ ref: 'refs/heads/feature/a#b' }], [{ ref: 'refs/heads/feature/a#b-2' }]],
@@ -54,25 +61,26 @@ test('失败通知标题解析：普通与带重试次数两种，其余返回 n
   assert.equal(failedNotification(undefined), null);
 });
 
-test('cleanupPlan：最新一次运行成功后，同组历史失败全部进删除清单，通知标记完成，kept 为空', () => {
+test('cleanupPlan：最新一次运行成功后，同组历史失败仅记入只读 supersededRuns，通知标记完成，kept 为空', () => {
   const plan = planFor([run(1, 10, 'failure'), run(2, 11, 'timed_out'), run(3, 12, 'success')], [note('30', 'main'), note('4', 'main')]);
   assert.equal(plan.mode, 'dry-run');
   assert.equal(plan.slug, 'o/r');
-  assert.deepEqual(plan.deleteRuns.map(item => item.id), [1, 2]);
-  assert.deepEqual(plan.deleteRuns[0], { id: 1, number: 10, workflow: 'ci', branch: 'main', conclusion: 'failure', attempt: 1, url: 'https://example.test/runs/1' });
+  assert.equal(plan.historyPreserved, true);
+  assert.deepEqual(plan.supersededRuns.map(item => item.id), [1, 2]);
+  assert.deepEqual(plan.supersededRuns[0], { id: 1, number: 10, workflow: 'ci', branch: 'main', conclusion: 'failure', attempt: 1, url: 'https://example.test/runs/1' });
   assert.deepEqual(plan.dismiss.map(item => item.id), ['4', '30']);
   assert.deepEqual(plan.kept, []);
 });
 
-test('cleanupPlan：被新推送取消的旧运行不算失败，没有失败就没有可清的', () => {
+test('cleanupPlan：被新推送取消的旧运行不算失败，没有失败就没有可汇总的项', () => {
   const plan = planFor([run(1, 10, 'cancelled'), run(2, 11, 'success', { run_attempt: 2 })], []);
-  assert.deepEqual(plan.deleteRuns, []);
+  assert.deepEqual(plan.supersededRuns, []);
   assert.deepEqual(plan.kept, []);
 });
 
 test('cleanupPlan：最新一次运行仍失败或尚未结束时整组保留并点名，其失败通知一并留下', () => {
   const red = planFor([run(1, 10, 'failure'), run(2, 11, 'startup_failure')], [note('5', 'main'), note('6', 'other')]);
-  assert.deepEqual(red.deleteRuns, []);
+  assert.deepEqual(red.supersededRuns, []);
   assert.equal(red.kept.length, 1);
   assert.equal(red.kept[0].reason, '最新一次运行仍失败');
   assert.equal(red.kept[0].latest.id, 2);
@@ -85,18 +93,16 @@ test('cleanupPlan：最新一次运行仍失败或尚未结束时整组保留并
   assert.deepEqual(running.kept[0].notifications.map(item => item.id), ['7']);
 });
 
-test('cleanupPlan：分支或标签已从远端删除时，推送事件的运行连同最新一次失败的运行一并删除', () => {
+test('cleanupPlan：分支或标签已从远端删除时，历史失败仅记入只读汇总与通知标记完成（不删运行）', () => {
   const plan = planFor(
     [run(1, 10, 'failure', { head_branch: 'dead/branch' }), run(2, 11, 'failure', { head_branch: 'dead/branch' })],
     [note('8', 'dead/branch')], ref => ref !== 'dead/branch');
-  assert.deepEqual(plan.deleteRuns.map(item => item.id), [1, 2]);
+  assert.deepEqual(plan.supersededRuns.map(item => item.id), [1, 2]);
   assert.deepEqual(plan.kept, []);
   assert.deepEqual(plan.dismiss.map(item => item.id), ['8']);
-  // 分支还在：最新一次失败的运行留作当前红灯的证据，不删
   const kept = planFor([run(2, 11, 'failure', { head_branch: 'dead/branch' })], [], () => true);
-  assert.deepEqual(kept.deleteRuns, []);
+  assert.deepEqual(kept.supersededRuns, []);
   assert.equal(kept.kept.length, 1);
-  // 拉取请求事件的分支不在本仓库，不做存在性判断
   let asked = 0;
   const pr = planFor([run(2, 11, 'failure', { event: 'pull_request' })], [], () => { asked++; return false; });
   assert.equal(pr.kept.length, 1);
@@ -113,15 +119,15 @@ test('cleanupPlan：按工作流与分支分组，互不牵连；别的仓库、
       note('12', 'main', { subject: { title: 'ci workflow succeeded for main branch' } }),
     ],
   );
-  assert.deepEqual(plan.deleteRuns.map(item => [item.id, item.workflow]), [[1, 'ci']]);
+  assert.deepEqual(plan.supersededRuns.map(item => [item.id, item.workflow]), [[1, 'ci']]);
   assert.equal(plan.kept.length, 1);
   assert.equal(plan.kept[0].workflow, 'website');
   assert.deepEqual(plan.kept[0].notifications.map(item => item.id), ['9']);
   assert.deepEqual(plan.dismiss, []);
-  assert.deepEqual(planFor([], []), { slug: 'o/r', mode: 'dry-run', deleteRuns: [], dismiss: [], kept: [] });
+  assert.deepEqual(planFor([], []), { slug: 'o/r', mode: 'dry-run', historyPreserved: true, supersededRuns: [], dismiss: [], kept: [] });
 });
 
-test('main：试运行只读不删；含特殊字符的分支名经编码查询；仍红的分支让退出码为 1', () => {
+test('main：试运行只读不改任何远端状态；含特殊字符的分支名经编码查询；仍红的分支让退出码为 1', () => {
   const calls = [];
   const special = 'feature/a#b 中文';
   const encoded = 'repos/o/r/git/matching-refs/heads/feature/a%23b%20%E4%B8%AD%E6%96%87';
@@ -144,7 +150,8 @@ test('main：试运行只读不删；含特殊字符的分支名经编码查询�
   const outcome = main([], { gh });
   assert.equal(outcome.code, 1);
   assert.equal(outcome.plan.mode, 'dry-run');
-  assert.deepEqual(outcome.plan.deleteRuns.map(item => item.id), [1, 3]);
+  assert.equal(outcome.plan.historyPreserved, true);
+  assert.deepEqual(outcome.plan.supersededRuns.map(item => item.id), [1, 3]);
   assert.equal(outcome.plan.kept.length, 1);
   assert.equal(outcome.plan.kept[0].branch, 'red');
   assert.deepEqual(outcome.plan.kept[0].notifications.map(item => item.id), ['21']);
@@ -153,7 +160,7 @@ test('main：试运行只读不删；含特殊字符的分支名经编码查询�
   assert.ok(!calls.some(args => args.includes('-X')), '试运行不得发出写请求');
 });
 
-test('main：--apply 先标记通知完成再删运行；用法错误退出码 2 且不发请求', () => {
+test('main：--apply 仅标记个人通知线程完成，零 DELETE .../actions/runs/... 调用；用法错误退出码 2 且不发请求', () => {
   const calls = [];
   const pages = {
     'repos/o/r/actions/runs': [{ workflow_runs: [run(1, 10, 'failure'), run(2, 11, 'success'), run(3, 10, 'failure', { head_branch: 'gone' })] }],
@@ -172,9 +179,17 @@ test('main：--apply 先标记通知完成再删运行；用法错误退出码 2
   const outcome = main(['--apply'], { gh });
   assert.equal(outcome.code, 0);
   assert.equal(outcome.plan.mode, 'apply');
-  assert.deepEqual(
-    calls.filter(args => args.includes('-X')).map(args => args.slice(args.indexOf('-X'))),
-    [['-X', 'DELETE', 'notifications/threads/30'], ['-X', 'DELETE', 'notifications/threads/31'], ['-X', 'DELETE', 'repos/o/r/actions/runs/1'], ['-X', 'DELETE', 'repos/o/r/actions/runs/3']]);
+  assert.equal(outcome.plan.historyPreserved, true);
+  const writes = calls.filter(args => args.includes('-X')).map(args => args.slice(args.indexOf('-X')));
+  assert.deepEqual(writes, [
+    ['-X', 'DELETE', 'notifications/threads/30'],
+    ['-X', 'DELETE', 'notifications/threads/31'],
+  ]);
+  assert.equal(
+    calls.some(args => args.includes('DELETE') && String(args.at(-1)).includes('actions/runs')),
+    false,
+    '永远不得发出 DELETE .../actions/runs/... 请求',
+  );
   calls.length = 0;
   assert.deepEqual(main(['--force'], { gh }), { code: 2, message: '用法: node scripts/cleanup-ci-failures.mjs [--apply]' });
   assert.deepEqual(calls, []);

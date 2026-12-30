@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { sha256, readJson, filesBelow, sameProductSource, sameDomains } from './build-provenance.mjs';
 
+export const MIN_ACCEPTANCE_REFRESH_HZ = 55;
+
 export function sameWebviewEnvironment(a, b) {
   if (!a || !b) return false;
   if (a.gpu !== b.gpu || a.scale !== b.scale) return false;
@@ -9,6 +11,34 @@ export function sameWebviewEnvironment(a, b) {
   if (Number.isFinite(a.width) && Number.isFinite(b.width) && Math.abs(a.width - b.width) > 16) return false;
   if (Number.isFinite(a.height) && Number.isFinite(b.height) && Math.abs(a.height - b.height) > 16) return false;
   return true;
+}
+
+/** 归一化物理显示环境快照（兼容单对象、数组与 { displays } 结构），用于冷/热一致性与 ≥55Hz 刷新率硬校验。 */
+function normalizeDisplayControllers(display) {
+  if (!display || typeof display !== 'object' || display.error) return null;
+  const raw = Array.isArray(display) ? display : Array.isArray(display.displays) ? display.displays : [display];
+  const controllers = raw
+    .filter(item => item && typeof item === 'object')
+    .map(item => ({
+      name: String(item.Name ?? item.name ?? ''),
+      width: Number(item.CurrentHorizontalResolution ?? item.width ?? 0),
+      height: Number(item.CurrentVerticalResolution ?? item.height ?? 0),
+      refreshRate: Number(item.CurrentRefreshRate ?? item.refreshRate ?? 0),
+    }))
+    .sort((x, y) => x.name.localeCompare(y.name) || x.width - y.width || x.height - y.height || x.refreshRate - y.refreshRate);
+  if (controllers.length === 0) return null;
+  return controllers;
+}
+
+/** 冷/热两轮物理显示环境必须一致且最高刷新率 ≥55Hz（废除旧 32Hz 豁免）。 */
+export function sameDisplayEnvironment(a, b) {
+  const left = normalizeDisplayControllers(a);
+  const right = normalizeDisplayControllers(b);
+  if (!left || !right) return false;
+  const maxLeft = Math.max(...left.map(c => c.refreshRate));
+  const maxRight = Math.max(...right.map(c => c.refreshRate));
+  if (!(maxLeft >= MIN_ACCEPTANCE_REFRESH_HZ) || !(maxRight >= MIN_ACCEPTANCE_REFRESH_HZ)) return false;
+  return JSON.stringify(left) === JSON.stringify(right);
 }
 
 /** 补丁版（patch，如 1.0.x）必过项：8 份核心语料冷/热 + 单轮功能门禁 + 3 分钟写作冒烟（或 20 分钟写作证据）
@@ -30,18 +60,18 @@ export const RELEASE_CHECKS = Object.freeze([
   ...new Set([...RELEASE_CHECKS_PATCH, ...RELEASE_CHECKS_MAJOR]),
 ]);
 
-/** 各项验收对应的最小能力域依赖：未改动域的既有证据可复用；null 表示始终绑定当前完整候选（绝不松懈）。 */
+/** 各项验收对应的最小能力域依赖（基于 9 大能力域）：未改动域的既有证据可复用；null 表示始终绑定当前完整候选（绝不松懈）。 */
 export const CHECK_DOMAINS = Object.freeze({
   'markdown-cold': ['markdown', 'shell'],
   'markdown-warm': ['markdown', 'shell'],
   'markdown-functional': ['markdown', 'shell'],
-  formats: ['formats', 'shell'],
-  resources: ['markdown', 'formats', 'shell'],
-  'data-safety': ['recovery', 'shell'],
+  formats: ['formats', 'csv', 'compare', 'shell'],
+  resources: ['markdown', 'formats', 'csv', 'shell'],
+  'data-safety': ['recovery', 'text-edit', 'search-replace', 'csv', 'shell'],
   // 远程图片策略在渲染内核（图片节点、粘贴净化、远程地址判定）与外壳（挂载适配器、提示器、设置）两侧
   'remote-images': ['markdown', 'shell'],
-  'writing-smoke': ['markdown', 'recovery', 'shell'],
-  'writing-20min': ['markdown', 'recovery', 'shell'],
+  'writing-smoke': ['markdown', 'text-edit', 'recovery', 'shell'],
+  'writing-20min': ['markdown', 'text-edit', 'recovery', 'shell'],
   engineering: null,
   'installed-package': null,
   'windows-ci': null,
@@ -108,6 +138,7 @@ export function releaseAcceptance(root, manifest, records = {}, options = {}) {
           detail = report.kind === id && modeOk && corpusOk
             && Array.isArray(report.matrix?.results) && report.matrix.results.length >= minCount
             && !report.matrix?.partial
+            && report.matrix?.displayChanged === false
             && report.matrix.results.every(item => item.verdict === true)
             && report.matrix.verdict === true
             && !!report.matrix.webviewEnvironment;
@@ -117,6 +148,7 @@ export function releaseAcceptance(root, manifest, records = {}, options = {}) {
             && report.matrix?.mode === 'functional'
             && report.matrix?.results?.length === MARKDOWN_FUNCTIONAL_COUNT
             && !report.matrix?.partial
+            && report.matrix?.displayChanged === false
             && report.matrix.results.every(item => item.verdict === true)
             && report.matrix.verdict === true
             && !!report.matrix.webviewEnvironment;
@@ -146,9 +178,14 @@ export function releaseAcceptance(root, manifest, records = {}, options = {}) {
   if (checks['markdown-cold']?.status === 'passed' && checks['markdown-warm']?.status === 'passed') {
     const cold = readJson(path.resolve(root, records['markdown-cold'].path));
     const warm = readJson(path.resolve(root, records['markdown-warm'].path));
-    // 冷 / 热两轮只要求是同一个 EXE：两轮之间显示环境（刷新率、分辨率、缩放）不同不再判失败，只留档。
+    // 60Hz 硬性一致性判据：冷 / 热两轮必须使用同一个 EXE，且 WebView 与物理显示环境保持一致（≥55Hz）。
     if (!cold.exeSha256 || cold.exeSha256 !== warm.exeSha256) {
       checks['markdown-warm'] = { ...checks['markdown-warm'], status: 'failed', reason: '冷/热矩阵的 EXE 不一致' };
+    } else if (!sameWebviewEnvironment(cold.matrix?.webviewEnvironment, warm.matrix?.webviewEnvironment)) {
+      checks['markdown-warm'] = { ...checks['markdown-warm'], status: 'failed', reason: '冷/热矩阵的 WebView 显示环境（GPU/缩放/UA/窗口尺寸）不一致' };
+    } else if ((cold.matrix?.display !== undefined || warm.matrix?.display !== undefined)
+      && !sameDisplayEnvironment(cold.matrix?.display, warm.matrix?.display)) {
+      checks['markdown-warm'] = { ...checks['markdown-warm'], status: 'failed', reason: '冷/热矩阵的物理显示环境不一致或刷新率低于 55Hz' };
     }
   }
   const releaseReady = manifest.status === 'candidate' && manifest.channel === 'release'

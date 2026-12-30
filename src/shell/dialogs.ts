@@ -34,6 +34,10 @@ export function flash(msg: string): void {
  *  幂等）。按钮回调一律持本句柄关闭，不得 querySelector('.ov-mask') 直删——多弹窗叠放时会
  *  删错别人的遮罩，且绕过监听卸载。 */
 export type OverlayMask = HTMLElement & { close(): void };
+export interface OverlayDialogOptions {
+  /** 用户经 × / 遮罩 / Escape 请求关闭前的拦截钩子；返回 false 或 Promise<false> 时阻止关闭。 */
+  beforeClose?: () => boolean | Promise<boolean>;
+}
 const modalMasks: HTMLElement[] = [];
 const modalInert = new Map<HTMLElement, boolean>();
 let modalObserver: MutationObserver | null = null;
@@ -44,10 +48,10 @@ function topModal(): HTMLElement | undefined {
 /** 关闭当前最上层弹窗（调用方不持句柄时的收口）：弹窗叠放时不得按类名直删——
  *  那样关掉的是最底层的遮罩，还绕过其监听卸载。 */
 export function closeTopOverlay(): void {
-  (topModal() as OverlayMask | undefined)?.close();
+  (topModal() as OverlayMask | undefined)?.close?.();
 }
 /** 只隔离最上层弹窗的祖先路径之外的节点，兼容挂在 app 内部及嵌套弹窗。 */
-function syncModalBackground(): void {
+export function syncModalBackground(): void {
   for (const [el, wasInert] of modalInert) el.toggleAttribute('inert', wasInert);
   modalInert.clear();
   for (let child = topModal(); child?.parentElement; child = child.parentElement) {
@@ -59,11 +63,42 @@ function syncModalBackground(): void {
     if (child.parentElement === document.body) break;
   }
 }
+/** 将外部浮层（如命令面板）并入统一模态栈并立即同步背景 inert 隔离。返回幂等的注销函数。 */
+export function registerModalMask(mask: HTMLElement): () => void {
+  if (!modalMasks.includes(mask)) modalMasks.push(mask);
+  if (!modalObserver) {
+    modalObserver = new MutationObserver(syncModalBackground);
+    modalObserver.observe(document.body, { childList: true, subtree: true });
+  }
+  syncModalBackground();
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const idx = modalMasks.indexOf(mask);
+    if (idx >= 0) modalMasks.splice(idx, 1);
+    syncModalBackground();
+    if (!modalMasks.length) {
+      modalObserver?.disconnect();
+      modalObserver = null;
+    }
+  };
+}
+function isVisibleFocusable(el: HTMLElement | null): el is HTMLElement {
+  if (!el?.isConnected || el.closest('[inert],[hidden]')) return false;
+  const style = getComputedStyle(el);
+  return style.display !== 'none' && style.visibility !== 'hidden';
+}
 /** 弹窗共用复合搜索框（.dlg-search）的放大镜图标，单一样式来源（B 体系统一）。 */
 export const DLG_SEARCH_ICON =
   '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.8" cy="6.8" r="4.5"/><path d="m10.2 10.2 3.4 3.4"/></svg>';
 
-export function overlayDialog(title: string, body: HTMLElement, onClose: () => void): OverlayMask {
+export function overlayDialog(
+  title: string,
+  body: HTMLElement,
+  onClose: () => void,
+  options?: OverlayDialogOptions,
+): OverlayMask {
   const mask = document.createElement('div');
   mask.className = 'ov-mask';
   const box = document.createElement('div');
@@ -82,6 +117,7 @@ export function overlayDialog(title: string, body: HTMLElement, onClose: () => v
   closeBtn.setAttribute('aria-label', t('common.close'));
   closeBtn.innerHTML = '<svg class="ic s10" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>';
   let closed = false;
+  let closePending = false;
   const close = (): void => {
     if (closed) return;
     const wasTop = topModal() === mask;
@@ -91,21 +127,60 @@ export function overlayDialog(title: string, body: HTMLElement, onClose: () => v
     document.removeEventListener('focusin', onFocus, true);
     document.removeEventListener('wheel', onWheel, true);
     mask.remove();
-    modalMasks.splice(modalMasks.indexOf(mask), 1);
+    const idx = modalMasks.indexOf(mask);
+    if (idx >= 0) modalMasks.splice(idx, 1);
     syncModalBackground();
     if (!modalMasks.length) { modalObserver?.disconnect(); modalObserver = null; }
     if (wasTop) {
-      const editor = !modalMasks.length ? document.querySelector<HTMLElement>('#editor .cm-content, .cm-editor .cm-content') : null;
-      const target = editor ?? (previousFocus?.isConnected && !previousFocus.closest('[inert]') ? previousFocus : null);
+      let target: HTMLElement | null = null;
+      // 焦点归还优先级：优先归还打开前的 previousFocus（仍在文档树且可见可聚焦）；
+      // 仅当 previousFocus 已脱离 DOM 或不可见时，才回退到当前可见的编辑器。
+      if (isVisibleFocusable(previousFocus)) {
+        target = previousFocus;
+      } else if (!modalMasks.length) {
+        const editors = document.querySelectorAll<HTMLElement>('#editor .cm-content, .cm-editor .cm-content, .md-prose[contenteditable="true"]');
+        for (const el of editors) {
+          if (isVisibleFocusable(el)) { target = el; break; }
+        }
+      }
       target?.focus({ preventScroll: true });
     }
     onClose();
   };
-  closeBtn.addEventListener('click', close);
+  const requestClose = (): void => {
+    if (closed || closePending) return;
+    if (!options?.beforeClose) {
+      close();
+      return;
+    }
+    const result = options.beforeClose();
+    if (typeof result === 'boolean') {
+      if (result) close();
+      return;
+    }
+    closePending = true;
+    void result.then(ok => {
+      closePending = false;
+      if (ok && !closed) close();
+    }, () => {
+      closePending = false;
+    });
+  };
+  closeBtn.addEventListener('click', requestClose);
   box.append(h, closeBtn, body);
   mask.appendChild(box);
-  mask.addEventListener('mousedown', e => {
-    if (e.target === mask) close();
+  // 遮罩关闭防误触：仅当 pointerdown 与 pointerup 均落在遮罩自身时才关闭（拖选输入框文本滑出到遮罩不误关）
+  let maskPointerDown = false;
+  mask.addEventListener('pointerdown', e => {
+    maskPointerDown = e.target === mask;
+  });
+  mask.addEventListener('pointerup', e => {
+    const shouldClose = maskPointerDown && e.target === mask;
+    maskPointerDown = false;
+    if (shouldClose) requestClose();
+  });
+  mask.addEventListener('pointercancel', () => {
+    maskPointerDown = false;
   });
   // 焦点不在对话框内 Esc 也生效——document 捕获阶段监听，
   // 随对话框关闭卸载 起按钮回调均走返回句柄的 close()（见 OverlayMask 注释），
@@ -116,7 +191,7 @@ export function overlayDialog(title: string, body: HTMLElement, onClose: () => v
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopImmediatePropagation();
-      close();
+      requestClose();
     } else if (e.key === 'Tab') {
       const controls = [...box.querySelectorAll<HTMLElement>('button,input,select,textarea,a[href],[tabindex]')]
         .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[hidden],[inert]')
@@ -166,7 +241,9 @@ export function overlayDialog(title: string, body: HTMLElement, onClose: () => v
   box.tabIndex = -1;
   const focusTimer = setTimeout(() => {
     syncModalBackground();
-    if (topModal() === mask) (box.querySelector<HTMLElement>('[autofocus]') ?? box).focus({ preventScroll: true });
+    if (topModal() === mask && !box.contains(document.activeElement)) {
+      (box.querySelector<HTMLElement>('[autofocus]') ?? box).focus({ preventScroll: true });
+    }
   }, 0);
   const handle = mask as unknown as OverlayMask;
   handle.close = close;
@@ -230,9 +307,18 @@ export function dlgPrompt(title: string, defaultValue = ''): Promise<string | nu
   return new Promise(resolve => {
     const body = document.createElement('div');
     body.className = 'ov-body';
+    const inputId = `zi-prompt-${Math.random().toString(36).slice(2, 9)}`;
+    const label = document.createElement('label');
+    label.htmlFor = inputId;
+    label.className = 'sr-only';
+    label.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap';
+    label.textContent = title;
     const input = document.createElement('input');
+    input.id = inputId;
     input.className = 'dlg-input';
     input.value = defaultValue;
+    input.setAttribute('aria-label', title);
+    input.setAttribute('autofocus', '');
     const row = document.createElement('div');
     row.className = 'ov-row';
     const no = document.createElement('button');
@@ -242,7 +328,7 @@ export function dlgPrompt(title: string, defaultValue = ''): Promise<string | nu
     yes.className = 'dlg-btn primary';
     yes.textContent = t('common.ok');
     row.append(no, yes);
-    body.append(input, row);
+    body.append(label, input, row);
     let maskH: OverlayMask | null = null;
     let settled = false; // 同 dlgConfirm：close→onClose 的二次 done 不得抢 resolve
     const done = (v: string | null) => {
@@ -260,10 +346,9 @@ export function dlgPrompt(title: string, defaultValue = ''): Promise<string | nu
     });
     maskH = overlayDialog(title, body, () => done(null));
     document.body.appendChild(maskH);
-    setTimeout(() => {
-      input.focus();
-      input.select();
-    }, 30);
+    syncModalBackground();
+    input.focus({ preventScroll: true });
+    input.select();
   });
 }
 

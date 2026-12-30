@@ -535,10 +535,10 @@ describe('009 源契约锁', () => {
     expect(toml).toMatch(/reqwest\s*=\s*\{\s*version\s*=\s*"0\.13"\s*,\s*default-features\s*=\s*false\s*,\s*features\s*=\s*\[\s*"rustls-no-provider"\s*\]/);
   });
 
-  it('CSP 仅 img-src 增加获批的 HTTP(S) 图片来源（006 安全例外）', () => {
+  it('CSP 仅 img-src 增加获批的 HTTPS 图片来源（收紧明文 http:）', () => {
     const conf = read('../src-tauri/tauri.conf.json');
     const m = /img-src [^;]*/.exec(conf);
-    expect(m?.[0]).toBe("img-src 'self' data: asset: http://asset.localhost http://zasset.localhost zasset: zasset://localhost https: http:");
+    expect(m?.[0]).toBe("img-src 'self' data: asset: http://asset.localhost http://zasset.localhost zasset: zasset://localhost https:");
   });
 
   it('壳层三触发接线：贴图/拖入拦截、右键（源码光标）、PM 图片上传回调与「上传中…」格', () => {
