@@ -35,6 +35,22 @@ describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）
     expect(computeImpactPlan(['scripts/build-provenance.mjs'])).toMatchObject({ vitestMode: 'full', runProvenanceTests: true, riskTier: 'Full' });
   });
 
+  it('分类失败 fail-closed：任何分支都没接住的路径按最宽范围验证并说明原因；文档与仓库元数据是 None 层的空计划', () => {
+    const unknown = computeImpactPlan(['strange/unclassifiable.xyz']);
+    expect(unknown).toMatchObject({ riskTier: 'Full', vitestMode: 'full', runTypecheck: true });
+    expect(unknown.escalationReasons.join('；')).toContain('未分类路径');
+    const docs = computeImpactPlan(['README.en.md', 'CONTRIBUTING.md', 'SECURITY.md', '.gitignore', '.github/PULL_REQUEST_TEMPLATE.md']);
+    expect(docs).toMatchObject({ riskTier: 'None', checks: [], vitestMode: 'none', runTypecheck: false });
+    expect(docs.skippedChecks).toContain('vitest');
+  });
+
+  it('仓库里其余路径各有归属：官网素材与工具链过许可核验，biome 配置跑 lint 基线，测试 tsconfig 走全量', () => {
+    expect(computeImpactPlan(['website/site.js'])).toMatchObject({ runLicenseCheck: true, runVitest: false, riskTier: 'Related' });
+    expect(computeImpactPlan(['tools/stackback-compat/index.cjs'])).toMatchObject({ runLicenseCheck: true, vitestMode: 'full', riskTier: 'Full' });
+    expect(computeImpactPlan(['biome.jsonc'])).toMatchObject({ runLint: true, vitestMode: 'none', checks: ['lint'], riskTier: 'Related' });
+    expect(computeImpactPlan(['tsconfig.test.json'])).toMatchObject({ runTypecheck: true, vitestMode: 'full', runBuild: true, riskTier: 'Full' });
+  });
+
   it('仅修改文档或规格时不触发任何原生构建或原生门禁（带 .test.ts 后缀的文档路径也不例外）', () => {
     const plan = computeImpactPlan(['AGENTS.md', 'specs/009-markdown-heavy-doc-responsiveness/tasks.md', 'docs/CHANGELOG.md', 'docs/x.test.ts']);
     expect(plan.buildMode).toBe('none');

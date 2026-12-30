@@ -300,7 +300,7 @@ declare module '*/run-impacted.mjs' {
     runTypecheck: boolean; runVitest: boolean;
     vitestMode: 'none' | 'files' | 'related' | 'full';
     vitestTargets: string[];
-    runCargoTest: boolean; runBuild: boolean; runLicenseCheck: boolean; runProvenanceTests: boolean;
+    runCargoTest: boolean; runBuild: boolean; runLicenseCheck: boolean; runProvenanceTests: boolean; runLint: boolean;
     buildMode: 'none' | 'frontend-only' | 'fast-dev-rust';
     nativeGates: ImpactGateRun[];
     notes: string[];

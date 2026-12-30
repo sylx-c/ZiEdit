@@ -79,6 +79,7 @@ export function computeImpactPlan(rawFiles, options = {}) {
     runBuild: false,
     runLicenseCheck: false,
     runProvenanceTests: false,
+    runLint: false,
     buildMode: 'none', // 'none' | 'frontend-only' | 'fast-dev-rust'
     nativeGates: [],   // [{ id, label, cmd, env? }]
     notes: [],         // 给执行器打印的提示（例如某个被改的门禁脚本不支持单独试跑）
@@ -92,7 +93,7 @@ export function computeImpactPlan(rawFiles, options = {}) {
     status: 'planned',
   };
   if (files.length === 0) {
-    plan.skippedChecks = ['vitest', 'typecheck', 'cargo:test', 'license:check', 'script-test-manifest', 'native-gates'];
+    plan.skippedChecks = ['vitest', 'typecheck', 'cargo:test', 'build', 'license:check', 'script-test-manifest', 'lint', 'native-gates'];
     return plan;
   }
 
@@ -116,10 +117,31 @@ export function computeImpactPlan(rawFiles, options = {}) {
 
   let touchedFrontendProd = false;
   let touchedRustProd = false;
+  const unclassified = [];
 
   for (const f of files) {
+    let classified = false;
     // 文档与规格不进产物：不触发任何门禁（本地私密资料本就被忽略，不会出现在改动清单里）
-    if (f.startsWith('docs/') || f.startsWith('specs/') || f === 'README.md') {
+    if (f.startsWith('docs/') || f.startsWith('specs/') || (/^[^/]+\.md$/.test(f) && f !== 'THIRD-PARTY-NOTICES.md')) {
+      continue;
+    }
+    // 仓库元数据不进产物也不进任何检查
+    if (f === '.gitignore' || f === '.gitattributes' || f === '.gitmodules' || f === '.editorconfig' || (f.startsWith('.github/') && f !== '.github/workflows/ci.yml')) {
+      continue;
+    }
+    if (f === 'biome.jsonc') {
+      plan.runLint = true;
+      continue;
+    }
+    // 官网素材：采集回执与素材来源证明把 website/ 列为输入，改动后要过许可 / 素材核验
+    if (f.startsWith('website/')) {
+      plan.runLicenseCheck = true;
+      continue;
+    }
+    // 测试诊断工具链属于共享测试环境：全量单测 + 许可核验（它是为许可合规做的 npm override）
+    if (f.startsWith('tools/')) {
+      plan.runLicenseCheck = true;
+      upgradeVitest('full');
       continue;
     }
     if (f.startsWith('scripts/')) {
@@ -131,16 +153,24 @@ export function computeImpactPlan(rawFiles, options = {}) {
       continue;
     }
     // CI 工作流被契约单测逐条断言：改了它就把那份单测带上
-    if (f.startsWith('.github/workflows/')) {
+    if (f === '.github/workflows/ci.yml') {
       upgradeVitest('files', 'tests/gates/ci-validation-tiers.test.ts');
       continue;
     }
     if (f === 'THIRD-PARTY-NOTICES.md' || f === 'LICENSE' || f.startsWith('compliance/') || f === 'package.json' || f === 'package-lock.json') {
       plan.runLicenseCheck = true;
+      classified = true;
     }
     // 依赖变了：类型与全量单测都要过
     if (f === 'package.json' || f === 'package-lock.json') { plan.runTypecheck = true; plan.runBuild = true; upgradeVitest('full'); }
-    if (f === 'vite.config.ts' || f === 'index.html' || f === 'tsconfig.json') plan.runBuild = true;
+    if (['vite.config.ts', 'index.html', 'tsconfig.json', 'tsconfig.test.json', 'tsconfig.node.json'].includes(f)) { plan.runBuild = true; classified = true; }
+    if (!classified && (f.startsWith('tests/') || f.startsWith('src-tauri/') || f.startsWith('src/') || f.startsWith('public/'))) classified = true;
+    if (!classified) {
+      // 任何分支都没接住的路径：fail-closed，按最宽范围验证并说明原因（契约：分类失败不得静默跳过）
+      unclassified.push(f);
+      plan.runTypecheck = true;
+      upgradeVitest('full');
+    }
     if (f.startsWith('tests/gates/')) {
       const base = path.basename(f);
       if (base.endsWith('.test.ts')) {
@@ -217,7 +247,7 @@ export function computeImpactPlan(rawFiles, options = {}) {
       if (!plan.notes.includes(note)) plan.notes.push(note);
       continue;
     }
-    if (f.startsWith('src/') || f.startsWith('public/') || f === 'index.html' || f === 'vite.config.ts' || f === 'tsconfig.json') {
+    if (f.startsWith('src/') || f.startsWith('public/') || ['index.html', 'vite.config.ts', 'tsconfig.json', 'tsconfig.test.json', 'tsconfig.node.json'].includes(f)) {
       touchedFrontendProd = true;
       plan.runTypecheck = true;
       if (FULL_VITEST_FILES.has(f) || f.startsWith('src/styles/')) upgradeVitest('full');
@@ -282,23 +312,27 @@ export function computeImpactPlan(rawFiles, options = {}) {
     else if (touchedFrontendProd) plan.buildMode = 'frontend-only';
     else plan.buildMode = 'none'; // 仅修改了门禁脚本自身，直接复用现有隔离构建 EXE
   }
-  if (files.length > 0) {
-    if (plan.vitestMode === 'full' || plan.runCargoTest || plan.runLicenseCheck || plan.runProvenanceTests || plan.nativeGates.length > 0) plan.riskTier = plan.vitestMode === 'full' || plan.runCargoTest ? 'Full' : 'Related';
-    else if (plan.vitestMode === 'files') plan.riskTier = 'Direct';
-    else plan.riskTier = 'Direct';
-  }
   // checks 的顺序就是执行器的执行顺序
   if (plan.runTypecheck) plan.checks.push('typecheck');
   if (plan.vitestMode !== 'none') plan.checks.push(`vitest:${plan.vitestMode}`);
   if (plan.runBuild) plan.checks.push('build');
   if (plan.runCargoTest) plan.checks.push('cargo:test');
   if (plan.runLicenseCheck) plan.checks.push('license:check');
+  if (plan.runLint) plan.checks.push('lint');
   if (plan.runProvenanceTests) plan.checks.push('script-test-manifest');
   plan.nativeGates.forEach(gate => { plan.checks.push(`native:${gate.id}`); });
-  const allChecks = ['vitest', 'typecheck', 'cargo:test', 'build', 'license:check', 'script-test-manifest', 'native-gates'];
+  const allChecks = ['vitest', 'typecheck', 'cargo:test', 'build', 'license:check', 'script-test-manifest', 'lint', 'native-gates'];
   plan.skippedChecks = allChecks.filter(name => !plan.checks.some(check => check === name || check.startsWith(`${name}:`) || (name === 'native-gates' && check.startsWith('native:'))));
+  if (files.length > 0) {
+    if (unclassified.length || plan.vitestMode === 'full' || plan.runCargoTest) plan.riskTier = 'Full';
+    else if (plan.checks.length === 0) plan.riskTier = 'None';
+    else if (plan.vitestMode === 'files' && !plan.runLicenseCheck && !plan.runProvenanceTests && !plan.runLint && plan.nativeGates.length === 0) plan.riskTier = 'Direct';
+    else plan.riskTier = 'Related';
+  }
+  if (unclassified.length) plan.escalationReasons.push(`未分类路径按最宽范围验证：${unclassified.slice(0, 5).join(', ')}${unclassified.length > 5 ? ' …' : ''}`);
   if (plan.riskTier === 'Full') plan.escalationReasons.push('高风险配置、依赖、全局测试环境、共享门禁或安全边界要求完整验证');
   if (plan.riskTier === 'Related') plan.escalationReasons.push('产品文件或定向门禁存在依赖影响范围');
+  if (plan.riskTier === 'None') plan.escalationReasons.push('仅文档或仓库元数据改动，没有需要执行的检查');
   if (plan.notes.some(note => note.includes('不能单独试跑'))) plan.escalationReasons.push('门禁脚本缺少独立运行所需语料，已安全跳过并提示完整入口');
   return plan;
 }
@@ -423,12 +457,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
   console.log(`改动文件 (${plan.files.length}): ${plan.files.slice(0, 12).join(', ')}${plan.files.length > 12 ? ' ...' : ''}`);
   console.log(`来源: ${plan.source}${plan.baseReference ? ` | 基准: ${plan.baseReference}` : ''} | 历史模式: ${plan.historyMode}`);
   console.log(`风险层级: ${plan.riskTier}`);
-  console.log(`执行检查: ${plan.checks.length ? plan.checks.join(', ') : '无（干净工作区）'}`);
+  console.log(`执行检查: ${plan.checks.length ? plan.checks.join(', ') : plan.files.length ? '无（仅文档或仓库元数据改动）' : '无（干净工作区）'}`);
   console.log(`跳过检查: ${plan.skippedChecks.length ? plan.skippedChecks.join(', ') : '无'}`);
   console.log(`升级原因: ${plan.escalationReasons.length ? plan.escalationReasons.join('；') : '无'}`);
   console.log(`状态: ${plan.status}`);
   console.log(`命中能力域 (${plan.domains.length}): ${plan.domains.length ? plan.domains.join(', ') : '无产品域变更'}`);
-  console.log(`L0 快检: tsc=${plan.runTypecheck} | vitest=${plan.vitestMode}${plan.vitestTargets.length ? `(${plan.vitestTargets.length})` : ''} | cargo=${plan.runCargoTest} | build=${plan.runBuild} | license=${plan.runLicenseCheck} | provenance=${plan.runProvenanceTests}`);
+  console.log(`L0 快检: tsc=${plan.runTypecheck} | vitest=${plan.vitestMode}${plan.vitestTargets.length ? `(${plan.vitestTargets.length})` : ''} | cargo=${plan.runCargoTest} | build=${plan.runBuild} | license=${plan.runLicenseCheck} | lint=${plan.runLint} | provenance=${plan.runProvenanceTests}`);
   console.log(`隔离构建动作: ${action}（原生输入${nativeChanged ? '已' : '未'}变化）`);
   console.log(`定向原生门禁 (${plan.nativeGates.length}): ${plan.nativeGates.length ? plan.nativeGates.map(g => g.id).join(', ') : '无需运行原生门禁'}`);
   const skippedNotice = formatNonWin32SkippedNativeGates(plan.nativeGates, process.platform);
@@ -454,6 +488,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
   }
   if (plan.runCargoTest) execStep('Rust 单元测试', 'cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml']);
   if (plan.runLicenseCheck) execStep('开源许可证核验', process.execPath, ['scripts/verify-license-compliance.mjs']);
+  if (plan.runLint) execStep('Lint 告警基线', process.execPath, ['scripts/check-lint-baseline.mjs']);
   if (plan.runProvenanceTests) execStep('构建溯源与验收契约单测', process.execPath, ['--test', ...SCRIPT_TEST_FILES]);
 
   if (plan.nativeGates.length > 0 && process.platform === 'win32') {
