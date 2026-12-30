@@ -4,6 +4,12 @@
 
 # ZiEdit
 
+## Developer verification tiers
+
+Local commits use `npm run gate:changed` by default. A clean worktree returns a successful no-op plan and does not replay the last commit. Use `npm run gate:changed:last-commit` or an explicit `--base <ref>` for historical replay.
+
+Pull requests run one complete frontend suite while retaining platform-specific type, build, smoke, and three-platform Rust checks. Pushes to `main`, manual dispatches, and release tags retain the complete three-platform matrix. Explicit full verification remains available through `npm test`, `npm run typecheck`, `npm run typecheck:test`, `npm run lint:gate`, and `node --test scripts/*.test.mjs`.
+
 **Cross-platform · Offline-first desktop file viewer and editor**
 
 Open large text files, source code, Markdown, CSV/TSV, images, PDFs, and Office documents in one window — with deep two-file comparison built in. Everything runs locally with no account required and no telemetry.

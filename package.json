@@ -75,6 +75,9 @@
     "gate:plan": "node tests/gates/run-impacted.mjs --dry-run",
     "gate:changed": "node tests/gates/run-impacted.mjs",
     "gate:changed:full-unit": "node tests/gates/run-impacted.mjs --full-unit",
+    "gate:plan:last-commit": "node tests/gates/run-impacted.mjs --dry-run --last-commit",
+    "gate:changed:last-commit": "node tests/gates/run-impacted.mjs --last-commit",
+    "gate:script-manifest": "node tests/gates/script-test-manifest.mjs",
     "license:check": "node scripts/verify-license-compliance.mjs",
     "license:dist": "node scripts/verify-license-compliance.mjs --dist"
   },

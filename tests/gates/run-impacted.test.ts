@@ -3,6 +3,38 @@ import { describe, expect, it } from 'vitest';
 import { chooseBuildAction, computeImpactPlan, formatNonWin32SkippedNativeGates, isNativeBuildInput, nativeInputsChanged, NAV_FAST_ENV } from './run-impacted.mjs';
 
 describe('run-impacted 增量门禁路由（改哪测哪，拒绝全量陪跑）', () => {
+  it('输出稳定的验证计划契约并把干净工作区表示为空计划', () => {
+    const clean = computeImpactPlan([], { source: 'worktree', historyMode: 'worktree' });
+    expect(clean).toMatchObject({ files: [], source: 'worktree', historyMode: 'worktree', riskTier: 'None', status: 'planned' });
+    expect(clean.checks).toEqual([]);
+    expect(clean.skippedChecks).toContain('vitest');
+    const source = computeImpactPlan(['src/text-view/view.ts'], { source: 'manual list', historyMode: 'manual' });
+    expect(source).toMatchObject({ source: 'manual list', riskTier: 'Related' });
+    expect(source.checks).toEqual(expect.arrayContaining(['vitest:related', 'typecheck', 'native:recovery']));
+    expect(source.escalationReasons.length).toBeGreaterThan(0);
+  });
+
+  it('把脚本、文档、许可材料和静态资源分到最小检查范围', () => {
+    expect(computeImpactPlan(['docs/CHANGELOG.md']).checks).toEqual([]);
+    expect(computeImpactPlan(['scripts/gate-state.mjs']).vitestMode).toBe('none');
+    expect(computeImpactPlan(['public/third-party-licenses/README.md'])).toMatchObject({ runLicenseCheck: true, runVitest: false, runTypecheck: false });
+    expect(computeImpactPlan(['public/fonts/JetBrainsMono-Regular.woff2'])).toMatchObject({ runLicenseCheck: true, runVitest: false, runTypecheck: false, riskTier: 'Related' });
+    expect(computeImpactPlan(['tests/setup.ts']).riskTier).toBe('Full');
+  });
+
+  it('静态资源与产品源码同批改动时，静态资源分支不压低源码选出的关联测试；checks 顺序即执行顺序', () => {
+    const mixed = computeImpactPlan(['src/text-view/view.ts', 'public/fonts/JetBrainsMono-Regular.woff2']);
+    expect(mixed).toMatchObject({ vitestMode: 'related', runVitest: true, runTypecheck: true, runLicenseCheck: true });
+    expect(mixed.vitestTargets).toEqual(['src/text-view/view.ts']);
+    expect(mixed.checks.indexOf('typecheck')).toBeLessThan(mixed.checks.indexOf('vitest:related'));
+    expect(mixed.checks.indexOf('license:check')).toBeLessThan(mixed.checks.findIndex(check => check.startsWith('native:')));
+  });
+
+  it('CI 工作流改动带上断言它的契约单测；构建溯源脚本按发版脚本走全量', () => {
+    expect(computeImpactPlan(['.github/workflows/ci.yml'])).toMatchObject({ vitestMode: 'files', vitestTargets: ['tests/gates/ci-validation-tiers.test.ts'], riskTier: 'Direct' });
+    expect(computeImpactPlan(['scripts/build-provenance.mjs'])).toMatchObject({ vitestMode: 'full', runProvenanceTests: true, riskTier: 'Full' });
+  });
+
   it('仅修改文档或规格时不触发任何原生构建或原生门禁（带 .test.ts 后缀的文档路径也不例外）', () => {
     const plan = computeImpactPlan(['AGENTS.md', 'specs/009-markdown-heavy-doc-responsiveness/tasks.md', 'docs/CHANGELOG.md', 'docs/x.test.ts']);
     expect(plan.buildMode).toBe('none');

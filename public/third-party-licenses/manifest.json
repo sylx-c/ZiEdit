@@ -3,8 +3,8 @@
   "generator": "scripts/generate-third-party-licenses.mjs",
   "inputSHA256": {
     "package-lock.json": "d29e740a5b6ef74b36fa85a7ad030734080e8bdba15851279b0826cd2d300504",
-    "src-tauri/Cargo.lock": "125eb547cb1163a5acf7284a791a45570e911380ae187ea36a94889af150db92",
-    "src-tauri/Cargo.toml": "f41982776c2fbf84b25be77b571641b8af0c6f0c71813b8491396ac46a65ba06"
+    "src-tauri/Cargo.lock": "b262e145a35312e4103c00b5004cc61109f836ad8caf4c63530f89e729d3b85a",
+    "src-tauri/Cargo.toml": "fc2d7cb7f92ab62cda98672929733f611203c40aa44eb47df095d3f7dc066879"
   },
   "cargoCommand": [
     "cargo",
@@ -29001,22 +29001,22 @@
     {
       "ecosystem": "cargo",
       "name": "zbus",
-      "version": "5.19.0",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#zbus@5.19.0",
+      "version": "5.19.2",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#zbus@5.19.2",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "MIT",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/zbus/zbus-5.19.0.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/zbus/5.19.0",
+        "archiveURL": "https://static.crates.io/crates/zbus/zbus-5.19.2.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/zbus/5.19.2",
         "repositoryURL": "https://github.com/z-galaxy/zbus/"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/cargo/zbus-5.19.0-d2ac028e54/LICENSE",
+          "path": "texts/cargo/zbus-5.19.2-4ccab87864/LICENSE",
           "bytes": 1080,
           "sha256": "260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad"
         }
@@ -29026,22 +29026,22 @@
     {
       "ecosystem": "cargo",
       "name": "zbus_macros",
-      "version": "5.19.0",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#zbus_macros@5.19.0",
+      "version": "5.19.2",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#zbus_macros@5.19.2",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "MIT",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/zbus_macros/zbus_macros-5.19.0.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/zbus_macros/5.19.0",
+        "archiveURL": "https://static.crates.io/crates/zbus_macros/zbus_macros-5.19.2.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/zbus_macros/5.19.2",
         "repositoryURL": "https://github.com/z-galaxy/zbus/"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/cargo/zbus_macros-5.19.0-d58faf667f/LICENSE",
+          "path": "texts/cargo/zbus_macros-5.19.2-e4528e9d28/LICENSE",
           "bytes": 1080,
           "sha256": "260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad"
         }
@@ -29536,22 +29536,22 @@
     {
       "ecosystem": "cargo",
       "name": "zvariant",
-      "version": "5.15.0",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#zvariant@5.15.0",
+      "version": "5.15.2",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#zvariant@5.15.2",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "MIT",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/zvariant/zvariant-5.15.0.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/zvariant/5.15.0",
+        "archiveURL": "https://static.crates.io/crates/zvariant/zvariant-5.15.2.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/zvariant/5.15.2",
         "repositoryURL": "https://github.com/z-galaxy/zbus/"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/cargo/zvariant-5.15.0-179825991f/LICENSE",
+          "path": "texts/cargo/zvariant-5.15.2-b9c3ab4c7b/LICENSE",
           "bytes": 1080,
           "sha256": "260e4ff3fc493695880c90774283eb1e3d018f898fabe655bbd52dd2cbd2fcad"
         }
@@ -29586,22 +29586,22 @@
     {
       "ecosystem": "cargo",
       "name": "zvariant_utils",
-      "version": "4.2.0",
-      "location": "registry+https://github.com/rust-lang/crates.io-index#zvariant_utils@4.2.0",
+      "version": "4.2.1",
+      "location": "registry+https://github.com/rust-lang/crates.io-index#zvariant_utils@4.2.1",
       "dependencyClass": "all-targets-conservative-superset",
       "license": "MIT",
       "licenseEvidence": "upstream Cargo.toml via cargo metadata",
       "source": {
         "cargoSource": "registry+https://github.com/rust-lang/crates.io-index",
-        "archiveURL": "https://static.crates.io/crates/zvariant_utils/zvariant_utils-4.2.0.crate",
-        "registryMetadataURL": "https://crates.io/api/v1/crates/zvariant_utils/4.2.0",
+        "archiveURL": "https://static.crates.io/crates/zvariant_utils/zvariant_utils-4.2.1.crate",
+        "registryMetadataURL": "https://crates.io/api/v1/crates/zvariant_utils/4.2.1",
         "repositoryURL": "https://github.com/z-galaxy/zbus/"
       },
       "review": [],
       "documents": [
         {
           "originalPath": "LICENSE",
-          "path": "texts/cargo/zvariant_utils-4.2.0-8ca8853ba9/LICENSE",
+          "path": "texts/cargo/zvariant_utils-4.2.1-a749e014c1/LICENSE",
           "bytes": 1023,
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
         }

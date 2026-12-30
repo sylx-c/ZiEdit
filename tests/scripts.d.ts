@@ -300,10 +300,14 @@ declare module '*/run-impacted.mjs' {
     runTypecheck: boolean; runVitest: boolean;
     vitestMode: 'none' | 'files' | 'related' | 'full';
     vitestTargets: string[];
-    runCargoTest: boolean; runLicenseCheck: boolean; runProvenanceTests: boolean;
+    runCargoTest: boolean; runBuild: boolean; runLicenseCheck: boolean; runProvenanceTests: boolean;
     buildMode: 'none' | 'frontend-only' | 'fast-dev-rust';
     nativeGates: ImpactGateRun[];
     notes: string[];
+    source: string; baseReference: string | null; historyMode: string;
+    riskTier: 'None' | 'Direct' | 'Related' | 'Full';
+    checks: string[]; skippedChecks: string[]; escalationReasons: string[];
+    status: 'planned' | 'running' | 'passed' | 'failed' | 'blocked';
   }
   export const NAV_FAST_ENV: Readonly<Record<string, string>>;
   export const FULL_VITEST_FILES: ReadonlySet<string>;
@@ -315,6 +319,9 @@ declare module '*/run-impacted.mjs' {
   /** 根据改动文件列表计算最小验证计划（纯函数，便于单测审计）。 */
   export function computeImpactPlan(rawFiles: ReadonlyArray<string>, options?: {
     fullUnit?: boolean;
+    source?: string;
+    baseReference?: string | null;
+    historyMode?: string;
     /** 改动文件是否仍在磁盘上（命令行接磁盘判断；缺省不查）：被删除的门禁脚本不登记自检。 */
     fileExists?: (file: string) => boolean;
   }): ImpactPlan;

@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { workDir } from '../../scripts/work-dir.mjs';
 import { domainsForProductPath } from '../../scripts/build-provenance.mjs';
+import { getScriptTestManifest } from './script-test-manifest.mjs';
 
 const THIS_FILE = fileURLToPath(import.meta.url);
 const GATES_DIR = path.dirname(THIS_FILE);
@@ -30,22 +31,7 @@ export const FULL_VITEST_FILES = new Set([
   'tests/setup.ts', 'tests/shell-behavior-harness.ts', 'tests/shell-sources.ts',
 ]);
 /** 与 CI 保持一致的全部脚本单测。 */
-export const SCRIPT_TEST_FILES = Object.freeze([
-  'scripts/build-provenance.test.mjs',
-  'scripts/release-acceptance.test.mjs',
-  'scripts/gate-state.test.mjs',
-  'scripts/publish-release.test.mjs',
-  'scripts/capture-website-assets.test.mjs',
-  'scripts/bundle-budget.test.mjs',
-  'scripts/check-lint-baseline.test.mjs',
-  'scripts/verify-installer-licenses.test.mjs',
-  'scripts/verify-deb-licenses.test.mjs',
-  'scripts/verify-dmg-licenses.test.mjs',
-  'scripts/verify-rpm-licenses.test.mjs',
-  'scripts/cleanup-ci-failures.test.mjs',
-  'scripts/license-evidence-dedupe.test.mjs',
-  'scripts/collect-webview2-runtime-notice.test.mjs',
-]);
+export const SCRIPT_TEST_FILES = Object.freeze(getScriptTestManifest(REPO_ROOT).paths);
 
 /** 9 大能力域到定向原生门禁的默认映射（供增量测试路由与审计）。 */
 export const DOMAIN_TARGETED_GATES = Object.freeze({
@@ -90,13 +76,25 @@ export function computeImpactPlan(rawFiles, options = {}) {
     vitestMode: 'none', // 'none' | 'files' | 'related' | 'full'
     vitestTargets: [],
     runCargoTest: false,
+    runBuild: false,
     runLicenseCheck: false,
     runProvenanceTests: false,
     buildMode: 'none', // 'none' | 'frontend-only' | 'fast-dev-rust'
     nativeGates: [],   // [{ id, label, cmd, env? }]
     notes: [],         // 给执行器打印的提示（例如某个被改的门禁脚本不支持单独试跑）
+    source: options.source ?? 'manual list',
+    baseReference: options.baseReference ?? null,
+    historyMode: options.historyMode ?? (options.source === 'worktree' ? 'worktree' : 'manual'),
+    riskTier: 'None',
+    checks: [],
+    skippedChecks: [],
+    escalationReasons: [],
+    status: 'planned',
   };
-  if (files.length === 0) return plan;
+  if (files.length === 0) {
+    plan.skippedChecks = ['vitest', 'typecheck', 'cargo:test', 'license:check', 'script-test-manifest', 'native-gates'];
+    return plan;
+  }
 
   const vitestTargets = new Set();
   const upgradeVitest = (mode, target = null) => {
@@ -125,17 +123,24 @@ export function computeImpactPlan(rawFiles, options = {}) {
       continue;
     }
     if (f.startsWith('scripts/')) {
-      // 静态契约测试直接读取并断言验收脚本与其单测：脚本改动也要过全量单测与脚本契约单测
-      upgradeVitest('full');
+      // 普通脚本只跑共享脚本清单里的脚本单测；发版 / 构建 / 安全脚本仍按全量影响处理
+      const highRiskScript = /(?:release|provenance|build-verified|publish-release|audit|verify-license|installer)/i.test(path.basename(f));
+      if (highRiskScript) upgradeVitest('full');
       plan.runProvenanceTests = true;
       if (f.includes('license') || f.includes('font') || f.includes('renderers')) plan.runLicenseCheck = true;
       continue;
     }
-    if (f === 'THIRD-PARTY-NOTICES.md' || f === 'LICENSE' || f.startsWith('compliance/') || f.startsWith('public/renderers/') || f === 'package.json' || f === 'package-lock.json') {
+    // CI 工作流被契约单测逐条断言：改了它就把那份单测带上
+    if (f.startsWith('.github/workflows/')) {
+      upgradeVitest('files', 'tests/gates/ci-validation-tiers.test.ts');
+      continue;
+    }
+    if (f === 'THIRD-PARTY-NOTICES.md' || f === 'LICENSE' || f.startsWith('compliance/') || f === 'package.json' || f === 'package-lock.json') {
       plan.runLicenseCheck = true;
     }
     // 依赖变了：类型与全量单测都要过
-    if (f === 'package.json' || f === 'package-lock.json') { plan.runTypecheck = true; upgradeVitest('full'); }
+    if (f === 'package.json' || f === 'package-lock.json') { plan.runTypecheck = true; plan.runBuild = true; upgradeVitest('full'); }
+    if (f === 'vite.config.ts' || f === 'index.html' || f === 'tsconfig.json') plan.runBuild = true;
     if (f.startsWith('tests/gates/')) {
       const base = path.basename(f);
       if (base.endsWith('.test.ts')) {
@@ -166,7 +171,10 @@ export function computeImpactPlan(rawFiles, options = {}) {
       continue;
     }
     if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(f) || f.startsWith('tests/')) {
-      if (FULL_VITEST_FILES.has(f) || f.startsWith('tests/helpers/')) upgradeVitest('full');
+      if (FULL_VITEST_FILES.has(f) || f.startsWith('tests/helpers/')) {
+        upgradeVitest('full');
+        if (FULL_VITEST_FILES.has(f)) plan.runTypecheck = true;
+      }
       else if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(f)) upgradeVitest('files', f);
       else upgradeVitest('related', f);
       continue;
@@ -201,11 +209,23 @@ export function computeImpactPlan(rawFiles, options = {}) {
     if (f.startsWith('src/csv-view/') || f === 'src/common/mode.ts') {
       addGate('recovery', '崩溃恢复与保存门禁', 'gate-recovery.mjs');
     }
+    if (f.startsWith('public/') && !f.startsWith('public/renderers/')) {
+      // 字体、许可文本、随包静态资源只走许可 / 素材专项检查；单独作为分支，不压低同一批里其他文件选出的 Vitest 范围
+      touchedFrontendProd = true;
+      plan.runLicenseCheck = true;
+      const note = '静态资源使用许可/素材专项检查，不升级无关 Vitest';
+      if (!plan.notes.includes(note)) plan.notes.push(note);
+      continue;
+    }
     if (f.startsWith('src/') || f.startsWith('public/') || f === 'index.html' || f === 'vite.config.ts' || f === 'tsconfig.json') {
       touchedFrontendProd = true;
       plan.runTypecheck = true;
-      if (FULL_VITEST_FILES.has(f) || f.startsWith('src/styles/') || f.startsWith('public/')) upgradeVitest('full');
+      if (FULL_VITEST_FILES.has(f) || f.startsWith('src/styles/')) upgradeVitest('full');
       else upgradeVitest('related', f);
+      if (f.startsWith('public/renderers/')) {
+        plan.runLicenseCheck = true;
+        upgradeVitest('full');
+      }
       // 远程图片策略（默认拒绝 + 每文档一次提示）横跨渲染内核与外壳：图片节点、粘贴净化、远程地址判定、挂载适配器、
       // 提示器与设置复选框任一处改动，都带上真实界面门禁（约 1 分钟），与下面的常规门禁叠加而不是替代。
       if (/^src\/(shell\/adapters\/(remote-image-prompt|text-markdown-adapters)\.ts|shell\/settings\.ts|markdown-view\/(local-image\.ts|pm\/clipboard\.ts|pm\/nodeviews\/image\.ts))$/.test(f)) {
@@ -262,6 +282,24 @@ export function computeImpactPlan(rawFiles, options = {}) {
     else if (touchedFrontendProd) plan.buildMode = 'frontend-only';
     else plan.buildMode = 'none'; // 仅修改了门禁脚本自身，直接复用现有隔离构建 EXE
   }
+  if (files.length > 0) {
+    if (plan.vitestMode === 'full' || plan.runCargoTest || plan.runLicenseCheck || plan.runProvenanceTests || plan.nativeGates.length > 0) plan.riskTier = plan.vitestMode === 'full' || plan.runCargoTest ? 'Full' : 'Related';
+    else if (plan.vitestMode === 'files') plan.riskTier = 'Direct';
+    else plan.riskTier = 'Direct';
+  }
+  // checks 的顺序就是执行器的执行顺序
+  if (plan.runTypecheck) plan.checks.push('typecheck');
+  if (plan.vitestMode !== 'none') plan.checks.push(`vitest:${plan.vitestMode}`);
+  if (plan.runBuild) plan.checks.push('build');
+  if (plan.runCargoTest) plan.checks.push('cargo:test');
+  if (plan.runLicenseCheck) plan.checks.push('license:check');
+  if (plan.runProvenanceTests) plan.checks.push('script-test-manifest');
+  plan.nativeGates.forEach(gate => { plan.checks.push(`native:${gate.id}`); });
+  const allChecks = ['vitest', 'typecheck', 'cargo:test', 'build', 'license:check', 'script-test-manifest', 'native-gates'];
+  plan.skippedChecks = allChecks.filter(name => !plan.checks.some(check => check === name || check.startsWith(`${name}:`) || (name === 'native-gates' && check.startsWith('native:'))));
+  if (plan.riskTier === 'Full') plan.escalationReasons.push('高风险配置、依赖、全局测试环境、共享门禁或安全边界要求完整验证');
+  if (plan.riskTier === 'Related') plan.escalationReasons.push('产品文件或定向门禁存在依赖影响范围');
+  if (plan.notes.some(note => note.includes('不能单独试跑'))) plan.escalationReasons.push('门禁脚本缺少独立运行所需语料，已安全跳过并提示完整入口');
   return plan;
 }
 
@@ -287,7 +325,7 @@ export function chooseBuildAction(plan, manifest, { nativeChanged, exeExists }) 
   return usable ? 'frontend-only' : 'rebuild';
 }
 
-function detectChangedFiles(baseRef) {
+export function detectChangedFiles(baseRef, { lastCommit = false } = {}) {
   const git = args => execFileSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: REPO_ROOT, encoding: 'utf8', windowsHide: true }).trim();
   if (baseRef) {
     return git(['diff', '--name-only', `${baseRef}...HEAD`]).split(/\r?\n/).filter(Boolean);
@@ -296,7 +334,8 @@ function detectChangedFiles(baseRef) {
   const untracked = git(['ls-files', '--others', '--exclude-standard']).split(/\r?\n/).filter(Boolean);
   const working = [...new Set([...unstaged, ...untracked])];
   if (working.length > 0) return working;
-  return git(['diff', '--name-only', 'HEAD~1..HEAD']).split(/\r?\n/).filter(Boolean);
+  if (lastCommit) return git(['diff', '--name-only', 'HEAD~1..HEAD']).split(/\r?\n/).filter(Boolean);
+  return [];
 }
 
 /** 此刻工作区的原生输入：路径 → sha256（读不到的记 null）。只哈希进二进制与随包资源的那几百个文件。 */
@@ -334,10 +373,18 @@ function execStep(label, command, args, extraEnv = {}) {
   const sec = ((Date.now() - started) / 1000).toFixed(1);
   if (res.status !== 0) {
     console.error(`✖ 失败: ${label} (${sec}s, exit=${res.status})`);
+    if (activePlan) {
+      // 契约：选中的检查失败或跑不起来，计划绝不能报 passed
+      activePlan.status = 'failed';
+      console.error(`状态: ${activePlan.status}`);
+    }
     process.exit(res.status ?? 1);
   }
   console.log(`✔ 通过: ${label} (${sec}s)`);
 }
+
+/** 正在执行的计划：execStep 失败时据此把状态写成 failed（契约：失败的检查绝不能报 passed）。 */
+let activePlan = null;
 
 if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
   const argv = process.argv.slice(2);
@@ -345,13 +392,27 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
   const fullUnit = argv.includes('--full-unit');
   let baseRef = null;
   let manualFiles = null;
+  let lastCommit = false;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--base') baseRef = argv[++i];
     else if (argv[i] === '--files') manualFiles = (argv[++i] ?? '').split(',');
+    else if (argv[i] === '--last-commit') lastCommit = true;
   }
 
-  const changed = manualFiles ?? detectChangedFiles(baseRef);
-  const plan = computeImpactPlan(changed, { fullUnit, fileExists: file => fs.existsSync(path.join(REPO_ROOT, file)) });
+  if (baseRef && lastCommit) {
+    console.error('不能同时使用 --base 与 --last-commit');
+    process.exit(2);
+  }
+  const source = manualFiles ? 'manual list' : baseRef ? 'explicit base range' : lastCommit ? 'explicit last-commit replay' : 'worktree';
+  let changed;
+  try {
+    changed = manualFiles ?? detectChangedFiles(baseRef, { lastCommit });
+  } catch (error) {
+    console.error(`无法读取变更范围 ${baseRef ?? '工作区'}：${error.message}`);
+    process.exit(2);
+  }
+  const historyMode = manualFiles ? 'manual' : baseRef ? 'explicit base' : lastCommit ? 'explicit replay' : 'worktree';
+  const plan = computeImpactPlan(changed, { fullUnit, source, baseReference: baseRef ?? (lastCommit ? 'HEAD~1..HEAD' : null), historyMode, fileExists: file => fs.existsSync(path.join(REPO_ROOT, file)) });
   const runDir = process.env.ZIEDIT_GATE_RUN_DIR ? path.resolve(process.env.ZIEDIT_GATE_RUN_DIR) : workDir('gates-run');
   const manifestPath = path.join(runDir, 'native-gate-build/gate-build.json');
   const manifest = readManifest(manifestPath);
@@ -360,8 +421,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
 
   console.log('=== 增量测试与门禁计划（改哪测哪，拒绝全量陪跑） ===');
   console.log(`改动文件 (${plan.files.length}): ${plan.files.slice(0, 12).join(', ')}${plan.files.length > 12 ? ' ...' : ''}`);
+  console.log(`来源: ${plan.source}${plan.baseReference ? ` | 基准: ${plan.baseReference}` : ''} | 历史模式: ${plan.historyMode}`);
+  console.log(`风险层级: ${plan.riskTier}`);
+  console.log(`执行检查: ${plan.checks.length ? plan.checks.join(', ') : '无（干净工作区）'}`);
+  console.log(`跳过检查: ${plan.skippedChecks.length ? plan.skippedChecks.join(', ') : '无'}`);
+  console.log(`升级原因: ${plan.escalationReasons.length ? plan.escalationReasons.join('；') : '无'}`);
+  console.log(`状态: ${plan.status}`);
   console.log(`命中能力域 (${plan.domains.length}): ${plan.domains.length ? plan.domains.join(', ') : '无产品域变更'}`);
-  console.log(`L0 快检: tsc=${plan.runTypecheck} | vitest=${plan.vitestMode}${plan.vitestTargets.length ? `(${plan.vitestTargets.length})` : ''} | cargo=${plan.runCargoTest} | license=${plan.runLicenseCheck} | provenance=${plan.runProvenanceTests}`);
+  console.log(`L0 快检: tsc=${plan.runTypecheck} | vitest=${plan.vitestMode}${plan.vitestTargets.length ? `(${plan.vitestTargets.length})` : ''} | cargo=${plan.runCargoTest} | build=${plan.runBuild} | license=${plan.runLicenseCheck} | provenance=${plan.runProvenanceTests}`);
   console.log(`隔离构建动作: ${action}（原生输入${nativeChanged ? '已' : '未'}变化）`);
   console.log(`定向原生门禁 (${plan.nativeGates.length}): ${plan.nativeGates.length ? plan.nativeGates.map(g => g.id).join(', ') : '无需运行原生门禁'}`);
   const skippedNotice = formatNonWin32SkippedNativeGates(plan.nativeGates, process.platform);
@@ -370,6 +437,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
 
   if (dryRun) process.exit(0);
 
+  activePlan = plan;
+  plan.status = 'running';
+  console.log(`\n状态: ${plan.status}`);
   if (plan.runTypecheck) execStep('TypeScript 类型检查', process.execPath, ['node_modules/typescript/bin/tsc', '--noEmit']);
   if (plan.vitestMode === 'full') {
     execStep('前端全量单元测试 (Vitest)', process.execPath, ['node_modules/vitest/vitest.mjs', 'run']);
@@ -377,6 +447,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
     execStep('前端指定单元测试 (Vitest)', process.execPath, ['node_modules/vitest/vitest.mjs', 'run', ...plan.vitestTargets]);
   } else if (plan.vitestMode === 'related') {
     execStep('前端关联单元测试 (Vitest related)', process.execPath, ['node_modules/vitest/vitest.mjs', 'related', ...plan.vitestTargets, '--run', '--passWithNoTests']);
+  }
+  if (plan.runBuild) {
+    const npmCli = path.join(path.dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    execStep('前端生产构建', process.execPath, [npmCli, 'run', 'build']);
   }
   if (plan.runCargoTest) execStep('Rust 单元测试', 'cargo', ['test', '--manifest-path', 'src-tauri/Cargo.toml']);
   if (plan.runLicenseCheck) execStep('开源许可证核验', process.execPath, ['scripts/verify-license-compliance.mjs']);
@@ -411,11 +485,17 @@ if (process.argv[1] && path.resolve(process.argv[1]) === THIS_FILE) {
       }
       execStep(`定向门禁 [${gate.id}] ${gate.label}`, process.execPath, [path.join(GATES_DIR, gate.script), ...resolvedArgs], gate.env);
     }
+    plan.status = 'passed';
+    console.log(`\n状态: ${plan.status}`);
     console.log('\n✔ 增量验证全部完成。');
   } else if (skippedNotice) {
+    plan.status = 'passed';
+    console.log(`\n状态: ${plan.status}`);
     console.log(`\n${skippedNotice}`);
     console.log('✔ 非 Windows 检查完成（上述 Windows 专属原生门禁已显式标记 SKIPPED）。');
   } else {
+    plan.status = 'passed';
+    console.log(`\n状态: ${plan.status}`);
     console.log('\n✔ 增量验证全部完成。');
   }
 }

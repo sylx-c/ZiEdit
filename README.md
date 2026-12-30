@@ -4,6 +4,12 @@
 
 # ZiEdit
 
+## 开发验证层级
+
+本地提交默认使用 `npm run gate:changed` 的改动感知验证。干净工作区会快速返回成功的空计划，不会自动重放上一次提交。历史复核使用 `npm run gate:changed:last-commit` 或显式 `--base <ref>`。
+
+PR 运行一套完整前端测试，同时保留其他平台的类型、构建、关键冒烟和三平台 Rust 检查。`main` 推送、手动触发与发版标签继续运行完整三平台矩阵。需要完整本地验证时可运行 `npm test`、`npm run typecheck`、`npm run typecheck:test`、`npm run lint:gate` 和 `node --test scripts/*.test.mjs`。
+
 **跨平台 · 离线优先的桌面文件查看与编辑工具**
 
 一个窗口覆盖大文本、源代码、Markdown、CSV/TSV、图片、PDF 与 Office 文档阅读，并内置双文件深度对比。全程本地运行，无需账号，不上传用户数据。

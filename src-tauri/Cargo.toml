@@ -88,7 +88,7 @@ core-foundation = "0.10.1"
 #（webkit2gtk / gtk 为 tauri → wry 的传递依赖），均按锁定版本显式声明；位图剪贴板为既有 arboard 增启 Wayland
 # data-control 后端（带入 wl-clipboard-rs 及其 Wayland 协议绑定，仅 Linux 目标）。
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = "5.19.0"
+zbus = "5.19.2"
 webkit2gtk = { version = "=2.0.2", features = ["v2_38"] }
 gtk = "0.18.2"
 arboard = { version = "3", features = ["wayland-data-control"] }

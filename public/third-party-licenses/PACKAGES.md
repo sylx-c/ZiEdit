@@ -889,8 +889,8 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | x11rb | 0.13.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | yoke-derive | 0.8.4 | all-targets-conservative-superset | Unicode-3.0 | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | yoke | 0.8.3 | all-targets-conservative-superset | Unicode-3.0 | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | zbus | 5.19.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | zbus_macros | 5.19.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | zbus | 5.19.2 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | zbus_macros | 5.19.2 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | zbus_names | 4.3.4 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | zcheapstr | 1.1.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | zerocopy-derive | 0.8.63 | all-targets-conservative-superset | BSD-2-Clause OR Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
@@ -908,9 +908,9 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | zopfli | 0.8.4 | all-targets-conservative-superset | Apache-2.0 | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | zune-core | 0.5.3 | all-targets-conservative-superset | MIT OR Apache-2.0 OR Zlib | 3 | LOCAL_TEXT_COLLECTED |
 | cargo | zune-jpeg | 0.5.15 | all-targets-conservative-superset | MIT OR Apache-2.0 OR Zlib | 3 | LOCAL_TEXT_COLLECTED |
-| cargo | zvariant | 5.15.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | zvariant | 5.15.2 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | zvariant_derive | 5.15.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | zvariant_utils | 4.2.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | zvariant_utils | 4.2.1 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | vendored-source | @primer/octicons | 19.19.0 | inline-source-snippet | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | vendored-source | github-gemoji | fadaeaf1f1a9be82b321316a6c5502e43138b2f6 | bundled-data-table | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | vendored-source | iamcal-emoji-data | e77759c296ed37beb0dbd63908b43d8619509c6d | bundled-data-table | MIT | 1 | LOCAL_TEXT_COLLECTED |

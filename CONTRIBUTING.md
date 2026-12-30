@@ -45,6 +45,15 @@ npm run tauri dev
 
 请勿直接用 `cargo build --release` 构建桌面可执行文件——它缺少 `custom-asset` 特性，启动会白屏；桌面构建统一走 `npm run tauri build` 或 `npm run tauri dev`。
 
+### 四级验证入口
+
+- 本地提交默认运行 `npm run gate:changed`。它根据已修改、未跟踪、删除和重命名文件选择最小检查范围，干净工作区是成功的空计划。
+- 需要复核上一次提交时运行 `npm run gate:changed:last-commit`，需要比较指定基准时运行 `npm run gate:changed -- --base <ref>`。
+- PR 使用一套完整前端测试，并保留其他平台的类型、构建、关键冒烟和三平台 Rust 检查。
+- `main` 推送、手动触发与发版标签使用完整三平台前端与 Rust 矩阵。完整本地验证仍可显式运行 `npm test`、`npm run typecheck`、`npm run typecheck:test`、`npm run lint:gate`、`node --test scripts/*.test.mjs` 及 Rust 检查。
+
+计划输出会显示来源、风险层级、执行检查、跳过检查和升级原因。任何分类失败都按更宽的安全范围处理，不得把失败伪装成通过。
+
 ## 提交前自查（与 CI 门禁一致）
 
 CI（`.github/workflows/ci.yml`）在每次 PR 与 `main` push 上运行前端、Rust、许可与安全审计检查；三平台安装包构建在 `v*` 标签或手动触发时执行。日常开发迭代可先跑 `npm run test:changed` 与目标模块测试；准备提交前请在本地跑齐快速全量检查：
