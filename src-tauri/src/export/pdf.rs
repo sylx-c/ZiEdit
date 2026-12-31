@@ -821,9 +821,11 @@ mod tests {
         {
             assert!(allowed_output_path("/").is_err());
             assert!(allowed_output_path("/etc/out.pdf").is_err());
-            // 系统临时目录落在禁用的系统前缀下（/private/var），不在放行区，必须同样拒绝
+            // 用户临时目录（/var/folders/…）按 paths 的目录策略放行（见 paths 的 macOS 用例），与 Linux 的 /tmp 同口径；
+            // 系统前缀 /private/var 本身仍被拒绝
             let temp = std::env::temp_dir().join("ziedit-output-check.pdf");
-            assert!(allowed_output_path(temp.to_string_lossy().as_ref()).is_err());
+            assert!(allowed_output_path(temp.to_string_lossy().as_ref()).is_ok());
+            assert!(allowed_output_path("/private/var/out.pdf").is_err());
         }
     }
 
