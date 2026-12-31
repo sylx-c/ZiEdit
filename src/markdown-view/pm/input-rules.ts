@@ -12,7 +12,7 @@ import { createMarkdownTokenParser } from './markdown-parser';
 import { codeBlockPlugin, exitCodeBlockBelow, type CodeNodeViewOptions } from './nodeviews/code';
 import { canonicalCodeLanguage } from './nodeviews/code-language-catalog';
 import { markdownClipboardPlugin, type MarkdownClipboardOptions } from './clipboard';
-import { markdownTablePlugins, pasteTsvIntoTable, tableEditingPlugin } from './nodeviews/table';
+import { markdownTablePlugins, pasteTsvIntoTable, tableEditingPlugin, tableRowStripePlugin } from './nodeviews/table';
 import { renderNodeViewPlugin } from './nodeviews/render';
 import { imageNodeViewPlugin, type ImageNodeViewOptions } from './nodeviews/image';
 import { createCalloutNodeView } from './nodeviews/callout';
@@ -531,6 +531,8 @@ export function markdownBasePlugins(options: MarkdownInputOptions = {}): Plugin[
     renderNodeViewPlugin(),
     imageNodeViewPlugin(options.images),
     writingModesPlugin(),
+    // 斑马纹是渲染关注点，不是编辑能力：只读渲染预览里窗口关闭后的整篇呈现也要同步，所以放在常驻组
+    tableRowStripePlugin(),
   ];
 }
 

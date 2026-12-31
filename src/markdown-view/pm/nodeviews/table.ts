@@ -634,11 +634,11 @@ export function pasteTsvIntoTable(view: EditorView, text: string): boolean {
   return true;
 }
 
-/** 非窗口化表格的斑马纹同步插件：与窗口化的表格共用 `data-md-row-odd="1"`，零 `:nth-child` 样式重算开销。
+/** 非窗口化表格的斑马纹同步插件（常驻，只读渲染预览也要装——视口窗口关掉后的整篇呈现靠它补斑马纹）：与窗口化的表格共用 `data-md-row-odd="1"`，零 `:nth-child` 样式重算开销。
  *  窗口化时行由窗口节点视图按文档行序写属性；窗口关闭、表格整篇呈现时行回到 PM 默认渲染，没人写这个属性——
  *  大表格（≥ 48 行）在整篇呈现下会丢掉斑马纹，与窗口态可见区不一致。这里按文档行序补齐：带占位行（仍在窗口化）或
  *  由窗口托管列宽的表格跳过，其余表格不论行数都同步；窗口状态变化（开 / 关 / 换窗）时也同步一次。 */
-function tableRowStripePlugin(): Plugin {
+export function tableRowStripePlugin(): Plugin {
   const syncSmallTables = (view: EditorView): void => {
     const apply = (): void => {
       const tables = view.dom.querySelectorAll('table');
@@ -689,7 +689,7 @@ function tableRowStripePlugin(): Plugin {
 
 /** 键位与工具条：先于输入规则与粘贴仲裁安装。 */
 export function markdownTablePlugins(): Plugin[] {
-  return [tableKeymap(), tableToolbarPlugin(), tableRowStripePlugin()];
+  return [tableKeymap(), tableToolbarPlugin()];
 }
 
 /** 官方 tableEditing（拖选成 CellSelection、fixTables 规整、格选区删除键、官方表格粘贴）。

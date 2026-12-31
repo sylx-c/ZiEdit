@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-// 斑马纹同步插件：窗口关闭、表格整篇呈现时，大表格（≥ 48 行）的行也要带 data-md-row-odd——
+// 斑马纹同步插件（常驻组，只读渲染预览也装）：窗口关闭、表格整篇呈现时，大表格（≥ 48 行）的行也要带 data-md-row-odd——
 // 窗口态的行由窗口节点视图写这个属性，整篇呈现下若没人写，开关窗口可见区就不一致（原生门禁 window 子项判负）。
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorState } from 'prosemirror-state';
 import { EditorView, type NodeViewConstructor } from 'prosemirror-view';
 import { parseMarkdown } from '../markdown-parser';
-import { markdownTablePlugins } from './table';
+import { tableRowStripePlugin } from './table';
 import { windowState, windowStateKey, windowStatePlugin } from '../window/window-plugin';
 
 const views: EditorView[] = [];
@@ -23,7 +23,7 @@ const tableSource = (rows: number): string => {
 function mount(rows: number, nodeViews: Record<string, NodeViewConstructor> = {}): EditorView {
   const host = document.createElement('div');
   document.body.append(host);
-  const view = new EditorView(host, { state: EditorState.create({ doc: parseMarkdown(tableSource(rows)), plugins: [...markdownTablePlugins(), windowStatePlugin({ initial: 'full' })] }), nodeViews });
+  const view = new EditorView(host, { state: EditorState.create({ doc: parseMarkdown(tableSource(rows)), plugins: [tableRowStripePlugin(), windowStatePlugin({ initial: 'full' })] }), nodeViews });
   views.push(view);
   return view;
 }
