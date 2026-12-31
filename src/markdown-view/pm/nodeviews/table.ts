@@ -20,6 +20,8 @@ import { markdownSchema as schema } from '../schema';
 import { writeMarkdown } from '../markdown-writer';
 import { writeClipboardTextChecked } from '../../../common/clipboard';
 import { t } from '../../../common/i18n';
+import { SPACER_CLASS } from '../window/placeholder';
+import { windowStateKey } from '../window/window-plugin';
 
 const nodes = schema.nodes;
 
@@ -632,7 +634,10 @@ export function pasteTsvIntoTable(view: EditorView, text: string): boolean {
   return true;
 }
 
-/** 非窗口化小型表格（< 48 行）斑马纹同步插件：与窗口化大表格共用 `data-md-row-odd="1"`，零 `:nth-child` 样式重算开销。 */
+/** 非窗口化表格的斑马纹同步插件：与窗口化的表格共用 `data-md-row-odd="1"`，零 `:nth-child` 样式重算开销。
+ *  窗口化时行由窗口节点视图按文档行序写属性；窗口关闭、表格整篇呈现时行回到 PM 默认渲染，没人写这个属性——
+ *  大表格（≥ 48 行）在整篇呈现下会丢掉斑马纹，与窗口态可见区不一致。这里按文档行序补齐：带占位行（仍在窗口化）或
+ *  由窗口托管列宽的表格跳过，其余表格不论行数都同步；窗口状态变化（开 / 关 / 换窗）时也同步一次。 */
 function tableRowStripePlugin(): Plugin {
   const syncSmallTables = (view: EditorView): void => {
     const apply = (): void => {
@@ -640,7 +645,7 @@ function tableRowStripePlugin(): Plugin {
       for (const table of tables) {
         if (table.getAttribute('data-md-window-table-display') === '1') continue;
         const body = table.tBodies[0];
-        if (!body || body.rows.length >= 48) continue;
+        if (!body || body.querySelector(`.${SPACER_CLASS}`)) continue;
         for (let i = 0; i < body.rows.length; i++) {
           const row = body.rows[i];
           if (i % 2 === 0) {
@@ -660,7 +665,7 @@ function tableRowStripePlugin(): Plugin {
       syncSmallTables(editorView);
       return {
         update(view, prevState) {
-          if (!view.state.doc.eq(prevState.doc)) syncSmallTables(view);
+          if (!view.state.doc.eq(prevState.doc) || windowStateKey.getState(view.state) !== windowStateKey.getState(prevState)) syncSmallTables(view);
         },
       };
     },
