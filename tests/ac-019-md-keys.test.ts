@@ -275,6 +275,32 @@ describe('macOS metaKey 守卫与 PM 原生剪贴板放行', () => {
     }
   });
 
+  it('焦点在只读渲染预览的滚动容器里：Ctrl+C 走全局 edit.copy，不交给浏览器原生（跨视口窗口的选区要从文档模型取文本）', async () => {
+    await openMd();
+    shell.actions.run('view.mdPreview');
+    await settleUntil(() => shell.getMode() === 'md' && !!shell.getMarkdownSurface(), '应进入渲染预览');
+    // 真实结构：面根 > 滚动容器（可聚焦，点过正文后焦点在这里）> 只读的 PM 根（contenteditable="false"）
+    const surface = document.createElement('div'); surface.className = 'md-pm-surface';
+    const scroller = document.createElement('div'); scroller.className = 'md-pm-scroll'; scroller.tabIndex = 0;
+    const prose = document.createElement('div'); prose.className = 'md-prose'; prose.setAttribute('contenteditable', 'false');
+    scroller.append(prose); surface.append(scroller); document.body.append(surface);
+    scroller.focus();
+    const run = vi.spyOn(shell.actions, 'run');
+    try {
+      const ev = press(scroller, { key: 'c', ctrlKey: true });
+      expect(run).toHaveBeenCalledWith('edit.copy');
+      expect(ev.defaultPrevented).toBe(true);
+      // 只读 PM 根里的焦点（例如链接、按钮）同样不交给原生复制
+      prose.tabIndex = 0; prose.focus();
+      run.mockClear();
+      expect(press(prose, { key: 'c', ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(run).toHaveBeenCalledWith('edit.copy');
+    } finally {
+      run.mockRestore();
+      surface.remove();
+    }
+  });
+
   it('PdfView 滚轮缩放同时响应 ctrlKey 与 macOS metaKey', () => {
     const host = document.createElement('div');
     document.body.append(host);

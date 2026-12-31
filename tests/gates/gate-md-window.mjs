@@ -234,8 +234,18 @@ async function copySelection(cdp) {
   await pressKey(cdp, 'c', 'KeyC', 67, 2);
   await sleep(300);
   const writes = await cdp.evaluate('window.__zieditTest.clipboardWrites()');
+  // 没写（或写了不止一次）时把复制链路各环节的状态一并记下：PM 选区、页面选区、二级窗口与「选区是否跨过窗口外内容」的判定
+  lastCopyDiag = writes.length === 1 ? null : await cdp.evaluate(`(() => { const view = ${PM_VIEW_EXPR}; const surface = ${SURFACE};
+    const selection = view?.state.selection; const dom = document.getSelection();
+    return { writes: ${writes.length}, writeLengths: ${JSON.stringify(writes.map(w => w.length))}, pm: selection ? { from: selection.from, to: selection.to, empty: selection.empty } : null,
+      domLength: dom?.toString().length ?? null, windowActive: !!surface?.window?.isActive,
+      spansHidden: selection && surface?.window?.isActive ? surface.window.selectionSpansHidden(selection.from, selection.to) : null,
+      copyTextLength: surface?.copySelectionText?.().length ?? null, mode: window.__zieditTest?.getMode?.() ?? null, hasFocus: document.hasFocus(), activeElement: document.activeElement?.className?.slice(0, 60) }; })()`)
+    .catch(error => ({ evaluateError: String(error) }));
   return writes.length === 1 ? writes[0] : null;
 }
+/** 最近一次 Ctrl+C 没有恰好写一次剪贴板时的链路诊断（随失败明细落盘）。 */
+let lastCopyDiag = null;
 /** 当前选区在文档模型里的原文（与 Ctrl+C 同一口径：块间空一行）。 */
 const SELECTION_TEXT = `(() => { const view = ${PM_VIEW_EXPR}; const selection = view.state.selection;
   return selection.empty ? null : view.state.doc.textBetween(selection.from, selection.to, '\\n\\n'); })()`;
@@ -632,7 +642,7 @@ async function runHeadings(cdp, pid) {
   const copied = await copySelection(cdp);
   const expected = span ? await cdp.evaluate(SELECTION_TEXT) : null;
   check('跨窗口鼠标选择：选区两端的块留在页面里，中间隔着占位', !!span && span.placeholders > 0 && span.endsKept, { start, far, span });
-  check('跨窗口选择复制的文本与文档原文逐字一致（Ctrl+C）', copied !== null && copied === expected, { copiedLength: copied?.length, expectedLength: expected?.length, same: copied === expected });
+  check('跨窗口选择复制的文本与文档原文逐字一致（Ctrl+C）', copied !== null && copied === expected, { copiedLength: copied?.length, expectedLength: expected?.length, same: copied === expected, diag: lastCopyDiag });
 
   // 跨窗口选区的复制。窗口外的块不在页面里，页面选区给不出它们的文字：这种选区的「复制选区」取文档模型。
   // 文档模型的块间口径（空一行）与页面选区的口径（标题后只换行）本来就不同——这是渲染预览与即时渲染之间既有的差别，
@@ -646,9 +656,11 @@ async function runHeadings(cdp, pid) {
   };
   const plain = { ...(await selectRange('Marker-201 first', 'Marker-298 first paragraph')) };
   plain.on = await copySelection(cdp);
+  plain.diagOn = lastCopyDiag;
   plain.model = await cdp.evaluate(SELECTION_TEXT);
   const tabular = { ...(await selectRange('Marker-5 first', 'Marker-299 first paragraph')) };
   tabular.on = await copySelection(cdp);
+  tabular.diagOn = lastCopyDiag;
   tabular.model = await cdp.evaluate(SELECTION_TEXT);
   // 这两段选区都跨过了窗口外的块：复制文本来自文档模型，而不是页面选区
   const spansHidden = await cdp.evaluate(`(() => { const view = ${PM_VIEW_EXPR}; return !view.state.selection.empty && ${SURFACE}.copySelectionText() !== document.getSelection().toString(); })()`);
@@ -666,19 +678,23 @@ async function runHeadings(cdp, pid) {
   await settle(cdp);
   await selectOnPage('Marker-2 first', 'Marker-4 first paragraph');
   const within = { on: await copySelection(cdp), page: await cdp.evaluate(`document.getSelection().toString()`) };
+  within.diagOn = lastCopyDiag;
   const disabled = await cdp.evaluate(`${SURFACE}.setWindowEnabled(false)`);
   await cdp.evaluate('new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))'); await sleep(400);
   const full = await windowState(cdp);
   await selectOnPage('Marker-5 first', 'Marker-299 first paragraph');
   tabular.off = await copySelection(cdp);
+  tabular.diagOff = lastCopyDiag;
   tabular.page = await cdp.evaluate(`document.getSelection().toString()`);
   await selectOnPage('Marker-201 first', 'Marker-298 first paragraph');
   plain.off = await copySelection(cdp);
+  plain.diagOff = lastCopyDiag;
   plain.page = await cdp.evaluate(`document.getSelection().toString()`);
   await cdp.evaluate(`(() => { document.querySelector('.md-pm-scroll').scrollTop = 0; return 1; })()`);
   await settle(cdp);
   await selectOnPage('Marker-2 first', 'Marker-4 first paragraph');
   within.off = await copySelection(cdp);
+  within.diagOff = lastCopyDiag;
   const enabled = await cdp.evaluate(`${SURFACE}.setWindowEnabled(true)`);
   await settle(cdp);
   const again = await windowState(cdp);
@@ -695,7 +711,7 @@ async function runHeadings(cdp, pid) {
     && plain.on.includes('Heading 250') && plain.on.includes('Marker-251') && squeeze(plain.off) === squeeze(plain.on),
     { on: plain.on?.slice(0, 80), length: plain.on?.length, expectedLength: plain.model.length, equalsModel: plain.on === plain.model,
       hasHeading: plain.on?.includes('Heading 250'), hasParagraph: plain.on?.includes('Marker-251'),
-      sameWords: squeeze(plain.off) === squeeze(plain.on), pageLengthOff: plain.page?.length, difference: firstDifference(plain.on, plain.off) });
+      sameWords: squeeze(plain.off) === squeeze(plain.on), pageLengthOff: plain.page?.length, difference: firstDifference(plain.on, plain.off), diagOn: plain.diagOn, diagOff: plain.diagOff });
   // 含表格与代码块的一段：同样三件事。页面选区跨表格单元格是空一行分列、代码块后只换行（本机 WebView2 实测，没有制表符），
   // 所以「同样的文字」同样不计空白；表格单元格与代码原样都在，代码卡片工具条上的按钮文字不进页面选区（进去了就是多出一行）。
   check('跨窗口选区（含表格与代码块）：复制出的文本等于文档模型，一块不缺；与窗口关闭时页面选区复制出的是同样的文字（空白不计）', tabular.on !== null
@@ -705,10 +721,10 @@ async function runHeadings(cdp, pid) {
       hasCell: tabular.on?.includes('k159'), hasCode: tabular.on?.includes('const sample9 ='),
       offHasCell: tabular.off?.includes('k159') === true, offHasCode: tabular.off?.includes('const sample9 =') === true,
       sameWords: squeeze(tabular.off) === squeeze(tabular.on), offLength: tabular.off?.length, offHead: JSON.stringify(tabular.off?.slice(0, 160) ?? null),
-      difference: firstDifference(squeeze(tabular.on), squeeze(tabular.off)), pageEqualsCopy: tabular.page === tabular.off, spansHidden });
+      difference: firstDifference(squeeze(tabular.on), squeeze(tabular.off)), pageEqualsCopy: tabular.page === tabular.off, spansHidden, diagOn: tabular.diagOn, diagOff: tabular.diagOff });
   check('不跨窗口的选区：窗口开启与关闭时复制出的文本相同（都是页面选区的文本）', within.on !== null && within.on === within.off
     && within.page === within.on && within.on.startsWith('Marker-2'),
-    { on: within.on, offLength: within.off?.length, pageEqualsCopy: within.page === within.on });
+    { on: within.on, offLength: within.off?.length, pageEqualsCopy: within.page === within.on, diagOn: within.diagOn, diagOff: within.diagOff });
 
   // 向上滚动经过未呈现区域：可见内容不挪动
   await cdp.evaluate(`${SURFACE}.scrollToHeading(Math.floor(${headings} * 0.6))`);

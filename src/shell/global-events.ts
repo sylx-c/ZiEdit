@@ -182,7 +182,9 @@ export function runGlobalEvents(workbench: Workbench): void { // 本标签编辑
     }
     // ProseMirror 即时渲染面内的原生键盘剪贴板事件：Ctrl/Cmd+C/X/V（含 Ctrl/Cmd+Shift+V）交还浏览器原生
     // copy/cut/paste，避免全局 reg.dispatch 的 preventDefault 阻断 PM 拿到 text/html 与位图 files。
-    if (ae?.closest('.md-prose, .md-pm-surface')) {
+    // 只认可编辑的 PM 根（含其内嵌代码块的 CodeMirror）：只读渲染预览里焦点落在滚动容器上，Ctrl+C 仍走全局 edit.copy——
+    // 跨视口窗口的选区要从文档模型取文本，交给页面原生复制会缺一段。
+    if (ae?.closest('.md-prose[contenteditable="true"], .md-prose [contenteditable="true"]')) {
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (mod && !e.altKey && (k === 'x' || k === 'v' || (k === 'c' && !e.shiftKey))) return;
