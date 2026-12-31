@@ -266,13 +266,20 @@ describe('本地历史快照：壳层接线', () => {
   });
 
   it('提交后回读失败提示待核对，不把 C 标成已保存，也不继续重试恢复', async () => {
-    const original = await show(true);
+    await show(true);
+    // 慢 runner（CI macOS 连续两轮）上编辑面可能在面板打开后才完成挂载并替换实例，show() 里落的编辑态留在旧实例上：
+    // 以点击时的当前编辑面为准重新落编辑态，断言也只看这个实例
+    const original = editOf();
+    original.text = 'editing C';
+    original.opts.onDocChange?.();
+    original.opts.onStatus?.({ dirty: true, line: 1, col: 1 });
     vi.mocked(ipc.historyApply).mockRejectedValueOnce(new Error('PROTECTION_REVIEW_REQUIRED'));
     shell.confirm.mockResolvedValue(true);
     restoreButton().click();
     await flush();
     expect(shell.flash).toHaveBeenCalledWith(expect.stringContaining(t('backend.protectionReviewRequired')));
     expect(ipc.historyApply).toHaveBeenCalledOnce();
+    expect(editOf()).toBe(original);
     expect(original.getContent()).toBe('editing C');
     expect(shell.dirtyPaths.get(DOC)).toBe(true);
     expect(original.saves).toBe(0);
