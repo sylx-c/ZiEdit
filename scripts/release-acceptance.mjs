@@ -165,9 +165,13 @@ export function releaseAcceptance(root, manifest, records = {}, options = {}) {
         if (id === 'installed-package') detail = report.platform === 'win32' && report.independentEnvironment === true;
         if (id === 'trial-two-days') {
           const days = report.days ?? [];
+          // 试用日期按所有者所在时区的自然日登记（与 CHANGELOG「日期=实际公开日」同口径），不能拿 UTC 日期比：
+          // 本地 00:00–08:00 登记的当天在 UTC 里还是前一天，会被误判成「日期晚于今天」
+          const now = new Date();
+          const today = [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
           detail = days.length >= 1 && days.every(day => /^\d{4}-\d{2}-\d{2}$/.test(day.date))
             && days.every(day => day.tester && day.notes && day.blockers === 0)
-            && days.every(day => day.date <= new Date().toISOString().slice(0, 10));
+            && days.every(day => day.date <= today);
         }
         status = bound && linkedFilesValid && matchingPackage && detail && acceptedKinds.includes(report.kind) && report.verdict === true ? 'passed' : 'failed';
         reason = status === 'passed' ? '' : '报告失败、内容变化、依赖域不匹配或验收条件不完整';
