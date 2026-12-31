@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import zlib from 'node:zlib';
 import {
   asciiJson, cfHtml, cfHtmlOffsetProblems, CLIPBOARD_CLEAR_PS, CLIPBOARD_RESTORE_PS, CLIPBOARD_SNAPSHOT_PS,
-  decodePng, diffRgba, PIXEL_TOLERANCE, pixelToleranceProblems,
+  decodePng, diffRgba, PIXEL_TOLERANCE, pixelToleranceProblems, blockLuminanceProblems,
   findCountIsPositive, findScrollProblems, pmFindLanded,
   imageRecordKey, imageRecordSettled, mergeImageRecord,
   pmAnchorAtPath, pmTopAnchorPath, POSITION_TOLERANCE,
@@ -886,5 +886,26 @@ describe('60Hz 硬性滚轮响应与帧预算否决（废除 32Hz 豁免）', ()
     expect(remote).toContain('始终允许|Always allow');
     expect(remote).toContain('session-only-isolated-from-new-tab');
     expect(remote).toContain('session-only-cleared-after-tab-close');
+  });
+});
+
+describe('含表格语料的亚像素容差（窗口开关像素一致性）', () => {
+  const image = (width: number, height: number, value: (x: number, y: number) => number) => {
+    const pixels = Buffer.alloc(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const v = value(x, y), i = (y * width + x) * 4; pixels[i] = v; pixels[i + 1] = v; pixels[i + 2] = v; pixels[i + 3] = 255; }
+    return { width, height, data: pixels };
+  };
+  const edge = (width: number, height: number, at: number) => image(width, height, x => (x < at ? 30 : 230));
+
+  it('逐像素相同与 ≤1px 的横向位移放行，≥2px 位移与缺内容判负', () => {
+    const same = edge(128, 64, 100);
+    expect(blockLuminanceProblems(same, edge(128, 64, 100))).toMatchObject({ problems: [], blocksOver: 0 });
+    const one = blockLuminanceProblems(same, edge(128, 64, 101));
+    expect(one.problems).toEqual([]);
+    expect(one.maxBlockDelta).toBeGreaterThan(20);
+    const two = blockLuminanceProblems(same, edge(128, 64, 102));
+    expect(two.problems.length).toBeGreaterThan(0);
+    const missing = blockLuminanceProblems(image(128, 64, (x, y) => (x >= 16 && x < 80 && y >= 16 && y < 48 ? 30 : 230)), image(128, 64, () => 230));
+    expect(missing.problems).toEqual(expect.arrayContaining([expect.stringMatching(/largest 8x8 block difference 200 > 32/)]));
   });
 });

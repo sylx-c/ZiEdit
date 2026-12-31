@@ -115,6 +115,9 @@ declare module '*/gate-criteria.mjs' {
   export function diffRgba(a: CriteriaImage, b: CriteriaImage, opts?: { region?: { left: number; top: number; right: number; bottom: number } | null; strongDelta?: number }): RgbaDiff;
   export const PIXEL_TOLERANCE: Readonly<{ maxChangedPixels: number; maxChannelDelta: number }>;
   export const pixelToleranceProblems: (diff: RgbaDiff) => string[];
+  /** 含表格语料的亚像素容差：8×8 块平均亮度比较（见 gate-criteria.mjs 的对照数据）。 */
+  export const BLOCK_LUMINANCE_TOLERANCE: Readonly<{ block: number; maxBlockDelta: number; maxBlocksOver: number; maxAllowedDelta: number }>;
+  export function blockLuminanceProblems(a: CriteriaImage, b: CriteriaImage, tolerance?: typeof BLOCK_LUMINANCE_TOLERANCE): { maxBlockDelta: number; blocksOver: number; problems: string[] };
   export function selectionRectsWithin(rects: ReadonlyArray<CriteriaRect>, clip: { left: number; top: number; right: number; bottom: number } | null): boolean;
   export function rectBoundingBox(rects: ReadonlyArray<CriteriaRect>, pad?: number): (CriteriaRect & { area: number }) | null;
   export const SELECTION_PAINT: Readonly<{ strongDelta: number; minStrongFraction: number; caretWidthPx: number }>;

@@ -204,6 +204,33 @@ export function diffRgba(a, b, { region = null, strongDelta = 256 } = {}) {
  *  同时越过通道差上限。两条上限是「且」的关系：逐元素的计算样式 / 几何对照在此之前先行把关，这里只兜像素。 */
 export const PIXEL_TOLERANCE = Object.freeze({ maxChangedPixels: 64, maxChannelDelta: 8 });
 
+/** 亚像素容差（所有者 2027-01-01 决定，仅用于含表格语料的窗口开 / 关像素一致性）：两幅图各按 8×8 块取平均亮度后逐块比较。
+ *  窗口模式的表格用抽样固定列宽、整篇呈现用自动布局，两者相差亚像素（实测 0.6px），文字横向相位不同导致 LCD 彩色边缘不同，肉眼不可辨。
+ *  块平均把 ≤1px 的横向位移吸收掉，更大的位移或缺内容仍会超差。实测对照（paper 主题）：0.6px 位移最大块差 22.7、1px 位移 23.9、
+ *  2px 位移 40.1、缺一行文字 55.0——块差 >24 的块数 ≤ 8 且最大块差 ≤ 32 把 ≤1px 与 ≥2px / 缺内容分开（2px 位移超 32 的块 33 个、缺一行 35 个）。 */
+export const BLOCK_LUMINANCE_TOLERANCE = Object.freeze({ block: 8, maxBlockDelta: 24, maxBlocksOver: 8, maxAllowedDelta: 32 });
+export function blockLuminanceProblems(a, b, tolerance = BLOCK_LUMINANCE_TOLERANCE) {
+  if (a.width !== b.width || a.height !== b.height) throw new Error(`screenshot dimensions differ: ${a.width}x${a.height} vs ${b.width}x${b.height}`);
+  const { block, maxBlocksOver, maxAllowedDelta } = tolerance;
+  const blockDelta = tolerance.maxBlockDelta;
+  const width = Math.floor(a.width / block) * block, height = Math.floor(a.height / block) * block;
+  const cols = width / block, rows = height / block;
+  const luminance = img => {
+    const px = img.pixels ?? img.data, ch = img.channels ?? 4;
+    const sums = new Float64Array(cols * rows);
+    for (let y = 0; y < height; y++) { const row = Math.floor(y / block); for (let x = 0; x < width; x++) { const i = (y * img.width + x) * ch; sums[row * cols + Math.floor(x / block)] += (px[i] * 299 + px[i + 1] * 587 + px[i + 2] * 114) / 1000; } }
+    return sums;
+  };
+  const la = luminance(a), lb = luminance(b);
+  let worst = 0, blocksOver = 0;
+  for (let i = 0; i < la.length; i++) { const d = Math.abs(la[i] - lb[i]) / (block * block); if (d > worst) worst = d; if (d > blockDelta) blocksOver++; }
+  const maxBlockDelta = Math.round(worst * 100) / 100;
+  const problems = [];
+  if (blocksOver > maxBlocksOver) problems.push(`${blocksOver} blocks of ${block}x${block} differ by more than ${blockDelta} (budget ${maxBlocksOver}; max ${maxAllowedDelta})`);
+  if (maxBlockDelta > maxAllowedDelta) problems.push(`largest ${block}x${block} block difference ${maxBlockDelta} > ${maxAllowedDelta}`);
+  return { maxBlockDelta, blocksOver, problems };
+}
+
 export const pixelToleranceProblems = diff => [
   ...(diff.changed > PIXEL_TOLERANCE.maxChangedPixels ? [`${diff.changed} changed pixels > ${PIXEL_TOLERANCE.maxChangedPixels}`] : []),
   ...(diff.maxChannelDelta > PIXEL_TOLERANCE.maxChannelDelta ? [`max channel delta ${diff.maxChannelDelta} > ${PIXEL_TOLERANCE.maxChannelDelta}`] : []),

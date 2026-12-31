@@ -6,6 +6,7 @@
 //   4) 向上滚动经过未呈现区域时可见内容不挪动（≤4px）；
 //   5) 跨窗口选择复制与文档原文逐字一致，且与窗口关闭时复制出的是同样的文字（块间空白不计）；
 //   6) 窗口开启 / 关闭在四主题下可见区逐像素一致，切换主题后位置不漂移；
+//      含表格语料按所有者 2027-01-01 的决定放宽到 ≤1px 横向位移（抽样固定列宽 vs 自动布局的亚像素差）：8×8 块平均亮度比较 + 单元格矩形开关前后相差 ≤1px，放行项标 relaxed: true；
 //   7) 大表格的二级窗口：行数有界、跳转与向上滚动同样准确。
 // 用法: node tests/gates/gate-md-window.mjs [out.json]（仅 Windows；自建两份语料，落 RUN_DIR/corpus）
 import fs from 'node:fs';
@@ -18,7 +19,7 @@ import {
   killChild, sleep, pressKey, clickXY, setNativeWindowSize, measureAccessibilityTree, startInputWatchdog, hostLoadSummary,
   readDisplayEnvironment,
 } from './gate-lib.mjs';
-import { pixelToleranceProblems, decodePng, diffRgba, pmFindLanded } from './gate-criteria.mjs';
+import { pixelToleranceProblems, blockLuminanceProblems, decodePng, diffRgba, pmFindLanded } from './gate-criteria.mjs';
 
 const SURFACE = `window.__zieditTest?.getMarkdownSurface?.()`;
 const THEMES = { paper: 'light', classic: 'light', graphite: 'dark', black: 'dark' };
@@ -148,6 +149,7 @@ const themeExpr = key => `(() => { const r = document.documentElement; r.classLi
 async function capture(cdp, name) {
   await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
   await frames(cdp); await sleep(150);
+  lastCaptureColumns = await columnRects(cdp);
   // 只截内容区（clientWidth，不含滚动条）：窗口开启时文档总高度里含估算，滚动条滑块的位置 / 长度与整篇呈现不同，不属于可见内容
   const clip = await cdp.evaluate(`(() => { const el = document.querySelector('.md-pm-scroll'); const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, width: el.clientWidth, height: r.height, scale: 1 }; })()`);
   const result = await cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false, fromSurface: true, clip });
@@ -155,6 +157,36 @@ async function capture(cdp, name) {
   fs.writeFileSync(path.join(shotsDir, name + '.png'), bytes);
   return bytes;
 }
+/** 视口内第一张表格首行（真实行，不是占位）各单元格相对滚动容器左边缘的位置与宽度——含表格语料的亚像素容差判据要求它开关前后相差 ≤1px。 */
+const columnRects = cdp => cdp.evaluate(`(() => { const sc = document.querySelector('.md-pm-scroll'); if (!sc) return null; const r = sc.getBoundingClientRect();
+  for (const table of sc.querySelectorAll('table')) { const b = table.getBoundingClientRect(); if (b.bottom <= r.top || b.top >= r.bottom) continue;
+    const row = [...(table.tBodies[0]?.rows ?? [])].find(tr => !tr.classList.contains('md-window-spacer') && tr.getBoundingClientRect().bottom > r.top);
+    if (!row) continue; return [...row.cells].slice(0, 12).map(cell => { const c = cell.getBoundingClientRect(); return { left: Math.round((c.left - r.left) * 100) / 100, width: Math.round(c.width * 100) / 100 }; }); }
+  return null; })()`).catch(() => null);
+let lastCaptureColumns = null;
+/** 两幅截图里的单元格矩形差（px，取左边缘与宽度的最大值）；任一侧没有表格则 null。 */
+const columnDrift = (on, off) => (on && off && on.length && off.length)
+  ? Math.max(...on.map((column, index) => index < off.length ? Math.max(Math.abs(column.left - off[index].left), Math.abs(column.width - off[index].width)) : Infinity)) : null;
+/**
+ * 窗口开 / 关两幅截图的判据。默认逐像素一致；含表格语料（subpixel）按所有者 2027-01-01 的决定允许 ≤1px 的横向位移：
+ * 窗口模式用抽样固定列宽、整篇呈现用自动布局，列边缘相差亚像素（实测 0.6px），文字横向相位不同导致 LCD 彩色边缘不同，肉眼不可辨。
+ * 此时改用 8×8 块平均亮度比较（见 gate-criteria.mjs blockLuminanceProblems 的对照数据），并要求单元格矩形开关前后相差 ≤1px。
+ * 严格判据的数字照旧记在明细里（strict），放行时标 relaxed: true。
+ */
+const judgeParity = (onBytes, offBytes, { subpixel = false, onColumns = null, offColumns = null } = {}) => {
+  const identical = onBytes.equals(offBytes);
+  const base = { identical, changed: 0, maxChannelDelta: 0, bbox: null, problems: [], relaxed: false, blocks: null, columnDriftPx: columnDrift(onColumns, offColumns) };
+  if (identical) return base;
+  const diff = diffRgba(decodePng(onBytes), decodePng(offBytes));
+  const problems = pixelToleranceProblems(diff);
+  let blocks = null;
+  if (problems.length && subpixel) {
+    blocks = blockLuminanceProblems(decodePng(onBytes), decodePng(offBytes));
+    if (blocks.problems.length === 0 && (base.columnDriftPx === null || base.columnDriftPx <= 1)) { problems.length = 0; base.relaxed = true; }
+    else problems.push(...blocks.problems, ...(base.columnDriftPx !== null && base.columnDriftPx > 1 ? [`table columns moved ${base.columnDriftPx}px (> 1px)`] : []));
+  }
+  return { ...base, changed: diff.changed, maxChannelDelta: diff.maxChannelDelta, bbox: diff.bbox, problems, strictChanged: diff.changed, blocks };
+};
 /** 窗口状态：真实块数、占位数、真实块总高、占位是否都不进布局。 */
 const windowState = cdp => cdp.evaluate(`(() => {
   const surface = ${SURFACE}, view = surface.kernel.view, scroller = document.querySelector('.md-pm-scroll');
@@ -344,7 +376,7 @@ function buildParitySamples(positions, orthogonal = false) {
  * 四主题 × 采样位置：窗口开启 / 关闭的可见区逐像素一致；切换主题后位置不漂移。
  * 外层统一完成窗口开启态采集、再切换一次整篇呈现采集（每份语料只开关切换 1 次，杜绝内层循环反复拆建数万 DOM 节点）。
  */
-async function parityAcrossThemes(cdp, positions, moveTo, prefix = '', { orthogonal = false } = {}) {
+async function parityAcrossThemes(cdp, positions, moveTo, prefix = '', { orthogonal = false, subpixel = false } = {}) {
   const samples = buildParitySamples(positions, orthogonal);
   let themeDrift = null;
   // 先在窗口开启态验证切换四套主题阅读位置不漂移
@@ -368,7 +400,7 @@ async function parityAcrossThemes(cdp, positions, moveTo, prefix = '', { orthogo
     await moveTo(cdp, position); await hydrated(cdp);
     const onTop = await cdp.evaluate(`document.querySelector('.md-pm-scroll').scrollTop`);
     const onBytes = await capture(cdp, `${prefix}${theme}-${position}-on`);
-    onShots.set(`${theme}:${position}`, { onTop, onBytes });
+    onShots.set(`${theme}:${position}`, { onTop, onBytes, onColumns: lastCaptureColumns });
   }
   // 2) 切换一次窗口关闭（整篇呈现）：采齐所有样本截图
   await cdp.evaluate(`${SURFACE}.setWindowEnabled(false)`); await frames(cdp); await sleep(250);
@@ -379,11 +411,9 @@ async function parityAcrossThemes(cdp, positions, moveTo, prefix = '', { orthogo
     await moveTo(cdp, position); await hydrated(cdp);
     const offTop = await cdp.evaluate(`document.querySelector('.md-pm-scroll').scrollTop`);
     const offBytes = await capture(cdp, `${prefix}${theme}-${position}-off`);
-    const { onTop, onBytes } = onShots.get(`${theme}:${position}`);
-    const identical = onBytes.equals(offBytes);
-    const diff = identical ? { changed: 0, maxChannelDelta: 0, bbox: null } : diffRgba(decodePng(onBytes), decodePng(offBytes));
-    const problems = identical ? [] : pixelToleranceProblems(diff);
-    parity.push({ theme, position, identical, changed: diff.changed, maxChannelDelta: diff.maxChannelDelta, bbox: diff.bbox, problems, scrollTop: { on: onTop, off: offTop }, sha: sha(onBytes).slice(0, 12) });
+    const { onTop, onBytes, onColumns } = onShots.get(`${theme}:${position}`);
+    const judged = judgeParity(onBytes, offBytes, { subpixel, onColumns, offColumns: lastCaptureColumns });
+    parity.push({ theme, position, ...judged, scrollTop: { on: onTop, off: offTop }, sha: sha(onBytes).slice(0, 12) });
   }
   // 3) 恢复窗口开启态
   await cdp.evaluate(`${SURFACE}.setWindowEnabled(true)`); await frames(cdp); await sleep(250);
@@ -464,7 +494,7 @@ async function runParityCorpus(cdp, name, { content = false } = {}) {
     await cdp.evaluate(`${SURFACE}.setWindowEnabled(true)`); await frames(cdp); await sleep(250);
     const on = await cdp.evaluate(`(() => { const sc = document.querySelector('.md-pm-scroll'); return sc.scrollHeight - sc.clientHeight; })()`);
     const result = await parityAcrossThemes(cdp, positions,
-      (cdp, top) => cdp.evaluate(`(() => { const sc = document.querySelector('.md-pm-scroll'); sc.scrollTop = ${top}; return 1; })()`), `${name}-`, { orthogonal: true });
+      (cdp, top) => cdp.evaluate(`(() => { const sc = document.querySelector('.md-pm-scroll'); sc.scrollTop = ${top}; return 1; })()`), `${name}-`, { orthogonal: true, subpixel: name !== 'plain-400k' });
     out[`parity:${name}`] = { mode: 'scrollTop', scrollable: { on, off }, parity: result.parity };
     check(`${name}：正交主题 × 滚动位置，窗口开启与关闭的可见区逐像素一致，滚动条总长相等`, result.parity.every(item => item.identical || item.problems.length === 0) && Math.abs(on - off) <= 1,
       { scrollable: { on, off }, differing: result.parity.filter(item => !item.identical && item.problems.length > 0).map(item => ({ theme: item.theme, position: item.position, changed: item.changed, max: item.maxChannelDelta, scrollTop: item.scrollTop, problems: item.problems })) });
@@ -486,7 +516,7 @@ async function runParityCorpus(cdp, name, { content = false } = {}) {
     const anchor = await cdp.evaluate(ANCHOR);
     const scrollTop = await cdp.evaluate(`document.querySelector('.md-pm-scroll').scrollTop`);
     const bytes = await capture(cdp, `${name}-${theme}-${position}-off`);
-    reference.push({ theme, position, anchor, bytes, scrollTop, hydration });
+    reference.push({ theme, position, anchor, bytes, columns: lastCaptureColumns, scrollTop, hydration });
   }
   // 2) 窗口开启：把同一块精确对到同一屏幕坐标；对位 → 等到位 → 复核，连续两轮稳定才截图比对（单次开启窗口）
   await cdp.evaluate(`${SURFACE}.setWindowEnabled(true)`); await frames(cdp); await sleep(250);
@@ -506,9 +536,8 @@ async function runParityCorpus(cdp, name, { content = false } = {}) {
       stable = Number.isFinite(residual) && Math.abs(residual) < 0.005 && hydration.settled ? stable + 1 : 0;
     }
     const onBytes = await capture(cdp, `${name}-${item.theme}-${item.position}-on`);
-    const identical = onBytes.equals(item.bytes);
-    const diff = identical ? { changed: 0, maxChannelDelta: 0, bbox: null } : diffRgba(decodePng(onBytes), decodePng(item.bytes));
-    const problems = identical ? [] : pixelToleranceProblems(diff);
+    const judged = judgeParity(onBytes, item.bytes, { subpixel: name !== 'plain-400k', onColumns: lastCaptureColumns, offColumns: item.columns });
+    const { problems } = judged;
     const anchorDrift = last.residual === null ? null : Math.round(last.residual * 10000) / 10000;
     if (!first.landed) problems.push('目标块没有真实呈现');
     if (anchorDrift === null || Math.abs(anchorDrift) > CONTENT_ALIGN_TOLERANCE_PX) problems.push(`anchor moved ${anchorDrift}px (> ${CONTENT_ALIGN_TOLERANCE_PX}px)`);
@@ -521,7 +550,7 @@ async function runParityCorpus(cdp, name, { content = false } = {}) {
       .filter(([, step]) => step && step.settled === false)
       .map(([side, step]) => ({ side, waitedMs: step.waitedMs, seenBusy: step.seenBusy, nearLoading: step.nearLoading, imagesBusy: step.imagesBusy }));
     if (unsettled.length) problems.push(`视口内容未到位：${JSON.stringify(unsettled)}`);
-    parity.push({ theme: item.theme, position: item.position, anchor: item.anchor.index, identical, changed: diff.changed, maxChannelDelta: diff.maxChannelDelta, bbox: diff.bbox, problems,
+    parity.push({ theme: item.theme, position: item.position, anchor: item.anchor.index, ...judged, problems,
       gridResidual: last.grid, firstRoundGridResidual: first.grid, spacerShiftPx: first.shift, anchorDrift, rounds: rounds.length,
       scrollTop: { on: first.scrollTop, off: item.scrollTop },
       hydration: { off: { waitedMs: item.hydration.waitedMs, settled: item.hydration.settled }, on: rounds.map(round => ({ waitedMs: round.waitedMs, settled: round.settled })) } });
