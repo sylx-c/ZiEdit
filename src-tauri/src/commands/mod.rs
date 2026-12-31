@@ -457,7 +457,7 @@ pub struct ClipboardImageWriteResult {
 
 /// 系统剪贴板可能被别的进程短暂占着（远程桌面下 rdpclip 刚接管时尤其常见）：单次写入会竞争失败。
 /// 短暂等待后重试，全部失败才如实报错；每次尝试之间等待 wait，最后一次失败后不再等。
-#[cfg(any(windows, target_os = "linux"))]
+/// 纯逻辑、不依赖平台：读图（含 macOS）与写图（全平台）都走它，不能按平台裁剪——裁掉后 macOS 连库都编不过。
 fn retry_clipboard<T, E>(
     attempts: usize,
     wait: std::time::Duration,
@@ -562,7 +562,7 @@ pub async fn clipboard_write_image(
     }
 }
 
-#[cfg(all(test, any(windows, target_os = "linux")))]
+#[cfg(test)]
 mod clipboard_retry_tests {
     use super::retry_clipboard;
     use std::time::Duration;
