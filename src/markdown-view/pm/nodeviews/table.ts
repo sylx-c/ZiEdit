@@ -663,9 +663,24 @@ function tableRowStripePlugin(): Plugin {
   return new Plugin({
     view(editorView) {
       syncSmallTables(editorView);
+      // 行元素被整批重建时属性随之丢失（窗口卸载在事务之后才 setProps 重建节点视图、重配插件等），事务里的同步赶不上：
+      // 盯着表格结构的 DOM 变化补一次，帧内合并，只在结构真变了时才付行数代价。
+      let frame = 0;
+      const schedule = (): void => {
+        if (frame) return;
+        frame = requestAnimationFrame(() => { frame = 0; syncSmallTables(editorView); });
+      };
+      const mutations = new MutationObserver(records => {
+        if (records.some(record => record.addedNodes.length || record.removedNodes.length)) schedule();
+      });
+      mutations.observe(editorView.dom, { childList: true, subtree: true });
       return {
         update(view, prevState) {
           if (!view.state.doc.eq(prevState.doc) || windowStateKey.getState(view.state) !== windowStateKey.getState(prevState)) syncSmallTables(view);
+        },
+        destroy() {
+          if (frame) cancelAnimationFrame(frame);
+          mutations.disconnect();
         },
       };
     },
