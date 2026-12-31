@@ -440,7 +440,9 @@ pub fn validate_user_output_target(
             if let Ok(real_target) = std::fs::canonicalize(&resolved_target)
                 && let Some(real_parent) = real_target.parent()
             {
-                validate_document_dir(&real_parent.to_string_lossy()).map_err(|_| {
+                // Windows 的 canonicalize 带 `\\?\` 扩展前缀，直接交给 validate_document_dir 会被设备路径规则拒掉——
+                // 合法链接目标在 Windows 上永远过不了这一关；按展示口径剥掉前缀再校验
+                validate_document_dir(&display_path(real_parent)).map_err(|_| {
                     ZiEditError::coded(
                         "SYSTEM_PATH_FORBIDDEN",
                         "Symlink target resolves into a forbidden system directory",

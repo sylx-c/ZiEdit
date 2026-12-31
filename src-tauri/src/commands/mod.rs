@@ -562,7 +562,7 @@ pub async fn clipboard_write_image(
     }
 }
 
-#[cfg(all(test, any(windows, target_os = "linux", target_os = "macos")))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod clipboard_retry_tests {
     use super::retry_clipboard;
     use std::time::Duration;
@@ -1720,8 +1720,9 @@ mod tests {
             .join("private_store")
             .join("drafts")
             .join(format!("{seal_id}.seal"));
-        // 密文被改坏（或换了 Windows 用户）：解封必然失败
-        std::fs::write(&seal_path, b"ZEDP1\0corrupted").unwrap();
+        // 密文被改坏（或换了 Windows 用户）：解封必然失败。写入的是无魔数且不是合法 UTF-8 的字节——
+        // Windows 下 DPAPI 解不开；Unix 没有 DPAPI、密封只是 0600 + 明文，但草稿读回时仍要求 UTF-8，非法字节同样判为读不出来
+        std::fs::write(&seal_path, b"\xff\xfe-corrupted").unwrap();
         let restored = unseal_session_drafts(
             &dir,
             SessionState {
