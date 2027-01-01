@@ -209,12 +209,20 @@ function main() {
   fs.mkdirSync(extract, { recursive: true });
   const mountPoint = path.join(extract, 'mnt');
   fs.mkdirSync(mountPoint, { recursive: true });
-  const attach = spawnSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mountPoint, '-plist', dmg], {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (attach.status !== 0) {
-    throw Error(attach.stderr || attach.stdout || 'hdiutil attach failed');
+  // macOS runner 上 hdiutil 偶发「attach canceled」/「Resource busy」（磁盘仲裁守护进程刚做完 create-dmg 还没缓过来），
+  // 与镜像内容无关：有界重试几次，每次间隔几秒；非瞬态错误照旧立即抛出
+  const transient = /attach canceled|Resource busy|timed out|Device not configured|Resource temporarily unavailable/i;
+  let attach = null;
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    attach = spawnSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mountPoint, '-plist', dmg], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    });
+    if (attach.status === 0) break;
+    const message = attach.stderr || attach.stdout || 'hdiutil attach failed';
+    if (attempt === 4 || !transient.test(message)) throw Error(message);
+    console.error(`hdiutil attach attempt ${attempt} failed (${message.trim().split('\n')[0]}); retrying in 5s`);
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
   }
   try {
     const mounts = parseHdiutilAttachPlist(attach.stdout);
