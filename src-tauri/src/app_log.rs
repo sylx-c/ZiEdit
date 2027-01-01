@@ -200,12 +200,21 @@ mod tests {
 
     #[test]
     fn startup_line_creates_the_log_file_without_any_warning() {
-        let dir = std::env::temp_dir().join(format!("ziedit-applog-startup-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("ziedit-applog-startup-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let mut inner = LogInner { dir: dir.clone(), stem: "ZiEdit".into(), file: None, written: 0 };
+        let mut inner = LogInner {
+            dir: dir.clone(),
+            stem: "ZiEdit".into(),
+            file: None,
+            written: 0,
+        };
         inner.write_startup("9.9.9");
         let text = std::fs::read_to_string(dir.join("ZiEdit.log")).unwrap();
-        assert!(text.contains("[INFO][ziedit] ZiEdit 9.9.9 starting"), "{text}");
+        assert!(
+            text.contains("[INFO][ziedit] ZiEdit 9.9.9 starting"),
+            "{text}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
