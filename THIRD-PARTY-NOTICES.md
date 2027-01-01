@@ -392,8 +392,8 @@ EPL-2.0 组件 elkjs 属于前端 Mermaid，不在 Rust 依赖树中；见 vendo
 - winreg 0.56.0
 - x11 2.21.0
 - x11-dl 2.21.0
-- zbus 5.19.2
-- zbus_macros 5.19.2
+- zbus 5.19.3
+- zbus_macros 5.19.3
 - zbus_names 4.3.4
 - zcheapstr 1.1.0
 - zip 9.5.1

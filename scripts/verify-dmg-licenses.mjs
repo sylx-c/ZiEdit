@@ -96,6 +96,7 @@ export function verifyDmgDirectory({
   dmgPath = null,
   appName = 'ZiEdit.app',
   executableName = 'ziedit',
+  extraction = 'macOS DMG read-only mount (hdiutil -nobrowse -readonly)',
 }) {
   const resolvedMount = fs.realpathSync(mountRoot);
   const appDir = path.join(resolvedMount, appName);
@@ -186,7 +187,7 @@ export function verifyDmgDirectory({
     installerPath: dmgPath ? slash(path.relative(repoRoot, dmgPath)) : null,
     installerSHA256: dmgPath && fs.existsSync(dmgPath) ? sha(fs.readFileSync(dmgPath)) : null,
     installerBytes: dmgPath && fs.existsSync(dmgPath) ? fs.statSync(dmgPath).size : null,
-    method: 'macOS DMG read-only mount (hdiutil -nobrowse -readonly) and isolated verification; nothing installed or executed. App bundle structure, symlink containment, executable byte-binding, Info.plist, and every audited legal/source payload (including third-party-licenses/SOURCE-OFFERS.txt) verified.',
+    method: extraction + ' and isolated verification; nothing installed or executed. App bundle structure, symlink containment, executable byte-binding, Info.plist, and every audited legal/source payload (including third-party-licenses/SOURCE-OFFERS.txt) verified.',
     exeComparison: { builtSHA256: sha(builtExe), packagedSHA256: sha(packagedExe), ...exeComparison },
     comparedFiles: compared,
     legalDirectories: ['font-licenses', 'third-party-licenses'],
@@ -213,26 +214,48 @@ function main() {
   // 与镜像内容无关：有界重试几次，每次间隔几秒；非瞬态错误照旧立即抛出
   const transient = /attach canceled|Resource busy|timed out|Device not configured|Resource temporarily unavailable/i;
   let attach = null;
+  let lastMessage = '';
   for (let attempt = 1; attempt <= 4; attempt++) {
-    attach = spawnSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mountPoint, '-plist', dmg], {
+    attach = spawnSync('hdiutil', ['attach', '-nobrowse', '-readonly', '-noverify', '-noautoopen', '-mountpoint', mountPoint, '-plist', dmg], {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
     });
     if (attach.status === 0) break;
-    const message = attach.stderr || attach.stdout || 'hdiutil attach failed';
-    if (attempt === 4 || !transient.test(message)) throw Error(message);
-    console.error(`hdiutil attach attempt ${attempt} failed (${message.trim().split('\n')[0]}); retrying in 5s`);
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+    lastMessage = attach.stderr || attach.stdout || 'hdiutil attach failed';
+    if (!transient.test(lastMessage)) throw Error(lastMessage);
+    console.error(`hdiutil attach attempt ${attempt} failed (${lastMessage.trim().split('\n')[0]});${attempt < 4 ? ' retrying in 5s' : ' falling back to archive extraction'}`);
+    if (attempt < 4) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000);
+  }
+  // macos-26 runner 上 hdiutil 对本镜像可能持续 attach canceled（已重试仍失败）：退回用 7-Zip 直接解包 UDIF 镜像（不挂载），
+  // 解出的卷根同样含 ZiEdit.app，之后的核验与挂载路径完全相同
+  let mountRoot = mountPoint;
+  let extraction = 'macOS DMG read-only mount (hdiutil -nobrowse -readonly)';
+  let mounted = false;
+  if (attach.status !== 0) {
+    const unpacked = path.join(extract, '7z');
+    fs.mkdirSync(unpacked, { recursive: true });
+    const sevenZip = ['7zz', '7z'].find(bin => spawnSync(bin, ['i'], { stdio: 'ignore' }).status === 0);
+    if (!sevenZip) throw Error(`${lastMessage.trim().split('\n')[0]}; and neither 7zz nor 7z is available for archive extraction`);
+    const unpack = spawnSync(sevenZip, ['x', '-y', `-o${unpacked}`, dmg], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    if (unpack.status !== 0) throw Error(unpack.stderr || unpack.stdout || `${sevenZip} x failed`);
+    const volumeRoot = fs.readdirSync(unpacked, { withFileTypes: true })
+      .map(entry => path.join(unpacked, entry.name))
+      .find(candidate => fs.existsSync(path.join(candidate, 'ZiEdit.app')));
+    if (!volumeRoot) throw Error('7-Zip extraction of the DMG did not yield a volume root containing ZiEdit.app');
+    mountRoot = volumeRoot;
+    extraction = 'macOS DMG archive extraction (7-Zip, no mount)';
+  } else {
+    mounted = true;
   }
   try {
-    const mounts = parseHdiutilAttachPlist(attach.stdout);
-    const activeMount = mounts.find(m => fs.existsSync(path.join(m, 'ZiEdit.app'))) ?? mountPoint;
+    const mounts = mounted ? parseHdiutilAttachPlist(attach.stdout) : [];
+    const activeMount = mounts.find(m => fs.existsSync(path.join(m, 'ZiEdit.app'))) ?? mountRoot;
     const builtBinary = path.resolve(path.dirname(dmg), '../..', 'ziedit');
-    const report = verifyDmgDirectory({ mountRoot: activeMount, builtBinary, repoRoot: root, dmgPath: dmg });
+    const report = verifyDmgDirectory({ mountRoot: activeMount, builtBinary, repoRoot: root, dmgPath: dmg, extraction });
     fs.writeFileSync(path.join(extract, 'verification-report.json'), JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify(report, null, 2));
   } finally {
-    spawnSync('hdiutil', ['detach', mountPoint, '-force'], { stdio: 'ignore' });
+    if (mounted) spawnSync('hdiutil', ['detach', mountPoint, '-force'], { stdio: 'ignore' });
   }
 }
 

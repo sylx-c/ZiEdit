@@ -889,8 +889,8 @@ Development flags identify lockfile classification, not proof of bundling. Revie
 | cargo | x11rb | 0.13.2 | all-targets-conservative-superset | MIT OR Apache-2.0 | 2 | LOCAL_TEXT_COLLECTED |
 | cargo | yoke-derive | 0.8.4 | all-targets-conservative-superset | Unicode-3.0 | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | yoke | 0.8.3 | all-targets-conservative-superset | Unicode-3.0 | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | zbus | 5.19.2 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
-| cargo | zbus_macros | 5.19.2 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | zbus | 5.19.3 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
+| cargo | zbus_macros | 5.19.3 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | zbus_names | 4.3.4 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | zcheapstr | 1.1.0 | all-targets-conservative-superset | MIT | 1 | LOCAL_TEXT_COLLECTED |
 | cargo | zerocopy-derive | 0.8.63 | all-targets-conservative-superset | BSD-2-Clause OR Apache-2.0 OR MIT | 3 | LOCAL_TEXT_COLLECTED |
