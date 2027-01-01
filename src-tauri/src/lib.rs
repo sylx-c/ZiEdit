@@ -778,7 +778,7 @@ pub fn run() {
             if let Ok((dir, _)) = commands::misc::effective_log_dir(app.handle()) {
                 app_log::init(dir, app.package_info().name.clone());
             }
-            log::info!("ZiEdit {} starting", env!("CARGO_PKG_VERSION"));
+            app_log::startup_line(env!("CARGO_PKG_VERSION"));
             // 主窗口编程创建：零网络红线最后防线——on_navigation 钩子只能
             // 在 webview 构建期挂上（Builder 无此 API），故自 tauri.conf.json 迁出窗口配置。
             // 只允许应用自身地址（tauri:// 与本地 dev 服务器），任何离开的导航一律拒绝

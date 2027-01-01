@@ -40,6 +40,13 @@ impl LogInner {
         Ok(self.file.as_mut().expect("opened above"))
     }
 
+    /// 启动行不经级别过滤、直接落盘：日志文件要在日志器初始化时就存在——CI 的 macOS 冒烟以「隔离 HOME 下生成了
+    /// ZiEdit.log」判定启动成功，而此前文件只在第一条 Warn 出现时才创建，1.0.3 的 macOS 恰好有一条启动告警才碰巧成立。
+    fn write_startup(&mut self, version: &str) {
+        let ts = format_timestamp(SystemTime::now());
+        self.write_line(&format!("[{ts}][INFO][ziedit] ZiEdit {version} starting\n"));
+    }
+
     fn write_line(&mut self, line: &str) {
         let add = line.len() as u64;
         if self.written.saturating_add(add) > MAX_LOG_BYTES {
@@ -125,6 +132,16 @@ pub fn init(dir: PathBuf, stem: String) {
     }
 }
 
+/// 记一行启动标记（见 `LogInner::write_startup`）；日志器尚未初始化时静默忽略。
+pub fn startup_line(version: &str) {
+    let Some(logger) = LOGGER.get() else {
+        return;
+    };
+    if let Ok(mut guard) = logger.inner.lock() {
+        guard.write_startup(version);
+    }
+}
+
 /// 运行期热切换日志写入目录：立即关闭旧文件句柄，后续写入落入新目录。
 pub fn set_dir(new_dir: PathBuf) {
     let Some(logger) = LOGGER.get() else {
@@ -180,6 +197,17 @@ fn format_timestamp(now: SystemTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_line_creates_the_log_file_without_any_warning() {
+        let dir = std::env::temp_dir().join(format!("ziedit-applog-startup-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut inner = LogInner { dir: dir.clone(), stem: "ZiEdit".into(), file: None, written: 0 };
+        inner.write_startup("9.9.9");
+        let text = std::fs::read_to_string(dir.join("ZiEdit.log")).unwrap();
+        assert!(text.contains("[INFO][ziedit] ZiEdit 9.9.9 starting"), "{text}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn switching_dir_writes_immediately_without_restart() {
