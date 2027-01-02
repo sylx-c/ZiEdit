@@ -24,6 +24,16 @@ export const FAST_DEV_PORT = 18431; // fast-dev 开发快检模式本地托管 d
 export const GATES_DIR = path.dirname(fileURLToPath(import.meta.url)); // 脚本自身目录（伴随资产定位）
 
 /** 正式应用内建受控门禁环境变量契约（去特供化：不再通过正则篡改 Rust 源码或注入反节流浏览器开关）。 */
+// 被测进程树的优先级口径。默认 BelowNormal（保护开发者的交互前台）；同会话有常驻后台负载（其它代理、浏览器）时，
+// BelowNormal 的被测主线程会被抢占，滚轮响应放大 2–3 倍（同一二进制：安静时 40 ms，后台有负载时 100+ ms），
+// 计时类门禁此时测到的是调度饥饿而不是应用时延。ZIEDIT_GATE_PRIORITY_CLASS=Normal 改为与应用层各进程同等调度。
+const PRIORITY_CLASSES = new Set(['BelowNormal', 'Normal']);
+export const GATE_PRIORITY_CLASS = process.env.ZIEDIT_GATE_PRIORITY_CLASS ?? 'BelowNormal';
+if (!PRIORITY_CLASSES.has(GATE_PRIORITY_CLASS)) {
+  throw new Error(`ZIEDIT_GATE_PRIORITY_CLASS must be one of ${[...PRIORITY_CLASSES].join(', ')} (got ${JSON.stringify(GATE_PRIORITY_CLASS)})`);
+}
+const appLowersItself = GATE_PRIORITY_CLASS === 'BelowNormal' ? '1' : '0';
+
 export const GATE_ENV_CONTRACT = Object.freeze({
   cdpPort: 'ZIEDIT_GATE_CDP_PORT',
   configDir: 'ZIEDIT_GATE_CONFIG_DIR',
@@ -58,7 +68,7 @@ export function gateLaunchEnv({
     } : {}),
     [GATE_ENV_CONTRACT.cdpPort]: String(port),
     [GATE_ENV_CONTRACT.windowTitle]: 'ZiEdit Gates',
-    [GATE_ENV_CONTRACT.belowNormal]: '1',
+    [GATE_ENV_CONTRACT.belowNormal]: appLowersItself,
     ...(fastDev ? { [GATE_ENV_CONTRACT.fastDevPort]: String(FAST_DEV_PORT) } : {}),
     ...extraEnv,
   };
@@ -143,7 +153,7 @@ async function ensureFastDevDistServer() {
   if (!hostsFastDevDistServer()) return;
   process.env[GATE_ENV_CONTRACT.cdpPort] ??= String(PORT);
   process.env[GATE_ENV_CONTRACT.windowTitle] ??= 'ZiEdit Gates';
-  process.env[GATE_ENV_CONTRACT.belowNormal] ??= '1';
+  process.env[GATE_ENV_CONTRACT.belowNormal] ??= appLowersItself;
   const manifestFile = path.join(RUN_DIR, 'native-gate-build/gate-build.json');
   let mode = null;
   try { mode = JSON.parse(fs.readFileSync(manifestFile, 'utf8'))?.mode; } catch { return; }
@@ -209,8 +219,11 @@ try { new PerformanceObserver(l => { for (const e of l.getEntries()) { const s =
 //      跌破 768MB 时等待、跌破 512MB 时紧急中止；若被测门禁进程树自身工作集突破 2048MB（内存泄漏/膨胀），立即终止被测进程树；
 //   ③ 串行锁：同一时刻只允许一个门禁流程占用本机（构建、门禁集、诊断探针共用一把锁）；
 //   ④ 墙钟上限由入口负责（run-all.mjs 按门禁计时），到点杀进程树并如实记失败。
+// 被测进程树的优先级口径。默认 BelowNormal（保护开发者的交互前台）；同会话有常驻后台负载（其它代理、浏览器）时，
+// BelowNormal 的被测主线程会被抢占，滚轮响应放大 2–3 倍（同一二进制：安静时 40 ms，后台有负载时 100+ ms），
+// 计时类门禁此时测到的是调度饥饿而不是应用时延。ZIEDIT_GATE_PRIORITY_CLASS=Normal 改为与应用层各进程同等调度。
 export const HOST_GUARD = Object.freeze({
-  priorityClass: 'BelowNormal',
+  priorityClass: GATE_PRIORITY_CLASS,
   minFreeMemoryMB: Number(process.env.ZIEDIT_GATE_MIN_FREE_MB ?? 768),
   memoryWaitMs: Number(process.env.ZIEDIT_GATE_MEMORY_WAIT_MS ?? 30000),
   abortFreeMemoryMB: Number(process.env.ZIEDIT_GATE_ABORT_FREE_MB ?? 512),
